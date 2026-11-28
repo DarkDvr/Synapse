@@ -60,7 +60,8 @@ export function humanSpan(ms) {
  * What the harness says when it wakes a session. It says three things: whose words
  * these are (not the operator's), what was asked for, and that nothing goes on by
  * itself — a model that reads a wake as a repeating alarm waits for one that never
- * comes.
+ * comes. A note the operator added is quoted as theirs, and the sentence that says
+ * "the operator has not said anything" is not said beside it.
  */
 export function wakeText(rec, at = Date.now()) {
   const late = Math.max(0, at - (Number(rec?.due ?? rec?.at) || 0));
@@ -69,11 +70,16 @@ export function wakeText(rec, at = Date.now()) {
       ? ` It came due ${humanSpan(late)} ago: Synapse was not running then, so this is late.`
       : '';
   const comment = String(rec?.comment || '').trim() || 'you asked to be woken';
+  const note = String(rec?.note || '').trim();
+  const where = note
+    ? `Synapse woke you at the time you asked for, and the operator left this note for the wake:\n\n` +
+      `${note}\n\n` +
+      'The note is theirs, and it is guidance for this turn.'
+    : 'Synapse woke you at the time you asked for. The operator has not said anything, so carry on ' +
+      'from where the work stands.';
   return (
-    `[harness] Your timer is up: ${comment}.${lateNote}\n` +
-    'Synapse woke you at the time you asked for. The operator has not said anything, so carry on ' +
-    'from where the work stands. Nothing repeats on its own: if you want another wait, call timer ' +
-    'again with the next interval.'
+    `[harness] Your timer is up: ${comment}.${lateNote}\n${where} ` +
+    'Nothing repeats on its own: if you want another wait, call timer again with the next interval.'
   );
 }
 
@@ -83,10 +89,20 @@ export function wakeText(rec, at = Date.now()) {
  * @param {object} [deps.log]   the `app` channel
  * @param {string} deps.file    where the armed set is kept across a restart
  * @param {(sessionId: string) => boolean} [deps.retired]  is this session a run that is over?
+ * @param {(ev: object) => void} [deps.notify]  tell the page the armed set changed
  * @param {() => number} [deps.now]  injectable clock, for the tests
  */
-export function createTimers({ engine, log, file, retired = null, now = () => Date.now() } = {}) {
-  const armed = new Map(); // sessionId -> { sessionId, dir, callId, comment, at, askedAt, handle }
+export function createTimers({ engine, log, file, retired = null, notify = null, now = () => Date.now() } = {}) {
+  const armed = new Map(); // sessionId -> { sessionId, dir, callId, comment, note, due, at, askedAt, handle }
+
+  /** The page draws the rail's glyph and the chips on the call from this list. */
+  function changed(type) {
+    try {
+      notify?.({ kind: 'timer', type: `timer.${type}`, timers: list() });
+    } catch {
+      // A page that cannot be told is not a reason to lose the timer.
+    }
+  }
 
   function read() {
     try {
@@ -100,8 +116,8 @@ export function createTimers({ engine, log, file, retired = null, now = () => Da
 
   function save() {
     try {
-      const timers = [...armed.values()].map(({ sessionId, dir, callId, comment, due, at, askedAt }) => ({
-        sessionId, dir, callId, comment, due, at, askedAt,
+      const timers = [...armed.values()].map(({ sessionId, dir, callId, comment, note, due, at, askedAt }) => ({
+        sessionId, dir, callId, comment, note, due, at, askedAt,
       }));
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, `${JSON.stringify({ version: 1, timers }, null, 2)}\n`, 'utf8');
@@ -128,6 +144,9 @@ export function createTimers({ engine, log, file, retired = null, now = () => Da
       dir: String(entry.dir || ''),
       callId: String(entry.callId || ''),
       comment: String(entry.comment || '').slice(0, 200),
+      // A note the operator added before the wake (see addNote). It survives a
+      // restart with the timer, because it is the one thing here written by hand.
+      note: String(entry.note || '').slice(0, 500),
       due,
       at,
       askedAt: Number(entry.askedAt) || 0,
@@ -141,6 +160,7 @@ export function createTimers({ engine, log, file, retired = null, now = () => Da
       `timer in ${rec.sessionId}: wakes in ${humanSpan(rest)}` +
         `${rec.comment ? ` — ${rec.comment}` : ''}`,
     );
+    changed('armed');
     return rec;
   }
 
@@ -152,7 +172,41 @@ export function createTimers({ engine, log, file, retired = null, now = () => Da
     armed.delete(key);
     save();
     if (why) log?.info(`timer in ${key} dropped: ${why}`);
+    changed('dropped');
     return true;
+  }
+
+  /**
+   * The operator's Cancel chip. The call id is the guard against a stale chip: a
+   * second timer in the same session replaces the first, and a chip drawn for the
+   * first must not cancel the second.
+   */
+  function cancel(sessionId, callId = '') {
+    const rec = armed.get(String(sessionId || ''));
+    if (!rec) return { ok: false, reason: 'that timer is not running any more' };
+    if (callId && rec.callId && rec.callId !== callId) {
+      return { ok: false, reason: 'a newer timer replaced that one' };
+    }
+    drop(rec.sessionId, 'the operator cancelled it');
+    return { ok: true, comment: rec.comment, due: rec.due };
+  }
+
+  /** The operator's Add Note chip. An empty note clears the one that was there. */
+  function addNote(sessionId, callId = '', note = '') {
+    const rec = armed.get(String(sessionId || ''));
+    if (!rec) return { ok: false, reason: 'that timer is not running any more' };
+    if (callId && rec.callId && rec.callId !== callId) {
+      return { ok: false, reason: 'a newer timer replaced that one' };
+    }
+    rec.note = String(note || '').trim().slice(0, 500);
+    save();
+    log?.info(
+      rec.note
+        ? `timer in ${rec.sessionId} carries an operator note: ${rec.note.slice(0, 120)}`
+        : `the operator cleared the note on the timer in ${rec.sessionId}`,
+    );
+    changed('noted');
+    return { ok: true, note: rec.note };
   }
 
   function dropDir(dir) {
@@ -173,6 +227,7 @@ export function createTimers({ engine, log, file, retired = null, now = () => Da
     if (callId && rec.callId && rec.callId !== callId) return false;
     armed.delete(String(sessionId));
     save();
+    changed('due');
     // A worker's run can be over before its timer came due: waking the session
     // then starts a turn nobody is watching. The harness cuts those, so do not
     // start one.
@@ -284,12 +339,12 @@ export function createTimers({ engine, log, file, retired = null, now = () => Da
     armed.clear();
   }
 
-  /** What is armed, for the tests and a status line. No handles. */
+  /** What is armed, for the page and the tests. No handles. */
   function list() {
-    return [...armed.values()].map(({ sessionId, dir, callId, comment, due, at }) => ({
-      sessionId, dir, callId, comment, due, at,
+    return [...armed.values()].map(({ sessionId, dir, callId, comment, note, due, at }) => ({
+      sessionId, dir, callId, comment, note, due, at,
     }));
   }
 
-  return { observe, arm, fire, drop, dropDir, boot, stop, list };
+  return { observe, arm, fire, cancel, addNote, drop, dropDir, boot, stop, list };
 }

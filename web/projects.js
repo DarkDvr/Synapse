@@ -8,12 +8,13 @@
 // Four things come from app.js and are wired at boot: create a chat, open one,
 // the status chip and the empty view.
 import { state } from './state.js';
-import { esc } from './format.js';
+import { esc, hhmm } from './format.js';
 import { $ } from './dom.js';
 import { api } from './api.js';
 import { toast } from './toast.js';
 import { projectOf, runIn, dirKey, waitingIn } from './run-view.js';
 import { pruneRoleRates, forgetRoleRates } from './role-rate-store.js';
+import { timersIn } from './timers-ui.js';
 
 const missing = (name) => () => {
   throw new Error(`projects.js: ${name} was not wired at boot`);
@@ -243,15 +244,22 @@ function projectRow(p) {
   const current = projectChatOpen(p);
   const working = Boolean(chat) && sessionWorking(chat.id);
   const waiting = waitingIn(p.directory);
+  // A timer in this project will wake a session by itself, hours from now. The rail
+  // is the one place that can say so while every chat in it looks idle.
+  const timer = timersIn(p.directory)[0] || null;
+  const timerNote = timer
+    ? ` · wakes at ${hhmm(timer.due)}${timer.comment ? ` — ${timer.comment}` : ''}`
+    : '';
   const waitNote =
     waiting === 'answer' ? ' · waiting on your answer' : waiting === 'decision' ? ' · waiting for your decision' : '';
-  const title = `${p.name}${p.private ? ' · private' : ''}${p.archived ? ' · archived' : ''}${working ? ' · working' : ''}${waitNote}${p.exists === false ? ' · folder missing' : ''}`;
+  const title = `${p.name}${p.private ? ' · private' : ''}${p.archived ? ' · archived' : ''}${working ? ' · working' : ''}${waitNote}${timerNote}${p.exists === false ? ' · folder missing' : ''}`;
   return `<div class="tree-project">
     <div class="tree-row project${current ? ' is-current' : ''}${working ? ' has-work' : ''}${waiting ? ' has-question' : ''}${p.private ? ' is-private' : ''}${p.archived ? ' is-archived' : ''}" data-project-row="${esc(p.id)}">
       <button class="tree-open" data-project="${esc(p.id)}" title="${esc(title)}">
         <span class="tree-name">${esc(p.name)}</span>
       </button>
       <span class="tree-actions">
+        ${timer ? `<span class="tree-timer" title="${esc(`A timer will wake this project at ${hhmm(timer.due)}${timer.comment ? ` — ${timer.comment}` : ''}`)}" aria-label="A timer will wake this project">⏱</span>` : ''}
         ${waiting ? `<span class="tree-wait" title="${waiting === 'answer' ? 'Waiting on your answer' : 'Waiting for your decision'}" aria-label="${waiting === 'answer' ? 'Waiting on your answer' : 'Waiting for your decision'}">?</span>` : ''}
         ${chat && isStalled(chat.id) ? liveDot(chat.id, { clickable: false }) : ''}
         <button class="tree-menu" data-menu-project="${esc(p.id)}" title="Project menu" aria-label="Project menu" aria-haspopup="menu">⋯</button>

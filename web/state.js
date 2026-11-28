@@ -176,6 +176,10 @@ export const state = {
   // Worker leases: a worker's own estimate of a long command, with a live clock in
   // the chat. Keyed `${dir}|${task}`.
   leases: new Map(),
+  // The timers that are armed right now, as the server knows them (GET /api/timers):
+  // the rail's glyph and the Cancel / Add Note chips on the call are drawn from this,
+  // because the call in the transcript cannot say whether it was cancelled.
+  timers: [],
   // SynaBrowse downloads, keyed `${dir}\0<guid>`. A download is not a message: the
   // browser reports it over SSE after the tool call has answered, and a page opened
   // mid-download asks for the list. `downloadsFor` is the directory already fetched.

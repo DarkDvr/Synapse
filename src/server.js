@@ -414,6 +414,25 @@ export function createServer({ api, engine, logger, config, remote, onRemote }) 
       return sendJson(res, 200, await api.attention(await readBody(req)));
     }
 
+    // The timers a model set for itself: the rail's glyph, and the two chips on the
+    // call that set one (src/timers.js).
+    //   GET  /api/timers          what is armed
+    //   POST /api/timers/cancel   nothing fires
+    //   POST /api/timers/note     the operator's words, delivered with the wake
+    if (seg[0] === 'timers' && seg.length === 1 && method === 'GET') {
+      const out = await api.timers();
+      // A timer carries a folder and a sentence about the work: a LAN view is not
+      // told about a private project's.
+      const timers = fromLan ? (out?.timers || []).filter((t) => !isPrivateDir(t.dir)) : out?.timers || [];
+      return sendJson(res, 200, { timers });
+    }
+    if (seg[0] === 'timers' && seg[1] === 'cancel' && method === 'POST') {
+      return sendJson(res, 200, await api.cancelTimer(await readBody(req)));
+    }
+    if (seg[0] === 'timers' && seg[1] === 'note' && method === 'POST') {
+      return sendJson(res, 200, await api.timerNote(await readBody(req)));
+    }
+
     // POST /api/restart — relaunch Synapse (Settings > Save Changes).
     if (seg[0] === 'restart' && method === 'POST') return sendJson(res, 200, await api.restart());
     // POST /api/shutdown — stop the server (tray > Stop Server). The app reads

@@ -137,6 +137,102 @@ test('a run waits for the wake instead of judging the worker finished', () => {
   assert.match(engine, /TIMER_SERVER/);
 });
 
+test('the operator’s chips are on the call, and only while the timer is armed', async () => {
+  const { state } = await import('../web/state.js');
+  const { timersIn, timerFor, timerChips } = await import('../web/timers-ui.js');
+  const part = { type: 'tool', name: 'synapse-timer_timer', id: 'call-1', input: { minutes: 10 }, _at: Date.now() };
+  state.sessionId = 'ses_1';
+  state.timers = [];
+
+  // Not armed — a spent or cancelled timer leaves the call, and its clock, alone.
+  assert.equal(timerChips(part), '');
+
+  state.timers = [
+    { sessionId: 'ses_1', dir: 'F:/one', callId: 'call-1', comment: 'check the download', due: Date.now() + 600_000, note: '' },
+  ];
+  assert.ok(timerFor(part), 'an armed timer is not found from its call');
+  const html = timerChips(part);
+  assert.match(html, /data-timer-cancel="ses_1"/, 'no Cancel chip');
+  assert.match(html, /data-timer-call="call-1"/, 'the chip does not name the call it cancels');
+  assert.match(html, />Cancel</, 'the chip is not a Title Case button');
+  assert.match(html, />Add Note</, 'no Add Note chip');
+  // Red is the operator's ask, and it is the colour that means "this throws work away".
+  assert.match(html, /class="timer-chip is-cancel"/);
+
+  // A note turns the second chip into a marker, so it is visible before opening it.
+  state.timers[0].note = 'stop it if it is under 50%';
+  const noted = timerChips(part);
+  assert.match(noted, /Note •/);
+  assert.match(noted, /is-noted/);
+  assert.match(noted, /stop it if it is under 50%/, 'the note is not in the chip’s tooltip');
+
+  // Another project's timer is not this call's.
+  state.timers = [{ sessionId: 'ses_2', dir: 'F:/two', callId: 'call-1', due: Date.now() + 1000 }];
+  assert.equal(timerChips(part), '', 'a chip was drawn for another chat');
+
+  // The rail: one glyph per project that has a wake coming, soonest first.
+  state.timers = [
+    { sessionId: 'a', dir: 'F:/one', callId: 'x', due: 2000, comment: 'later' },
+    { sessionId: 'b', dir: 'F:/one/', callId: 'y', due: 1000, comment: 'sooner' },
+    { sessionId: 'c', dir: 'F:/two', callId: 'z', due: 3000 },
+  ];
+  const one = timersIn('F:/one');
+  assert.equal(one.length, 2, 'the folder match is not normalised');
+  assert.equal(one[0].comment, 'sooner', 'the soonest wake is not first');
+  assert.equal(timersIn('F:/none').length, 0);
+});
+
+test('the page has a route to cancel and note a timer', () => {
+  const server = fs.readFileSync(path.join(ROOT, 'src', 'server.js'), 'utf8');
+  assert.match(server, /seg\[0\] === 'timers' && seg\.length === 1 && method === 'GET'/);
+  assert.match(server, /seg\[1\] === 'cancel' && method === 'POST'/);
+  assert.match(server, /seg\[1\] === 'note' && method === 'POST'/);
+  // A private project's timer is not described to a LAN view.
+  assert.match(server, /fromLan \? \(out\?\.timers \|\| \[\]\)\.filter\(\(t\) => !isPrivateDir\(t\.dir\)\)/);
+  const css = fs.readFileSync(path.join(ROOT, 'web', 'synapse.css'), 'utf8');
+  assert.match(css, /\.timer-chip\.is-cancel/);
+  assert.match(css, /\.tree-timer/);
+});
+
+test('Cancel and Add Note reach the timers and answer the page', async () => {
+  const { createApi } = await import('../src/api.js');
+  const calls = [];
+  const api = createApi({
+    getConfig: () => ({}),
+    applyConfig: async () => {},
+    engine: { status: () => ({ ready: false, kind: 'stub' }) },
+    logger: { channel: () => ({ info() {}, debug() {}, warn() {}, error() {} }) },
+    getBootError: () => null,
+    projects: {},
+    toolStats: null,
+    probe: null,
+    modelCache: null,
+    inspectModel: null,
+    probeDir: null,
+    runs: null,
+    engineUpdate: null,
+    restart: null,
+    notify: () => {},
+    guard: null,
+    listTimers: () => [{ sessionId: 'ses_1', callId: 'c1', dir: 'F:/p', comment: 'x', due: 1 }],
+    cancelTimer: (sessionId, callId) => {
+      calls.push(['cancel', sessionId, callId]);
+      return { ok: true };
+    },
+    addTimerNote: (sessionId, callId, note) => {
+      calls.push(['note', sessionId, callId, note]);
+      return { ok: true, note };
+    },
+  });
+  assert.equal((await api.timers()).timers.length, 1, 'the page cannot see what is armed');
+  await api.cancelTimer({ sessionId: 'ses_1', callId: 'c1' });
+  const noted = await api.timerNote({ sessionId: 'ses_1', callId: 'c1', note: '  the note  ' });
+  assert.equal(noted.note, 'the note', 'the note is stored untrimmed');
+  assert.deepEqual(calls, [['cancel', 'ses_1', 'c1'], ['note', 'ses_1', 'c1', 'the note']]);
+  await assert.rejects(() => api.cancelTimer({}), /a session is required/);
+  await assert.rejects(() => api.timerNote({}), /a session is required/);
+});
+
 test('the card for the call counts down instead of saying completed', () => {
   const part = {
     type: 'tool',

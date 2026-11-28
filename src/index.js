@@ -608,6 +608,9 @@ async function main() {
     log: app,
     file: TIMERS_FILE,
     retired: (sessionId) => Boolean(runner.retired?.(sessionId)),
+    // The rail's timer glyph and the chips on the call are drawn from this list, so
+    // it is sent whenever the armed set changes — armed, cancelled, noted, woken.
+    notify: (ev) => http?.broadcast({ ...ev, ts: Date.now() }),
   });
 
   // Synapse's own release feed. It is a separate concern from the engine: the
@@ -995,6 +998,9 @@ async function main() {
     // conversation the operator just deleted.
     dropTimers: (dir) => timers.dropDir(dir),
     dropTimer: (sessionId) => timers.drop(String(sessionId || ''), 'the conversation is gone'),
+    listTimers: () => timers.list(),
+    cancelTimer: (sessionId, callId) => timers.cancel(sessionId, callId),
+    addTimerNote: (sessionId, callId, note) => timers.addNote(sessionId, callId, note),
     synapseUpdate,
     engineUpdate,
     // Settings > Save Changes offers a restart, so the server can hand its own

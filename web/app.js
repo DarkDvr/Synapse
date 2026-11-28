@@ -55,6 +55,7 @@ import {
   renderChatError,
   chatNotesWiring,
 } from './chat-notes.js';
+import { timersWiring, loadTimers, applyTimerEvent, cancelTimer, noteTimer } from './timers-ui.js';
 import {
   noteDelta,
   resetRate,
@@ -1954,6 +1955,12 @@ function connectStream() {
     // A local model server takes one turn at a time. Its queue is news the moment a
     // run has to wait: without it the card just sits on the same task and the
     // operator reads "why is this slow" (20 Nov).
+    if (ev.kind === 'timer') {
+      // The armed set changed: a timer was set, cancelled, noted or woke. The rail's
+      // glyph and the chips on the call are both drawn from it.
+      applyTimerEvent(ev);
+      return;
+    }
     if (ev.kind === 'lease-server') {
       if (ev.type === 'lease.waiting') {
         toast(
@@ -2608,6 +2615,13 @@ document.addEventListener('keydown', (e) => {
     if (e.target.closest('.ask-panel')) return;
     const formBtn = e.target.closest('[data-form-reply]');
     if (formBtn) { replyForm(formBtn.dataset.formReply); return; }
+    // The two chips on a timer's call. They are inside the card's head, so they are
+    // handled before the toggle below — otherwise cancelling a timer would also fold
+    // the card it sits on.
+    const cancelChip = e.target.closest('[data-timer-cancel]');
+    if (cancelChip) { cancelTimer(cancelChip.dataset.timerCancel, cancelChip.dataset.timerCall); return; }
+    const noteChip = e.target.closest('[data-timer-note]');
+    if (noteChip) { noteTimer(noteChip.dataset.timerNote, noteChip.dataset.timerCall); return; }
     if (e.target.closest('[data-error]')) return; // the error button is not a toggle
     const think = e.target.closest('[data-think-toggle]');
     if (think) { toggleThinking(think.dataset.thinkToggle); return; }
@@ -2616,6 +2630,9 @@ document.addEventListener('keydown', (e) => {
   });
   $('transcript').addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' && e.key !== ' ') return;
+    // A chip inside the card's head is its own button: Enter on it must cancel or
+    // note, not fold the card the head belongs to.
+    if (e.target.closest('[data-timer-cancel], [data-timer-note]')) return;
     const head = e.target.closest('[data-tool-toggle]');
     if (head) { e.preventDefault(); toggleTool(head.dataset.toolToggle); }
   });
@@ -3093,6 +3110,13 @@ document.addEventListener('keydown', (e) => {
   // Belt and braces for the plan pane: the SSE event is the fast path, this
   // catches a tab that missed it.
   setInterval(() => { if (state.view !== 'none') loadPlan(); }, 30000);
+  // And the same for the timers: a wake fires without anyone asking, so a page that
+  // missed the event would keep a cancelled timer's chips and a stale rail glyph.
+  setInterval(() => {
+    loadTimers()
+      .then(() => { renderTree(); if (state.view === 'session') renderTranscript(); })
+      .catch(() => {});
+  }, 30000);
 }
 
 /**
@@ -3127,6 +3151,9 @@ async function bootPage() {
   // The chat's non-message lines need the project on screen, the folder key, a
   // role's name and the lease clock.
   chatNotesWiring({ currentProject, dirKey, roleLabel });
+  // The timers' glyph on the rail and the two chips on the call that set one: they
+  // ask for the page's toast, its dialog, and a redraw of both places.
+  timersWiring({ toast, openDialog, renderTree, renderTranscript });
   // The card's rate corner needs the run on screen, the model behind a ref and the
   // token formatter.
   rateViewWiring({ dirKey, currentRun, currentProject, modelByRef, selectionFor, fmtTokens });
@@ -3222,6 +3249,9 @@ async function bootPage() {
   await refreshUpdates();
   await loadModels();
   await loadProjects();
+  // What is armed right now: the rail's glyph and the chips on a call that is already
+  // in the transcript. Before the session is restored, so the first draw has them.
+  await loadTimers();
   // The Prohibited pane needs the built-in list from the server; one read here
   // means the tab opens instantly and the rows are never guessed at.
   await loadProtection();

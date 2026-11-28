@@ -1025,3 +1025,18 @@ run — so they get `Allow Screen` / `Allow Sign-In` and **no Always Allow**.
   refused before a gesture and the rejection is swallowed. The URL must be served as
   `audio/wav` — an octet-stream is the same silent failure — so `src/server.js` carries
   the MIME entry and the test asserts it.
+
+## A control inside a clickable head
+
+- **The chip is handled before the row.** The timer's Cancel and Add Note chips sit in
+  the tool card's head, and the head is one big toggle: `data-tool-toggle` with a click
+  handler and a keydown one. A chip click reached the head's handler after its own, so
+  cancelling a timer also folded the card it was on, and Enter on the focused chip
+  folded it instead of pressing it. The transcript's handler now checks the chips first
+  and returns, and its keydown branch ignores them — the same rule as the ask panel's
+  guard at the top of the same listener (6 Nov). Any future control added to a card's
+  head belongs above the toggle in that function, not inside it.
+- **A chip drawn from a list can be stale.** The chips come from `GET /api/timers`, not
+  from the call in the transcript, so the server answers a stale one with "that timer is
+  gone" and the page redraws. A chip that silently did nothing would have been the
+  worse answer.

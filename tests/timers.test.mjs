@@ -203,6 +203,101 @@ test('a call from another day is history, not a wake to spend a turn on', () => 
   }
 });
 
+test('the operator can cancel a timer, and a stale chip cannot cancel a newer one', async () => {
+  const engine = fakeEngine();
+  const file = tmpFile();
+  const timers = createTimers({ engine, file });
+  try {
+    const rec = timers.observe('s1', transcript(Date.now()));
+    // A chip drawn for an older call must not stop the timer that replaced it.
+    assert.equal(timers.cancel('s1', 'some-other-call').ok, false);
+    assert.equal(timers.list().length, 1, 'a stale chip cancelled a live timer');
+
+    const out = timers.cancel('s1', rec.callId);
+    assert.equal(out.ok, true);
+    assert.equal(timers.list().length, 0);
+    assert.equal(await timers.fire('s1'), false, 'a cancelled timer still woke the session');
+    assert.equal(engine.sent.length, 0);
+    // And it is gone from the file, so a restart cannot bring it back.
+    assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).timers.length, 0);
+  } finally {
+    timers.stop();
+  }
+});
+
+test('the operator can cancel a timer with no call id — the session has one wait', () => {
+  const timers = createTimers({ engine: fakeEngine(), file: tmpFile() });
+  try {
+    timers.observe('s1', transcript(Date.now()));
+    assert.equal(timers.cancel('s1').ok, true);
+    assert.equal(timers.list().length, 0);
+    assert.equal(timers.cancel('s1').ok, false, 'cancelling twice claims to have done something');
+  } finally {
+    timers.stop();
+  }
+});
+
+test('an operator’s note travels with the wake, in their words', () => {
+  const engine = fakeEngine();
+  const timers = createTimers({ engine, file: tmpFile() });
+  try {
+    timers.observe('s1', transcript(Date.now()));
+    assert.equal(timers.addNote('s1', '', 'if it is under 50%, stop it').ok, true);
+    const rec = timers.list()[0];
+    const text = wakeText(rec);
+    assert.match(text, /the operator left this note for the wake/);
+    assert.match(text, /if it is under 50%, stop it/);
+    // The wake must not also claim the operator said nothing.
+    assert.doesNotMatch(text, /The operator has not said anything/);
+  } finally {
+    timers.stop();
+  }
+});
+
+test('the note survives a restart with its timer, and can be cleared', async () => {
+  const file = tmpFile();
+  const at = Date.now();
+  const timers = createTimers({ engine: fakeEngine(), file });
+  timers.observe('s1', transcript(at));
+  timers.addNote('s1', '', 'the operator sentence');
+  timers.stop();
+
+  const again = createTimers({ engine: fakeEngine(), file });
+  try {
+    await again.boot();
+    assert.equal(again.list()[0]?.note, 'the operator sentence', 'the note was lost with the restart');
+    assert.equal(again.addNote('s1', '', '').ok, true);
+    assert.equal(again.list()[0].note, '');
+    assert.match(wakeText(again.list()[0]), /The operator has not said anything/);
+  } finally {
+    again.stop();
+  }
+});
+
+test('every change to the armed set is sent to the page', () => {
+  const events = [];
+  const timers = createTimers({
+    engine: fakeEngine(),
+    file: tmpFile(),
+    notify: (ev) => events.push(ev),
+  });
+  try {
+    timers.observe('s1', transcript(Date.now()));
+    timers.addNote('s1', '', 'a note');
+    timers.cancel('s1');
+    assert.deepEqual(events.map((e) => e.type), ['timer.armed', 'timer.noted', 'timer.dropped']);
+    for (const ev of events) {
+      assert.equal(ev.kind, 'timer');
+      assert.ok(Array.isArray(ev.timers), 'the page is sent a list, not a diff');
+    }
+    assert.equal(events[0].timers[0].sessionId, 's1');
+    assert.equal(events[1].timers[0].note, 'a note');
+    assert.equal(events[2].timers.length, 0);
+  } finally {
+    timers.stop();
+  }
+});
+
 test('the wake names a span in words a person reads', () => {
   assert.equal(humanSpan(6_000), '6 seconds');
   assert.equal(humanSpan(600_000), '10 minutes');

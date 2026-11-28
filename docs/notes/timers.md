@@ -80,10 +80,40 @@ from the call rather than from server state, so a reload, a second view and a ch
 whose turn was stopped all show the same thing — which is what the operator asked:
 "same format, just this one has a timer".
 
+## The operator's two chips
+
+While a timer is armed, its call carries **Cancel** and **Add Note** (`timerChips` in
+`web/timers-ui.js`). They are drawn from the server's list (`GET /api/timers`), not from
+the transcript: the call cannot say whether it was cancelled, and a timer that woke
+leaves its call behind.
+
+- **Cancel** (red) drops it. The wake does not happen, the app log records who did it,
+  and the chip goes with the list.
+- **Add Note** opens one textbox — OK and Cancel, the ordinary dialog — and the note is
+  sent **in the wake message, in the operator's words**, above the model's instruction
+  to carry on. A wake with a note does not also say "the operator has not said
+  anything". The chip turns yellow with a dot while a note is stored, so it is visible
+  without opening it.
+- Both name the call (`callId`), so a chip drawn for a timer that has since been
+  replaced cannot cancel the newer one. The server answers "that timer is gone" and the
+  page redraws from the truth.
+- This is a stage rule, not a preference: the chips sit inside the card's clickable
+  head, so the click handler treats them **before** the toggle. Without that, cancelling
+  a timer also folds the card it is on.
+
+## The rail's glyph
+
+A project with an armed timer wears a small **yellow ⏱** in the rail
+(`web/projects.js`), with the time and the model's comment on hover. The chat looks
+idle while a timer waits — that is the point of a timer — so the rail is the only place
+that can say something will wake by itself. It is drawn from the same
+`GET /api/timers`; an SSE `kind:"timer"` event carries the new list on every change, and
+a 30-second poll is the backstop for a page that missed one.
+
 ## Limits, said plainly
 
 - The smallest wait is 3 seconds and the longest is a day (the tool's own bounds).
-- There is no cancel: a model can ignore a wake, and the operator can Stop the turn it
-  starts, but neither clears the armed timer. A stale wake is one turn, not a loop.
+- The chips are on a **chat's** tool card. A worker's timer is shown in its trace but
+  has no chip there; Stop ends the run, and the run ending drops the wake.
 - A timer holds no local model server: between the wait and the wake the session owns
   nothing, so another project may use the server and the wake queues behind it.

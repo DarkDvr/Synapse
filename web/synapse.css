@@ -592,6 +592,16 @@ body.dark .sidebar .nav-link.active > span:first-child { color: #fff; }
   border: 1px solid rgba(232, 163, 61, 0.75);
 }
 
+/* A timer in this project will wake a session by itself. The chat looks idle while
+   it waits, so the rail is the only place that can say so — yellow, the same colour
+   as the clock on the call that set it, and the same slot as the waiting '?'. */
+.tree-timer {
+  flex: none; width: 15px; height: 15px; padding: 0; margin-right: 2px;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 11px; line-height: 1;
+  color: var(--yellow); background: transparent; border: 0;
+}
+
 .tree-add {
   margin-left: auto; border: 0; background: transparent; color: var(--green);
   font-size: 16px; line-height: 1; padding: 0 6px; border-radius: 8px;
@@ -2065,6 +2075,23 @@ details:not([open]) > [data-fold-body] { display: none; }
   padding: 0 5px; border: 1px solid rgba(237, 194, 90, 0.4); border-radius: 5px;
   flex: none;
 }
+/* The two things the operator can do to a timer while it waits: cancel it, or write
+   the note that is delivered with the wake. They sit in the tool card's head beside
+   the clock, because that head is the node the timer belongs to. */
+.timer-chips { display: inline-flex; gap: 4px; flex: none; }
+.timer-chip {
+  font: inherit; font-size: calc(var(--chat-fs) * 0.78); line-height: 1.55;
+  padding: 0 7px; border-radius: 5px; cursor: pointer; white-space: nowrap;
+  background: #23262b; color: #c9ccd1; border: 1px solid #34383f;
+}
+.timer-chip:hover { border-color: #4a4f58; color: #fff; }
+.timer-chip:focus-visible { outline: 2px solid rgba(124, 108, 255, 0.8); outline-offset: 1px; }
+/* Red because it throws work away: the wake will not happen. */
+.timer-chip.is-cancel { color: #ff8f7f; border-color: rgba(226, 96, 76, 0.45); }
+.timer-chip.is-cancel:hover { background: rgba(226, 96, 76, 0.14); color: #ffb4a6; }
+/* Yellow once a note is on it: the operator's own words are waiting to be delivered. */
+.timer-chip.is-noted { color: var(--yellow); border-color: rgba(237, 194, 90, 0.4); }
+
 .tool-detail { border-top: 1px solid #2a2d33; }
 .tool-body { padding: 7px 9px; }
 .tool-body + .tool-body { border-top: 1px solid #23262b; }

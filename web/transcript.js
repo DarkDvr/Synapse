@@ -19,6 +19,7 @@ import { waitingText } from './waiting.js';
 import { serverNow } from './api.js';
 import { permissionNote, permissionChip } from './ask-note.js';
 import { alarmsHere, renderAlarm, leasesHere, renderLease, chatErrorsHere, renderChatError, leaseClock, leaseFor, callLeaseClock, leaseOfMessages, timerClock } from './chat-notes.js';
+import { timerChips } from './timers-ui.js';
 import { chatAtBottom, chatFollows, scrollChatToBottom, renderChatNav, captureChatSlack, restoreStreamView } from './chat-scroll.js';
 import { currentProject, roleLabel, groupTurns, currentForm } from './run-view.js';
 import { renderTrace, tracesFor, traceSig, renderSessionStream } from './traces.js';
@@ -969,6 +970,7 @@ export function renderTool(part) {  const status = String(part.status || 'unknow
       <span class="tool-name">${esc(toolLabel(part))}</span>
       ${callLeaseClock(part, leaseFor({ dir: currentProject()?.directory }) || sessionLease())}
       ${timerClock(part)}
+      ${timerChips(part)}
       <span class="tool-target" title="${esc(target)}">${esc(target)}</span>
       ${permChip}
       <span class="tool-state state-pill ${cls}">${esc(label)}</span>

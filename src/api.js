@@ -269,6 +269,10 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
   // A timer is addressed to a session, so it dies with the session or the folder.
   dropTimers = () => 0,
   dropTimer = () => false,
+  // The page's own view of them: the rail's glyph, the Cancel and Add Note chips.
+  listTimers = () => [],
+  cancelTimer = () => ({ ok: false }),
+  addTimerNote = () => ({ ok: false }),
 }) {
   const app = logger.channel('app');
   // One guard per chat the operator drives: the Architect's own turn has no run, and
@@ -1526,6 +1530,51 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
         process.stdout.write(`[[attention]] ${what}\n`);
       } catch { /* no stdout: run by hand, nothing to blink */ }
       return { ok: true };
+    },
+
+    /**
+     * The timers that are armed right now.
+     *
+     * The page draws two things from this: the glyph on the project in the rail, so
+     * the operator knows something will wake by itself, and the Cancel and Add Note
+     * chips on the call that set it. The transcript alone cannot answer "is this
+     * still going to happen" — a cancelled timer leaves its call behind.
+     */
+    timers: async () => ({ timers: listTimers() }),
+
+    /**
+     * The operator's Cancel chip: nothing fires, and the page is told.
+     *
+     * `callId` is what keeps a stale chip honest — a second timer in one session
+     * replaces the first, and the chip drawn for the first must not cancel the
+     * second.
+     */
+    cancelTimer: async (body) => {
+      const sessionId = String(body?.sessionId || '').trim();
+      if (!sessionId) throw fail(400, 'a session is required');
+      const out = cancelTimer(sessionId, String(body?.callId || '').trim());
+      if (out?.ok) app.info(`the operator cancelled the timer in ${sessionId}`);
+      return out;
+    },
+
+    /**
+     * The operator's Add Note chip: their words, delivered with the wake. It is not
+     * a steer to the running turn and not a new request — it is read when the timer
+     * fires, which may be hours from now.
+     */
+    timerNote: async (body) => {
+      const sessionId = String(body?.sessionId || '').trim();
+      if (!sessionId) throw fail(400, 'a session is required');
+      const note = String(body?.note || '').trim().slice(0, 500);
+      const out = addTimerNote(sessionId, String(body?.callId || '').trim(), note);
+      if (out?.ok) {
+        app.info(
+          note
+            ? `a note was added to the timer in ${sessionId}`
+            : `the note on the timer in ${sessionId} was cleared`,
+        );
+      }
+      return out;
     },
 
     status: async () => ({
