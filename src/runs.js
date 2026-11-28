@@ -80,6 +80,10 @@ import { knownWindow, declaredWindow, refreshWindow, resolveWindow, splitRef } f
 export { resolveWindow };
 
 const POLL_MS = 1500;
+// How long a turn waits for the harness's own wake after a timer comes due. The
+// wake is sent the moment the time is up, so this only covers a busy engine: a
+// minute of grace, not a minute of hope.
+const TIMER_WAKE_GRACE_MS = 60_000;
 const RESULT_MAX = 4000;
 const NOTE_MAX = 1000;
 
@@ -3330,6 +3334,14 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
     let leaseGraceUntil = 0;
     let leaseAskMark = '';
     const leaseSeen = new Set();
+    // A timer the worker set for itself (the `timer` tool, src/mcp/timer-server.js):
+    // the turn is over as far as the model is concerned, but it asked to be woken, so
+    // the wait is not over. The harness sends the wake (src/timers.js); this loop
+    // only has to be patient enough not to call the silence a stall, and to go on
+    // waiting for the turn the wake starts.
+    let timerUntil = 0;
+    let timerWaitSince = 0;
+    const timerSeen = new Set();
     // Steps: the model's own turns, each of which re-sends the whole conversation.
     // A task that needs more than `maxSteps` is too big for its model, not a stall.
     const stepSeen = new Set();
@@ -3383,6 +3395,24 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
         }
       }
       if (maxSteps && steps > maxSteps) return { timedOut: false, overSteps: true, steps };
+
+      // A timer is read from the same poll, and for the same reason as the lease: the
+      // model wrote it in the transcript and nothing else records it. The newest call
+      // wins — a second timer in one turn means the later one.
+      for (const message of afterMark(messages, before)) {
+        for (const part of message?.parts || []) {
+          if (part?.type !== 'tool' || !part?.name) continue;
+          if (!/(^|[_:])timer$/i.test(String(part.name))) continue;
+          const key = String(part.id || `${message.id}:${part.name}`);
+          if (timerSeen.has(key)) continue;
+          timerSeen.add(key);
+          const input = parseInput(part.input) || parseInput(part.title) || {};
+          const asked = Number(input.minutes);
+          if (!Number.isFinite(asked) || asked <= 0) continue;
+          timerUntil = Date.now() + Math.min(1440, asked) * 60_000;
+          timerWaitSince = 0;
+        }
+      }
 
       const nextSig = activityKey(messages);
       if (nextSig !== sig) {
@@ -3554,7 +3584,29 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
       asking = waiting;
 
       if (messages.length && messages[messages.length - 1]?.type === 'idle' && messages[messages.length - 1]?.id !== before) {
+        // A model's own timer holds the turn open past its `idle`. The turn is over as
+        // far as the worker is concerned — it asked to be woken — so ending the task
+        // here would throw the wait away. Silence is expected until the time it set,
+        // and then the harness's wake is on its way, which the next poll sees.
+        if (timerUntil) {
+          if (Date.now() < timerUntil) {
+            lastActivity = Date.now();
+            continue;
+          }
+          if (!timerWaitSince) timerWaitSince = Date.now();
+          if (Date.now() - timerWaitSince > TIMER_WAKE_GRACE_MS) {
+            return { timedOut: true, stalled: true, timerLost: true };
+          }
+          lastActivity = Date.now();
+          continue;
+        }
         return { timedOut: false, messages };
+      }
+      // Anything new after the wait — the wake, or the worker carrying on by itself —
+      // spends the timer; the turn goes on from there.
+      if (timerUntil) {
+        timerUntil = 0;
+        timerWaitSince = 0;
       }
       // A step that ended in an error is over, whether or not the engine appends an
       // idle after it. Measured 25 Oct: two aborted steps left this loop waiting the

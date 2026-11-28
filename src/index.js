@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { DATA_DIR, LOGS_DIR, WORKSPACE_DIR, GENERAL_DIR, ENGINE_HOME, PID_FILE, PROJECTS_FILE, TOOL_STATS_FILE, PROBE_DIR, PROBE_FILE, MODEL_CACHE_FILE, TRACE_REASONS_FILE, NPM_ATTEMPT_FILE, PERMISSION_MEMORY_FILE, REMOTE_TOKEN_FILE, ROOT, PROJECTS_ROOT, TEMP_DIR } from './paths.js';
+import { DATA_DIR, LOGS_DIR, WORKSPACE_DIR, GENERAL_DIR, ENGINE_HOME, PID_FILE, PROJECTS_FILE, TOOL_STATS_FILE, PROBE_DIR, PROBE_FILE, MODEL_CACHE_FILE, TRACE_REASONS_FILE, NPM_ATTEMPT_FILE, PERMISSION_MEMORY_FILE, REMOTE_TOKEN_FILE, ROOT, PROJECTS_ROOT, TEMP_DIR, TIMERS_FILE } from './paths.js';
 import { loadConfig, saveConfig, repairMachinePaths, providerApiKey } from './config.js';
 import { logger } from './logger.js';
 import { createEngine } from './engines/index.js';
@@ -16,6 +16,7 @@ import { createToolStats } from './toolstats.js';
 import { readPlan, logPlanState } from './plans.js';
 import { createRunner } from './runs.js';
 import { createLocalLease } from './local-lease.js';
+import { createTimers } from './timers.js';
 import { commitLabel, commitVcs, ensureVcs, hasCommits } from './project-vcs.js';
 import { createEngineUpdate } from './engine-update.js';
 import { createHarnessGuard } from './harness.js';
@@ -598,6 +599,17 @@ async function main() {
     },
   });
 
+  // A model's own alarm: "wake me in ten minutes and tell me to check the
+  // download". It needs the runner to know which sessions belong to a run that is
+  // already over, so it is created after it. Nothing polls: a finished turn is
+  // where its call is read (afterTurn below), and its own clock does the rest.
+  const timers = createTimers({
+    engine,
+    log: app,
+    file: TIMERS_FILE,
+    retired: (sessionId) => Boolean(runner.retired?.(sessionId)),
+  });
+
   // Synapse's own release feed. It is a separate concern from the engine: the
   // program files and the runtime update on different clocks, and the dialog
   // shows both.
@@ -753,6 +765,13 @@ async function main() {
       // edit that names a file inside it is reported here, with the session that
       // made it. The messages are already in hand, so this costs nothing.
       guard.checkTurn({ sessionId, messages, label: `turn finished (${type})` });
+      // A timer the turn set (src/mcp/timer-server.js). The call is the record, and
+      // this is the one place a finished turn is already read — so the wake is armed
+      // here for free. A turn that failed set nothing: its session may be gone, and a
+      // wake into it would be a message into nothing.
+      if (type === EV.executionSucceeded) {
+        timers.observe(sessionId, messages, { dir: session?.directory || '' });
+      }
       // A finished turn is where the Architect's requests for work are
       // picked up. Nothing is awaited: the worker reports back on its own.
       runner.handleTurn(sessionId, messages);
@@ -861,6 +880,16 @@ async function main() {
       } catch (err) {
         app.warn(`could not replay unread reports: ${err.message}`);
       }
+      // A timer set before the restart is still owed. Overnight waits are the
+      // point of the tool, so one that came due while Synapse was off is delivered
+      // late rather than forgotten — a wake hours old is still a wake, an old one is
+      // noise (src/timers.js drops it).
+      try {
+        const n = await timers.boot();
+        if (n) app.info(`re-armed ${n} timer${n === 1 ? '' : 's'} after the restart`);
+      } catch (err) {
+        app.warn(`could not re-arm the timers: ${err.message}`);
+      }
     }, 5000);
     t.unref?.();
   }
@@ -961,6 +990,11 @@ async function main() {
     runs: runner,
     desk,
     localLease,
+    // A folder being cleared takes its sessions with it, and a wake is addressed to
+    // a session: the timer goes with them, before the wake can start a turn in a
+    // conversation the operator just deleted.
+    dropTimers: (dir) => timers.dropDir(dir),
+    dropTimer: (sessionId) => timers.drop(String(sessionId || ''), 'the conversation is gone'),
     synapseUpdate,
     engineUpdate,
     // Settings > Save Changes offers a restart, so the server can hand its own

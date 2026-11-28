@@ -238,6 +238,35 @@ export function callLeaseClock(tool, lease) {
 }
 
 /**
+ * The countdown on a `timer` call — the model's own alarm.
+ *
+ * A timer is the one call that asks for something at a later time. Its card says
+ * "completed" the moment the request lands, which reads as a no-op: nothing has
+ * happened yet, and nothing will for another ten minutes. The clock is the same
+ * element the lease uses (a `data-…` timestamp the page's one ticker rewrites every
+ * second), so the card counts down without a rebuild and says "due" when the time
+ * passes — the wake itself follows in the conversation, as a Synapse post.
+ *
+ * The time is the call's own: minutes from the moment it was made. The page does
+ * not ask the server whether the timer is still armed, because the operator's
+ * question is "how long until it wakes", and that answer is on the call.
+ */
+export function timerClock(part) {
+  if (!/(^|[_:])timer$/i.test(String(part?.name || '').trim())) return '';
+  const input = parseToolInput(part?.input) || parseToolInput(part?.title) || {};
+  const minutes = Number(input.minutes);
+  const base = Number(part?._at) || Number(part?.created) || 0;
+  if (!Number.isFinite(minutes) || minutes <= 0 || !base) return '';
+  const at = base + minutes * 60_000;
+  const comment = String(input.comment || '').trim();
+  const left = hhmmss(Math.max(0, at - Date.now()));
+  const text = at > Date.now() ? `wake in ${left}` : 'due';
+  const title = `The model asked to be woken in ${hhmmss(minutes * 60_000)}` +
+    `${comment ? ` — ${comment}` : ''}. Synapse sends the wake message itself.`;
+  return `<span class="tool-lease-clock" data-timer-at="${at}" title="${esc(title)}">${esc(text)}</span>`;
+}
+
+/**
  * The lease as the tool card it is, in the stream where the calls are.
  *
  * A worker's lease call never reaches the trace — the page's tool notes are the polled

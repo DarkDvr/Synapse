@@ -266,6 +266,9 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
   projectsRoot = PROJECTS_ROOT,
   wipeTimeoutMs = 12_000,
   notePurge = noteDeletedProject,
+  // A timer is addressed to a session, so it dies with the session or the folder.
+  dropTimers = () => 0,
+  dropTimer = () => false,
 }) {
   const app = logger.channel('app');
   // One guard per chat the operator drives: the Architect's own turn has no run, and
@@ -1438,6 +1441,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
           await engine.deleteSession(session.id);
           briefed.delete(session.id);
           permissionMemory?.forgetSession?.(session.id);
+          dropTimer(session.id);
           break;
         } catch (err) {
           if (attempt < 2) {
@@ -2352,6 +2356,10 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       // entry is no longer listed, so afterwards there would be nothing to remove.
       const registered = projects.list().filter((p) => normDir(p.directory) === normDir(target));
       const wasPrivate = isPrivateDir(target);
+      // A timer is addressed to a session in this folder, and its wake would start a
+      // turn in a conversation that is being deleted. It goes first, whatever the
+      // folder's state.
+      dropTimers(target);
       if (fs.existsSync(target)) {
         if (!engine.status().ready) {
           throw fail(
@@ -2611,6 +2619,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
           await engine.deleteSession(s.id);
           briefed.delete(s.id);
           permissionMemory?.forgetSession?.(s.id);
+          dropTimer(s.id);
         } catch (err) {
           app.warn(`could not delete the conversation ${s.id} of a deleted project: ${err.message}`);
         }

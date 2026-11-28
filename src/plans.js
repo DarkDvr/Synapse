@@ -114,6 +114,12 @@ export function harnessCore() {
       'it gives you — do not guess coordinates. A 404 from a fetch is a guessed path, not a wall: open the ' +
       'site and follow its links.',
     'Search: `synapse-search_websearch`; `synapse-search_webfetch` fetches a page. A bare `websearch` does not exist.',
+    // A wait that outlives the turn: a download, a deploy, a check every ten minutes.
+    // The model cannot sleep inside a call, so the wake is a message into the session
+    // later on — and a model that reads it as a repeating alarm waits for one that
+    // never comes.
+    'Waiting: `synapse-timer_timer` wakes you at a time you name — give minutes and a one-line ' +
+      'comment, then end the turn. It does not repeat: call it again for the next wait.',
   ];
   return lines.join('\n');
 }

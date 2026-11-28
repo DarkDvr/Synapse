@@ -1,0 +1,216 @@
+// A model's own alarm: the call it leaves in the transcript, and the wake that has
+// to arrive later.
+//
+// These run without an engine and without waiting: the scheduler takes the engine
+// (two methods) and a file, so "the wake fires", "a restart keeps it" and "an old one
+// is dropped" are ordinary assertions rather than a live run.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+import { createTimers, wakeText, humanSpan, isTimerTool } from '../src/timers.js';
+
+function tmpFile() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'synapse-timers-'));
+  return path.join(dir, 'timers.json');
+}
+
+function fakeEngine({ messages = [], gone = [] } = {}) {
+  const sent = [];
+  return {
+    sent,
+    synthetic: async (sessionId, text, opts) => {
+      sent.push({ sessionId, text, opts });
+    },
+    getMessages: async (id) => {
+      if (gone.includes(id)) throw new Error('no such session');
+      return messages;
+    },
+  };
+}
+
+/** One finished turn that called the timer. `at` is when the call was made. */
+function transcript(at, { minutes = 10, comment = 'check the download', id = 'p1', name = 'synapse-timer_timer' } = {}) {
+  return [
+    { id: 'm1', type: 'user', created: at - 5000, text: 'go' },
+    { id: 'm2', type: 'assistant', created: at, parts: [{ id, type: 'tool', name, input: { minutes, comment } }] },
+    { id: 'm3', type: 'idle', created: at + 1000 },
+  ];
+}
+
+test('the call in the transcript is a wake at the time it asked for', () => {
+  const file = tmpFile();
+  const engine = fakeEngine();
+  const timers = createTimers({ engine, file });
+  try {
+    const at = Date.now();
+    const rec = timers.observe('s1', transcript(at), { dir: 'F:/p' });
+    assert.ok(rec, 'the call did not become a timer');
+    assert.equal(rec.due, at + 10 * 60_000, 'the wake is ten minutes after the call');
+    assert.equal(rec.comment, 'check the download');
+    // Kept on disk, because an overnight wait has to survive a restart.
+    const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+    assert.equal(saved.timers.length, 1);
+    assert.equal(saved.timers[0].sessionId, 's1');
+    assert.equal(saved.timers[0].due, at + 10 * 60_000);
+  } finally {
+    timers.stop();
+  }
+});
+
+test('the wake says whose words these are, and that nothing repeats', async () => {
+  const file = tmpFile();
+  const engine = fakeEngine();
+  const timers = createTimers({ engine, file });
+  try {
+    timers.observe('s1', transcript(Date.now()), { dir: 'F:/p' });
+    const ok = await timers.fire('s1');
+    assert.equal(ok, true);
+    assert.equal(engine.sent.length, 1, 'the wake was not sent');
+    const { text, opts } = engine.sent[0];
+    assert.equal(opts.description, 'timer');
+    assert.match(text, /^\[harness\] Your timer is up: check the download\./);
+    // The model must not read a wake as the operator asking for something new, nor as
+    // an alarm that will repeat.
+    assert.match(text, /The operator has not said anything/);
+    assert.match(text, /Nothing repeats on its own/);
+    assert.match(text, /call timer again/);
+    // And it is spent: one wake per timer.
+    assert.equal(timers.list().length, 0);
+    assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).timers.length, 0);
+  } finally {
+    timers.stop();
+  }
+});
+
+test('a call that already has a wake after it is spent', () => {
+  const timers = createTimers({ engine: fakeEngine(), file: tmpFile() });
+  try {
+    const at = Date.now() - 60_000;
+    const messages = [
+      ...transcript(at),
+      { id: 'm4', type: 'synthetic', description: 'timer', created: at + 600_000, text: 'woken' },
+      { id: 'm5', type: 'idle', created: at + 601_000 },
+    ];
+    assert.equal(timers.observe('s1', messages), null, 'a spent timer was armed again');
+    assert.equal(timers.list().length, 0);
+  } finally {
+    timers.stop();
+  }
+});
+
+test('the newest call in one turn is the timer, and the session has one wait at a time', () => {
+  const timers = createTimers({ engine: fakeEngine(), file: tmpFile() });
+  try {
+    const at = Date.now();
+    const messages = [
+      { id: 'm1', type: 'assistant', created: at, parts: [{ id: 'a', type: 'tool', name: 'synapse-timer_timer', input: { minutes: 5, comment: 'first' } }] },
+      { id: 'm2', type: 'assistant', created: at + 1000, parts: [{ id: 'b', type: 'tool', name: 'synapse-timer_timer', input: { minutes: 30, comment: 'second' } }] },
+      { id: 'm3', type: 'idle', created: at + 2000 },
+    ];
+    timers.observe('s1', messages);
+    const list = timers.list();
+    assert.equal(list.length, 1, 'two waits armed at once');
+    assert.equal(list[0].comment, 'second');
+    assert.equal(list[0].due, at + 1000 + 30 * 60_000);
+  } finally {
+    timers.stop();
+  }
+});
+
+test('a restart keeps the timers that are still owed and drops the rest', async () => {
+  const file = tmpFile();
+  const at = Date.now();
+  fs.writeFileSync(file, JSON.stringify({
+    version: 1,
+    timers: [
+      { sessionId: 'alive', dir: 'F:/p', callId: 'c1', comment: 'still owed', due: at + 600_000, at: at + 600_000 },
+      { sessionId: 'gone', dir: 'F:/p', callId: 'c2', comment: 'no session', due: at + 600_000, at: at + 600_000 },
+      { sessionId: 'stale', dir: 'F:/p', callId: 'c3', comment: 'a week old', due: at - 7 * 24 * 60 * 60_000, at: at },
+    ],
+  }), 'utf8');
+  const engine = fakeEngine({ gone: ['gone'] });
+  const timers = createTimers({ engine, file });
+  try {
+    const kept = await timers.boot();
+    assert.equal(kept, 1, 'the boot kept the wrong timers');
+    assert.deepEqual(timers.list().map((t) => t.sessionId), ['alive']);
+    const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+    assert.deepEqual(saved.timers.map((t) => t.sessionId), ['alive'], 'the file still carries the dropped ones');
+  } finally {
+    timers.stop();
+  }
+});
+
+test('a timer that came due while Synapse was off arrives late, and says so', async () => {
+  const file = tmpFile();
+  const at = Date.now();
+  fs.writeFileSync(file, JSON.stringify({
+    version: 1,
+    timers: [{ sessionId: 's1', dir: 'F:/p', callId: 'c1', comment: 'the download', due: at - 2 * 60 * 60_000, at: at - 2 * 60 * 60_000 }],
+  }), 'utf8');
+  const engine = fakeEngine();
+  const timers = createTimers({ engine, file });
+  try {
+    await timers.boot();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(engine.sent.length, 1, 'the late wake was not sent');
+    assert.match(engine.sent[0].text, /the download/);
+    assert.match(engine.sent[0].text, /this is late/, 'a late wake does not say it is late');
+  } finally {
+    timers.stop();
+  }
+});
+
+test('a session whose run is over is not woken', async () => {
+  const engine = fakeEngine();
+  const timers = createTimers({ engine, file: tmpFile(), retired: (id) => id === 'worker' });
+  try {
+    timers.observe('worker', transcript(Date.now()));
+    const ok = await timers.fire('worker');
+    assert.equal(ok, false);
+    assert.equal(engine.sent.length, 0, 'a retired worker was woken');
+    // Not left armed either: nothing would ever fire it.
+    assert.equal(timers.list().length, 0);
+  } finally {
+    timers.stop();
+  }
+});
+
+test('a folder being cleared takes its timers with it', () => {
+  const timers = createTimers({ engine: fakeEngine(), file: tmpFile() });
+  try {
+    timers.observe('a', transcript(Date.now()), { dir: 'F:/one' });
+    timers.observe('b', transcript(Date.now()), { dir: 'F:/two' });
+    assert.equal(timers.dropDir('F:/one/'), 1, 'the folder match is not normalised');
+    assert.deepEqual(timers.list().map((t) => t.sessionId), ['b']);
+  } finally {
+    timers.stop();
+  }
+});
+
+test('a call from another day is history, not a wake to spend a turn on', () => {
+  const timers = createTimers({ engine: fakeEngine(), file: tmpFile() });
+  try {
+    // A compaction can keep the call and drop the wake that answered it. Re-arming
+    // this would start a turn about a download from two days ago.
+    assert.equal(timers.observe('s1', transcript(Date.now() - 2 * 24 * 60 * 60_000)), null);
+    assert.equal(timers.list().length, 0);
+  } finally {
+    timers.stop();
+  }
+});
+
+test('the wake names a span in words a person reads', () => {
+  assert.equal(humanSpan(6_000), '6 seconds');
+  assert.equal(humanSpan(600_000), '10 minutes');
+  assert.equal(humanSpan(7_200_000), '2 hours');
+  assert.equal(humanSpan(2 * 24 * 60 * 60_000), '2 days');
+  assert.match(wakeText({ comment: 'the build', due: Date.now() }), /the build/);
+  // The engine prefixes an MCP tool with its server key; both spellings are the tool.
+  assert.equal(isTimerTool('synapse-timer_timer'), true);
+  assert.equal(isTimerTool('timer'), true);
+  assert.equal(isTimerTool('synapse-lease_lease'), false);
+});

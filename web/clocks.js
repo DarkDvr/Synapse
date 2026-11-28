@@ -223,6 +223,13 @@ export function tickClocks() {
     const text = until > now ? hhmmss(until - now) : 'ended';
     if (el.textContent !== text) el.textContent = text;
   }
+  // A model's own alarm: the same trick, a different word. "ended" is right for a
+  // lease (the screen is given back) and wrong for a timer (the wake is next).
+  for (const el of document.querySelectorAll('[data-timer-at]')) {
+    const at = Number(el.dataset.timerAt) || 0;
+    const text = at > now ? `wake in ${hhmmss(at - now)}` : 'due';
+    if (el.textContent !== text) el.textContent = text;
+  }
   // The plan's per-step stopwatches, before the early return below: they are
   // driven by the harness's run records (data-ms) plus this run's start, so they
   // do not depend on the card clocks existing yet.

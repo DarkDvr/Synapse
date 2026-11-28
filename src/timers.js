@@ -1,0 +1,295 @@
+// A model's own alarm. The `timer` tool records a request — "wake me in ten
+// minutes and tell me to check the download" — and this module is the thing that
+// keeps it and wakes the session when it is due.
+//
+// The call is the record, as the lease's is, but a timer has to act. At its time
+// Synapse sends a **synthetic** message into the session: the harness speaking,
+// with the model's own comment, which starts a new turn. The operator's words are
+// never invented here, and the wake is labelled so a model cannot mistake it for
+// the operator changing their mind.
+//
+// The transcript is read once per finished turn (`afterTurn` in src/index.js), so
+// an idle chat costs nothing — no polling, no clock. The armed set is written to
+// one file, because an overnight wait has to survive a restart.
+import fs from 'node:fs';
+import path from 'node:path';
+
+// The tool's own ceiling (src/mcp/timer-server.js). A timer longer than this is a
+// request the harness cannot keep honestly.
+const MAX_MS = 24 * 60 * 60 * 1000;
+// A timer that came due while Synapse was off is delivered late, which is useful
+// for a few hours and noise after that: a download checked by a chat two days old
+// is not a fact the operator wants a turn spent on.
+const LATE_AT_BOOT_MS = 6 * 60 * 60 * 1000;
+
+/** The engine namespaces an MCP tool, so `synapse-timer_timer` ends in `_timer`. */
+const TIMER_RE = /(^|[_:])timer$/i;
+
+export const isTimerTool = (name) => TIMER_RE.test(String(name || '').trim());
+
+/** A tool part's arguments, as an object, whatever the engine sent. */
+function argsOf(part) {
+  const input = part?.input;
+  if (input && typeof input === 'object' && !Array.isArray(input)) return input;
+  const text = String(input ?? part?.title ?? '').trim();
+  if (!text) return {};
+  try {
+    const parsed = JSON.parse(text);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    // Arguments that are not JSON are arguments nobody wrote: no timer, no wake.
+    return {};
+  }
+}
+
+/** "10 minutes", "2 hours", "3 days": a span in words, for the log and the wake. */
+export function humanSpan(ms) {
+  const n = Math.max(0, Number(ms) || 0);
+  const s = Math.round(n / 1000);
+  if (s < 90) return `${s} second${s === 1 ? '' : 's'}`;
+  const m = Math.round(s / 60);
+  if (m < 90) return `${m} minute${m === 1 ? '' : 's'}`;
+  const h = Math.floor(m / 60);
+  const rest = m % 60;
+  if (h < 36) return `${h} hour${h === 1 ? '' : 's'}${rest ? ` ${rest} minute${rest === 1 ? '' : 's'}` : ''}`;
+  const d = Math.round(h / 24);
+  return `${d} day${d === 1 ? '' : 's'}`;
+}
+
+/**
+ * What the harness says when it wakes a session. It says three things: whose words
+ * these are (not the operator's), what was asked for, and that nothing goes on by
+ * itself — a model that reads a wake as a repeating alarm waits for one that never
+ * comes.
+ */
+export function wakeText(rec, at = Date.now()) {
+  const late = Math.max(0, at - (Number(rec?.due ?? rec?.at) || 0));
+  const lateNote =
+    late >= 60_000
+      ? ` It came due ${humanSpan(late)} ago: Synapse was not running then, so this is late.`
+      : '';
+  const comment = String(rec?.comment || '').trim() || 'you asked to be woken';
+  return (
+    `[harness] Your timer is up: ${comment}.${lateNote}\n` +
+    'Synapse woke you at the time you asked for. The operator has not said anything, so carry on ' +
+    'from where the work stands. Nothing repeats on its own: if you want another wait, call timer ' +
+    'again with the next interval.'
+  );
+}
+
+/**
+ * @param {object} deps
+ * @param {object} deps.engine  the running engine (`synthetic`, `getMessages`)
+ * @param {object} [deps.log]   the `app` channel
+ * @param {string} deps.file    where the armed set is kept across a restart
+ * @param {(sessionId: string) => boolean} [deps.retired]  is this session a run that is over?
+ * @param {() => number} [deps.now]  injectable clock, for the tests
+ */
+export function createTimers({ engine, log, file, retired = null, now = () => Date.now() } = {}) {
+  const armed = new Map(); // sessionId -> { sessionId, dir, callId, comment, at, askedAt, handle }
+
+  function read() {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+      return Array.isArray(parsed?.timers) ? parsed.timers : [];
+    } catch {
+      // No file yet, or one that a kill left half-written: nothing was armed.
+      return [];
+    }
+  }
+
+  function save() {
+    try {
+      const timers = [...armed.values()].map(({ sessionId, dir, callId, comment, due, at, askedAt }) => ({
+        sessionId, dir, callId, comment, due, at, askedAt,
+      }));
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, `${JSON.stringify({ version: 1, timers }, null, 2)}\n`, 'utf8');
+    } catch (err) {
+      log?.warn(`could not save the timers: ${err.message}`);
+    }
+  }
+
+  function schedule(rec) {
+    const delay = Math.max(0, (Number(rec.at) || 0) - now());
+    rec.handle = setTimeout(() => { fire(rec.sessionId, rec.callId); }, Math.min(delay, MAX_MS));
+    // A pending wake must not keep a stopping server alive.
+    rec.handle.unref?.();
+  }
+
+  /** Arm, replace or re-arm one session's timer. One wait at a time, like a lease. */
+  function arm(entry) {
+    const due = Number(entry.due ?? entry.at) || now();
+    const at = Math.max(now(), Math.min(due, now() + MAX_MS));
+    const prev = armed.get(entry.sessionId);
+    if (prev?.handle) clearTimeout(prev.handle);
+    const rec = {
+      sessionId: String(entry.sessionId),
+      dir: String(entry.dir || ''),
+      callId: String(entry.callId || ''),
+      comment: String(entry.comment || '').slice(0, 200),
+      due,
+      at,
+      askedAt: Number(entry.askedAt) || 0,
+      handle: null,
+    };
+    armed.set(rec.sessionId, rec);
+    schedule(rec);
+    save();
+    const rest = at - now();
+    log?.info(
+      `timer in ${rec.sessionId}: wakes in ${humanSpan(rest)}` +
+        `${rec.comment ? ` — ${rec.comment}` : ''}`,
+    );
+    return rec;
+  }
+
+  function drop(sessionId, why = '') {
+    const key = String(sessionId || '');
+    const rec = armed.get(key);
+    if (!rec) return false;
+    if (rec.handle) clearTimeout(rec.handle);
+    armed.delete(key);
+    save();
+    if (why) log?.info(`timer in ${key} dropped: ${why}`);
+    return true;
+  }
+
+  function dropDir(dir) {
+    const key = String(dir || '').replace(/[\\/]+$/, '').toLowerCase();
+    if (!key) return 0;
+    let dropped = 0;
+    for (const rec of [...armed.values()]) {
+      if (String(rec.dir || '').replace(/[\\/]+$/, '').toLowerCase() !== key) continue;
+      if (drop(rec.sessionId)) dropped += 1;
+    }
+    return dropped;
+  }
+
+  async function fire(sessionId, callId = '') {
+    const rec = armed.get(String(sessionId));
+    if (!rec) return false;
+    // A later call replaced this one, so this wake has already been superseded.
+    if (callId && rec.callId && rec.callId !== callId) return false;
+    armed.delete(String(sessionId));
+    save();
+    // A worker's run can be over before its timer came due: waking the session
+    // then starts a turn nobody is watching. The harness cuts those, so do not
+    // start one.
+    if (retired?.(rec.sessionId)) {
+      log?.info(`timer in ${rec.sessionId} dropped: the run it belonged to is over`);
+      return false;
+    }
+    try {
+      await engine.synthetic(rec.sessionId, wakeText(rec, now()), { description: 'timer' });
+      log?.info(`timer in ${rec.sessionId} woke it${rec.comment ? `: ${rec.comment}` : ''}`);
+      return true;
+    } catch (err) {
+      log?.warn(`could not wake ${rec.sessionId} for its timer: ${err.message}`);
+      return false;
+    }
+  }
+
+  /**
+   * Read a finished turn for a timer it set, and arm it.
+   *
+   * Called once per turn (src/index.js). The newest call wins: a model that sets a
+   * second timer in one turn means the later one. A call that already has a wake
+   * after it is spent, so a later turn that finds the same call again does nothing.
+   */
+  function observe(sessionId, messages, { dir = '' } = {}) {
+    const list = Array.isArray(messages) ? messages : [];
+    let call = null;
+    for (const message of list) {
+      for (const part of message?.parts || []) {
+        if (part?.type !== 'tool' || !isTimerTool(part.name)) continue;
+        const args = argsOf(part);
+        const minutes = Number(args.minutes);
+        if (!Number.isFinite(minutes) || minutes <= 0) continue;
+        const at = Number(part.created) || Number(message.created) || 0;
+        call = {
+          callId: String(part.id || `${message.id}:${part.name}`),
+          comment: String(args.comment || '').trim().slice(0, 200),
+          minutes,
+          at,
+        };
+      }
+    }
+    if (!call) return null;
+    const base = call.at || now();
+    const woken = list.some(
+      (m) =>
+        m?.type === 'synthetic' &&
+        String(m.description || '') === 'timer' &&
+        (Number(m.created) || 0) > base,
+    );
+    if (woken) return null;
+    const due = base + call.minutes * 60_000;
+    // A call whose time passed long ago is history — a compaction can leave the call
+    // and drop the wake that answered it, and re-arming it would spend a turn on a
+    // wait from another day. The same six hours the boot uses.
+    if (now() - due > LATE_AT_BOOT_MS) return null;
+    const existing = armed.get(String(sessionId));
+    if (existing && call.callId && existing.callId === call.callId) return existing;
+    return arm({
+      sessionId,
+      dir,
+      callId: call.callId,
+      comment: call.comment,
+      due,
+      askedAt: base,
+    });
+  }
+
+  /**
+   * Re-arm what survives a restart. A session the engine no longer has is dropped:
+   * its wake would be a message into nothing.
+   */
+  async function boot() {
+    const saved = read();
+    // A boot that runs before the engine is up cannot tell a session that is gone
+    // from one it cannot ask about yet, so it does not guess: it keeps them and lets
+    // the wake fail loudly if the session really is gone.
+    const askable = engine.status ? Boolean(engine.status()?.ready) : true;
+    let kept = 0;
+    for (const rec of saved) {
+      if (!rec?.sessionId || !Number(rec.due ?? rec.at)) continue;
+      const due = Number(rec.due ?? rec.at);
+      if (now() - due > LATE_AT_BOOT_MS) {
+        log?.info(
+          `timer in ${rec.sessionId} dropped at boot: it came due ${humanSpan(now() - due)} ago`,
+        );
+        continue;
+      }
+      if (askable) {
+        try {
+          await engine.getMessages(rec.sessionId);
+        } catch {
+          // The engine says this session does not exist, so a wake would be a
+          // message into nothing; the timer is dropped rather than kept hopefully.
+          log?.info(`timer in ${rec.sessionId} dropped at boot: the session is gone`);
+          continue;
+        }
+      }
+      arm(rec);
+      kept += 1;
+    }
+    if (saved.length) log?.info(`timers after restart: ${kept} of ${saved.length} kept`);
+    save();
+    return kept;
+  }
+
+  function stop() {
+    for (const rec of armed.values()) if (rec.handle) clearTimeout(rec.handle);
+    armed.clear();
+  }
+
+  /** What is armed, for the tests and a status line. No handles. */
+  function list() {
+    return [...armed.values()].map(({ sessionId, dir, callId, comment, due, at }) => ({
+      sessionId, dir, callId, comment, due, at,
+    }));
+  }
+
+  return { observe, arm, fire, drop, dropDir, boot, stop, list };
+}

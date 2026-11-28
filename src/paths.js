@@ -106,6 +106,8 @@ export const MODEL_CACHE_FILE = path.join(DATA_DIR, 'model-cache.json');
 export const SEARCH_SERVER = path.join(ROOT, 'src', 'mcp', 'search-server.js');
 export const DELEGATE_SERVER = path.join(ROOT, 'src', 'mcp', 'delegate-server.js');
 export const LEASE_SERVER = path.join(ROOT, 'src', 'mcp', 'lease-server.js');
+// A model's own alarm: wake me in ten minutes and tell me to check the download.
+export const TIMER_SERVER = path.join(ROOT, 'src', 'mcp', 'timer-server.js');
 // The Architect's rollback action: restore the project to the checkpoint kept
 // before the newest failed run.
 export const GIT_SERVER = path.join(ROOT, 'src', 'mcp', 'git-server.js');
@@ -118,6 +120,9 @@ export const BROWSER_SERVER = path.join(ROOT, 'src', 'mcp', 'browser-server.js')
 // Project-scoped skills: a per-session server that only sees the project's own folders.
 export const SKILL_SERVER = path.join(ROOT, 'src', 'mcp', 'skill-server.js');
 export const BROWSER_DIR = path.join(DATA_DIR, 'browser');
+
+// Timers a model set for itself, so an overnight wait survives a restart.
+export const TIMERS_FILE = path.join(DATA_DIR, 'timers.json');
 
 export const PID_FILE = path.join(DATA_DIR, 'synapse.pid');
 

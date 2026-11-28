@@ -18,7 +18,7 @@ import { modeNoteHtml } from './mode-note.js';
 import { waitingText } from './waiting.js';
 import { serverNow } from './api.js';
 import { permissionNote, permissionChip } from './ask-note.js';
-import { alarmsHere, renderAlarm, leasesHere, renderLease, chatErrorsHere, renderChatError, leaseClock, leaseFor, callLeaseClock, leaseOfMessages } from './chat-notes.js';
+import { alarmsHere, renderAlarm, leasesHere, renderLease, chatErrorsHere, renderChatError, leaseClock, leaseFor, callLeaseClock, leaseOfMessages, timerClock } from './chat-notes.js';
 import { chatAtBottom, chatFollows, scrollChatToBottom, renderChatNav, captureChatSlack, restoreStreamView } from './chat-scroll.js';
 import { currentProject, roleLabel, groupTurns, currentForm } from './run-view.js';
 import { renderTrace, tracesFor, traceSig, renderSessionStream } from './traces.js';
@@ -368,7 +368,7 @@ export function renderTranscript() {
       }
       return m.error || m.type === 'user' || m.type === 'assistant' || m.type === 'synthetic';
     })
-    .map((m) => (m.parts ? { ...m, parts: m.parts.map((p, i) => ({ ...p, _k: `${m.id}:${i}` })) } : m));
+    .map((m) => (m.parts ? { ...m, parts: m.parts.map((p, i) => ({ ...p, _k: `${m.id}:${i}`, _at: Number(m.created) || 0 })) } : m));
   const showable = groupTurns(tagged, { breakBefore: alarmBreaks(tagged, refusals) });
   // The posts the delete chip would take: the last operator prompt and every post
   // after it. The server names the boundary, so the page never guesses which user
@@ -968,6 +968,7 @@ export function renderTool(part) {  const status = String(part.status || 'unknow
       <span class="status-dot ${cls}" role="img" aria-label="${esc(label)}"></span>
       <span class="tool-name">${esc(toolLabel(part))}</span>
       ${callLeaseClock(part, leaseFor({ dir: currentProject()?.directory }) || sessionLease())}
+      ${timerClock(part)}
       <span class="tool-target" title="${esc(target)}">${esc(target)}</span>
       ${permChip}
       <span class="tool-state state-pill ${cls}">${esc(label)}</span>

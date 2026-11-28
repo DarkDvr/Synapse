@@ -14,7 +14,7 @@ import {
   normalizeSession,
   parseModelRef,
 } from './base.js';
-import { ROOT, TEMP_DIR, SEARCH_SERVER, DELEGATE_SERVER, LEASE_SERVER, GIT_SERVER, PROCESS_SERVER, BROWSER_SERVER, SKILL_SERVER, ENGINE_PID_FILE, SKILLS_DIR, VENDOR_ENGINE } from '../paths.js';
+import { ROOT, TEMP_DIR, SEARCH_SERVER, DELEGATE_SERVER, LEASE_SERVER, TIMER_SERVER, GIT_SERVER, PROCESS_SERVER, BROWSER_SERVER, SKILL_SERVER, ENGINE_PID_FILE, SKILLS_DIR, VENDOR_ENGINE } from '../paths.js';
 import { providerApiKey } from '../config.js';
 import { vacuumStore } from '../engine-store.js';
 import { purgeProjectTraces } from '../engine-project-purge.js';
@@ -192,6 +192,7 @@ export class OpenCodeEngine extends Engine {
     delete servers['synapse-search'];
     delete servers['synapse-delegate'];
     delete servers['synapse-lease'];
+    delete servers['synapse-timer'];
     delete servers['synapse-git'];
     delete servers['synapse-process'];
     delete servers['synapse-browser'];
@@ -228,6 +229,15 @@ export class OpenCodeEngine extends Engine {
     servers['synapse-lease'] = {
       type: 'local',
       command: [process.execPath, LEASE_SERVER],
+      codemode: false,
+    };
+
+    // A model's own alarm: "wake me in ten minutes and tell me to check the
+    // download". The call is the receipt; the harness reads it when the turn ends
+    // and sends the wake itself (see src/timers.js).
+    servers['synapse-timer'] = {
+      type: 'local',
+      command: [process.execPath, TIMER_SERVER],
       codemode: false,
     };
 
@@ -269,6 +279,7 @@ export class OpenCodeEngine extends Engine {
     delete legacyMcp['synapse-search'];
     delete legacyMcp['synapse-delegate'];
     delete legacyMcp['synapse-lease'];
+    delete legacyMcp['synapse-timer'];
     delete legacyMcp['synapse-plan'];
     delete legacyMcp['synapse-skills'];
     delete legacyMcp.synapse;
