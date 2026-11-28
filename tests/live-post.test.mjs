@@ -132,15 +132,21 @@ check(
   check('and the second row shape is gone', !/trace-line is-perm/.test(html));
 }
 
-// ── a picture preview closes when the chip moves out from under the pointer ──
-// It is shown on mouseenter and hidden on mouseleave, and a mouseleave is only
-// dispatched when the pointer moves. Scrolling with the wheel leaves the pointer still
-// and moves the chip, so the preview stayed open with its chip long gone (10 Nov).
+// ── a picture preview closes when the operator leaves it, not when the chat moves ──
+// It is shown on hover and closed on mouseleave, and a mouseleave is only dispatched
+// when the pointer moves. Scrolling leaves the pointer still and moves the chip, so a
+// preview that ignored the scroll hung around with its chip long gone (10 Nov) — and
+// one that closed on every scroll flashed out during a streaming turn, which is a
+// turn that scrolls itself (29 Nov). Both are the same rule now: a scroll re-places the
+// preview and records when the chat moved, and a departure inside that grace window is
+// the floor moving, not the operator leaving.
 {
   const composer = read('web/composer.js');
-  check('a scroll closes it, and it captures the transcript scroller', /addEventListener\('scroll', hideAttachPreview, \{ capture: true, passive: true \}\)/.test(composer));
-  check('a wheel closes it', /addEventListener\('wheel', hideAttachPreview, \{ passive: true \}\)/.test(composer));
-  check('and a resize does too', /addEventListener\('resize', hideAttachPreview/.test(composer));
+  check('a scroll re-places it, and captures the transcript scroller', /addEventListener\('scroll', moved, \{ capture: true, passive: true \}\)/.test(composer));
+  check('a wheel does the same', /addEventListener\('wheel', moved, \{ passive: true \}\)/.test(composer));
+  check('and a resize', /addEventListener\('resize', moved, \{ passive: true \}\)/.test(composer));
+  check('it records when the chat moved', /lastPreviewMove = Date\.now\(\)/.test(composer));
+  check('a departure inside the grace is the scroll, not the operator', /PREVIEW_MOVE_GRACE_MS\)/.test(composer));
   check('it is installed at boot', /installPreviewDismiss\(\)/.test(read('web/app.js')));
 }
 

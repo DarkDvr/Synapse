@@ -748,7 +748,14 @@ export function handleRunEvent(ev) {
         trace.notes.push({
           at: Date.now(),
           text: line,
-          tool: { name: String(run.tool.name || ''), target: String(run.tool.target || '') },
+          // The file the call named rides the note too: the card's right-click menu
+          // needs it for Open File and Open Folder, and a worker's card had only a
+          // name and a target (29 Nov).
+          tool: {
+            name: String(run.tool.name || ''),
+            target: String(run.tool.target || ''),
+            file: String(run.tool.file || ''),
+          },
         });
         if (trace.notes.length > 60) trace.notes.splice(0, trace.notes.length - 60);
       }

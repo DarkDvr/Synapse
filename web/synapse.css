@@ -2511,23 +2511,24 @@ details:not([open]) > [data-fold-body] { display: none; }
 .rail-modal #probeTable td.probe-status,
 .rail-modal #probeTable td.probe-err { text-align: center; }
 
-/* A picture behind an image chip, on hover: fixed, so the dock cannot clip it. */
+/* A picture behind an image chip, on hover: fixed, so the dock cannot clip it. It is
+   sized and placed to the chat panel by `previewFor` (composer.js) — the operator
+   asked for previews that open to the conversation's own width or height, not
+   thumbnails beside a chip. The numbers here are the fallback for the first frame,
+   before the panel has been measured. */
 .attach-preview {
-  position: fixed; z-index: 60; max-width: 240px;
-  padding: 6px; border-radius: 8px;
+  position: fixed; z-index: 60;
+  max-width: min(92vw, 1200px); max-height: 92vh;
+  padding: 8px; border-radius: 8px;
   background: #14161a; border: 1px solid #3a3d43;
-  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.62);
   pointer-events: none;
 }
 .attach-preview[hidden] { display: none; }
 .attach-preview img {
-  display: block; max-width: 228px; max-height: 170px;
+  display: block; max-width: min(92vw, 1184px); max-height: 88vh;
   border-radius: 8px; object-fit: contain; background: #0f1114;
 }
-/* A picture in the chat is shown at its own size, not as a thumbnail: that is
-   the whole reason the chip exists. It stays inside the window. */
-.attach-preview.is-large { max-width: min(86vw, 980px); }
-.attach-preview.is-large img { max-width: min(86vw, 968px); max-height: 68vh; }
 .attach-preview-name {
   display: block; margin-top: 5px;
   font-family: var(--mono); font-size: 10px; line-height: 1.3; color: #c3c6cc;

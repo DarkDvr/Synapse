@@ -1040,3 +1040,26 @@ run — so they get `Allow Screen` / `Allow Sign-In` and **no Always Allow**.
   from the call in the transcript, so the server answers a stale one with "that timer is
   gone" and the page redraws. A chip that silently did nothing would have been the
   worse answer.
+
+## The picture preview is part of the chat, not part of the chip
+
+- **Its frame is the chat panel.** It used to be a 228×170 tooltip anchored above the
+  hovered chip, which is a thumbnail when the operator wants to read a screenshot. It
+  is now sized to `#chatDock` (width or height, whichever runs out first) and centred
+  in it, with the panel measured at the moment it opens — a picture in a small window
+  and the same picture in a maximised one are not the same job.
+- **It must survive the chat moving.** Closing on `scroll` was the 10 Nov fix for a
+  preview that hung around after its chip scrolled away; the same rule made a steer's
+  picture flash out before it could be read, because a streaming turn scrolls by
+  itself. The rule now is the pointer, not the scroll: a scroll re-places the preview
+  and records the moment, and a `mouseleave` inside a 400 ms grace is the floor moving
+  under a still pointer rather than the operator leaving. Escape and any click close it.
+- **A steer's chip is a chip like any other.** The line painted when Steer is pressed
+  keeps the bytes on `_files` (the message has no `raw` until the engine echoes it), and
+  `attachmentImage` already reads that shape — so a steer can preview its picture the
+  moment it is painted instead of after the echo.
+- **A tool card names its file only from the arguments.** `data-file` comes from
+  `path`/`filePath`/`files[0]`, never from the visible target: a target is often a
+  command or a pattern, and a menu that opens `npm test` in an editor is a lie. A
+  worker's card gets the same field from the polled call (`toolOfPart`), which is why
+  the trace's Open File and Open Folder work now.

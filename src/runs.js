@@ -3651,10 +3651,37 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
       id: String(part.id || ''),
       name: String(part.name),
       target: toolTarget(input),
+      // The file the call named, when it named one: a worker's card offers Open File
+      // and Open Folder in its right-click menu, and it can only do that if the note
+      // carries the path. The trace is polled as name-and-target, so the path would
+      // otherwise never reach the page (29 Nov).
+      file: toolFilePath(input),
       // The engine's own copy of the result: the digest rule compares answers, and it
       // needs no extra call to get one (13 Nov).
       output: String(part.output ?? ''),
     };
+  }
+
+  /**
+   * The file a tool call names, from the arguments only.
+   *
+   * The same list the page reads (`toolFile` in web/format.js). Nothing is guessed
+   * from the target: a target is often a command or a pattern, and a menu that opens
+   * "npm test" in an editor would be a lie.
+   */
+  function toolFilePath(input) {
+    if (!input || typeof input !== 'object') return '';
+    for (const key of ['filePath', 'file_path', 'path', 'notebook_path', 'filename', 'file']) {
+      const value = input[key];
+      if (typeof value === 'string' && value.trim()) return value.trim();
+    }
+    if (Array.isArray(input.files)) {
+      for (const file of input.files) {
+        const value = typeof file === 'string' ? file : file?.path || file?.uri;
+        if (typeof value === 'string' && value.trim() && !value.startsWith('data:')) return value.trim();
+      }
+    }
+    return '';
   }
 
   function latestTool(messages, mark = '') {

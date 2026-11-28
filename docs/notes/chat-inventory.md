@@ -77,7 +77,7 @@ Ids are stable: they are the ticket and scenario names. `M` = must, `P` = pain t
 | C1 | a `reasoning` part | a fold, summary = its first sentence; the newest ten keep their own | M: open state survives every render; opening one does not move the reader's line. Fixed in 1.62.14 |
 | C2 | older reasoning / trace entries | "N earlier reasoning" / "Older entries (N)" | M: contents kept, key stable, opening it closes nothing else. P: a message fold that rolls into the archive still loses its own key |
 | C3 | loaded instructions | one line + fold with the file's text | M: one line in the chat; the path in the tooltip; the text behind it |
-| C4 | a tool card | detail: input, output, error, exit code | M: stays open across renders; body is `<pre>`; failures colour the body, not the whole card |
+| C4 | a tool card | detail: input, output, error, exit code | M: stays open across renders; body is `<pre>`; failures colour the body, not the whole card. When the call named a file the card carries `data-file`, which is what its right-click menu needs — and a **worker's** card carries it too, from the call's own arguments (`src/runs.js`), because the trace is polled as a name and a target |
 | C5 | a browser group | rows of calls | M: open state survives. P: keyed positionally (`browser-group-N`), so it survives only while the whole turn renders identically |
 | C6 | a permission diff | "N files · +A −D" + patch | M: closed by default; opening does not move the reader |
 | C7 | a finished trace | its fold: role · task · title · took · files · compacted ×N · looped ×N · steered | M: opening it stays open across the next event; the line says enough that it need not be opened. Fixed in 1.62.14 |

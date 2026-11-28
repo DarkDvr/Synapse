@@ -801,55 +801,139 @@ export function renderAttachments() {
 /**
  * The picture behind an image chip, on hover.
  *
- * Fixed-position and outside the composer: a popup drawn inside it would be
- * clipped by the dock at the exact moment you wanted to look at it. It appears
- * above the chip, and never off the top of the window - the composer is at the
- * bottom, which is where the room is.
+ * One preview for both places a picture chip appears — the composer's attachments and
+ * the pictures in the conversation — because the operator reads them the same way and
+ * asked for one size: *"they should open up to current chat panel's width or height"*.
+ *
+ * The frame is the **chat panel**, not the window and not the chip. A thumbnail beside
+ * a chip was too small to read a screenshot in, and one anchored to a chip is anchored
+ * to something that moves: a streaming turn scrolls the chat under the pointer, which
+ * closes a chip-anchored preview before it can be looked at (the report was a steer
+ * whose preview only appeared once the line had scrolled up). Anchored to the panel it
+ * stays put, and a scroll only re-places it.
  */
 export function showAttachPreview(id) {
+  const f = (state.attachments || []).find((a) => a.id === id);
+  if (!f) return;
+  previewFor({ kind: 'attach', id }, `data:${f.mime};base64,${f.data}`, f.name);
+}
+
+/** The chip the open preview belongs to: re-found after a re-render, never held. */
+let previewAnchor = null;
+let previewTimer = 0;
+
+/** The chat panel's own room, with a small inset so the preview never touches an edge. */
+function previewFrame() {
+  const dock = document.getElementById('chatDock');
+  const r = dock ? dock.getBoundingClientRect() : null;
+  const pad = 10;
+  if (!r || r.width < 240 || r.height < 200) {
+    // No measurement (a page not laid out yet, a test): fall back to the window, still
+    // large, and never a negative box.
+    return {
+      left: 8,
+      top: 8,
+      width: Math.max(320, window.innerWidth - 16),
+      height: Math.max(240, window.innerHeight - 16),
+    };
+  }
+  return { left: r.left + pad, top: r.top + pad, width: r.width - pad * 2, height: r.height - pad * 2 };
+}
+
+/** Show one picture, as large as the conversation allows. */
+function previewFor(anchor, src, name) {
   const box = $('attachPreview');
   const img = $('attachPreviewImg');
-  const name = $('attachPreviewName');
-  const f = (state.attachments || []).find((a) => a.id === id);
-  const chip = document.querySelector(`.attach-chip[data-attach="${CSS.escape(String(id))}"]`);
-  if (!box || !img || !name || !f || !chip) return;
-  box.classList.remove('is-large');
-  img.src = `data:${f.mime};base64,${f.data}`;
-  name.textContent = f.name;
+  const label = $('attachPreviewName');
+  if (!box || !img || !label || !src) return;
+  previewAnchor = anchor;
+  const frame = previewFrame();
+  // The name line takes its own row under the picture, so the picture gets the rest.
+  const imageWidth = Math.max(160, frame.width - 16);
+  const imageHeight = Math.max(120, frame.height - 46);
+  img.style.maxWidth = `${imageWidth}px`;
+  img.style.maxHeight = `${imageHeight}px`;
+  label.textContent = name || '';
   box.hidden = false;
-  const c = chip.getBoundingClientRect();
+  // A new picture while the box is already open: the size it lands at is measured on
+  // load, so it is placed twice - once now, once when the bytes are in.
+  img.onload = () => { if (!box.hidden) placePreviewBox(); };
+  img.src = src;
+  placePreviewBox();
+}
+
+/** Centre the open preview in the chat panel. */
+function placePreviewBox() {
+  const box = $('attachPreview');
+  if (!box || box.hidden) return;
+  const frame = previewFrame();
   const b = box.getBoundingClientRect();
-  const left = Math.max(8, Math.min(c.left, window.innerWidth - b.width - 8));
+  const left = Math.round(frame.left + Math.max(0, (frame.width - b.width) / 2));
+  const top = Math.round(frame.top + Math.max(0, (frame.height - b.height) / 2));
   box.style.left = `${left}px`;
-  box.style.top = `${Math.max(8, c.top - b.height - 8)}px`;
+  box.style.top = `${top}px`;
 }
 
 export function hideAttachPreview() {
   const box = $('attachPreview');
   if (!box) return;
   box.hidden = true;
-  box.classList.remove('is-large');
+  previewAnchor = null;
   const img = $('attachPreviewImg');
-  if (img) img.onload = null;
+  if (img) {
+    img.onload = null;
+    img.style.maxWidth = '';
+    img.style.maxHeight = '';
+  }
+}
+
+// When the chat last moved under the pointer. A mouseout inside this window is the
+// floor moving, not the operator leaving: a streaming turn scrolls the transcript
+// dozens of times a second, and closing on each one made the preview unreadable.
+let lastPreviewMove = 0;
+const PREVIEW_MOVE_GRACE_MS = 400;
+
+/** The preview is still owed a reason to close: the chat moved, not the pointer. */
+export function previewDeparture() {
+  const box = $('attachPreview');
+  if (!box || box.hidden) return;
+  if (Date.now() - lastPreviewMove < PREVIEW_MOVE_GRACE_MS) {
+    // The chat moved under a still pointer. Keep the picture, keep it centred.
+    placePreviewBox();
+    return;
+  }
+  hideAttachPreview();
 }
 
 /**
- * Close the preview the moment anything moves under it.
+ * Keep the preview on the panel as the chat moves, and close it when the operator
+ * leaves.
  *
- * It is shown on `mouseenter` and hidden on `mouseleave`, and a mouseleave is only
- * dispatched when the pointer *moves*. Scrolling with the wheel does not move the
- * pointer — the chip moves instead — so the picture stayed open with the chip long
- * gone, until the operator happened to hover another one (10 Nov). Any scroll or wheel
- * closes it; both listeners are passive and the call is cheap when it is already shut.
+ * It is shown on hover and closed on `mouseleave`, and a mouseleave is only dispatched
+ * when the pointer *moves* — so on 10 Nov a picture stayed open with its chip scrolled
+ * long gone. Closing on every scroll fixed that and broke the other half: a streaming
+ * turn scrolls by itself, so the preview flashed out before it could be read (the
+ * operator's steer report, 29 Nov). Both are handled here: a scroll re-places the
+ * preview and records the moment, and a departure inside the grace window is the
+ * scroll, not the operator.
  *
  * Capture on the scroll listener because the transcript is its own scroller: scroll
  * does not bubble, so a listener on `window` would miss the one scroller that matters.
  */
 export function installPreviewDismiss() {
-  window.addEventListener('scroll', hideAttachPreview, { capture: true, passive: true });
-  window.addEventListener('wheel', hideAttachPreview, { passive: true });
+  const moved = () => {
+    const box = $('attachPreview');
+    if (!box || box.hidden) return;
+    lastPreviewMove = Date.now();
+    placePreviewBox();
+  };
+  window.addEventListener('scroll', moved, { capture: true, passive: true });
+  window.addEventListener('wheel', moved, { passive: true });
   // A resize or a layout change moves the chip without a scroll event at all.
-  window.addEventListener('resize', hideAttachPreview, { passive: true });
+  window.addEventListener('resize', moved, { passive: true });
+  // Escape closes it, and so does a click anywhere: the picture is a look, not a pane.
+  window.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideAttachPreview(); });
+  document.addEventListener('pointerdown', () => hideAttachPreview(), true);
 }
 
 /** Where the route reads a chat chip's picture from: inside the open project,
@@ -870,30 +954,16 @@ function chatImageUrl(chip) {
   return `/api/image?dir=${encodeURIComponent(dir)}&path=${encodeURIComponent(rel)}`;
 }
 
-/** The picture behind a chat chip, full size and centred, above the chip. */
+/** The picture behind a chat chip: the panel-sized preview, anchored to the panel. */
 export function showChatImagePreview(chip) {
-  const box = $('attachPreview');
-  const img = $('attachPreviewImg');
-  const name = $('attachPreviewName');
   const src = chatImageUrl(chip);
-  if (!box || !img || !name || !src) return;
-  name.textContent = chip.dataset.alt || String(chip.dataset.src || '').split('/').pop() || '';
-  box.classList.add('is-large');
-  box.hidden = false;
-  // The size is known only after the bytes arrive, so the place is computed
-  // twice: now, and again when the picture has loaded.
-  img.onload = () => { if (!box.hidden) placeChatPreview(chip); };
-  img.src = src;
-  placeChatPreview(chip);
-}
-
-function placeChatPreview(chip) {
-  const box = $('attachPreview');
-  if (!box || !chip) return;
-  const c = chip.getBoundingClientRect();
-  const b = box.getBoundingClientRect();
-  box.style.left = `${Math.round(Math.max(8, (window.innerWidth - b.width) / 2))}px`;
-  box.style.top = `${Math.round(Math.max(8, c.top - b.height - 10))}px`;
+  if (!src) return;
+  const msgId = String(chip?.dataset?.msg || '');
+  const anchor = msgId
+    ? { kind: 'msg', msgId, index: Number(chip?.dataset?.file || 0) }
+    : { kind: 'src', src: String(chip?.dataset?.src || '') };
+  const name = chip?.dataset?.alt || String(chip?.dataset?.src || '').split('/').pop() || '';
+  previewFor(anchor, src, name);
 }
 
 /** Put the newest message in view, and the cards above it.

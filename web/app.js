@@ -150,6 +150,7 @@ import {
   renderAttachments,
   showAttachPreview,
   hideAttachPreview,
+  previewDeparture,
   installPreviewDismiss,
   showChatImagePreview,
   interrupt,
@@ -2327,7 +2328,7 @@ function wire() {
   });
   $('attachStrip').addEventListener('mouseout', (e) => {
     const chip = e.target.closest('.attach-chip');
-    if (chip && !chip.contains(e.relatedTarget)) hideAttachPreview();
+    if (chip && !chip.contains(e.relatedTarget)) previewDeparture();
   });
   // A picture a model put in its answer: the chip is the sentence, the picture
   // is what hovering it shows. Delegated, because the transcript re-renders.
@@ -2335,7 +2336,11 @@ function wire() {
     const remove = e.target.closest?.('[data-remove-msg]');
     if (remove) { previewRemoveExchange(); return; }
     const chip = e.target.closest('.chat-image');
-    if (chip) showChatImagePreview(chip);
+    if (chip) { showChatImagePreview(chip); return; }
+    // The pointer moved onto ordinary text: the picture was a look at the chip, so it
+    // goes. (A scroll does the same to the element under a still pointer, which is
+    // why `previewDeparture` ignores one that lands inside its move grace.)
+    previewDeparture();
   });
   $('transcript')?.addEventListener('mouseout', (e) => {
     const remove = e.target.closest?.('[data-remove-msg]');
@@ -2344,7 +2349,7 @@ function wire() {
       return;
     }
     const chip = e.target.closest('.chat-image');
-    if (chip && !chip.contains(e.relatedTarget)) hideAttachPreview();
+    if (chip && !chip.contains(e.relatedTarget)) previewDeparture();
   });
   $('stopBtn').addEventListener('click', interrupt);
   $('deskTakeBack')?.addEventListener('click', takeBackScreen);

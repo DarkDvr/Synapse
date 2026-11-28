@@ -110,11 +110,16 @@ export function renderTrace(t) {
     const name = String(tool?.name || '').trim();
     const target = String(tool?.target || '').trim() || fallback;
     if (!name) return `<div class="trace-line"${line}>${esc(fallback)}</div>`;
+    // The path the call named, when the harness carried one: the right-click menu's
+    // Open File and Open Folder read it, and a worker's card had no file at all
+    // because the trace only ever carried a name and a target (29 Nov).
+    const file = String(tool?.file || '').trim();
+    const fileAttr = file ? ` data-file="${esc(file)}"` : '';
     // The Architect's tool card, exactly: the same classes, the same 9px dot in the
     // same flex head, the same type. A worker's call arrives as a name and a target
     // with no detail to open, so the head stands alone — but it is one component in
     // one place, not a lookalike (8 Nov).
-    return `<div class="tool-card trace-card"${line}><div class="tool-head"><span class="status-dot ok" role="img" aria-label="tool call"></span><span class="tool-name">${esc(toolNameLabel(name))}</span>${leaseClock(tool, lease)}<span class="tool-target" title="${esc(target)}">${esc(target)}</span></div></div>`;
+    return `<div class="tool-card trace-card"${line}${fileAttr}><div class="tool-head"><span class="status-dot ok" role="img" aria-label="tool call"></span><span class="tool-name">${esc(toolNameLabel(name))}</span>${leaseClock(tool, lease)}<span class="tool-target" title="${esc(target)}">${esc(target)}</span></div></div>`;
   };
   const note = (n, k = '') => {
     // The name this line slides in under; a redraw of the same step is the same name.
