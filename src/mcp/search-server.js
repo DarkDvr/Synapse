@@ -8,8 +8,8 @@
 // other. Nothing here is engine-specific — it is a plain MCP server.
 //
 // stdout carries JSON-RPC and nothing else. All logging goes to stderr.
-import { webSearch, formatResults } from '../search.js';
-import { webFetch, formatPage } from '../fetch.js';
+import { webSearch, formatResults, searchHelp } from '../search.js';
+import { webFetch, formatPage, fetchHelp } from '../fetch.js';
 import { readSessions } from '../site-sessions.js';
 
 const PROTOCOL_VERSION = '2024-11-05';
@@ -17,7 +17,7 @@ const PROTOCOL_VERSION = '2024-11-05';
 // Shown to the model once, when it connects. The common mistake is webfetch against a
 // search engine: DuckDuckGo and Google answer a scripted fetch with a bot check, not
 // results, and the model then reports that it found nothing.
-const SEARCH_HELP = `web_search finds pages; use it first. webfetch reads one URL you already have, not a search engine: DuckDuckGo and Google block scripted fetches and answer with a bot check. For a page that needs JavaScript, a signed-in session or a download, use SynaBrowse. web_search tries its engines itself; do not repeat a query that reports every path was blocked — rephrase it or ask the operator.`;
+const SEARCH_HELP = `web_search finds pages; use it first. webfetch reads one URL you already have, not a search engine: DuckDuckGo and Google block scripted fetches and answer with a bot check. For a page that needs JavaScript, a signed-in session or a download, use SynaBrowse. web_search tries its engines itself; do not repeat a query that reports every path was blocked — rephrase it once, or search in SynaBrowse, and a failure names that next move.`;
 
 const TOOL = {
   name: 'websearch',
@@ -54,7 +54,8 @@ const FETCH_TOOL = {
     'not results. GitHub repositories, issues, pull requests and file links are read through ' +
     'GitHub itself, and X/Twitter posts through oEmbed, so ' +
     'those come back exact. Some sites (Reddit, x.com, login-only forums) refuse anonymous ' +
-    'readers; the error says which wall was hit, so you can tell the operator instead of guessing.',
+    'readers; a failed read names the wall and the next move — usually `synapse-browser_open`, ' +
+    'which a check a fetch cannot pass will often let through.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -118,7 +119,10 @@ async function handle(msg) {
           return toolText(id, formatPage(page));
         } catch (err) {
           process.stderr.write(`fetch failed: ${err.message}\n`);
-          return toolText(id, `Could not read ${args.url}: ${err.message}`, true);
+          // What went wrong, and what to do about it. A wall with no answer leaves a model
+          // with nothing to try: it either calls this again for the same refusal or gives
+          // up on the page (30 Nov — a Nexus page behind Cloudflare).
+          return toolText(id, `Could not read ${args.url}: ${err.message}\n\n${fetchHelp(err, args.url)}`, true);
         }
       }
       if (name !== TOOL.name) return toolText(id, `Unknown tool: ${name}`, true);
@@ -132,7 +136,7 @@ async function handle(msg) {
         return toolText(id, formatResults(found.results, found));
       } catch (err) {
         process.stderr.write(`search failed: ${err.message}\n`);
-        return toolText(id, `Web search failed: ${err.message}`, true);
+        return toolText(id, `Web search failed: ${err.message}\n\n${searchHelp(err)}`, true);
       }
     }
 

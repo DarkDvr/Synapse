@@ -72,6 +72,28 @@ export class SearchError extends Error {
   }
 }
 
+/**
+ * What a model can try when a search found nothing.
+ *
+ * The sentence that only said "every path was blocked" left it to guess, and the guess is
+ * usually the same query again. The engines already tell us *why* each one refused, so the
+ * advice is built from that: a walled engine is a browser job, an empty answer is a wording
+ * job (30 Nov).
+ */
+export function searchHelp(err) {
+  const attempts = Array.isArray(err?.attempts) ? err.attempts : [];
+  const blocked = attempts.filter((a) => a?.blocked).length;
+  const walls = blocked ? ' Every engine was walled by a bot check.' : '';
+  return (
+    `Next:${walls} ` +
+    'Do not repeat this query unchanged — rephrase it once with the words the page would use. ' +
+    'If that finds nothing, search in SynaBrowse itself: `synapse-browser_open` https://duckduckgo.com, ' +
+    '`synapse-browser_type` the query into the field, `synapse-browser_press` Enter, then ' +
+    '`synapse-browser_read`. If it shows a check, `synapse-browser_handoff` with what="clear the check on duckduckgo.com". ' +
+    'For a page you already have the address of, `synapse-search_webfetch` reads it directly.'
+  );
+}
+
 /** One engine refused this query on purpose. Not a network error, and not retryable. */
 export class SearchBlocked extends Error {
   constructor(message, { engine = '', status = 0 } = {}) {

@@ -184,9 +184,19 @@ function guard(url) {
   return verdict;
 }
 
+/**
+ * Did the operator close the window, rather than the ten-minute wait running out?
+ *
+ * The two endings need opposite sentences: one is "you have the page now", the other is
+ * "nothing happened". The watcher reports `closed` for the first and `timeout` for the
+ * second (src/browser/session-watch.js).
+ */
+function endedByOperator(why) {
+  return String(why || '').toLowerCase() === 'closed';
+}
+
 /** The sentence a download leaves in the tool answer. */
-function downloadAnswer(rec) {
-  if (!rec) return '';
+function downloadAnswer(rec) {  if (!rec) return '';
   const rel = rec.path
     ? path.relative(START_DIR, rec.path).replace(/\\/g, '/')
     : path.relative(START_DIR, path.join(DOWNLOADS || START_DIR, rec.name)).replace(/\\/g, '/');
@@ -694,6 +704,9 @@ async function handle(msg) {
                 // The operator closes the window when the step is done: a bot check has no
                 // password box, so an auto-hide would take the window away mid-challenge.
                 autoHide: false,
+                // A close is news the model is waiting for: the default two-second poll is
+                // up to two seconds of a model sitting in a call that is already over.
+                watchIntervalMs: 750,
                 restore: true,
                 focus: true,
                 sound: CHIME,
@@ -704,9 +717,10 @@ async function handle(msg) {
               step('window shown');
               if (!shown.ok) throw new Error(shown.error || 'the sign-in window did not come up');
               // The watcher has its own ten-minute deadline; this only guards a watcher
-              // that never fired at all.
+              // that never fired at all. It watches the same clock the watcher does — a
+              // close is reported the moment the watcher sees it, not up to a poll later.
               const began = Date.now();
-              while (!ending && Date.now() - began < 10 * 60 * 1000) await new Promise((r) => setTimeout(r, 500));
+              while (!ending && Date.now() - began < 10 * 60 * 1000) await new Promise((r) => setTimeout(r, 250));
               if (!ending) ending = 'timeout';
             } catch (err) {
               return toolText(id, `The sign-in window failed: ${err.message}. Treat the site as unavailable.`, true);
@@ -724,27 +738,34 @@ async function handle(msg) {
               }
             }
 
+            // The operator has closed the window: say so at once, and give the model the
+            // next move. Waiting for proof before answering left it sitting in a tool call
+            // with nothing to do — the window was gone and the model was not told (30 Nov).
+            // A check can take a few seconds to clear, so this reads the page once, quickly,
+            // and reports what it found rather than deciding the outcome.
+            const after = await browser.read({ maxChars: 800, links: 0 }).catch(() => null);
+            if (endedByOperator(ending) && !signedUrl) {
+              const next = after?.wall
+                ? `The page still looks like ${after.wall}, so read it again in a moment; if it is still walled, ask for another hand-off.`
+                : 'Read the page now — if a check has cleared, it is yours to use again; if it is still walled, ask for another hand-off.';
+              return toolText(
+                id,
+                `The operator closed the hand-off window (${ending}). ${next} ` +
+                  'Do not treat the site as unavailable until you have looked.',
+              );
+            }
             if (!signedUrl) {
               return toolText(
                 id,
-                `The window was closed without a session (${ending}). Treat the site as unavailable and carry on.`,
+                `The hand-off wait ended on its own (${ending}) after ten minutes, with no session in the profile. ` +
+                  'Ask the operator again if the page still matters, or carry on without it.',
                 true,
               );
-            }
-            // Closing the window is not proof: a bot check has no password box, so the
-            // real check is the page after the browser comes back. A challenge can take a
-            // few seconds to vanish after the operator clears it, so give it that time
-            // before calling the hand-off failed (22 Nov: the page was usable four seconds
-            // after the tool had already refused it).
-            let after = await browser.read({ maxChars: 800, links: 0 }).catch(() => null);
-            for (let i = 0; i < 6 && after?.wall; i += 1) {
-              await new Promise((r) => setTimeout(r, 1000));
-              after = await browser.read({ maxChars: 800, links: 0 }).catch(() => null);
             }
             if (after?.wall) {
               return toolText(
                 id,
-                `The window was closed, but the page is still ${after.wall}. A person has to clear it: ` +
+                `The operator signed in, but the page is still ${after.wall}. A person has to clear it: ` +
                   'use handoff again, or carry on without the site.',
                 true,
               );

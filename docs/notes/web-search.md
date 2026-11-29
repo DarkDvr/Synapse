@@ -88,3 +88,20 @@ Each gets a few seconds; the total stays under the tool's timeout.
 | `src/mcp/search-server.js` | the model's tool: schema, formatting, error text |
 | `tests/search.test.mjs` | 202/challenge fixtures, cooldown, cache, queue, browser-first, fallback |
 | `tests/browser-search.test.mjs` | redirect decoding, result normalization, engine order |
+
+## A failure names the next move
+
+- **"Behind the site's bot check" was the end of the sentence.** On 30 Nov an Architect
+  fetched a Nexus mod page, was told it was walled, and had nothing to try: the same call
+  again gives the same answer, so the model either repeats it or gives up on the page.
+  Every fetch failure now carries a `Next:` naming our own tools exactly —
+  `synapse-browser_open` (a real browser can clear a check a fetch cannot),
+  `synapse-browser_snapshot`/`_read`, and `synapse-browser_handoff` with the host when a
+  sign-in is needed. The kind is on the error (`FetchError.kind`), so the advice is exact:
+  `not-found` says the address is wrong (search, do not retry), `javascript` says the text
+  is drawn by script, `rate-limited` says wait, `server` says the site is at fault.
+- **A search failure offers the browser search route**, and says whether the engines were
+  walled or simply found nothing — an empty answer is a wording problem, not a wall.
+- The rules live in `fetchHelp` (`src/fetch.js`) and `searchHelp` (`src/search.js`), so a
+  tool answer cannot drift from the advice: the search server appends them to the error it
+  returns.

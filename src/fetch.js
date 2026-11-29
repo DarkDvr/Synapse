@@ -28,15 +28,75 @@ const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
 export class FetchError extends Error {
-  constructor(message, { status = 0, blocked = false } = {}) {
+  constructor(message, { status = 0, blocked = false, kind = '' } = {}) {
     super(message);
     this.name = 'FetchError';
     this.status = status;
     this.blocked = blocked;
+    // What kind of failure this is, so the advice that goes with it can be exact:
+    // 'blocked', 'not-found', 'forbidden', 'rate-limited', 'server', 'network',
+    // 'javascript', 'bad-url'. A tool error with no next step costs the model a turn.
+    this.kind = kind;
   }
 }
 
-const DEFAULT_MAX_CHARS = 14000;
+/** The kind of an HTTP refusal, so the advice below can be exact. */
+export function httpKind(status) {
+  const n = Number(status) || 0;
+  if (n === 404 || n === 410) return 'not-found';
+  if (n === 401 || n === 403) return 'forbidden';
+  if (n === 429) return 'rate-limited';
+  if (n >= 500) return 'server';
+  return 'http';
+}
+
+/** The host of a URL, for a sentence a model can act on. '' when it cannot be read. */
+function hostOf(url) {
+  try {
+    return new URL(String(url || '')).hostname;
+  } catch {
+    // A string that is not a URL has no host; the sentence below says "this site".
+    return '';
+  }
+}
+
+/**
+ * What the model can try next, named exactly.
+ *
+ * A tool error that only says what went wrong leaves a model with nothing to do but
+ * repeat the same call or tell the operator it could not read the page — the failure the
+ * operator saw on 30 Nov: a Nexus page behind Cloudflare, and an error that named the
+ * wall without naming `synapse-browser_open`. Every kind of failure here has an answer
+ * with our own tools, so the error carries it.
+ */
+export function fetchHelp(err, url = '') {
+  const kind = String(err?.kind || '');
+  const host = hostOf(url) || 'this site';
+  const browser = 'open it with `synapse-browser_open`, then `synapse-browser_snapshot` and `synapse-browser_read`';
+  const handoff = `call \`synapse-browser_handoff\` with what="sign in to ${host}" and wait for the operator`;
+  switch (kind) {
+    case 'blocked':
+      return `Next: ${browser} — a real browser can clear a check a fetch cannot. If it asks for a sign-in or shows a check, ${handoff}. Do not send the same address to webfetch again.`;
+    case 'not-found':
+      return 'Next: the address is wrong, not walled — find the page with `synapse-search_websearch`, or `synapse-browser_open` the site and follow its links. Do not retry the same path.';
+    case 'forbidden':
+      return `Next: a 403 is often a check with no challenge markup — ${browser}. If it still refuses, ${handoff}.`;
+    case 'rate-limited':
+      return 'Next: wait a minute and call webfetch once more. If it is still refused, read the page with `synapse-browser_open` — the browser is not rate-limited the same way.';
+    case 'server':
+      return `Next: a 5xx is the site's own fault — retry once in a few minutes, or ${browser} to see the browser's own error.`;
+    case 'network':
+      return 'Next: retry once. If it fails again the problem is this machine or the site, not the page: check it with `synapse-browser_open` (which shows the browser’s own error) or ask the operator.';
+    case 'javascript':
+      return `Next: the text is drawn by script, so no fetch can see it — ${browser}.`;
+    case 'bad-url':
+      return 'Next: give a full web address (https://…) or find the page with `synapse-search_websearch`.';
+    default:
+      return `Next: retry once; if it fails again, ${browser}, or ask the operator.`;
+  }
+}
+
+
 
 /** Pages that are a challenge or a login wall, not content. Ordered by how often
  *  they were actually seen: Cloudflare, Reddit, X, and a generic 403 body. */
@@ -227,7 +287,7 @@ async function github(url, { fetchImpl, timeoutMs }) {
       headers: { 'user-agent': UA, accept: 'application/vnd.github+json' },
       signal: AbortSignal.timeout(timeoutMs),
     });
-    if (!res.ok) throw new FetchError(`GitHub API answered HTTP ${res.status} for ${path}`, { status: res.status });
+    if (!res.ok) throw new FetchError(`GitHub API answered HTTP ${res.status} for ${path}`, { status: res.status, kind: httpKind(res.status) });
     return res.json();
   };
   const raw = async (ref, path) => {
@@ -235,7 +295,7 @@ async function github(url, { fetchImpl, timeoutMs }) {
       headers: { 'user-agent': UA },
       signal: AbortSignal.timeout(timeoutMs),
     });
-    if (!res.ok) throw new FetchError(`raw.githubusercontent.com answered HTTP ${res.status}`, { status: res.status });
+    if (!res.ok) throw new FetchError(`raw.githubusercontent.com answered HTTP ${res.status}`, { status: res.status, kind: httpKind(res.status) });
     return res.text();
   };
 
@@ -309,7 +369,7 @@ async function xPost(url, { fetchImpl, timeoutMs }) {
     signal: AbortSignal.timeout(timeoutMs),
   });
   if (!res.ok) {
-    throw new FetchError(`x.com did not give this post to a signed-out reader (oEmbed HTTP ${res.status})`, { status: res.status, blocked: true });
+    throw new FetchError(`x.com did not give this post to a signed-out reader (oEmbed HTTP ${res.status})`, { status: res.status, blocked: true, kind: 'blocked' });
   }
   const data = await res.json();
   return {
@@ -344,14 +404,17 @@ async function fetchGuarded(startUrl, { fetchImpl, timeoutMs, headers, allowedHo
     if (!(nextHost === allowedHost || nextHost.endsWith(`.${allowedHost}`))) {
       throw new FetchError(
         `${startUrl} redirected to ${nextHost}, which is not the site the saved session belongs to (${allowedHost}), so the session was not sent there.`,
-        { blocked: true },
+        { blocked: true, kind: 'blocked' },
       );
     }
     url = next;
     void here;
   }
-  throw new FetchError(`${startUrl} redirected too many times.`);
+  throw new FetchError(`${startUrl} redirected too many times.`, { kind: 'network' });
 }
+
+/** How much page text a fetch returns unless the tool asks for another size. */
+const DEFAULT_MAX_CHARS = 14000;
 
 /**
  * Fetch a URL as text.
@@ -363,7 +426,7 @@ async function fetchGuarded(startUrl, { fetchImpl, timeoutMs, headers, allowedHo
  */
 export async function webFetch(url, { timeoutMs = 20000, maxChars = DEFAULT_MAX_CHARS, fetchImpl = fetch, sessions = {} } = {}) {
   const target = String(url || '').trim();
-  if (!target) throw new FetchError('empty URL');
+  if (!target) throw new FetchError('empty URL', { kind: 'bad-url' });
   const withScheme = /^https?:\/\//i.test(target) ? target : `https://${target}`;
 
   const viaGithub = await withRetry(() => github(withScheme, { fetchImpl, timeoutMs })).catch((err) => {
@@ -401,7 +464,7 @@ export async function webFetch(url, { timeoutMs = 20000, maxChars = DEFAULT_MAX_
       why
         ? `${withScheme} is behind ${why}.${withSession || ' A signed-in browser session would be needed; this fetch has none.'}`
         : `${withScheme} answered HTTP ${res.status}`,
-      { status: res.status, blocked: Boolean(why) },
+      { status: res.status, blocked: Boolean(why), kind: why ? 'blocked' : httpKind(res.status) },
     );
   }
   if (type.includes('application/json')) {
@@ -416,7 +479,7 @@ export async function webFetch(url, { timeoutMs = 20000, maxChars = DEFAULT_MAX_
     const withSession = saved ? ` Your saved session for ${saved.host} was sent and the site still refused it.` : '';
     throw new FetchError(
       `${withScheme} is behind ${wall}.${withSession || ' A signed-in browser session would be needed; this fetch has none.'}`,
-      { status: res.status, blocked: true },
+      { status: res.status, blocked: true, kind: 'blocked' },
     );
   }
 
@@ -427,7 +490,7 @@ export async function webFetch(url, { timeoutMs = 20000, maxChars = DEFAULT_MAX_
       host
         ? `${withScheme} renders to nothing for a signed-out reader: ${host}.${saved ? ' Your saved session was sent, so it has probably expired.' : ' This needs a browser session that is signed in; Synapse has none for this site.'}`
         : `${withScheme} returned a page with almost no readable text (${text.length} characters) — it is probably built by JavaScript.`,
-      { blocked: Boolean(host) },
+      { blocked: Boolean(host), kind: host ? 'blocked' : 'javascript' },
     );
   }
   return finish(withScheme, { title: title || withScheme, text, source: saved ? 'readability+session' : 'readability' }, maxChars);

@@ -221,3 +221,21 @@ test('a click that cannot report its address is still a click', () => {
   assert.match(src, /if \(url\) guard\(url\)/, 'an empty address is not a refused page');
   assert.match(src, /url \? ` -> \$\{url\}` : ''/, 'and the answer does not print an empty arrow');
 });
+
+// The operator closes the hand-off window and the model must hear about it at once, with
+// a move rather than a verdict: "the site is unavailable" while the page sat there usable
+// is how a hand-off became a dead end (30 Nov).
+test('closing the hand-off window answers the model immediately, and says what to do', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'src', 'mcp', 'browser-server.js'), 'utf8');
+  assert.match(src, /The operator closed the hand-off window/, 'a close is still reported as a failure');
+  assert.doesNotMatch(src, /Treat the site as unavailable and carry on\./, 'the dead end is back');
+  assert.match(src, /Do not treat the site as unavailable until you have looked/, 'the model is not told to look');
+  assert.match(src, /watchIntervalMs: 750/, 'a close waits out the default two-second poll');
+  assert.match(src, /endedByOperator\(ending\)/, 'the close and the timeout are not told apart');
+});
+
+// The fetch error names the wall and the next move, not just the wall.
+test('a walled fetch names SynaBrowse, not only the wall', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'src', 'mcp', 'search-server.js'), 'utf8');
+  assert.match(src, /fetchHelp\(err, args\.url\)/);
+});

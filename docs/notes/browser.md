@@ -186,7 +186,14 @@ on the operator's desktop at the same page, and the call waits for them to **clo
 Closing is the Done — a bot check has no password box, so the watcher must not auto-hide a
 page that has merely loaded. Then the visible browser stops, the hidden one comes back on
 the same page, and the site is recorded in the Signed In table. The card says to close the
-window. A close without a session is a Reject, and the model carries on without the site.
+window.
+
+**A close is reported at once, in words the model can act on** (30 Nov). The watcher polls
+the window every 750 ms in a hand-off (two seconds elsewhere), and the call stops waiting the
+moment it sees the close, reads the page once, and answers "The operator closed the hand-off
+window… read the page now; if it is still walled, ask for another hand-off". It is not an
+error: a model told "treat the site as unavailable" while the page sat there usable had
+nothing left to try. A close after a sign-in still reports the session and the page.
 
 The Settings → Browser **Sign In…** path has no model waiting: it shows the same window and
 watches it. When the page stops asking to be signed into — no password box, no sign-in
