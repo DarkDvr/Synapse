@@ -173,3 +173,38 @@ test('a post with no parts says "…" only when there is nothing to show yet', (
   assert.match(streaming, /thinking…/, 'the live panel is missing from the post');
   assert.doesNotMatch(streaming, /class="msg-text">…</, 'the ellipsis is still above the live panel');
 });
+
+test('a cancelled timer stops counting, drops its chips, and the chat redraws itself', () => {
+  // Reported 29 Nov: cancelling a timer showed the toast, and the card kept counting
+  // down with Cancel and Add Note still on it — because only `state.timers` changed,
+  // and the transcript's "nothing changed" signature did not include it.
+  const at = Date.now();
+  const call = { id: 'call-1', type: 'tool', name: 'synapse-timer_timer', input: { minutes: 1, comment: 'check it' } };
+  const page = reset([
+    { id: 'm1', type: 'assistant', completed: true, created: at, parts: [{ type: 'text', text: 'Timer set.' }, call] },
+  ]);
+  state.timers = [{ sessionId: 'ses_test', dir: '', callId: 'call-1', comment: 'check it', due: at + 60_000, note: '' }];
+  state.timerRecent = [];
+  renderTranscript();
+  const armed = page.innerHTML;
+  assert.match(armed, /data-timer-at=/, 'the armed timer has no countdown');
+  assert.match(armed, />Cancel</, 'the armed timer has no Cancel chip');
+  assert.match(armed, />Add Note</, 'the armed timer has no Add Note chip');
+
+  // The operator cancels: the call stays, the timer does not.
+  state.timers = [];
+  state.timerRecent = [{ callId: 'call-1', state: 'cancelled', at: Date.now() }];
+  renderTranscript();
+  const after = page.innerHTML;
+  assert.notEqual(after, armed, 'the chat did not redraw when the timer changed');
+  assert.match(after, />cancelled</, 'the card does not say the timer was cancelled');
+  assert.doesNotMatch(after, /data-timer-at=/, 'a cancelled timer is still counting down');
+  assert.doesNotMatch(after, />Cancel</, 'a cancelled timer still offers Cancel');
+  assert.doesNotMatch(after, />Add Note</, 'a cancelled timer still offers Add Note');
+
+  // And a timer that fired says so, instead of sitting at "due".
+  state.timerRecent = [{ callId: 'call-1', state: 'woke', at: Date.now() }];
+  renderTranscript();
+  assert.match(page.innerHTML, />woke</);
+  assert.doesNotMatch(page.innerHTML, /data-timer-at=/);
+});

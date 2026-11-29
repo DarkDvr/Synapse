@@ -203,7 +203,7 @@ test('a call from another day is history, not a wake to spend a turn on', () => 
   }
 });
 
-test('the operator can cancel a timer, and a stale chip cannot cancel a newer one', async () => {
+test('the operator can cancel a timer, and the page is told it was cancelled', async () => {
   const engine = fakeEngine();
   const file = tmpFile();
   const timers = createTimers({ engine, file });
@@ -218,8 +218,29 @@ test('the operator can cancel a timer, and a stale chip cannot cancel a newer on
     assert.equal(timers.list().length, 0);
     assert.equal(await timers.fire('s1'), false, 'a cancelled timer still woke the session');
     assert.equal(engine.sent.length, 0);
+    // The card needs to know this was a cancellation and not a turn that has not
+    // ended yet, or it keeps counting down (reported 29 Nov).
+    assert.deepEqual(
+      timers.state().recent.map((r) => [r.callId, r.state]),
+      [[rec.callId, 'cancelled']],
+    );
     // And it is gone from the file, so a restart cannot bring it back.
     assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).timers.length, 0);
+  } finally {
+    timers.stop();
+  }
+});
+
+test('a timer that fires is remembered as one that woke, not as still waiting', async () => {
+  const engine = fakeEngine();
+  const timers = createTimers({ engine, file: tmpFile() });
+  try {
+    timers.observe('s1', transcript(Date.now()));
+    await timers.fire('s1');
+    assert.equal(engine.sent.length, 1);
+    assert.deepEqual(timers.state().recent.map((r) => r.state), ['woke']);
+    // The armed list is what the rail and the chips read; the recent one is history.
+    assert.equal(timers.state().timers.length, 0);
   } finally {
     timers.stop();
   }
@@ -289,10 +310,12 @@ test('every change to the armed set is sent to the page', () => {
     for (const ev of events) {
       assert.equal(ev.kind, 'timer');
       assert.ok(Array.isArray(ev.timers), 'the page is sent a list, not a diff');
+      assert.ok(Array.isArray(ev.recent), 'the page is not told what became of a cancelled one');
     }
     assert.equal(events[0].timers[0].sessionId, 's1');
     assert.equal(events[1].timers[0].note, 'a note');
     assert.equal(events[2].timers.length, 0);
+    assert.deepEqual(events[2].recent.map((r) => r.state), ['cancelled']);
   } finally {
     timers.stop();
   }

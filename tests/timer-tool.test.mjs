@@ -214,7 +214,7 @@ test('Cancel and Add Note reach the timers and answer the page', async () => {
     restart: null,
     notify: () => {},
     guard: null,
-    listTimers: () => [{ sessionId: 'ses_1', callId: 'c1', dir: 'F:/p', comment: 'x', due: 1 }],
+    listTimers: () => ({ timers: [{ sessionId: 'ses_1', callId: 'c1', dir: 'F:/p', comment: 'x', due: 1 }], recent: [] }),
     cancelTimer: (sessionId, callId) => {
       calls.push(['cancel', sessionId, callId]);
       return { ok: true };

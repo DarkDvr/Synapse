@@ -75,10 +75,20 @@ The armed set is `data/timers.json`, so an overnight wait survives a restart.
 
 The countdown rides the tool call itself: `timerClock` in `web/chat-notes.js` renders a
 `data-timer-at` timestamp from the call's own `minutes`, and the page's one-second
-ticker (`web/clocks.js`) rewrites it as **wake in 00:09:58**, then **due**. It is read
-from the call rather than from server state, so a reload, a second view and a chat
-whose turn was stopped all show the same thing — which is what the operator asked:
-"same format, just this one has a timer".
+ticker (`web/clocks.js`) rewrites it as **wake in 00:09:58**, then **due**.
+
+A card has three ends, and they are not the same thing: it is **counting** (armed, or
+set in a turn that has not finished yet), it **woke** the session, or the operator
+**cancelled** it. The server remembers what became of a timer that left the armed list
+(`recent` in `GET /api/timers`, keyed by call id), so a cancelled card says
+"cancelled" and stops counting instead of sitting at "due" for ever — the report on 29
+Nov was a cancelled timer that kept its countdown and its chips.
+
+**The chat's redraw signature includes the timers.** It is what stops the transcript
+being rebuilt on every poll, and it had not been told about `state.timers` or
+`state.timerRecent`: cancelling a timer changed nothing else in the chat, so the
+redraw was skipped and the chips stayed until the next 30-second poll. Anything the
+chat draws from page state belongs in that signature.
 
 ## The operator's two chips
 

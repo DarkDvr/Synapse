@@ -998,7 +998,7 @@ async function main() {
     // conversation the operator just deleted.
     dropTimers: (dir) => timers.dropDir(dir),
     dropTimer: (sessionId) => timers.drop(String(sessionId || ''), 'the conversation is gone'),
-    listTimers: () => timers.list(),
+    listTimers: () => timers.state(),
     cancelTimer: (sessionId, callId) => timers.cancel(sessionId, callId),
     addTimerNote: (sessionId, callId, note) => timers.addNote(sessionId, callId, note),
     synapseUpdate,

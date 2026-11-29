@@ -31,9 +31,11 @@ export async function loadTimers() {
   try {
     const out = await api('GET', '/api/timers');
     state.timers = Array.isArray(out?.timers) ? out.timers : [];
+    state.timerRecent = Array.isArray(out?.recent) ? out.recent : [];
   } catch {
     // A page that cannot ask draws no glyph rather than a glyph from memory.
     state.timers = [];
+    state.timerRecent = [];
   }
   return state.timers;
 }
@@ -57,6 +59,20 @@ export function timerFor(part) {
       (t) => String(t.callId || '') === id && (!t.sessionId || !sessionId || t.sessionId === sessionId),
     ) || null
   );
+}
+
+/**
+ * What became of a call's timer that is no longer armed: `woke`, `cancelled`, or null
+ * when the call has not been armed yet (the turn it was set in is still running).
+ *
+ * This is the difference the operator could not see: a cancelled timer kept its
+ * countdown, because a card that is not in the armed list looked exactly like one whose
+ * turn had not ended yet (29 Nov).
+ */
+export function timerGone(part) {
+  const id = String(part?.id || '');
+  if (!id || !Array.isArray(state.timerRecent)) return null;
+  return state.timerRecent.find((r) => String(r?.callId || '') === id) || null;
 }
 
 /**
@@ -150,6 +166,7 @@ export async function noteTimer(sessionId, callId) {
 /** The stream's answer: the armed set changed. */
 export function applyTimerEvent(ev) {
   if (Array.isArray(ev?.timers)) state.timers = ev.timers;
+  if (Array.isArray(ev?.recent)) state.timerRecent = ev.recent;
   wired.renderTree();
   wired.renderTranscript();
 }

@@ -270,7 +270,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
   dropTimers = () => 0,
   dropTimer = () => false,
   // The page's own view of them: the rail's glyph, the Cancel and Add Note chips.
-  listTimers = () => [],
+  listTimers = () => ({ timers: [], recent: [] }),
   cancelTimer = () => ({ ok: false }),
   addTimerNote = () => ({ ok: false }),
 }) {
@@ -1533,14 +1533,15 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
     },
 
     /**
-     * The timers that are armed right now.
+     * The timers that are armed right now, and what became of the recent ones.
      *
-     * The page draws two things from this: the glyph on the project in the rail, so
-     * the operator knows something will wake by itself, and the Cancel and Add Note
-     * chips on the call that set it. The transcript alone cannot answer "is this
-     * still going to happen" — a cancelled timer leaves its call behind.
+     * The page draws three things from this: the glyph on the project in the rail, the
+     * Cancel and Add Note chips on the call that set one, and the word on a card whose
+     * timer is gone — "cancelled" or "woke". The transcript alone cannot answer any of
+     * them: a cancelled timer leaves its call behind, and an unarmed call could be
+     * waiting for its turn to end or could have been cancelled a second ago.
      */
-    timers: async () => ({ timers: listTimers() }),
+    timers: async () => listTimers(),
 
     /**
      * The operator's Cancel chip: nothing fires, and the page is told.

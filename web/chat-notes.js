@@ -244,25 +244,35 @@ export function callLeaseClock(tool, lease) {
  * "completed" the moment the request lands, which reads as a no-op: nothing has
  * happened yet, and nothing will for another ten minutes. The clock is the same
  * element the lease uses (a `data-…` timestamp the page's one ticker rewrites every
- * second), so the card counts down without a rebuild and says "due" when the time
- * passes — the wake itself follows in the conversation, as a Synapse post.
+ * second), so the card counts down without a rebuild.
  *
- * The time is the call's own: minutes from the moment it was made. The page does
- * not ask the server whether the timer is still armed, because the operator's
- * question is "how long until it wakes", and that answer is on the call.
+ * Three ends, and they are not the same thing: the timer **woke** the session, the
+ * operator **cancelled** it, or it is still armed and counting. `gone` is the server's
+ * record of the first two; without it a cancelled timer kept counting down and then
+ * sat at "due" for ever (29 Nov).
  */
-export function timerClock(part) {
+export function timerClock(part, timer = null, gone = null) {
   if (!/(^|[_:])timer$/i.test(String(part?.name || '').trim())) return '';
   const input = parseToolInput(part?.input) || parseToolInput(part?.title) || {};
   const minutes = Number(input.minutes);
   const base = Number(part?._at) || Number(part?.created) || 0;
   if (!Number.isFinite(minutes) || minutes <= 0 || !base) return '';
-  const at = base + minutes * 60_000;
   const comment = String(input.comment || '').trim();
+  const state = String(gone?.state || '');
+  if (state === 'cancelled') {
+    return '<span class="tool-lease-clock is-ended" title="Cancelled — nothing will fire for this call">cancelled</span>';
+  }
+  if (state === 'woke') {
+    return '<span class="tool-lease-clock is-ended" title="The timer fired and Synapse woke the session">woke</span>';
+  }
+  const at = base + minutes * 60_000;
+  // Armed, or not yet armed because the turn it was set in is still running: both are
+  // a wait that is still going to happen, so both count down.
   const left = hhmmss(Math.max(0, at - Date.now()));
   const text = at > Date.now() ? `wake in ${left}` : 'due';
   const title = `The model asked to be woken in ${hhmmss(minutes * 60_000)}` +
-    `${comment ? ` — ${comment}` : ''}. Synapse sends the wake message itself.`;
+    `${comment ? ` — ${comment}` : ''}. Synapse sends the wake message itself.` +
+    (timer ? '' : ' Not armed yet — the turn it was set in is still running.');
   return `<span class="tool-lease-clock" data-timer-at="${at}" title="${esc(title)}">${esc(text)}</span>`;
 }
 

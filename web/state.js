@@ -178,8 +178,11 @@ export const state = {
   leases: new Map(),
   // The timers that are armed right now, as the server knows them (GET /api/timers):
   // the rail's glyph and the Cancel / Add Note chips on the call are drawn from this,
-  // because the call in the transcript cannot say whether it was cancelled.
+  // because the call in the transcript cannot say whether it was cancelled. `timerRecent`
+  // is what became of the ones that left the list — a call id and `woke`/`cancelled` —
+  // so a card can say which, instead of counting down for ever.
   timers: [],
+  timerRecent: [],
   // SynaBrowse downloads, keyed `${dir}\0<guid>`. A download is not a message: the
   // browser reports it over SSE after the tool call has answered, and a page opened
   // mid-download asks for the list. `downloadsFor` is the directory already fetched.

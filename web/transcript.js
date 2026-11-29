@@ -19,7 +19,7 @@ import { waitingText } from './waiting.js';
 import { serverNow } from './api.js';
 import { permissionNote, permissionChip } from './ask-note.js';
 import { alarmsHere, renderAlarm, leasesHere, renderLease, chatErrorsHere, renderChatError, leaseClock, leaseFor, callLeaseClock, leaseOfMessages, timerClock } from './chat-notes.js';
-import { timerChips } from './timers-ui.js';
+import { timerChips, timerFor, timerGone } from './timers-ui.js';
 import { chatAtBottom, chatFollows, scrollChatToBottom, renderChatNav, captureChatSlack, restoreStreamView } from './chat-scroll.js';
 import { currentProject, roleLabel, groupTurns, currentForm } from './run-view.js';
 import { renderTrace, tracesFor, traceSig, renderSessionStream } from './traces.js';
@@ -421,10 +421,18 @@ export function renderTranscript() {
       .map((p) => `${p.type}${live && p.type === 'text' ? `:${String(p.text || '').length}` : ''}${p.status ? `.${p.status}` : ''}`)
       .join(',') + status;
   };
+  // The timers are part of what the chat draws: the chips on a call and the word on a
+  // card whose timer is gone. Without them in the signature, cancelling a timer changed
+  // nothing else in the transcript, so the redraw was skipped and the chips stayed
+  // (reported 29 Nov — "UI still shows it running").
+  const timerSig =
+    (state.timers || []).map((t) => `${t.callId}:${t.due}:${t.note ? 1 : 0}`).join(',') +
+    '|' +
+    (state.timerRecent || []).map((r) => `${r.callId}:${r.state}`).join(',');
   const sig = hasHistory
     ? `${showable.map((m) => `${m.id}:${m.completed || 0}:${messageSig(m)}`).join(',')}|${pending.length}|${modeNote ? state.modeNote?.at || 1 : 0}|${waitPost ? 1 : 0}|${state.streaming}|${traceSig()}|${alarmsHere().length}|${state.decisionSeq}|${state.downloadSeq}|${
         compactPost ? `${compactPost.at}:${compactPost.summary.length}` : ''
-      }|${state.earlierCursor ? 1 : 0}`
+      }|${state.earlierCursor ? 1 : 0}|${timerSig}`
     : '';
   if (sig && sig === state.renderSig) {
     renderChatNav();
@@ -969,7 +977,7 @@ export function renderTool(part) {  const status = String(part.status || 'unknow
       <span class="status-dot ${cls}" role="img" aria-label="${esc(label)}"></span>
       <span class="tool-name">${esc(toolLabel(part))}</span>
       ${callLeaseClock(part, leaseFor({ dir: currentProject()?.directory }) || sessionLease())}
-      ${timerClock(part)}
+      ${timerClock(part, timerFor(part), timerGone(part))}
       ${timerChips(part)}
       <span class="tool-target" title="${esc(target)}">${esc(target)}</span>
       ${permChip}

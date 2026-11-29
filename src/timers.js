@@ -94,14 +94,31 @@ export function wakeText(rec, at = Date.now()) {
  */
 export function createTimers({ engine, log, file, retired = null, notify = null, now = () => Date.now() } = {}) {
   const armed = new Map(); // sessionId -> { sessionId, dir, callId, comment, note, due, at, askedAt, handle }
+  // What became of the ones that left the armed set, by call id: `woke` or `cancelled`.
+  // The page needs it to tell "cancelled" from "waiting for the turn to end" — a call
+  // that is not armed yet and one that was cancelled look identical in the transcript,
+  // and the operator saw a cancelled timer still counting down because of it (29 Nov).
+  const recent = new Map(); // callId -> { state, at }
+  const RECENT_MAX = 50;
+
+  function remember(callId, state) {
+    const key = String(callId || '');
+    if (!key) return;
+    recent.set(key, { callId: key, state, at: now() });
+    while (recent.size > RECENT_MAX) recent.delete(recent.keys().next().value);
+  }
 
   /** The page draws the rail's glyph and the chips on the call from this list. */
   function changed(type) {
     try {
-      notify?.({ kind: 'timer', type: `timer.${type}`, timers: list() });
+      notify?.({ kind: 'timer', type: `timer.${type}`, timers: list(), recent: recentList() });
     } catch {
       // A page that cannot be told is not a reason to lose the timer.
     }
+  }
+
+  function recentList() {
+    return [...recent.values()];
   }
 
   function read() {
@@ -187,6 +204,9 @@ export function createTimers({ engine, log, file, retired = null, notify = null,
     if (callId && rec.callId && rec.callId !== callId) {
       return { ok: false, reason: 'a newer timer replaced that one' };
     }
+    // Remembered first: the drop broadcasts the list, and the page needs to know
+    // this one was cancelled rather than merely not armed yet.
+    remember(rec.callId, 'cancelled');
     drop(rec.sessionId, 'the operator cancelled it');
     return { ok: true, comment: rec.comment, due: rec.due };
   }
@@ -227,6 +247,7 @@ export function createTimers({ engine, log, file, retired = null, notify = null,
     if (callId && rec.callId && rec.callId !== callId) return false;
     armed.delete(String(sessionId));
     save();
+    remember(rec.callId, 'woke');
     changed('due');
     // A worker's run can be over before its timer came due: waking the session
     // then starts a turn nobody is watching. The harness cuts those, so do not
@@ -346,5 +367,10 @@ export function createTimers({ engine, log, file, retired = null, notify = null,
     }));
   }
 
-  return { observe, arm, fire, cancel, addNote, drop, dropDir, boot, stop, list };
+  /** What the page draws: what is armed, and what became of the ones that are not. */
+  function state() {
+    return { timers: list(), recent: recentList() };
+  }
+
+  return { observe, arm, fire, cancel, addNote, drop, dropDir, boot, stop, list, state };
 }

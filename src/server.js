@@ -422,9 +422,10 @@ export function createServer({ api, engine, logger, config, remote, onRemote }) 
     if (seg[0] === 'timers' && seg.length === 1 && method === 'GET') {
       const out = await api.timers();
       // A timer carries a folder and a sentence about the work: a LAN view is not
-      // told about a private project's.
+      // told about a private project's. The recent record is a call id and a word, so
+      // it can go as it is.
       const timers = fromLan ? (out?.timers || []).filter((t) => !isPrivateDir(t.dir)) : out?.timers || [];
-      return sendJson(res, 200, { timers });
+      return sendJson(res, 200, { timers, recent: out?.recent || [] });
     }
     if (seg[0] === 'timers' && seg[1] === 'cancel' && method === 'POST') {
       return sendJson(res, 200, await api.cancelTimer(await readBody(req)));
