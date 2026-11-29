@@ -57,16 +57,32 @@ function setHighlight(which) {
   box.classList.toggle('is-remove-confirm', which === 'confirm');
 }
 
+/**
+ * What else the delete would take, in the operator's words.
+ *
+ * A turn can contain harness notes — a background shell's mirror, an Auto-Answer,
+ * a worker's report. They go with the exchange because the engine's revert is a
+ * suffix, so the button says so instead of hiding them. (They used to make the button
+ * disappear entirely, which took the one deletion away on exactly the busy turns an
+ * operator wants to undo — reported 29 Nov.)
+ */
+function notesLine() {
+  const notes = Number(state.removeInfo?.notes) || 0;
+  if (!notes) return '';
+  return ` ${notes === 1 ? 'One harness note' : `${notes} harness notes`} in that turn ${notes === 1 ? 'goes' : 'go'} too.`;
+}
+
 /** The delete control, in the header of the one post it can remove. */
 export function removeButtonHtml(message, remove) {
   if (!remove || message?.type !== 'user' || !state.removeInfo?.available || !ready()) return '';
   const id = String(message.id || '');
   if (!id || id !== state.removeInfo.messageID) return '';
   const confirming = Date.now() < confirmUntil;
+  const tail = notesLine();
   return `<button type="button" class="msg-remove${confirming ? ' is-confirm' : ''}"` +
     ` data-remove-msg="${esc(id)}" title="${confirming
-      ? 'Click again to remove your last message and its response. The files, the plan and any worker work stay.'
-      : 'Remove your last message and its response from this chat. The files, the plan and any worker work stay.'}"` +
+      ? `Click again to remove your last message and its response.${tail} The files, the plan and any worker work stay.`
+      : `Remove your last message and its response from this chat.${tail} The files, the plan and any worker work stay.`}"` +
     ` aria-label="${confirming ? 'Confirm removing the last exchange' : 'Remove the last exchange'}">` +
     `${confirming ? 'Remove Exchange?' : 'Remove Exchange'}</button>`;
 }
@@ -98,14 +114,15 @@ export function renderRemoveChip() {
     return;
   }
   const confirming = Date.now() < confirmUntil;
+  const tail = notesLine();
   for (const btn of buttons) {
     btn.hidden = false;
     btn.disabled = false;
     btn.classList.toggle('is-confirm', confirming);
     btn.textContent = confirming ? 'Remove Exchange?' : 'Remove Exchange';
     btn.title = confirming
-      ? 'Click again to remove your last message and its response. The files, the plan and any worker work stay.'
-      : 'Remove your last message and its response from this chat. The files, the plan and any worker work stay.';
+      ? `Click again to remove your last message and its response.${tail} The files, the plan and any worker work stay.`
+      : `Remove your last message and its response from this chat.${tail} The files, the plan and any worker work stay.`;
     btn.setAttribute('aria-label', confirming ? 'Confirm removing the last exchange' : 'Remove the last exchange');
   }
 }

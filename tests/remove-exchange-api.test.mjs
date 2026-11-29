@@ -95,14 +95,29 @@ test('Multi mode has no remove action', async () => {
   assert.equal(h.calls.length, 0);
 });
 
-test('a turn with a harness message is refused before staging', async () => {
+// A harness note inside the turn no longer refuses the removal: it goes with the
+// exchange, and the page says how many (29 Nov). What must still refuse is the record
+// the operator did not write and must not lose silently — a refusal, or a compaction.
+test('a turn with a harness note is removed, the note counted', async () => {
   const h = harness({
     messages: [
       { id: 'u1', type: 'user', text: 'Do the thing' },
       { id: 'h1', type: 'synthetic', text: 'report', description: 'report' },
     ],
   });
-  await assert.rejects(() => h.api.removeLastExchange('ses_x'), /harness message/);
+  const out = await h.api.removeLastExchange('ses_x');
+  assert.equal(out.ok, true);
+  assert.deepEqual(h.calls.map((c) => c.at), ['stage', 'commit']);
+});
+
+test('a refusal in the turn is still refused before staging', async () => {
+  const h = harness({
+    messages: [
+      { id: 'u1', type: 'user', text: 'Do the thing' },
+      { id: 'h1', type: 'synthetic', text: '⛔ PROHIBITED', description: 'PROHIBITED' },
+    ],
+  });
+  await assert.rejects(() => h.api.removeLastExchange('ses_x'), /protected list/);
   assert.equal(h.calls.length, 0);
 });
 

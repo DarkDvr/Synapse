@@ -2933,7 +2933,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
         messages,
         cursor: page.cursor || null,
         remove: remove.ok
-          ? { available: true, count: remove.count, messageID: remove.messageID }
+          ? { available: true, count: remove.count, notes: remove.notes, messageID: remove.messageID }
           : { available: false, reason: remove.reason },
       };
     },
