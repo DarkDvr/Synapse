@@ -98,7 +98,23 @@ export function renderEffort(roleId) {
 // A role with no model is said out loud once, not on every redraw: the red border is
 // the standing state, and a toast that repeats on every render is noise.
 const notedMissing = new Set();
+
+/**
+ * Is this role's card on screen?
+ *
+ * Single has one card — the Architect's. A worker role whose saved model its provider
+ * no longer lists cannot run, but in Single the operator cannot see that role at all:
+ * five stacked toasts for inventor, designer, QC and both coders was the report (30 Nov).
+ * In Multi every role has a card, so every role is worth telling.
+ */
+export function roleInView(role, mode = state.mode) {
+  return mode !== 'single' || String(role) === 'architect';
+}
+
 function noteMissingModel(role, ref) {
+  // Not on this screen: the card is not there to point at, so there is nothing to say.
+  // It is not marked as noted either, so the role still speaks up in a view that shows it.
+  if (!roleInView(role)) return;
   const key = `${role}|${ref}`;
   if (notedMissing.has(key)) return;
   notedMissing.add(key);

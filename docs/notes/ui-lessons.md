@@ -1077,3 +1077,12 @@ run — so they get `Allow Screen` / `Allow Sign-In` and **no Always Allow**.
   started it, or above the answer when the turn called no tool: the answer is the last
   thing a reader should meet, and a card pushed under it reads as a footer of the chat
   and stays at the bottom for as long as the turn streams.
+
+## A toast is for what is on screen
+
+- **A role the operator cannot see must not raise a toast.** The missing-model check ran
+  over every role in the config, so a Single chat — where the only card is the
+  Architect's — stacked five "No Model for This Role" toasts for roles that are not in
+  the view (30 Nov). The rule is one line: Single warns about the Architect, Multi warns
+  about whichever role it was; a skipped role is not marked as already said, so it still
+  speaks up in a view that shows it.
