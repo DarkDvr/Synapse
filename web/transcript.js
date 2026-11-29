@@ -23,7 +23,6 @@ import { timerChips, timerFor, timerGone } from './timers-ui.js';
 import { chatAtBottom, chatFollows, scrollChatToBottom, renderChatNav, captureChatSlack, restoreStreamView } from './chat-scroll.js';
 import { currentProject, roleLabel, groupTurns, currentForm } from './run-view.js';
 import { renderTrace, tracesFor, traceSig, renderSessionStream } from './traces.js';
-import { downloadCard, downloadsForProject, downloadsInWindow } from './downloads.js';
 import { compactRow } from './compact-row.js';
 import { renderRemoveChip, removeButtonHtml } from './remove-exchange.js';
 
@@ -193,7 +192,7 @@ const ARRIVE_MAX = 8;
 
 /** The rows that can arrive. A row with none of these names is part of another row. */
 const ROWS =
-  '[data-line], [data-trace], [data-tool-card], [data-download-card], [data-wait-post], ' +
+  '[data-line], [data-trace], [data-tool-card], [data-wait-post], ' +
   'details.reasoning[data-k], details.chat-post[data-k], details.chat-alarm[data-k]';
 
 /** When each row on screen first arrived, for as long as its slide lasts. */
@@ -208,7 +207,6 @@ export function lineKey(node) {
   if (data.line) return `line:${data.line}`;
   if (data.trace) return `trace:${data.trace}`;
   if (data.toolCard) return `tool:${data.toolCard}`;
-  if (data.downloadCard) return `file:${data.downloadCard}`;
   if (data.waitPost !== undefined) return 'wait-post';
   if (data.k) return `fold:${data.k}`;
   return '';
@@ -396,9 +394,8 @@ export function renderTranscript() {
   // dock's own child and takes its height from the dock, so a freshly opened
   // session (a strip of composer) would show a 64px form with its buttons
   // hanging outside it. A form is something to read, so the dock opens for it.
-  const downloads = downloadsForProject();
   const hasHistory =
-    showable.length > 0 || Boolean(postHtml) || Boolean(modeNote) || Boolean(pending) || Boolean(waitPost) || Boolean(currentForm()) || alarmsHere().length > 0 || downloads.length > 0;
+    showable.length > 0 || Boolean(postHtml) || Boolean(modeNote) || Boolean(pending) || Boolean(waitPost) || Boolean(currentForm()) || alarmsHere().length > 0;
   // The dock is a bare composer while empty and fills the stage once there is
   // anything to show; the CSS keys off this class, so set it on every render.
   $('chatDock')?.classList.toggle('has-history', hasHistory);
@@ -430,7 +427,7 @@ export function renderTranscript() {
     '|' +
     (state.timerRecent || []).map((r) => `${r.callId}:${r.state}`).join(',');
   const sig = hasHistory
-    ? `${showable.map((m) => `${m.id}:${m.completed || 0}:${messageSig(m)}`).join(',')}|${pending.length}|${modeNote ? state.modeNote?.at || 1 : 0}|${waitPost ? 1 : 0}|${state.streaming}|${traceSig()}|${alarmsHere().length}|${state.decisionSeq}|${state.downloadSeq}|${
+    ? `${showable.map((m) => `${m.id}:${m.completed || 0}:${messageSig(m)}`).join(',')}|${pending.length}|${modeNote ? state.modeNote?.at || 1 : 0}|${waitPost ? 1 : 0}|${state.streaming}|${traceSig()}|${alarmsHere().length}|${state.decisionSeq}|${
         compactPost ? `${compactPost.at}:${compactPost.summary.length}` : ''
       }|${state.earlierCursor ? 1 : 0}|${timerSig}`
     : '';
@@ -497,36 +494,17 @@ export function renderTranscript() {
     }
     if (lines.length) paneTail = lines.join('') + liveTail;
   }
-  // A download belongs to the post it happened in: inside that post's green rule, and
-  // scrolling with it (18 Nov). A card that fit no post used to be appended after the
-  // whole conversation, where it sat pinned at the bottom of the chat and never scrolled
-  // away — which is what a long chat shows on a reload: its page starts after the click,
-  // and the download's start is older than every post on screen (reported 29 Nov, and it
-  // disappeared only because the project was renamed, which changed the key it matched).
-  // The first post on screen therefore also takes everything older than it.
-  const placedDownloads = new Set();
-  let firstPost = true;
+  // A download is not a card of its own: the tool call that started it stays open until
+  // the file is saved, so the call *is* the progress. It used to be a second row under
+  // that call, saying where the bytes were going, and then a third state for one file.
   for (let i = 0; i < showable.length; i += 1) {
     const m = showable[i];
     const at = Number(m.created) || 0;
     while (next < items.length && at && items[next].at < at) html += items[next++].html;
-    let mine = [];
-    if (m.type === 'assistant' && downloads.length) {
-      const until = Number(showable[i + 1]?.created) || Number.POSITIVE_INFINITY;
-      const from = firstPost ? Number.NEGATIVE_INFINITY : at;
-      mine = downloadsInWindow(downloads, from, until).filter((d) => !placedDownloads.has(d.id));
-      mine.forEach((d) => placedDownloads.add(d.id));
-    }
-    if (m.type === 'assistant') firstPost = false;
-    if (!movedCompactions.has(m)) html += renderMessage(m, i === paneAt ? paneTail : '', mine, removeFrom >= 0 && i >= removeFrom);
+    if (!movedCompactions.has(m)) html += renderMessage(m, i === paneAt ? paneTail : '', removeFrom >= 0 && i >= removeFrom);
   }
   while (next < items.length) html += items[next++].html;
   if (liveTail && paneAt === -1) html += liveTail;
-  // Only a chat with no assistant post at all has nowhere to put one — a page holding
-  // nothing but the operator's own words. There is no post to attach it to, so it stays
-  // at the end rather than being dropped.
-  const orphanDownloads = downloads.filter((d) => !placedDownloads.has(d.id)).map(downloadCard).join('');
-  html += orphanDownloads;
   // A lease that belongs to a run still on this page is drawn in that run's trace, beside its
   // thinking; the line is for a lease whose run has folded or is not here at all (21 Nov).
   const liveRuns = new Set(
@@ -569,7 +547,7 @@ export function renderTranscript() {
 }
 
 // The role label shares the first line with the text; the time rides the right.
-export function renderMessage(m, tail = '', downloads = [], remove = false) {
+export function renderMessage(m, tail = '', remove = false) {
   const t = hhmm(m.created);
   const stamp = t ? `<span class="msg-time">${t}</span>` : '';
   // The name this post travels under while it slides in. Every message the page draws
@@ -739,13 +717,6 @@ export function renderMessage(m, tail = '', downloads = [], remove = false) {
       .filter((n) => !state.open.has(parts[n]._k));
     const recentReasoning = new Set(reasoningAt.slice(-REASONING_KEEP));
     const archiveKey = `reasoning:${m.id}`;
-    // Where a download card goes in this post: after the last tool card, because a
-    // download is what a click did. At the end of the body it sat under the answer and
-    // read as a footer of the chat, and while the turn streamed it stayed pinned to the
-    // bottom under the growing text (reported 29 Nov). A post that called no tool puts
-    // the card above its answer instead — work first, answer last, as everywhere else.
-    let afterTool = -1;
-    let lastTextAt = -1;
     for (const [i, part] of parts.entries()) {
       // The model's actual answer goes in its own panel, rendered as markdown,
       // so it is visually separate from reasoning and tool noise. The separator
@@ -753,7 +724,6 @@ export function renderMessage(m, tail = '', downloads = [], remove = false) {
       if (part.type === 'text') {
         const answer = i === lastText && workBefore && !toolAfter ? ' is-answer' : '';
         const name = part._k ? ` data-line="part:${esc(part._k)}"` : '';
-        lastTextAt = body.length;
         body.push(`<div class="msg-answer${answer}"${name}>${renderMarkdown(part.text)}</div>`);
       }
       else if (part.type === 'reasoning') {
@@ -783,14 +753,7 @@ export function renderMessage(m, tail = '', downloads = [], remove = false) {
           for (let j = i; j < parts.length && parts[j].type === 'tool' && isBrowserTool(parts[j]); j += 1) group.push(parts[j]);
           body.push(group.length > 1 ? renderBrowserGroup(group, group[0]._k) : renderTool(part));
         } else body.push(renderTool(part));
-        afterTool = body.length;
       }
-    }
-    // The cards go in here, before the live line and the error below: those are "now",
-    // and a download that started earlier is not.
-    if (Array.isArray(downloads) && downloads.length) {
-      const at = afterTool >= 0 ? afterTool : lastTextAt >= 0 ? lastTextAt : body.length;
-      body.splice(at, 0, ...downloads.map(downloadCard));
     }
     // A post the page opened on the turn's first token has no parts yet; its
     // thinking is the live tail underneath, so the placeholder ellipsis would sit
@@ -982,7 +945,20 @@ export function renderTool(part) {  const status = String(part.status || 'unknow
   const hasExit = typeof part.exitCode === 'number';
   // One status label, not two. The Error button that used to sit here said the
   // same thing as this pill, and the detail is one click away in the card body.
-  const label = stale ? 'Stopped' : failed ? (hasExit ? `Exit ${part.exitCode}` : 'Failed') : status;
+  //
+  // A browser download is its own call and it waits for the file, so the call is the
+  // progress: "Downloading" while it is open, "Downloaded" when the bytes landed. It
+  // used to borrow the generic "completed", with a second card under it carrying a bar
+  // and a percentage for the same file (30 Nov).
+  const downloading = /(^|[_:])download$/i.test(String(part.name || ''));
+  const downloadLabel = running ? 'Downloading' : /complet|ok|success/i.test(status) ? 'Downloaded' : '';
+  const label = stale
+    ? 'Stopped'
+    : failed
+      ? (hasExit ? `Exit ${part.exitCode}` : 'Failed')
+      : downloading && downloadLabel
+        ? downloadLabel
+        : status;
   const detail = part.error || output || '(no output)';
 
   // A chip only when the call reached outside the project: green when the policy

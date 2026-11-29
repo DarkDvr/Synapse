@@ -1064,19 +1064,23 @@ run — so they get `Allow Screen` / `Allow Sign-In` and **no Always Allow**.
   worker's card gets the same field from the polled call (`toolOfPart`), which is why
   the trace's Open File and Open Folder work now.
 
-## A card that fits no post must never be appended after the conversation
+## A second card for one event is one card too many
 
-- **A download belongs inside a message.** The card is placed into the post whose time
-  window contains its start. When the page holds the newest 200 messages and the click
-  was on an earlier page, the start is older than every visible post and the card fell
-  through to the end of the chat — where it sat pinned at the bottom and never scrolled
-  away. It looked like a leftover, and it survived until the project was renamed and the
-  folder key stopped matching. The first post on screen now also takes everything older
-  than it, so there is no path that puts a card after the conversation.
-- **A card's place inside the post is not "the end".** It goes after the tool card that
-  started it, or above the answer when the turn called no tool: the answer is the last
-  thing a reader should meet, and a card pushed under it reads as a footer of the chat
-  and stays at the bottom for as long as the turn streams.
+- **A download had a card of its own, and it never sat right.** It was a separate row
+  placed into a post by a time window: on a long chat whose page started after the click,
+  no window matched and it fell through to the end of the conversation, pinned to the
+  bottom, surviving until the project was renamed and its folder key stopped matching.
+  Moving it (after the tool card, above the answer) only moved the seam — and the preview
+  of it was a bar and a percentage for an event the tool call was already showing as
+  "running".
+- **The fix was to stop making a second node.** The browser call that fetches a file
+  stays open until the bytes are saved, so the call *is* the progress: it says
+  **Downloading**, then **Downloaded**. Before adding a card for something, ask which
+  node already represents it; if one does, the card is a duplicate with a placement
+  problem attached.
+- **If a card does remain, it may never be appended after the conversation.** A card in
+  that position can never scroll away — the page keeps it at the bottom for its whole
+  life. A per-post window is the only place it can belong.
 
 ## A toast is for what is on screen
 

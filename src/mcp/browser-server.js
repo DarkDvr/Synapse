@@ -199,7 +199,7 @@ function downloadAnswer(rec) {
   }
   const pct = rec.total > 0 ? ` (${Math.round((rec.received / rec.total) * 100)}%)` : '';
   return `Downloading ${rec.name}: ${formatBytes(rec.received)}${rec.total ? ` of ${formatBytes(rec.total)}` : ''}${pct}. ` +
-    `It is being saved to ${rel}; the chat shows the progress.`;
+    `It is being saved to ${rel}; this call stays open until the file is saved.`;
 }
 
 /**

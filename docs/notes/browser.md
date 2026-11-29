@@ -30,7 +30,9 @@ browser chrome: no downloads panel, no first-run or crash bubbles, no Edge taskb
   saw the page and its refs (including a closed shadow-root button).
 - **Downloads are the host's**: `DownloadStarting` sets the project path; the host appends
   `starting`/`progress`/`completed` to `data\browser\webview2-downloads.jsonl`, which the
-  provider turns into the chat records. Do **not** call `Browser.setDownloadBehavior`: on
+  provider reads. The **call that fetched the file** is what the chat shows: it stays open
+  until the bytes are saved and its pill says **Downloading**, then **Downloaded** — there
+  is no separate download card (30 Nov). Do **not** call `Browser.setDownloadBehavior`: on
   WebView2 it is accepted and then cancels the host's download (measured 22 Nov).
 - **The first download fails** (`FileFailed`); the host absorbs it with a tiny data-URL
   warm-up in `%TEMP%` at startup, deleted afterwards. `DefaultDownloadFolderPath` must be

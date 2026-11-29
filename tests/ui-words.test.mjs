@@ -579,25 +579,21 @@ contract('the Architect’s live reasoning is drawn inside its own post', () => 
   const js = read('web/transcript.js');
   // 6 Nov: the panel itself moved to ./traces.js with the trace it draws.
   const traces = read('web/traces.js');
-  // renderMessage takes the tail and the downloads and puts them inside .msg-body, which
-  // carries the speaker's 2px rule.
-  assert.match(js, /function renderMessage\(m, tail = '', downloads = \[\], remove = false\) \{/);
+  // renderMessage takes the tail and puts it inside .msg-body, which carries the
+  // speaker's 2px rule.
+  assert.match(js, /function renderMessage\(m, tail = '', remove = false\) \{/);
   assert.match(js, /<div class="msg-body">\$\{body\.join\(''\)\}\$\{tail\}<\/div>/, 'the tail lands inside the post');
-  // A download card goes where the work is: after the post's last tool card, or above its
-  // answer when the turn called none — never after the answer, where it read as a footer
-  // and stayed at the bottom of the chat while the turn streamed (29 Nov).
-  assert.match(js, /body\.splice\(at, 0, \.\.\.downloads\.map\(downloadCard\)\)/, 'downloads join the turn work');
-  assert.doesNotMatch(js, /body\.splice\(1, 0, extras\)/, 'a download is not planted at the top of the post');
+  // A download has no card of its own any more: the browser call that fetched the file
+  // stays open until it is saved, so the call says Downloading, then Downloaded (30 Nov).
+  assert.doesNotMatch(js, /downloadCard|downloadsInWindow|data-download-card/, 'a download card is back');
+  assert.match(js, /const downloading = \/\(\^\|\[_:\]\)download\$\/i\.test/, 'the download call is recognised');
+  assert.match(js, /\? 'Downloading' : \/complet\|ok\|success\/i\.test\(status\) \? 'Downloaded' : ''/, 'the call does not say Downloaded');
   assert.match(js, /const liveTail = renderSessionStream\(\);/, 'the live step is computed once');
   assert.match(
     js,
-    /renderMessage\(m, i === paneAt \? paneTail : '', mine, removeFrom >= 0 && i >= removeFrom\)/,
+    /renderMessage\(m, i === paneAt \? paneTail : '', removeFrom >= 0 && i >= removeFrom\)/,
     'and only the newest assistant message carries it',
   );
-  // A download belongs inside the post it happened in (18 Nov), not after the conversation.
-  // The first post on screen also takes everything older than it, so a card whose click is
-  // on an earlier page is still inside a post (29 Nov).
-  assert.match(js, /downloadsInWindow\(downloads, from, until\)/, 'downloads are placed by post window');
   assert.doesNotMatch(js, /html \+ downloadCardsHtml\(\)/, 'the old end-of-chat strip is gone');
   assert.match(js, /panePostIndex\(showable\)/, 'the newest assistant, not "the last message" — a compaction line can follow it');
   assert.doesNotMatch(js, /el\.innerHTML = html \+ pending \+ renderSessionStream\(\)/, 'it is not appended after the conversation any more');

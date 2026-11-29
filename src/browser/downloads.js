@@ -42,28 +42,3 @@ export function formatBytes(value) {
   if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
   return `${(n / (1024 * 1024 * 1024)).toFixed(1)} GB`;
 }
-
-/**
- * The ASCII bar the chat shows. Twenty-four cells: one is about 4%, which is enough to
- * see movement and small enough to sit beside a filename at the chat's narrowest width.
- */
-export function progressBar(received, total, width = 24) {
-  const cells = Math.max(4, Math.round(Number(width) || 24));
-  const bytes = Number(received) || 0;
-  const whole = Number(total) || 0;
-  if (!whole) return `[${'-'.repeat(cells)}]`;
-  const pct = Math.max(0, Math.min(100, (bytes / whole) * 100));
-  const filled = Math.max(0, Math.min(cells, Math.round((pct / 100) * cells)));
-  return `[${'#'.repeat(filled)}${'-'.repeat(cells - filled)}]`;
-}
-
-/** A short label for a CDP download state. */
-export function downloadLabel(state) {
-  switch (String(state || '')) {
-    case 'completed': return 'Saved';
-    case 'canceled': return 'Cancelled';
-    case 'interrupted': return 'Failed';
-    case 'starting': return 'Starting';
-    default: return 'Downloading';
-  }
-}
