@@ -1186,8 +1186,8 @@ function applyDownload(download) {
     renderTranscript();
     return;
   }
-  const cls = download.state === 'completed' ? ' is-done' : download.state === 'canceled' || download.state === 'interrupted' ? ' is-error' : '';
-  node.className = `tool-card tool-download${cls}`;
+  // The row is one line and does not open, so the state is in its dot and its pill:
+  // there is nothing else on the card for a class to change.
   node.innerHTML = downloadBody(download);
   if (first) renderTranscript();
 }

@@ -38,8 +38,19 @@ test('bytes and the ASCII bar read the same everywhere', () => {
   assert.equal(progressBar(3, 0), '[------------------------]');
 });
 
-test('the chat chip carries the name, the bar and the saved path', () => {
-  const html = downloadBody({
+test('a download is one row: the action, the file, and how far it has got', () => {
+  const live = downloadBody({ id: 'g0', name: 'mod.zip', received: 14, total: 100, state: 'inProgress', startedAt: 1 });
+  assert.match(live, /class="tool-head"/);
+  assert.match(live, /class="tool-name">download</, 'the row does not say what it is');
+  assert.match(live, /class="tool-target"[^>]*>mod\.zip/, 'the file is not what it acted on');
+  // The pill is the live number, not the word again: the old head said "Downloading 9%"
+  // on a row already named Download, above a body that repeated the name a third time.
+  assert.match(live, /state-pill warn">14%</);
+  // Once as what the row shows, once in the target's tooltip for a name that may be cut.
+  assert.equal((live.match(/>mod\.zip</g) || []).length, 1, 'the file name is repeated on the row');
+  assert.doesNotMatch(live, /download-body|download-bar/, 'a body survived under the row');
+
+  const saved = downloadBody({
     id: 'g1',
     name: 'report.pdf',
     received: 100,
@@ -48,12 +59,10 @@ test('the chat chip carries the name, the bar and the saved path', () => {
     path: '.project/downloads/report.pdf',
     startedAt: 1,
   });
-  assert.match(html, /SynaBrowse · Download/);
-  assert.match(html, /report\.pdf/);
-  assert.match(html, /\[########################\]/);
-  assert.match(html, /Saved/);
-  assert.match(html, /\.project\/downloads\/report\.pdf/);
-  assert.match(html, /100%/);
+  assert.match(saved, /state-pill ok">Saved</, 'a finished download does not say so');
+  // The bytes and the destination are one hover away, not a second and third line.
+  assert.match(saved, /title="[^"]*100 B \/ 100 B · Saved to \.project\/downloads\/report\.pdf"/);
+  assert.doesNotMatch(saved, /\[####/, 'the ASCII bar is still in the card');
 });
 
 test('a download stays with the post that started it, not where it finished', () => {
@@ -61,9 +70,10 @@ test('a download stays with the post that started it, not where it finished', ()
   // into a later post (22 Nov).
   assert.equal(downloadAt({ state: 'inProgress', startedAt: 1 }), 1);
   assert.equal(downloadAt({ state: 'completed', startedAt: 1, endedAt: 4242 }), 1);
-  // And it folds to its head: the bar, the bytes and the path were the live state.
+  // And there is nothing left to fold: the card is one row, not a head over a body.
   const css = fs.readFileSync(new URL('../web/synapse.css', import.meta.url), 'utf8');
-  assert.match(css, /\.tool-download\.is-done \.download-body \{ display: none; \}/);
+  assert.doesNotMatch(css, /\.download-body/, 'the old multi-line body is still styled');
+  assert.match(css, /\.tool-download \.tool-head \{ cursor: default; \}/);
 });
 
 test('a card belongs to the post it happened in, not the bottom of the page', () => {

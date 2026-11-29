@@ -1,9 +1,10 @@
 // A browser download, drawn in the chat.
 //
 // The browser process owns the bytes and reports progress over SSE; the page needs one
-// chip per file. It is deliberately ASCII: a monospace bar survives the chat's text-size
-// setting and reads at a glance, where a styled progress element would be another control
-// to keep in step with the theme.
+// row per file. It is the ordinary tool call row — a dot, the action, what it is doing
+// it to, and a state pill — because a download is one more thing a turn did. The name
+// is said once: the card used to repeat it in a body under the head, with an ASCII bar
+// and the destination spelled out on every frame.
 import { state } from './state.js';
 import { currentProject, dirKey } from './run-view.js';
 import { esc } from './format.js';
@@ -17,16 +18,6 @@ export function formatBytes(value) {
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(n < 10 * 1024 ? 1 : 0)} KB`;
   if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
   return `${(n / (1024 * 1024 * 1024)).toFixed(1)} GB`;
-}
-
-export function progressBar(received, total, width = 24) {
-  const cells = Math.max(4, Math.round(Number(width) || 24));
-  const bytes = Number(received) || 0;
-  const whole = Number(total) || 0;
-  if (!whole) return `[${'-'.repeat(cells)}]`;
-  const pct = Math.max(0, Math.min(100, (bytes / whole) * 100));
-  const filled = Math.max(0, Math.min(cells, Math.round((pct / 100) * cells)));
-  return `[${'#'.repeat(filled)}${'-'.repeat(cells - filled)}]`;
 }
 
 export function downloadLabel(state) {
@@ -51,38 +42,40 @@ export function downloadsForProject(dir = currentProject()?.directory) {
     .slice(-4);
 }
 
-/** The inside of one download card; replaced in place while the bytes arrive. */
+/**
+ * The one row of a download.
+ *
+ * `download` is the action, the file name is what it acted on, and the pill is where
+ * it has got to: **9%** while the bytes arrive, **Saved**, **Failed**, **Cancelled**.
+ * The bytes and the destination are in the row's tooltip — the path was the noisiest
+ * part of the old body and it is the same folder for every download in the chat.
+ */
 export function downloadBody(d) {
-  const stateName = String(d.state || 'inProgress');
-  const done = stateName === 'completed';
-  const bad = stateName === 'canceled' || stateName === 'interrupted';
+  const kind = String(d.state || 'inProgress');
+  const done = kind === 'completed';
+  const bad = kind === 'canceled' || kind === 'interrupted';
   const pct = Number(d.total) > 0 ? Math.round((Number(d.received) / Number(d.total)) * 100) : null;
   const size = Number(d.total) > 0
     ? `${formatBytes(d.received)} / ${formatBytes(d.total)}`
     : formatBytes(d.received);
-  const foot = done
+  const where = done
     ? `Saved to ${d.path || `.project/downloads/${d.name}`}`
     : bad
       ? (d.error || 'The browser stopped it.')
       : 'Saving to .project/downloads';
-  return `<div class="tool-head">
-      <span class="status-dot ${done ? 'ok' : bad ? 'err' : 'warn'}" role="img" aria-label="${esc(downloadLabel(stateName))}"></span>
-      <span class="tool-name">SynaBrowse · Download</span>
+  // "9%" rather than "Downloading 9%": the action and the dot already say what this is,
+  // and the old head said the word three times on one line.
+  const pill = done || bad || pct === null ? downloadLabel(kind) : `${pct}%`;
+  return `<div class="tool-head" title="${esc(`${size ? `${size} · ` : ''}${where}`)}">
+      <span class="status-dot ${done ? 'ok' : bad ? 'err' : 'warn'}" role="img" aria-label="${esc(downloadLabel(kind))}"></span>
+      <span class="tool-name">download</span>
       <span class="tool-target" title="${esc(d.name)}">${esc(d.name)}</span>
-      <span class="tool-state state-pill ${done ? 'ok' : bad ? 'err' : 'warn'}">${esc(downloadLabel(stateName))}${pct !== null ? ` ${pct}%` : ''}</span>
-    </div>
-    <div class="download-body">
-      <div class="download-name">${esc(d.name)}</div>
-      <code class="download-bar">${progressBar(d.received, d.total)}</code>
-      <div class="download-meta">${esc(size)}</div>
-      <div class="download-foot" title="${esc(foot)}">${esc(foot)}</div>
+      <span class="tool-state state-pill ${done ? 'ok' : bad ? 'err' : 'warn'}">${esc(pill)}</span>
     </div>`;
 }
 
 export function downloadCard(d) {
-  const stateName = String(d.state || 'inProgress');
-  const cls = stateName === 'completed' ? ' is-done' : stateName === 'canceled' || stateName === 'interrupted' ? ' is-error' : '';
-  return `<div class="tool-card tool-download${cls}" data-download-card="${esc(d.id)}">${downloadBody(d)}</div>`;
+  return `<div class="tool-card tool-download" data-download-card="${esc(d.id)}">${downloadBody(d)}</div>`;
 }
 
 /**
