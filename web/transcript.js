@@ -498,10 +498,14 @@ export function renderTranscript() {
     if (lines.length) paneTail = lines.join('') + liveTail;
   }
   // A download belongs to the post it happened in: inside that post's green rule, and
-  // scrolling with it (18 Nov). Live cards carry MAX_SAFE_INTEGER, so they land in the
-  // newest post; anything that fits no post (a chat with no assistant message yet) is
-  // appended after the conversation.
+  // scrolling with it (18 Nov). A card that fit no post used to be appended after the
+  // whole conversation, where it sat pinned at the bottom of the chat and never scrolled
+  // away — which is what a long chat shows on a reload: its page starts after the click,
+  // and the download's start is older than every post on screen (reported 29 Nov, and it
+  // disappeared only because the project was renamed, which changed the key it matched).
+  // The first post on screen therefore also takes everything older than it.
   const placedDownloads = new Set();
+  let firstPost = true;
   for (let i = 0; i < showable.length; i += 1) {
     const m = showable[i];
     const at = Number(m.created) || 0;
@@ -509,13 +513,18 @@ export function renderTranscript() {
     let mine = [];
     if (m.type === 'assistant' && downloads.length) {
       const until = Number(showable[i + 1]?.created) || Number.POSITIVE_INFINITY;
-      mine = downloadsInWindow(downloads, at, until).filter((d) => !placedDownloads.has(d.id));
+      const from = firstPost ? Number.NEGATIVE_INFINITY : at;
+      mine = downloadsInWindow(downloads, from, until).filter((d) => !placedDownloads.has(d.id));
       mine.forEach((d) => placedDownloads.add(d.id));
     }
+    if (m.type === 'assistant') firstPost = false;
     if (!movedCompactions.has(m)) html += renderMessage(m, i === paneAt ? paneTail : '', mine, removeFrom >= 0 && i >= removeFrom);
   }
   while (next < items.length) html += items[next++].html;
   if (liveTail && paneAt === -1) html += liveTail;
+  // Only a chat with no assistant post at all has nowhere to put one — a page holding
+  // nothing but the operator's own words. There is no post to attach it to, so it stays
+  // at the end rather than being dropped.
   const orphanDownloads = downloads.filter((d) => !placedDownloads.has(d.id)).map(downloadCard).join('');
   html += orphanDownloads;
   // A lease that belongs to a run still on this page is drawn in that run's trace, beside its
@@ -730,6 +739,13 @@ export function renderMessage(m, tail = '', downloads = [], remove = false) {
       .filter((n) => !state.open.has(parts[n]._k));
     const recentReasoning = new Set(reasoningAt.slice(-REASONING_KEEP));
     const archiveKey = `reasoning:${m.id}`;
+    // Where a download card goes in this post: after the last tool card, because a
+    // download is what a click did. At the end of the body it sat under the answer and
+    // read as a footer of the chat, and while the turn streamed it stayed pinned to the
+    // bottom under the growing text (reported 29 Nov). A post that called no tool puts
+    // the card above its answer instead — work first, answer last, as everywhere else.
+    let afterTool = -1;
+    let lastTextAt = -1;
     for (const [i, part] of parts.entries()) {
       // The model's actual answer goes in its own panel, rendered as markdown,
       // so it is visually separate from reasoning and tool noise. The separator
@@ -737,6 +753,7 @@ export function renderMessage(m, tail = '', downloads = [], remove = false) {
       if (part.type === 'text') {
         const answer = i === lastText && workBefore && !toolAfter ? ' is-answer' : '';
         const name = part._k ? ` data-line="part:${esc(part._k)}"` : '';
+        lastTextAt = body.length;
         body.push(`<div class="msg-answer${answer}"${name}>${renderMarkdown(part.text)}</div>`);
       }
       else if (part.type === 'reasoning') {
@@ -766,7 +783,14 @@ export function renderMessage(m, tail = '', downloads = [], remove = false) {
           for (let j = i; j < parts.length && parts[j].type === 'tool' && isBrowserTool(parts[j]); j += 1) group.push(parts[j]);
           body.push(group.length > 1 ? renderBrowserGroup(group, group[0]._k) : renderTool(part));
         } else body.push(renderTool(part));
+        afterTool = body.length;
       }
+    }
+    // The cards go in here, before the live line and the error below: those are "now",
+    // and a download that started earlier is not.
+    if (Array.isArray(downloads) && downloads.length) {
+      const at = afterTool >= 0 ? afterTool : lastTextAt >= 0 ? lastTextAt : body.length;
+      body.splice(at, 0, ...downloads.map(downloadCard));
     }
     // A post the page opened on the turn's first token has no parts yet; its
     // thinking is the live tail underneath, so the placeholder ellipsis would sit
@@ -788,10 +812,6 @@ export function renderMessage(m, tail = '', downloads = [], remove = false) {
       );
     }
     if (m.error) body.push(`<div class="msg-error">${esc(m.error)}</div>`);
-    // Downloads are a queue, not a header: the oldest card sits here first and the
-    // latest is closest to the thinking pane. Putting them at body index 1 made a
-    // still-downloading file look like the first thing that happened in the turn.
-    if (Array.isArray(downloads)) for (const d of downloads) body.push(downloadCard(d));
     return `<div class="msg assistant${taken}"${line}${takenAttr} data-msg="assistant"><div class="msg-body">${body.join('')}${tail}</div></div>`;
   }
   const body = m.error

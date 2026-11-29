@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { safeDownloadName, uniqueDownloadPath, formatBytes, progressBar } from '../src/browser/downloads.js';
-import { downloadBody, downloadAt, downloadsInWindow } from '../web/downloads.js';
+import { downloadBody, downloadBar, downloadAt, downloadsInWindow } from '../web/downloads.js';
 import { renderMessage } from '../web/transcript.js';
 import { createApi } from '../src/api.js';
 import { PROJECTS_ROOT } from '../src/paths.js';
@@ -48,7 +48,13 @@ test('a download is one row: the action, the file, and how far it has got', () =
   assert.match(live, /state-pill warn">14%</);
   // Once as what the row shows, once in the target's tooltip for a name that may be cut.
   assert.equal((live.match(/>mod\.zip</g) || []).length, 1, 'the file name is repeated on the row');
-  assert.doesNotMatch(live, /download-body|download-bar/, 'a body survived under the row');
+  // Ten cells of it, between the file and the number: a shape is read at a glance.
+  assert.match(live, /class="download-bar[^>]*>\[#-{9}\]</, 'the row has no progress bar');
+  assert.doesNotMatch(live, /download-body/, 'a body survived under the row');
+  assert.equal(downloadBar(5, 10, 10), '[#####-----]');
+  assert.equal(downloadBar(0, 10, 10), '[----------]');
+  assert.equal(downloadBar(10, 10, 10), '[##########]');
+  assert.equal(downloadBar(0, 0, 10), '[----------]', 'a download with no total claims progress');
 
   const saved = downloadBody({
     id: 'g1',
@@ -62,7 +68,8 @@ test('a download is one row: the action, the file, and how far it has got', () =
   assert.match(saved, /state-pill ok">Saved</, 'a finished download does not say so');
   // The bytes and the destination are one hover away, not a second and third line.
   assert.match(saved, /title="[^"]*100 B \/ 100 B · Saved to \.project\/downloads\/report\.pdf"/);
-  assert.doesNotMatch(saved, /\[####/, 'the ASCII bar is still in the card');
+  // A finished bar is full and green, not gone: the row keeps its shape.
+  assert.match(saved, /class="download-bar is-done"[^>]*>\[##########\]</);
 });
 
 test('a download stays with the post that started it, not where it finished', () => {
@@ -90,18 +97,43 @@ test('a card belongs to the post it happened in, not the bottom of the page', ()
   assert.deepEqual(downloadsInWindow([saved], 2000), []);
 });
 
-test('the download queue sits above the thinking pane, not above the turn', () => {
-  const html = renderMessage(
-    { id: 'a', type: 'assistant', parts: [{ type: 'text', text: 'answer' }] },
-    '<div class="thinking-pane">pane</div>',
-    [{ id: 'd', name: 'file.zip', state: 'inProgress', received: 1, total: 2, startedAt: 1 }],
+test('a download sits with the work, not under the answer or after the chat', () => {
+  const card = { id: 'd', name: 'file.zip', state: 'inProgress', received: 1, total: 2, startedAt: 1 };
+  const pane = '<div class="thinking-pane">pane</div>';
+  // A turn that called a tool: the card follows the call that started it, and the answer
+  // comes after. It used to be pushed to the end of the body, where it read as a footer
+  // of the chat and stayed pinned to the bottom while the turn streamed (29 Nov).
+  const withTool = renderMessage(
+    {
+      id: 'a',
+      type: 'assistant',
+      parts: [
+        { type: 'tool', name: 'synapse-browser_click', input: { ref: 'e4' } },
+        { type: 'text', text: 'the answer' },
+      ],
+    },
+    pane,
+    [card],
   );
-  const download = html.indexOf('data-download-card="d"');
-  const answer = html.indexOf('answer');
-  const pane = html.indexOf('thinking-pane');
-  assert.ok(download >= 0, 'the card is missing');
-  assert.ok(answer >= 0 && download > answer, 'the card sits after the turn blocks');
-  assert.ok(pane >= 0 && download < pane, 'the card sits before the thinking pane');
+  const cardAt = withTool.indexOf('data-download-card="d"');
+  const toolAt = withTool.indexOf('SynaBrowse · Click');
+  const answerAt = withTool.indexOf('the answer');
+  assert.ok(cardAt >= 0, 'the card is missing');
+  assert.ok(toolAt >= 0 && cardAt > toolAt, 'the card does not follow the call that started it');
+  assert.ok(answerAt >= 0 && cardAt < answerAt, 'the card sits under the answer');
+  assert.ok(withTool.indexOf('thinking-pane') > cardAt, 'the card sits before the thinking pane');
+
+  // A turn that called no tool: above the answer, work first, answer last.
+  const textOnly = renderMessage(
+    { id: 'b', type: 'assistant', parts: [{ type: 'text', text: 'the answer' }] },
+    pane,
+    [card],
+  );
+  assert.ok(
+    textOnly.indexOf('data-download-card="d"') < textOnly.indexOf('the answer'),
+    'a card with no call above it sits under the answer',
+  );
+  assert.ok(textOnly.indexOf('thinking-pane') > textOnly.indexOf('data-download-card="d"'));
 });
 
 test('a failed download says so instead of a path', () => {

@@ -2112,10 +2112,18 @@ details:not([open]) > [data-fold-body] { display: none; }
 .state-pill.err   { color: var(--red);   border-color: #5d2f27; background: var(--red-soft); }
 
 /* A browser download, in the chat: the ordinary tool row — a dot, "download", the file,
-   and how far it has got. It does not open: the bytes and the destination are in its
-   tooltip, and the pill is the live number. */
+   ten cells of progress, and how far it has got. It does not open: the bytes and the
+   destination are in its tooltip. */
 .tool-download .tool-head { cursor: default; }
 .tool-download .tool-head:hover { background: transparent; }
+/* Ten cells, monospace, so the bar and the percentage beside it cannot disagree. Yellow
+   while the bytes arrive — the live path's own colour — then the state's colour. */
+.tool-download .download-bar {
+  flex: none; font-family: var(--mono); font-size: calc(var(--chat-fs) * 0.8);
+  line-height: 1.3; color: var(--yellow); letter-spacing: 0;
+}
+.tool-download .download-bar.is-done { color: var(--green); }
+.tool-download .download-bar.is-error { color: var(--red); }
 
 .perm-card {
   margin: 6px 0; padding: 10px 11px; border-radius: 8px;

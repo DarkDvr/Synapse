@@ -43,12 +43,27 @@ export function downloadsForProject(dir = currentProject()?.directory) {
 }
 
 /**
+ * Ten cells of progress: `[######----]`.
+ *
+ * The operator asked for the bar back on the single row, and it earns its place beside
+ * the number: a shape is read at a glance where "86%" has to be read. Ten cells is what
+ * fits between the file name and the pill; monospace, so the cells and the percentage
+ * cannot disagree.
+ */
+export function downloadBar(received, total, cells = 10) {
+  const n = Math.max(4, Math.round(Number(cells) || 10));
+  const whole = Number(total) || 0;
+  const pct = whole > 0 ? (Number(received) || 0) / whole : 0;
+  const filled = Math.max(0, Math.min(n, Math.round(pct * n)));
+  return `[${'#'.repeat(filled)}${'-'.repeat(n - filled)}]`;
+}
+
+/**
  * The one row of a download.
  *
- * `download` is the action, the file name is what it acted on, and the pill is where
- * it has got to: **9%** while the bytes arrive, **Saved**, **Failed**, **Cancelled**.
- * The bytes and the destination are in the row's tooltip — the path was the noisiest
- * part of the old body and it is the same folder for every download in the chat.
+ * `download` is the action, the file name is what it acted on, the bar is how far it has
+ * got, and the pill is the number — or **Saved** / **Failed** / **Cancelled** when it
+ * ends. The bytes and the destination are in the row's tooltip.
  */
 export function downloadBody(d) {
   const kind = String(d.state || 'inProgress');
@@ -63,6 +78,11 @@ export function downloadBody(d) {
     : bad
       ? (d.error || 'The browser stopped it.')
       : 'Saving to .project/downloads';
+  // A known total is the only thing a bar can be drawn from; a download that has not
+  // been told how big it is says "Starting" and gets none.
+  const bar = pct === null
+    ? ''
+    : `<span class="download-bar${done ? ' is-done' : bad ? ' is-error' : ''}" aria-hidden="true">${esc(downloadBar(d.received, d.total))}</span>`;
   // "9%" rather than "Downloading 9%": the action and the dot already say what this is,
   // and the old head said the word three times on one line.
   const pill = done || bad || pct === null ? downloadLabel(kind) : `${pct}%`;
@@ -70,6 +90,7 @@ export function downloadBody(d) {
       <span class="status-dot ${done ? 'ok' : bad ? 'err' : 'warn'}" role="img" aria-label="${esc(downloadLabel(kind))}"></span>
       <span class="tool-name">download</span>
       <span class="tool-target" title="${esc(d.name)}">${esc(d.name)}</span>
+      ${bar}
       <span class="tool-state state-pill ${done ? 'ok' : bad ? 'err' : 'warn'}">${esc(pill)}</span>
     </div>`;
 }
