@@ -138,6 +138,10 @@ export function toolTarget(part) {
     const named = clean(i.command) || clean(i.path) || clean(i.filePath) || clean(i.pattern)
       || clean(i.query) || clean(i.url) || clean(i.name);
     if (named) return named;
+    // A window handle is the whole identity of a screen capture, and it is a number: a
+    // card that said nothing at all left the operator guessing which window (30 Nov).
+    const hwndValue = Number(i.hwnd);
+    if (Number.isFinite(hwndValue) && hwndValue > 0) return `hwnd ${hwndValue}`;
     for (const v of Object.values(i)) {
       const s = clean(v);
       if (s) return s;

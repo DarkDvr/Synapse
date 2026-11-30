@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const { TOOLS } = await import('../src/mcp/screen-tools.js');
+const { formatWindows, pickWindow, minimizedNote } = await import('../src/desktop/windows-list.js');
 
 test('there is a tool to see what is open and a tool to look at one window', () => {
   assert.deepEqual(TOOLS.map((t) => t.name), ['windows', 'capture_window']);
@@ -88,7 +89,7 @@ test('the server answers, lists its tools and reads the windows', async () => {
   assert.ok(listing.length > 0, 'the window list came back empty');
   // Either windows were found (a table with a handle) or the answer says there are none:
   // both are valid on a machine with no windows, a lie is not.
-  assert.ok(/^handle\s+title/.test(listing) || /No windows with a title/.test(listing), listing.slice(0, 200));
+  assert.ok(/^handle\s+state\s+title/.test(listing) || /No windows are open/.test(listing) || /No window matches/.test(listing), listing.slice(0, 200));
 });
 
 test('a launch is photographed on a hidden desktop and the program is closed', { skip: process.platform !== 'win32' && 'Windows only' }, async () => {
@@ -116,4 +117,121 @@ test('a launch is photographed on a hidden desktop and the program is closed', {
   const colours = Number(/Evidence: (\d+) colours/.exec(text)?.[1] || 0);
   assert.ok(colours > 1, 'the capture is one flat colour');
   fs.rmSync(file, { force: true });
+});
+
+// The rules the first test round got wrong, now as units (30 Nov).
+//
+// A list of 51 rows of helper windows, minimized windows dropped by a size filter, and a
+// `match` that answered "Synapse" with a different application — each is one assertion here.
+test('the window list hides the junk and puts the windows a person means first', () => {
+  const rows = [
+    { hwnd: 1, title: 'CiceroUIWndFrame', class: 'CiceroUIWndFrame', process: 'Glia', w: 200, h: 200, visible: false, minimized: false },
+    { hwnd: 2, title: 'Hidden Window', class: 'Chrome_WidgetWin_1', process: 'Glia', w: 1920, h: 1029, visible: false, minimized: false },
+    { hwnd: 3, title: 'Window', class: 'WorkerW', process: 'explorer', w: 1920, h: 1040, visible: false, minimized: false },
+    { hwnd: 4, title: 'Program Manager', class: 'Progman', process: 'explorer', w: 2560, h: 2520, visible: true, minimized: false },
+    // A minimized app: its rect is the 160×28 title bar, and dropping it made MO2 invisible.
+    { hwnd: 5, title: 'Mod Organizer 2', class: 'Qt51517QWindowIcon', process: 'ModOrganizer', w: 160, h: 28, visible: true, minimized: true },
+    // Two helpers of one program with one title are one row.
+    { hwnd: 6, title: 'Glia', class: 'HwndWrapper[Glia;;a]', process: 'Glia', w: 128, h: 152, visible: false, minimized: false },
+    { hwnd: 7, title: 'Glia', class: 'HwndWrapper[Glia;;b]', process: 'Glia', w: 160, h: 188, visible: false, minimized: false },
+    { hwnd: 8, title: 'Synapse', class: 'HwndWrapper', process: 'Synapse', w: 1920, h: 1040, visible: true, minimized: false },
+    { hwnd: 9, title: 'Calculator', class: 'ApplicationFrameWindow', process: 'CalculatorApp', w: 320, h: 532, visible: true, minimized: false },
+  ];
+  const list = formatWindows(rows);
+  assert.doesNotMatch(list, /CiceroUIWndFrame|Hidden Window|Program Manager/, 'a helper window is still listed');
+  assert.match(list, /Mod Organizer 2/, 'a minimized window is not listed');
+  assert.equal((list.match(/^\s*\d+\s+\w+\s+Glia\s+\[Glia\]/gm) || []).length, 1, 'the same window is listed twice');
+  // Open windows first: the model reads the top of the list.
+  const openAt = list.indexOf('open');
+  const minAt = list.indexOf('minimized');
+  assert.ok(openAt >= 0 && minAt > openAt, 'the minimized row is above the open ones');
+  assert.match(list, /^\s*handle\s+state\s+title/m);
+  // A filtered miss says so — "No windows with a title are open" was a lie with 50 open.
+  assert.match(formatWindows(rows, { match: 'zzz' }), /No window matches/);
+  assert.doesNotMatch(formatWindows(rows, { match: 'zzz' }), /No windows are open/);
+});
+
+test('a match finds the window named, not the biggest window containing the word', () => {
+  const rows = [
+    { hwnd: 10, title: 'Synapse chat — DeepSeek Harness', process: 'DeepSeek Harness', w: 1936, h: 1056, visible: true, minimized: false },
+    { hwnd: 11, title: 'Synapse', process: 'Synapse', w: 1920, h: 1040, visible: true, minimized: false },
+  ];
+  assert.equal(pickWindow(rows, 'Synapse')?.hwnd, 11, 'the exact title lost to a bigger window');
+  assert.equal(pickWindow(rows, 'synapse')?.hwnd, 11, 'the title match is case-sensitive');
+  assert.equal(pickWindow(rows, 'DeepSeek')?.hwnd, 10);
+  assert.equal(pickWindow(rows, 'zzz'), null);
+});
+
+test('the list is capped, and says how to see the rest', () => {
+  const many = Array.from({ length: 40 }, (_, i) => ({
+    hwnd: 100 + i, title: `App ${i}`, process: `app${i}`, w: 400, h: 300, visible: true, minimized: false,
+  }));
+  const list = formatWindows(many, { limit: 10 });
+  assert.equal((list.match(/App \d+/g) || []).length, 10);
+  assert.match(list, /and 30 more/);
+});
+
+test('a minimized window is explained, not photographed', () => {
+  const said = minimizedNote({ title: 'Mod Organizer 2' });
+  assert.match(said, /Mod Organizer 2 is minimized/);
+  assert.match(said, /title bar/, 'it does not say why it cannot be used');
+  assert.match(said, /Ask the operator to restore it/, 'it does not say what to do');
+});
+
+
+// The server, against this desktop: each failure kind answers in its own words.
+test('the server names the failure instead of guessing', { skip: process.platform !== 'win32' && 'Windows only' }, async () => {
+  const answers = await askServer([
+    { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05' } },
+    { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'capture_window', arguments: { hwnd: 1 } } },
+    { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'capture_window', arguments: { launch: 'notepad.exe' } } },
+    { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'capture_window', arguments: { match: 'zzz-no-such-window' } } },
+  ], { timeoutMs: 30_000 });
+  const text = (id) => answers.find((a) => a.id === id)?.result?.content?.[0]?.text || '';
+  assert.equal(answers.find((a) => a.id === 2)?.result?.isError, true);
+  assert.match(text(2), /No window has the handle 1/, 'a handle that never existed is called a closed window');
+  assert.doesNotMatch(text(2), /closed between the list/);
+  assert.match(text(3), /There is no program at/, 'a bare name is not diagnosed');
+  assert.match(text(3), /full path to the \.exe/);
+  assert.match(text(4), /No window matches/, 'an empty match is not said plainly');
+});
+
+// A packaged app is two windows with one title: the frame Windows draws and the app's own.
+test('the frame of a packaged app is dropped, and the app is what a match finds', () => {
+  const rows = [
+    { hwnd: 20, title: 'Calculator', class: 'ApplicationFrameWindow', process: 'ApplicationFrameHost', w: 336, h: 541, visible: true, minimized: false },
+    { hwnd: 21, title: 'Calculator', class: 'Windows.UI.Core.CoreWindow', process: 'CalculatorApp', w: 320, h: 532, visible: true, minimized: false },
+    { hwnd: 22, title: 'Settings', class: 'ApplicationFrameWindow', process: 'ApplicationFrameHost', w: 2576, h: 1416, visible: true, minimized: false },
+    { hwnd: 23, title: 'Settings', class: 'Windows.UI.Core.CoreWindow', process: 'SystemSettings', w: 2560, h: 1400, visible: true, minimized: false },
+  ];
+  const list = formatWindows(rows);
+  assert.doesNotMatch(list, /ApplicationFrameHost/, 'the frame is listed beside its app');
+  assert.equal((list.match(/^\s*\d+\s+\w+\s+Calculator\s+\[CalculatorApp\]/gm) || []).length, 1, 'the frame and the app are two rows');
+  assert.match(list, /CalculatorApp/, 'the app window was dropped instead of the frame');
+  assert.equal(pickWindow(rows, 'Calculator')?.hwnd, 21);
+  assert.equal(pickWindow(rows, 'Settings')?.hwnd, 23);
+});
+
+// A packaged app's content is drawn by the compositor: the answer must say so rather than
+// hand back a picture of the frame's splash (30 Nov, Calculator).
+test('a packaged app says why there is no picture', { skip: process.platform !== 'win32' && 'Windows only' }, async (t) => {
+  const answers = await askServer([
+    { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05' } },
+    { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'windows', arguments: { match: 'Calculator' } } },
+  ], { timeoutMs: 20_000 });
+  const listing = answers.find((a) => a.id === 2)?.result?.content?.[0]?.text || '';
+  if (/No window matches/.test(listing)) {
+    t.skip('Calculator is not open on this machine');
+    return;
+  }
+  const shot = await askServer([
+    { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05' } },
+    { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'capture_window', arguments: { match: 'Calculator' } } },
+  ], { timeoutMs: 20_000 });
+  const text = shot.find((a) => a.id === 2)?.result?.content?.[0]?.text || '';
+  if (!/Could not photograph/.test(text)) {
+    t.skip(`Calculator answered with a picture, so this build captures it`);
+    return;
+  }
+  assert.match(text, /packaged Windows app/, 'a packaged app is refused without saying why');
 });

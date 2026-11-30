@@ -121,3 +121,32 @@ half held. What follows is what did not.
     whether a non-project window should need a card is the operator's call.
     
 
+
+### Fixed in 1.92.3
+
+Every one of the thirteen, and what the rule is now:
+
+- **The list is the windows a person means.** Junk classes (`CiceroUIWndFrame`, `Hidden
+  Window`, `Program Manager`, the `HwndWrapper` helpers) are dropped by class, one row per
+  program and title, open first then minimized then hidden, capped at 30 with "add a match
+  to narrow it". A minimized window is kept — its 160×28 rect is not a reason to hide it.
+- **A minimized window is refused, not faked.** It would render as a 160×28 strip of
+  buttons, so the answer says so and offers the two real routes: restore it (the operator's
+  call) or `launch` the program on a hidden desktop.
+- **`match` fits before it measures**: exact title, then a title that starts with the
+  words, then contains, then the program name. `Synapse` now finds `Synapse`.
+- **Each failure has its own sentence**: no such handle, the window closed, minimized,
+  blank, no program at that path, and the site's refusal. "exit 0" cannot reach a reader:
+  the helper's key for every refusal is `error`.
+- **A console program launches.** `CREATE_NEW_CONSOLE` gives it a window on the hidden
+  desktop instead of attaching it to the helper's console, which had put its prompt into
+  our JSON. `cmd /k` is photographed today.
+- **A bare program name is diagnosed** before anything starts: "give the full path to the
+  .exe".
+- **The card reads "Screen · Capture"**, carries `hwnd 67192` as its target, and a failed
+  pill shows the first line of the reason on hover.
+
+The one decision, not a defect: **photographing a window that is not the project's needs no
+card** — it is a look, never a touch, and every capture is named in the chat (the card's
+target is the window's title). If that should ask instead, it is one check in
+`captureOne`.

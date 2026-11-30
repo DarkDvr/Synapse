@@ -76,6 +76,12 @@ public class SynapseScreen {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)]
   public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
 
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+  public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+
+  [DllImport("user32.dll")]
+  public static extern bool IsWindow(IntPtr h);
+
   [DllImport("user32.dll")]
   public static extern bool IsWindowVisible(IntPtr h);
 
@@ -115,7 +121,10 @@ function Write-Json([hashtable]$Value) {
   $Value | ConvertTo-Json -Compress -Depth 4
 }
 
-# Walk the windows of one desktop and keep the ones a person would call a window.
+# Walk the windows of one desktop. Every one with a title is returned, including a
+# minimized window — its size is the 160×28 title bar, but dropping it made an open,
+# minimized app invisible to the model (30 Nov). The junk filter is in the server, on the
+# class name and the title, so the rule can be tested without a desktop.
 function Get-Windows([IntPtr]$Desktop) {
   $found = New-Object System.Collections.ArrayList
   $callback = [SynapseScreen+EnumProc] {
@@ -124,6 +133,8 @@ function Get-Windows([IntPtr]$Desktop) {
     [void][SynapseScreen]::GetWindowText($h, $title, 512)
     $text = $title.ToString()
     if (-not $text) { return $true }
+    $class = New-Object System.Text.StringBuilder 256
+    [void][SynapseScreen]::GetClassName($h, $class, 256)
     $rect = New-Object SynapseScreen+RECT
     if (-not [SynapseScreen]::GetWindowRect($h, [ref]$rect)) { return $true }
     $w = $rect.Right - $rect.Left
@@ -135,6 +146,7 @@ function Get-Windows([IntPtr]$Desktop) {
     [void]$found.Add(@{
       hwnd = [int]$h
       title = $text
+      class = $class.ToString()
       process = $process
       pid = [int]$pidValue
       w = $w
@@ -171,13 +183,38 @@ function Measure-Picture([System.Drawing.Bitmap]$Bitmap) {
   return @{ colours = $colours.Count; dark = $(if ($total) { [Math]::Round($dark / $total, 3) } else { 1 }) }
 }
 
-# One window into a PNG. Returns the bitmap's evidence, or $null when it cannot be made.
+# One window into a PNG. Returns the bitmap's evidence, or an explanation of the refusal —
+# `error` is the key, because the server reads the same word for every failure.
 function Save-Window([int]$Handle, [string]$Path) {
+  if ($Handle -le 0 -or -not [SynapseScreen]::IsWindow([IntPtr]$Handle)) {
+    return @{ ok = $false; error = 'no window has that handle'; kind = 'no-handle' }
+  }
+  # A minimized window renders as its title bar — a 160x28 strip of minimise/restore/close
+  # buttons. Reporting that as "the app" was a false success on the first test round.
+  if ([SynapseScreen]::IsIconic([IntPtr]$Handle)) {
+    $title = New-Object System.Text.StringBuilder 512
+    [void][SynapseScreen]::GetWindowText([IntPtr]$Handle, $title, 512)
+    return @{ ok = $false; error = 'the window is minimized, so it renders only its title bar'; kind = 'minimized'; title = $title.ToString() }
+  }
   $rect = New-Object SynapseScreen+RECT
-  if (-not [SynapseScreen]::GetWindowRect([IntPtr]$Handle, [ref]$rect)) { return $null }
+  if (-not [SynapseScreen]::GetWindowRect([IntPtr]$Handle, [ref]$rect)) {
+    return @{ ok = $false; error = 'the window has no usable rectangle (it may be gone)'; kind = 'gone' }
+  }
   $w = $rect.Right - $rect.Left
   $h = $rect.Bottom - $rect.Top
-  if ($w -lt 8 -or $h -lt 8) { return $null }
+  if ($w -lt 8 -or $h -lt 8) {
+    return @{ ok = $false; error = 'the window is too small to photograph (it may be closing)'; kind = 'gone' }
+  }
+  $titleText = New-Object System.Text.StringBuilder 512
+  [void][SynapseScreen]::GetWindowText([IntPtr]$Handle, $titleText, 512)
+  # The class is how a packaged app is recognised: `Windows.UI.Core.CoreWindow` is drawn by
+  # the compositor, and no PrintWindow can see it (30 Nov: Calculator's content window).
+  $classText = New-Object System.Text.StringBuilder 256
+  [void][SynapseScreen]::GetClassName([IntPtr]$Handle, $classText, 256)
+  $pidValue = [uint32]0
+  [void][SynapseScreen]::GetWindowThreadProcessId([IntPtr]$Handle, [ref]$pidValue)
+  $processName = ''
+  try { $processName = (Get-Process -Id $pidValue -ErrorAction Stop).ProcessName } catch { $processName = '' }
   foreach ($flags in @(2, 0)) {
     $bmp = New-Object System.Drawing.Bitmap $w, $h
     $g = [System.Drawing.Graphics]::FromImage($bmp)
@@ -190,13 +227,18 @@ function Save-Window([int]$Handle, [string]$Path) {
     if ($printed -and $measure.dark -lt 0.99 -and $measure.colours -gt 1) {
       $bmp.Save($Path, [System.Drawing.Imaging.ImageFormat]::Png)
       $bmp.Dispose()
-      return @{ ok = $true; w = $w; h = $h; colours = $measure.colours; dark = $measure.dark; flags = $flags }
+      return @{
+        ok = $true; w = $w; h = $h; colours = $measure.colours; dark = $measure.dark; flags = $flags
+        title = $titleText.ToString(); process = $processName; class = $classText.ToString()
+      }
     }
     $bmp.Dispose()
   }
-  return @{ ok = $false; w = $w; h = $h; reason = 'the window rendered as a blank or black rectangle' }
+  return @{
+    ok = $false; error = 'the window rendered as a blank or black rectangle'; kind = 'blank'
+    title = $titleText.ToString(); process = $processName; class = $classText.ToString()
+  }
 }
-
 switch ($Action) {
   'list' {
     $windows = Get-Windows ([IntPtr]::Zero)
@@ -207,15 +249,21 @@ switch ($Action) {
   'capture' {
     if ($Hwnd -le 0) { Write-Json @{ ok = $false; error = 'no window handle' }; exit 1 }
     $result = Save-Window $Hwnd $Out
-    if (-not $result) { Write-Json @{ ok = $false; error = 'the window has no usable rectangle (it may be gone)' }; exit 1 }
-    $result.rung = 'printwindow'
-    if ($Out) { $result.path = $Out }
+    if ($result.ok) { $result.rung = 'printwindow' }
+    if ($Out -and $result.ok) { $result.path = $Out }
     Write-Json $result
-    exit 0
+    if ($result.ok) { exit 0 } else { exit 1 }
   }
 
   'launch' {
     if (-not $Exe) { Write-Json @{ ok = $false; error = 'no program to launch' }; exit 1 }
+    # A bare name is not a path: `Split-Path -Parent notepad.exe` is empty, and the launch
+    # fails with a sentence that says nothing. Say what is wrong instead.
+    if (-not (Test-Path -LiteralPath $Exe -PathType Leaf)) {
+      Write-Json @{ ok = $false; error = "there is no program at $Exe - give the full path to the .exe" }
+      exit 1
+    }
+    $Exe = (Resolve-Path -LiteralPath $Exe).Path
     $desktopName = 'SynapseScreen-' + [guid]::NewGuid().ToString('N').Substring(0, 10)
     $desk = [SynapseScreen]::CreateDesktop($desktopName, [IntPtr]::Zero, [IntPtr]::Zero, 0, 0x000F01FF, [IntPtr]::Zero)
     if ($desk -eq [IntPtr]::Zero) { Write-Json @{ ok = $false; error = 'could not create a hidden desktop' }; exit 1 }
@@ -225,7 +273,10 @@ switch ($Action) {
     $pi = New-Object SynapseScreen+PROCESS_INFORMATION
     $cmd = '"' + $Exe + '"'
     if ($AppArgs) { $cmd += ' ' + $AppArgs }
-    $ok = [SynapseScreen]::CreateProcess($Exe, $cmd, [IntPtr]::Zero, [IntPtr]::Zero, $false, 0, [IntPtr]::Zero, (Split-Path -Parent $Exe), [ref]$si, [ref]$pi)
+    # CREATE_NEW_CONSOLE: a console program gets a window of its own, on the hidden
+    # desktop. Without it the child attaches to this helper's console, writes its banner
+    # and prompt into our JSON, and creates no window at all (30 Nov: pwsh, cmd /k).
+    $ok = [SynapseScreen]::CreateProcess($Exe, $cmd, [IntPtr]::Zero, [IntPtr]::Zero, $false, 0x00000010, [IntPtr]::Zero, (Split-Path -Parent $Exe), [ref]$si, [ref]$pi)
     if (-not $ok) {
       [void][SynapseScreen]::CloseDesktop($desk)
       Write-Json @{ ok = $false; error = 'the program would not start' }
@@ -254,7 +305,7 @@ switch ($Action) {
         Write-Json $result
         exit 0
       }
-      Write-Json @{ ok = $false; error = ($result.reason); title = $window.title }
+      Write-Json @{ ok = $false; error = ($result.error); title = $window.title }
       exit 1
     } finally {
       try { Stop-Process -Id $pi.dwProcessId -Force -ErrorAction SilentlyContinue } catch { /* already gone */ }

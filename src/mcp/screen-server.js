@@ -19,6 +19,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { SCRIPT as SCREEN_SCRIPT } from '../desktop/paths.js';
+import { formatWindows, minimizedNote, pickWindow, matchWindows } from '../desktop/windows-list.js';
 import { shotDir } from '../browser/artifacts.js';
 import { TOOLS } from './screen-tools.js';
 
@@ -67,17 +68,12 @@ function runHelper(args, { timeoutMs = 30_000 } = {}) {
 }
 
 /** One window per line, in the words the operator uses. */
-function formatWindows(list) {
-  const rows = (Array.isArray(list) ? list : [])
-    // Only what a person would call a window: a title and a size worth photographing.
-    .filter((w) => w && w.title && Number(w.w) >= 120 && Number(w.h) >= 60)
-    .map((w) => {
-      const state = w.visible ? (w.minimized ? 'minimized' : 'open') : 'hidden';
-      return `${String(w.hwnd).padStart(8)}  ${String(w.title).slice(0, 70)}  [${w.process || '?'}]  ${w.w}×${w.h}  ${state}`;
-    });
-  if (!rows.length) return 'No windows with a title are open.';
-  return `handle    title  [program]  size  state\n${rows.join('\n')}\n\nRead one with capture_window({hwnd}).`;
+function listText(rows, match = '') {
+  return formatWindows(rows, { match });
 }
+
+/** The classes Windows uses to draw a packaged app's content. */
+const PACKAGED = /^(?:Windows\.UI\.Core\.CoreWindow|ApplicationFrameWindow)$/i;
 
 /** The stamp a shot is named by: no colons, and sortable. */
 function stamp(at = new Date()) {
@@ -114,17 +110,26 @@ async function listWindows(match = '') {
         'without looking at the screen.',
     };
   }
-  const needle = String(match || '').trim().toLowerCase();
-  const list = (json.windows || []).filter((w) => !needle
-    || String(w.title || '').toLowerCase().includes(needle)
-    || String(w.process || '').toLowerCase().includes(needle));
-  return { ok: true, windows: list, text: formatWindows(list) };
+  const rows = Array.isArray(json.windows) ? json.windows : [];
+  const needle = String(match || '').trim();
+  const windows = matchWindows(rows, needle);
+  return { ok: true, windows, all: rows, text: listText(rows, needle) };
 }
 
 async function captureOne(args) {
   if (args.launch) {
     const exe = String(args.launch).trim();
     if (!exe) return { ok: false, text: 'launch needs the path to a program.' };
+    // Said before the helper runs: a bare name is the common mistake, and "the program
+    // would not start" sent a model hunting for a broken binary (30 Nov).
+    if (!/^[a-zA-Z]:[\\/]|^\\\\/.test(exe) || !fs.existsSync(exe)) {
+      return {
+        ok: false,
+        text:
+          `There is no program at “${exe}”. Give the full path to the .exe — for example ` +
+          '"C:\\\\Windows\\\\System32\\\\notepad.exe" — or ask the operator where it is installed.',
+      };
+    }
     // The picture is written by the helper on the hidden desktop, then read back.
     const out = shotPath();
     const { json, stderr, code } = await runHelper([
@@ -148,39 +153,72 @@ async function captureOne(args) {
 
   // An open window: find it, then photograph it where it is.
   let hwnd = Number(args.hwnd) || 0;
+  let chosen = null;
   if (!hwnd && args.match) {
     const listed = await listWindows(args.match);
     if (!listed.ok) return listed;
-    const pick = (listed.windows || [])
-      .filter((w) => w.visible || w.minimized)
-      .sort((a, b) => Number(b.w) * Number(b.h) - Number(a.w) * Number(a.h))[0];
-    if (!pick) return { ok: false, text: `No open window matches “${args.match}”. Call windows to see what is there.` };
-    hwnd = Number(pick.hwnd);
+    // Fit before size: an exact title, then a title that starts with the words, then the
+    // program name. The first round answered "Synapse" with a different application.
+    chosen = pickWindow(listed.all || [], args.match);
+    if (!chosen) {
+      return {
+        ok: false,
+        text: `No window matches “${String(args.match).trim()}”. Call windows to see what is open.`,
+      };
+    }
+    hwnd = Number(chosen.hwnd) || 0;
   }
   if (!hwnd) return { ok: false, text: 'Give a window handle from `windows`, a `match`, or a program to `launch`.' };
+  // A minimized window renders only its title bar; refusing here is the difference between
+  // a picture and a lie (30 Oct: a 160×28 strip of buttons reported as `ok`).
+  if (chosen?.minimized) return { ok: false, text: minimizedNote(chosen) };
 
   const out = shotPath();
   const { json, stderr, code } = await runHelper(['-Action', 'capture', '-Hwnd', String(hwnd), '-Out', out]);
   if (!json?.ok) {
     try { fs.rmSync(out, { force: true }); } catch { /* nothing to remove */ }
-    // A window that closed between the listing and the shot is not a refusal: say the
-    // difference, or the model retries the wrong thing.
-    const gone = /no usable rectangle/i.test(String(json?.error || ''));
+    const kind = String(json?.kind || '');
+    if (kind === 'no-handle') {
+      return {
+        ok: false,
+        text: `No window has the handle ${hwnd}. Call \`windows\` again and use a handle from the list — a handle is not a title, and it changes when a window is reopened.`,
+      };
+    }
+    if (kind === 'minimized') {
+      return {
+        ok: false,
+        text: minimizedNote({ title: json?.title || 'That window' }),
+      };
+    }
+    if (kind === 'gone') {
+      return {
+        ok: false,
+        text: `That window closed between the list and the capture. Call \`windows\` again and use the new handle.`,
+      };
+    }
     return {
       ok: false,
-      text: gone
-        ? `That window is gone: it closed between the list and the capture. Call \`windows\` again and use the new handle.`
-        :
-        `Could not photograph that window: ${json?.error || stderr || `exit ${code}`}.\n` +
+      // `error` is the helper's word for every refusal now; `reason` was the blank-bitmap
+      // key, and reading only `error` printed "exit 0" at the operator (30 Nov).
+      text:
+        `Could not photograph that window: ${json?.error || json?.reason || stderr || `exit ${code}`}.\n` +
+        // A packaged app (Settings, Calculator, Photos) draws its content through the
+        // compositor: the frame and the content window both refuse, and a picture of the
+        // frame's splash reads as a broken app.
+        (PACKAGED.test(String(json?.class || ''))
+          ? 'That is a packaged Windows app: its content is drawn by the system, not by the window, so ' +
+            'there is no picture to take this way. Ask the operator to describe it, or to show you their screen.\n'
+          : '') +
         'A hidden, minimized or protected window renders blank, and so do many Chromium/WinUI apps and ' +
         'an exclusive-fullscreen game. There is no silent way around that: ask the operator to bring it ' +
         'up, or — only if the program is not already running — name it with `launch` and it will be ' +
         'started where nobody can see it. Do not repeat the same capture.',
     };
   }
-  const listed = Number(args.hwnd) ? null : await listWindows('');
-  const found = listed?.windows?.find((w) => Number(w.hwnd) === hwnd) || {};
-  return { ok: true, text: captureAnswer(json, { title: found.title || '', process: found.process || '' }) };
+  return {
+    ok: true,
+    text: captureAnswer(json, { title: json.title || chosen?.title || '', process: json.process || chosen?.process || '' }),
+  };
 }
 
 async function handle(msg) {

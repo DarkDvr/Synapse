@@ -27,9 +27,11 @@ export const TOOLS = [
       'Take a picture of one window and read its text. Two ways, both invisible to the operator: ' +
       'an open window is photographed where it stands (nothing moves, no focus), and a program you ' +
       'name with `launch` is started on a Windows desktop nobody can see, photographed and closed. ' +
-      'Some apps — Chromium, WinUI, a hidden or minimized window, an exclusive-fullscreen game — answer ' +
-      'with a black rectangle; the answer says so, and there is no silent way around that. The picture ' +
-      'goes in the project’s .project/shots and the answer gives its relative path, so the chat can show it.',
+      'Some apps — Chromium, WinUI, a hidden window, an exclusive-fullscreen game — answer ' +
+      'with a black rectangle, and a minimized window is refused before it is even tried ' +
+      '(only its title bar would render). The answer says so, and there is no silent way ' +
+      'around that. The picture goes in the project’s .project/shots and the answer gives its ' +
+      'relative path, so the chat can show it.',
     inputSchema: {
       type: 'object',
       properties: {

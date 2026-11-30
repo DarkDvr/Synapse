@@ -869,6 +869,15 @@ export function toolLabel(part) {
   const name = String(part?.name || 'tool');
   const browser = /^synapse-browser[._]([a-z]+)$/i.exec(name);
   if (browser) return BROWSER_VERBS[browser[1].toLowerCase()] || 'SynaBrowse';
+  // The screen tools are the second family with a name of their own: "synapse-screen_capture_window"
+  // is a wire name, and the card is a line the operator reads (30 Nov).
+  const screen = /^synapse-screen[._]([a-z_]+)$/i.exec(name);
+  if (screen) {
+    const verb = screen[1].toLowerCase();
+    if (verb === 'windows') return 'Screen · Windows';
+    if (verb === 'capture_window') return 'Screen · Capture';
+    return 'Screen';
+  }
   return toolNameLabel(name);
 }
 
@@ -967,6 +976,12 @@ export function renderTool(part) {  const status = String(part.status || 'unknow
   // one component (`permissionChip`), so a worker's trace wears the same one.
   const decision = part.id ? state.permissionDecisions?.get(part.id) : null;
   const permChip = decision?.outside ? permissionChip(decision) : '';
+  // A failed call put its reason in the collapsed detail, so a card said "Failed" and
+  // nothing else. The pill carries the first line on hover — the tool's own words, not a
+  // summary (30 Nov).
+  const failNote = failed
+    ? String(part.error || output || '').split(/\r?\n/).map((l) => l.trim()).find(Boolean) || ''
+    : '';
 
   return `<div class="tool-card${open ? ' open' : ''}" data-tool-card="${esc(id)}"${file ? ` data-file="${esc(file)}"` : ''}>
     <div class="tool-head" role="button" tabindex="0" data-tool-toggle="${esc(id)}" aria-expanded="${open}" aria-controls="${esc(id)}-detail">
@@ -977,7 +992,7 @@ export function renderTool(part) {  const status = String(part.status || 'unknow
       ${timerChips(part)}
       <span class="tool-target" title="${esc(target)}">${esc(target)}</span>
       ${permChip}
-      <span class="tool-state state-pill ${cls}">${esc(label)}</span>
+      <span class="tool-state state-pill ${cls}"${failNote ? ` title="${esc(failNote.slice(0, 240))}"` : ''}>${esc(label)}</span>
       <span class="tool-chev" aria-hidden="true">›</span>
     </div>
     <div class="tool-detail" id="${esc(id)}-detail"${open ? '' : ' hidden'}>

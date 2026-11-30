@@ -7,7 +7,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { toolLabel, browserLine, isBrowserTool, renderBrowserGroup } from '../web/transcript.js';
+import { toolLabel, browserLine, isBrowserTool, renderBrowserGroup, renderTool } from '../web/transcript.js';
+import { toolTarget } from '../web/format.js';
 
 test('a browser tool is named in the operator’s words', () => {
   assert.equal(toolLabel({ name: 'synapse-browser_open' }), 'SynaBrowse · Open');
@@ -64,4 +65,39 @@ test('a browser call label is one line, not two', () => {
     'the name column must size to the label, not a fixed 120px',
   );
   assert.match(css, /\.tool-group-name \{[^}]*white-space: nowrap/, 'the label may not wrap');
+});
+
+// The screen tools are the second family with a wire name; the card is a line the
+// operator reads (30 Nov: `synapse-screen_capture_window` and a blank target).
+test('a screen tool is named in the operator’s words', () => {
+  assert.equal(toolLabel({ name: 'synapse-screen_windows' }), 'Screen · Windows');
+  assert.equal(toolLabel({ name: 'synapse-screen_capture_window' }), 'Screen · Capture');
+  assert.equal(toolLabel({ name: 'synapse-screen.teleport' }), 'Screen');
+  // It is not a browser tool, and must not borrow the browser's name.
+  assert.equal(isBrowserTool({ name: 'synapse-screen_capture_window' }), false);
+});
+
+test('a window handle is the card’s target', () => {
+  assert.equal(toolTarget({ name: 'synapse-screen_capture_window', input: { hwnd: 67192 } }), 'hwnd 67192');
+  assert.equal(toolTarget({ name: 'synapse-screen_capture_window', input: { match: 'Glia' } }), 'Glia');
+  assert.equal(
+    toolTarget({ name: 'synapse-screen_capture_window', input: { launch: 'C:\\Windows\\System32\\notepad.exe' } }),
+    'C:\\Windows\\System32\\notepad.exe',
+  );
+  // A number that is not a handle stays out of the target: `limit: 5` is not a name.
+  assert.equal(toolTarget({ name: 'websearch', input: { query: 'skyrim', limit: 5 } }), 'skyrim');
+});
+
+test('a failed call says why on the card, not only inside the fold', () => {
+  const html = renderTool({
+    type: 'tool',
+    name: 'synapse-screen_capture_window',
+    status: 'error',
+    failed: true,
+    input: { hwnd: 1 },
+    output: 'No window has the handle 1. Call `windows` again and use a handle from the list.',
+  });
+  assert.match(html, /class="tool-state state-pill err" title="No window has the handle 1/);
+  assert.match(html, /Screen · Capture/, 'the card still says the wire name');
+  assert.match(html, /hwnd 1/);
 });
