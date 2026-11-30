@@ -17,6 +17,7 @@
 import { AUTOMATION_DEFAULTS, readAutomation } from './automation.js';
 import { shutdownIdleMs } from './auto-answer.js';
 import { userIdleMs as readUserIdleMs } from './user-idle.js';
+import { clockOf } from './timers.js';
 
 /**
  * @param {object} deps
@@ -44,22 +45,36 @@ export function createAutoShutdown({ engine, api, logger, getConfig, now = Date.
 
   /** Is there anything at all the harness could still be doing? */
   async function quiet() {
-    const [active, forms, permissions, runs] = await Promise.all([
+    // A timer is work the harness has promised to do: the wake starts a turn, and that
+    // turn comes back here. A machine that powers off first does the work late, or not
+    // at all (30 Nov). Any armed timer holds the power-off, whichever project set it —
+    // "wake me in ten minutes" is a promise to the machine, not to one folder.
+    const [active, forms, permissions, runs, timers] = await Promise.all([
       engine.listActiveSessions().catch(() => []),
       engine.listForms().catch(() => []),
       engine.listPendingPermissions().catch(() => []),
       api.runs().catch(() => ({ runs: [] })),
+      Promise.resolve(typeof api.timers === 'function' ? api.timers() : { timers: [] }).catch(() => ({ timers: [] })),
     ]);
     const live = (runs?.runs || []).length + (active || []).length;
+    const waking = (timers?.timers || [])
+      .filter((t) => Number(t?.due) > 0)
+      .sort((a, b) => Number(a.due) - Number(b.due));
     return {
-      quiet: live === 0 && (forms || []).length === 0 && (permissions || []).length === 0,
+      quiet:
+        live === 0 &&
+        (forms || []).length === 0 &&
+        (permissions || []).length === 0 &&
+        waking.length === 0,
       why: live
         ? `${live} turn(s) running`
         : (forms || []).length
           ? `${forms.length} question(s) waiting`
           : (permissions || []).length
             ? `${permissions.length} permission(s) waiting`
-            : '',
+            : waking.length
+              ? `a timer wakes ${waking[0].dir ? `${String(waking[0].dir).split(/[\\/]/).filter(Boolean).pop()} ` : ''}at ${clockOf(waking[0].due)}`
+              : '',
     };
   }
 

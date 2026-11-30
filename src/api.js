@@ -8,8 +8,7 @@ import { ensureProjectDoc, appendRequest as appendProjectRequest, appendChat, ap
 import { ensureAgents } from './project-agents.js';
 import { commitLabel, commitVcs, ensureVcs } from './project-vcs.js';
 import { createFormAuto } from './form-auto.js';
-import { setHold as holdTimers, clearHold as releaseTimers, isHeld } from './hold.js';
-import { answerTimeoutMs, formPages } from './auto-answer.js';
+import { setHold as holdTimers, clearHold as releaseTimers, isHeld } from './hold.js';import { answerTimeoutMs, formPages } from './auto-answer.js';
 import { AUTOMATION_DEFAULTS, AUTOMATION_KEYS, cleanAutomation, nextSynapse, mayEnableAutoShutdown } from './automation.js';
 import { keepAttachments } from './keep-attachments.js';
 import { skillRules, chatSkillRules, describeSkills } from './skills.js';
@@ -41,6 +40,7 @@ import { busyInfo } from './busy.js';
 import { addPrivateDir, addSession, isPrivateDir, isPrivateSession, removePrivateDir, setPrivateDirs } from './privacy.js';
 import { purgeEngineLog, purgePrivateTraces, requestConsolePurge } from './privacy-purge.js';
 import { noteDeletedProject } from './engine-purge.js';
+import { clockOf } from './timers.js';
 import { APP_VERSION, sourceVersion } from './version.js';
 import { openInExplorer, resolveProjectPath } from './open-path.js';
 
@@ -369,8 +369,21 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
     }
     if (!confirmed) return 'The countdown has to be confirmed before the PC is turned off.';
     if ((runs?.active?.() || []).length) return 'A run is still going, so the PC was left on.';
+    // The watcher already refuses to arm under a timer; this is the last second, where
+    // the countdown started before the timer did. A wake that does not happen is work
+    // the operator asked for (30 Nov).
+    const wake = awaitingWake();
+    if (wake) return `A timer is due at ${clockOf(wake.due)}, so the PC was left on.`;
     if (!pcShutdown) return 'This build cannot turn the PC off.';
     return null;
+  }
+
+  /** The soonest armed wake, if any: what makes the harness "not finished". */
+  function awaitingWake() {
+    const armed = (listTimers()?.timers || [])
+      .filter((t) => Number(t?.due) > 0)
+      .sort((a, b) => Number(a.due) - Number(b.due));
+    return armed[0] || null;
   }
 
   function startPowerCountdown() {
@@ -385,6 +398,14 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
         clearPower();
         app.info('timed shutdown cancelled: a run started');
         notify?.({ kind: 'shutdown-cancelled', reason: 'A run started.' });
+        return;
+      }
+      // A timer set during the countdown is the same news: something will wake.
+      const wake = awaitingWake();
+      if (wake) {
+        clearPower();
+        app.info(`timed shutdown cancelled: a timer is due at ${clockOf(wake.due)}`);
+        notify?.({ kind: 'shutdown-cancelled', reason: `A timer is due at ${clockOf(wake.due)}.` });
         return;
       }
       left -= 1;

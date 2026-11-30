@@ -42,6 +42,17 @@ function argsOf(part) {
   }
 }
 
+/**
+ * "22:15" — the time a wake lands, for a log line or a refusal the operator reads.
+ *
+ * Local time on purpose: it is the clock on their wall, and every other place that
+ * mentions a wake (the card, the rail, the chips) says it that way too.
+ */
+export function clockOf(ms) {
+  const d = new Date(Number(ms) || 0);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
 /** "10 minutes", "2 hours", "3 days": a span in words, for the log and the wake. */
 export function humanSpan(ms) {
   const n = Math.max(0, Number(ms) || 0);

@@ -17,7 +17,7 @@ const read = (rel) => fs.readFileSync(path.join(process.cwd(), rel), 'utf8');
 // says" reads them all: a move must not read as a deletion.
 const ui = () => ['web/app.js', 'web/settings-panes.js', 'web/settings-form.js', 'web/ui-prefs.js'].map(read).join('\n');
 
-function harness({ config = {}, live = [] } = {}) {
+function harness({ config = {}, live = [], timers = [] } = {}) {
   const events = [];
   let offs = 0;
   const api = createApi({
@@ -42,8 +42,10 @@ function harness({ config = {}, live = [] } = {}) {
     permissionLog: null,
     permissionGate: null,
     permissionMemory: null,
+    // A timer is work in the future, so the power-off has to see it (30 Nov).
+    listTimers: () => ({ timers, recent: [] }),
   });
-  return { api, events, offs: () => offs };
+  return { api, events, offs: () => offs, timers };
 }
 
 const SHUTDOWN_ON = { shutdown: { whenDone: true, minutes: 5 } };
@@ -86,6 +88,33 @@ test('power-off refuses while a run is live, so the work is not lost', async () 
   assert.equal(res.ok, false);
   assert.match(res.error, /still going/);
   assert.equal(offs(), 0);
+});
+
+test('power-off refuses while a timer is due, so the wake is not lost', async () => {
+  const { api, offs } = harness({
+    config: SHUTDOWN_ON,
+    timers: [{ sessionId: 's1', dir: 'F:/p', callId: 'c1', due: Date.now() + 60_000 }],
+  });
+  const res = await api.powerOff({ confirm: true });
+  assert.equal(res.ok, false);
+  assert.match(res.error, /timer is due/, 'the machine was turned off under a wake that was owed');
+  assert.equal(offs(), 0);
+});
+
+test('a timer set during the countdown stops it', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const { api, events, offs, timers } = harness({ config: SHUTDOWN_ON });
+  await api.armPowerCountdown();
+  t.mock.timers.tick(2000);
+  // The model sets a wake while the twenty-second countdown is running.
+  timers.push({ sessionId: 's1', dir: 'F:/p', callId: 'c1', due: Date.now() + 600_000 });
+  t.mock.timers.tick(1000);
+  assert.ok(
+    events.some((e) => e.kind === 'shutdown-cancelled' && /timer/i.test(String(e.reason || ''))),
+    'the countdown did not stop for the timer',
+  );
+  t.mock.timers.tick(60_000);
+  assert.equal(offs(), 0, 'the PC was turned off under a wake that was owed');
 });
 
 test('arming is refused when the setting is off', async (t) => {
@@ -213,7 +242,12 @@ test('a stop or a failure never arms the shutdown', () => {
   const app = read('web/app.js');
   assert.doesNotMatch(app, /power-off\/arm/, 'the page does not arm the wait any more');
   assert.match(app, /if \(live\) \{[^]*?cancelShutdown\(\);/, 'new work still cancels the countdown');
-  assert.match(read('src/auto-shutdown.js'), /live === 0 && \(forms \|\| \[\]\)\.length === 0/);
+  // The quiet test names every thing that holds it: a turn, a question, a permission,
+  // and a timer that will wake the harness later (30 Nov).
+  const sweep = read('src/auto-shutdown.js');
+  assert.match(sweep, /live === 0 &&/, 'a live turn no longer holds the power-off');
+  assert.match(sweep, /\(forms \|\| \[\]\)\.length === 0/, 'a waiting question no longer holds it');
+  assert.match(sweep, /waking\.length === 0/, 'a timer no longer holds it');
 });
 
 test('Automation holds the four delays, and the old shutdown switch is gone', () => {

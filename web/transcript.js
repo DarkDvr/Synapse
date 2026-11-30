@@ -536,6 +536,12 @@ export function renderTranscript() {
     .filter((lease) => !liveRuns.has(String(lease.task || '')))
     .map(renderLease)
     .join('');
+  // An armed wake is the one thing the conversation can lose sight of: its call may be
+  // on an earlier page ("Load Earlier"), in a chat that was replaced, or behind any
+  // future cut. The timer is still owed, so its row is drawn where the chat ends — the
+  // countdown, the model's comment, the operator's note and both chips — rather than
+  // leaving a wake nobody can see or cancel (30 Nov).
+  html += orphanTimerHtml();
   // The engine gives the newest page and an opaque cursor for the page before it.
   // The button is part of the conversation, at its top, only when there is more.
   const earlier = hasHistory && state.earlierCursor
@@ -715,6 +721,47 @@ function shellNoteHtml(m, note, runs, line, taken, takenAttr, stamp) {
       </div>
     </div>
   </div></div>`;
+}
+
+/**
+ * A timer in this chat whose call is not among the messages on screen.
+ *
+ * `observe` in src/timers.js reads the call out of the transcript, but the wake does not
+ * need the card: it is a message into the session, and the session is fine. The card is
+ * what the operator cancels from, so a call that is not drawn — an older page, a replaced
+ * chat, a transcript the engine trimmed — left an armed timer with no way to reach it but
+ * the rail's glyph. This draws it again from the timer itself: the same comment, the same
+ * due time, and the note the operator wrote (the chips read it from the same record), so
+ * nothing about the wait changes and it cannot be lost again.
+ */
+export function orphanTimerHtml() {
+  const session = String(state.sessionId || '');
+  if (!session) return '';
+  const armed = (state.timers || []).filter((t) => String(t.sessionId || '') === session);
+  if (!armed.length) return '';
+  const drawn = new Set();
+  for (const m of state.messages || []) {
+    for (const p of Array.isArray(m?.parts) ? m.parts : []) {
+      if (p?.type === 'tool' && p.id) drawn.add(String(p.id));
+    }
+  }
+  const timer = armed.find((t) => t.callId && !drawn.has(String(t.callId)));
+  if (!timer) return '';
+  const at = Number(timer.askedAt) || Number(timer.at) || Number(timer.due) || 0;
+  const due = Number(timer.due) || 0;
+  const minutes = at && due > at ? Math.max(1, Math.round((due - at) / 60_000)) : 1;
+  // The comment is the card's one-line target, so it comes first: a tool card names its
+  // call by its first argument, and `10` says nothing about the wait.
+  const part = {
+    id: String(timer.callId),
+    type: 'tool',
+    name: 'synapse-timer_timer',
+    status: 'completed',
+    input: { comment: String(timer.comment || 'a wake the model asked for'), minutes },
+    _at: at || Date.now(),
+    _k: `timer-row:${timer.callId}`,
+  };
+  return `<div class="msg harness is-note" data-line="msg:timer:${esc(part.id)}" data-msg="synapse"><div class="msg-body">${renderTool(part)}</div></div>`;
 }
 
 // The role label shares the first line with the text; the time rides the right.

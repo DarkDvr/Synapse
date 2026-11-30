@@ -126,6 +126,25 @@ leaves its call behind.
   head, so the click handler treats them **before** the toggle. Without that, cancelling
   a timer also folds the card it is on.
 
+## Auto-Shutdown cannot fire under a wake
+
+A timer is work in the future: the wake starts a turn, and the sweep comes back when
+that turn ends. A machine that powers off first does the work late, or not at all. So
+`quiet()` in `src/auto-shutdown.js` counts **any armed timer** as work, whichever
+project set it — the promise is to the machine, not to a folder.
+
+- **Held while a timer is armed.** The sweep does not arm the countdown, and it drops
+  one it had already armed (`cancelPowerOff`); the app log says which project's wake is
+  holding it and at what time.
+- **Released when the timer ends.** A wake, a cancel, a replacement, an expiry — all
+  four empty the armed set, and the next sweep starts the idle clock from that moment.
+  That is the operator's rule: cancel the last timer and the shutdown window opens.
+- **A pause between roles is not work.** Between a worker's turn and the Architect's
+  next one nothing is live, and the sweep sees an idle machine; only a turn, a question,
+  a permission or a timer holds it.
+- The sweep is ten seconds and the countdown is minutes, so the cancel is never late
+  enough to matter.
+
 ## The rail's glyph
 
 A project with an armed timer wears a small **yellow ⏱** in the rail
@@ -142,8 +161,12 @@ a 30-second poll is the backstop for a page that missed one.
   has no chip there; Stop ends the run, and the run ending drops the wake.
 - A timer holds no local model server: between the wait and the wake the session owns
   nothing, so another project may use the server and the wake queues behind it.
-- **A card lost to a compaction leaves no chip.** The wake is still owed and still
-  fires; the rail keeps its ⏱, but the call that Cancel lives on is gone from the
-  transcript. Cancelling from the rail is the missing piece — it needs a confirmation
-  and a decision about what the rail's glyph is (a mark or a control), so it is parked
-  here rather than half-built (30 Nov).
+- **A card that is not on screen is drawn again.** Compaction does *not* delete the
+  transcript — measured on 30 Nov: a chat with a compaction at 19:02 still served the
+  171 messages before it — so the card usually stays. But the call can be out of reach:
+  an earlier page behind **Load Earlier**, a chat that was replaced, a transcript the
+  engine trimmed. Since 1.92.7 the chat draws the armed timer itself when its call is not
+  among the messages (`orphanTimerHtml` in `web/transcript.js`): the same comment, the
+  same due time, the operator's note on the chip, and both chips working. Nothing is
+  deleted and recreated on the server: the timer never moved, so there is nothing to
+  restore — only a card to draw.
