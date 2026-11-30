@@ -1259,6 +1259,14 @@ uppercased header and the payload as run-together prose — the wrapper and all 
 a trap even when there is no metadata: the tag ends at the `">` that closes the command attribute, not at its
 first `>`, which is usually a redirection inside the command.
 
+**The note that it went to the background is a `[harness]` steer, and it repeats once per command.** Its
+sentence is the model's (`mirrorSteer` in `src/shell-mirror.js`): three lines saying where the output is being
+copied and not to end the turn waiting. The one fact a person needs is the path, so the page reads it out of
+the same sentence (`backgroundNoteOf`) and draws a row; a run of them is one row with `×N`, because a model
+that starts seven commands in one step otherwise puts seven paragraphs, and seven finish reports after them,
+in the chat (30 Nov). A page that can only draw the sentence would have to be fixed again the next time a
+steer repeats: **a steer whose text carries a field is a field, not prose.**
+
 ## The harness core and the handover digest
 
 The project brief was doing two jobs: teaching the harness and carrying the project. Split them.

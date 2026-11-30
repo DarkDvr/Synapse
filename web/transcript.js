@@ -497,11 +497,31 @@ export function renderTranscript() {
   // A download is not a card of its own: the tool call that started it stays open until
   // the file is saved, so the call *is* the progress. It used to be a second row under
   // that call, saying where the bytes were going, and then a third state for one file.
+  //
+  // Background jobs arrive in ones and fives: a model that starts five commands in a
+  // step used to put five notes of the same sentence in the chat, and five finish
+  // reports after them (30 Nov). A run of the same note is one row that says how many,
+  // and the fold holds the rest — the row is the note, the pile is not the news.
+  const noteKind = (m) => (shellNoteOf(m) ? 'finished' : backgroundNoteOf(m) ? 'started' : '');
+  const runs = new Map();
+  const merged = new Set();
+  for (let i = 0; i < showable.length; i += 1) {
+    const kind = noteKind(showable[i]);
+    if (!kind) continue;
+    let j = i + 1;
+    while (j < showable.length && noteKind(showable[j]) === kind) j += 1;
+    if (j - i > 1) {
+      runs.set(showable[i], { members: showable.slice(i, j) });
+      for (let k = i + 1; k < j; k += 1) merged.add(showable[k]);
+    }
+    i = j - 1;
+  }
   for (let i = 0; i < showable.length; i += 1) {
     const m = showable[i];
+    if (merged.has(m)) continue;
     const at = Number(m.created) || 0;
     while (next < items.length && at && items[next].at < at) html += items[next++].html;
-    if (!movedCompactions.has(m)) html += renderMessage(m, i === paneAt ? paneTail : '', removeFrom >= 0 && i >= removeFrom);
+    if (!movedCompactions.has(m)) html += renderMessage(m, i === paneAt ? paneTail : '', removeFrom >= 0 && i >= removeFrom, runs.get(m) || null);
   }
   while (next < items.length) html += items[next++].html;
   if (liveTail && paneAt === -1) html += liveTail;
@@ -597,35 +617,108 @@ export function commandName(command) {
   return first.length > 44 ? `${first.slice(0, 43)}…` : first;
 }
 
+/** The mirrored output a background steer names: `.project/logs/shell-<id>.out`. */
+const MIRRORED = /(\.project[\\/]logs[\\/](shell-[\w-]+\.out))/i;
+
+/**
+ * The harness's note that a command went to the background.
+ *
+ * It is a `[harness]` steer — three lines telling the model where the output is being
+ * copied and not to end its turn waiting. For the operator that was a paragraph per
+ * command, and a model that starts five commands in one step filled the chat with five
+ * of them (30 Nov). The path in the sentence is the whole fact, so it becomes a row.
+ */
+export function backgroundNoteOf(m) {
+  if (m?.type !== 'user') return null;
+  const text = String(m?.text || '');
+  if (!/^\s*\[harness\]/i.test(text)) return null;
+  if (!/moved that command to the background/i.test(text)) return null;
+  const hit = MIRRORED.exec(text);
+  if (!hit) return null;
+  return { file: hit[1].replace(/\\/g, '/'), name: hit[2] };
+}
+
+/** The head of a note row: dot, name, count, target, then the pill and the time on the right. */
+const noteHead = ({ cls, label, name, count = 0, target = '', pill = '', pillCls = '', stamp = '', id, open, title = '' }) => `
+      <div class="tool-head" role="button" tabindex="0" data-tool-toggle="${esc(id)}" aria-expanded="${open}" aria-controls="${esc(id)}-detail"${title ? ` title="${esc(title)}"` : ''}>
+        <span class="status-dot ${cls}" role="img" aria-label="${esc(label)}"></span>
+        <span class="tool-name">${esc(name)}</span>
+        ${count > 1 ? `<span class="tool-count" title="${count} of them, one row">×${count}</span>` : ''}
+        ${target ? `<span class="tool-target">${esc(target)}</span>` : '<span class="tool-target"></span>'}
+        <span class="tool-head-end">${pill ? `<span class="tool-state state-pill ${pillCls}">${esc(pill)}</span>` : ''}${stamp}</span>
+        <span class="tool-chev" aria-hidden="true">›</span>
+      </div>`;
+
+/** A command sent to the background, and the copy of its output the model was pointed at. */
+function backgroundNoteHtml(m, note, runs, line, taken, takenAttr, stamp) {
+  const id = `background:${m.id || note.name}`;
+  const open = state.open.has(id);
+  const count = runs ? runs.members.length : 1;
+  const files = (runs ? runs.members : [m]).map((x) => backgroundNoteOf(x)?.file).filter(Boolean);
+  // One row per command until there are several: then the row is the group, and the
+  // paths are one click away — the same "n calls" shape the browser group uses.
+  const target = count > 1 ? '' : note.file;
+  const label = count > 1 ? `${count} background tasks` : 'background task';
+  return `<div class="msg harness is-note${taken}"${line}${takenAttr} data-msg="synapse"><div class="msg-body">
+    <div class="tool-card${open ? ' open' : ''}" data-tool-card="${esc(id)}">${noteHead({
+      cls: 'ok',
+      label,
+      name: 'Background task',
+      count,
+      target,
+      stamp,
+      id,
+      open,
+    })}
+      <div class="tool-detail" id="${esc(id)}-detail"${open ? '' : ' hidden'}>
+        <div class="tool-body"><pre>${esc(files.join('\n'))}</pre></div>
+      </div>
+    </div>
+  </div></div>`;
+}
+
 /** A finished background command: one line, the state beside it, and the output folded. */
-function shellNoteHtml(m, note, line, taken, takenAttr, stamp) {
+function shellNoteHtml(m, note, runs, line, taken, takenAttr, stamp) {
   const id = `shell:${m.id || note.id || 'job'}`;
   const open = state.open.has(id);
-  const failed = note.exit !== null && note.exit !== 0;
-  const stopped = /interrupt|cancel|fail|error/i.test(note.state);
-  const cls = failed ? 'err' : stopped ? 'warn' : 'ok';
-  const pill = failed ? `Exit ${note.exit}` : stopped ? 'Stopped' : 'Finished';
-  const output = note.body || '(no output)';
-  const tail = note.truncated ? '\n(output truncated by the engine)' : '';
-  return `<div class="msg harness${taken}"${line}${takenAttr} data-msg="synapse"><div class="msg-body">
-    ${stamp}<span class="msg-role">Synapse · Shell finished</span>
-    <div class="tool-card${open ? ' open' : ''}" data-tool-card="${esc(id)}">
-      <div class="tool-head" role="button" tabindex="0" data-tool-toggle="${esc(id)}" aria-expanded="${open}" aria-controls="${esc(id)}-detail" title="${esc(note.command)}">
-        <span class="status-dot ${cls}" role="img" aria-label="${esc(pill)}"></span>
-        <span class="tool-target">${esc(commandName(note.command))}</span>
-        <span class="tool-state state-pill ${cls}">${esc(pill)}</span>
-        <span class="tool-chev" aria-hidden="true">›</span>
-      </div>
+  const members = runs ? runs.members.map((x) => shellNoteOf(x)).filter(Boolean) : [note];
+  const count = members.length;
+  const failed = members.filter((n) => n.exit !== null && n.exit !== 0);
+  const stopped = !failed.length && members.some((n) => /interrupt|cancel|fail|error/i.test(n.state));
+  const cls = failed.length ? 'err' : stopped ? 'warn' : 'ok';
+  const pill = failed.length
+    ? (count > 1 ? `${failed.length} failed` : `Exit ${failed[0].exit}`)
+    : stopped
+      ? 'Stopped'
+      : 'Finished';
+  // One command gets its own output; several get one honest line each, because a
+  // folded pile of five outputs is the spam this row replaced.
+  const blocks = count > 1
+    ? members.map((n) => `${commandName(n.command)} — ${n.exit !== null && n.exit !== 0 ? `Exit ${n.exit}` : stopped ? 'Stopped' : 'Finished'}`)
+    : [note.command, `${note.body || '(no output)'}${note.truncated ? '\n(output truncated by the engine)' : ''}`];
+  return `<div class="msg harness is-note${taken}"${line}${takenAttr} data-msg="synapse"><div class="msg-body">
+    <div class="tool-card${open ? ' open' : ''}" data-tool-card="${esc(id)}">${noteHead({
+      cls,
+      label: pill,
+      name: 'Shell finished',
+      count,
+      target: count > 1 ? '' : commandName(note.command),
+      pill,
+      pillCls: cls,
+      stamp,
+      id,
+      open,
+      title: count > 1 ? members.map((n) => commandName(n.command)).join(', ') : note.command,
+    })}
       <div class="tool-detail" id="${esc(id)}-detail"${open ? '' : ' hidden'}>
-        <div class="tool-body"><pre>${esc(note.command)}</pre></div>
-        <div class="tool-body"><pre${failed ? ' class="is-error"' : ''}>${esc(output)}${esc(tail)}</pre></div>
+        ${blocks.map((text, i) => `<div class="tool-body"><pre${count === 1 && failed.length && i === blocks.length - 1 ? ' class="is-error"' : ''}>${esc(text)}</pre></div>`).join('')}
       </div>
     </div>
   </div></div>`;
 }
 
 // The role label shares the first line with the text; the time rides the right.
-export function renderMessage(m, tail = '', remove = false) {
+export function renderMessage(m, tail = '', remove = false, runs = null) {
   const t = hhmm(m.created);
   const stamp = t ? `<span class="msg-time">${t}</span>` : '';
   // The name this post travels under while it slides in. Every message the page draws
@@ -640,6 +733,10 @@ export function renderMessage(m, tail = '', remove = false) {
   // mid-turn prompt — but it is Synapse speaking, not the operator. Draw it with the
   // standard harness post, never as "You" (22 Nov).
   if (m.type === 'user' && /^\s*\[harness\]/i.test(String(m.text || ''))) {
+    // The one harness steer that repeats — one per backgrounded command — is a fact
+    // about a job, not a paragraph to read: it gets the tool row.
+    const background = backgroundNoteOf(m);
+    if (background) return backgroundNoteHtml(m, background, runs, line, taken, takenAttr, stamp);
     const body = String(m.text || '').replace(/^\s*\[harness\]\s*/i, '');
     return `<div class="msg harness${taken}"${line}${takenAttr} data-msg="synapse"><div class="msg-body">
       ${stamp}<span class="msg-role">Synapse · harness</span>
@@ -704,7 +801,7 @@ export function renderMessage(m, tail = '', remove = false) {
     // The engine's report that a backgrounded command finished is its own shape: the
     // wire format is the model's, and the operator gets the card that line deserves.
     const shell = shellNoteOf(m);
-    if (shell) return shellNoteHtml(m, shell, line, taken, takenAttr, stamp);
+    if (shell) return shellNoteHtml(m, shell, runs, line, taken, takenAttr, stamp);
     const label = m.description ? esc(m.description) : 'report';
     const body = String(m.text || '').replace(/^\s*\[harness\]\s*/i, '');
     // A PROHIBITED refusal is the one harness line in red: the operator's protected

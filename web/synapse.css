@@ -2051,6 +2051,19 @@ details:not([open]) > [data-fold-body] { display: none; }
 .tool-group-name { color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tool-group-target { color: #8a8e96; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tool-head .tool-state { flex: none; margin-left: auto; }
+/* The right end of a note row — Synapse's own lines about a background job: the state
+   pill, then the time. One wrapper so the two travel together to the edge; an auto
+   margin on the pill alone would leave the time stranded on the wrong side of it. */
+.tool-head-end { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; flex: none; }
+.tool-head .tool-head-end .tool-state { margin-left: 0; }
+.tool-head .msg-time { float: none; margin: 0; line-height: inherit; }
+/* "×5" on a row that stands for five of them. Synapse's yellow, the size of a pill: a
+   group reads in one glance instead of a paragraph of counting. */
+.tool-count {
+  flex: none; font-family: var(--mono); font-size: calc(var(--chat-fs) * 0.76);
+  line-height: 1.5; font-variant-numeric: tabular-nums; color: var(--yellow);
+  padding: 0 5px; border: 1px solid rgba(237, 194, 90, 0.38); border-radius: 5px;
+}
 /* The permission chip sits immediately left of the state pill, and only exists
    when the call reached outside the project. */
 .tool-perm {

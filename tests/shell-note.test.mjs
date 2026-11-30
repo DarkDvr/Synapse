@@ -47,10 +47,11 @@ test('a finished command is one quiet line: the command, a pill, no wire format'
   const html = renderMessage(shellMessage({ command: SCRIPT, output: 'ok', exit: 0 }));
   assert.doesNotMatch(html, /&lt;shell|<shell/, 'the engine\'s markup reached the operator');
   assert.doesNotMatch(html, /SYNAPSE · POWERSHELL/i, 'the command is a header again');
-  assert.match(html, /Synapse · Shell finished/);
+  assert.match(html, /<span class="tool-name">Shell finished<\/span>/);
   assert.match(html, /state-pill ok">Finished/);
   assert.match(html, /data-tool-toggle="shell:msg_shell_1"/, 'the output must fold');
   assert.match(html, /data-line="msg:msg_shell_1"/, 'a finish note is a row that arrives');
+  assert.doesNotMatch(html, /msg-role/, 'the row does not need a speaker line above it');
 });
 
 test('the line names the script; the whole command is one hover and one click away', () => {
