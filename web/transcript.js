@@ -546,6 +546,84 @@ export function renderTranscript() {
   renderChatNav();
 }
 
+/**
+ * The engine's note that a backgrounded command finished.
+ *
+ * The engine posts it as a synthetic message whose text is its own wire format —
+ * `<shell id="sh_…" state="completed" command="…">output</shell>` — because that is
+ * what a model reads. Drawn as a harness post it became a shouty header made of the
+ * whole command and a wall of unwrapped output inside the engine's markup (30 Nov).
+ * The fields are on the message's own metadata, so the page reads them and leaves
+ * the wire format to the model.
+ */
+export function shellNoteOf(m) {
+  const text = String(m?.text || '');
+  if (!/^<shell\b/.test(text)) return null;
+  const meta = m?.raw?.metadata && typeof m.raw.metadata === 'object' ? m.raw.metadata : {};
+  // The tag ends at the `">` that closes the command attribute — not at its first
+  // `>`, which is usually a redirection inside the command itself.
+  const nl = text.indexOf('\n');
+  const tag = nl === -1 ? text : text.slice(0, nl);
+  const cut = tag.lastIndexOf('">');
+  if (cut < 0) return null;
+  const at = tag.indexOf('command="');
+  const inner = nl === -1 ? '' : text.slice(nl + 1).replace(/<\/shell>\s*$/, '');
+  // The engine writes "Exited with code N" into the body as well; the pill carries it.
+  const body = inner
+    .replace(/\s*Exited with code \d+\s*$/i, '')
+    .replace(/^\s*\n/, '')
+    .replace(/\s+$/, '');
+  const tagState = /(?:^|\s)state="([^"]*)"/.exec(tag)?.[1] || '';
+  const exit = typeof meta.exit === 'number' ? meta.exit : null;
+  return {
+    id: String(meta.shellID || '').trim(),
+    command: String(m?.description || '').trim() || (at >= 0 ? tag.slice(at + 9, cut).trim() : ''),
+    state: String(meta.state || tagState || '').trim(),
+    exit,
+    truncated: Boolean(meta.truncated),
+    body,
+  };
+}
+
+/** The short name of a command: the script it runs, or the program it starts. */
+export function commandName(command) {
+  const c = String(command || '').trim();
+  if (!c) return 'background command';
+  // A script is the informative part of "powershell -NoProfile -File "C:\…\x.ps1"" — the
+  // flags are the same on every line and the path is a rail of folders.
+  const script = /-[Ff]ile\s+"?([^"\s]+)"?/.exec(c)?.[1] || /-[Cc]ommand\s+"([^"]+\.ps1)"/.exec(c)?.[1] || '';
+  if (script) return script.split(/[\\/]/).pop();
+  const first = c.split(/\s+/)[0];
+  return first.length > 44 ? `${first.slice(0, 43)}…` : first;
+}
+
+/** A finished background command: one line, the state beside it, and the output folded. */
+function shellNoteHtml(m, note, line, taken, takenAttr, stamp) {
+  const id = `shell:${m.id || note.id || 'job'}`;
+  const open = state.open.has(id);
+  const failed = note.exit !== null && note.exit !== 0;
+  const stopped = /interrupt|cancel|fail|error/i.test(note.state);
+  const cls = failed ? 'err' : stopped ? 'warn' : 'ok';
+  const pill = failed ? `Exit ${note.exit}` : stopped ? 'Stopped' : 'Finished';
+  const output = note.body || '(no output)';
+  const tail = note.truncated ? '\n(output truncated by the engine)' : '';
+  return `<div class="msg harness${taken}"${line}${takenAttr} data-msg="synapse"><div class="msg-body">
+    ${stamp}<span class="msg-role">Synapse · Shell finished</span>
+    <div class="tool-card${open ? ' open' : ''}" data-tool-card="${esc(id)}">
+      <div class="tool-head" role="button" tabindex="0" data-tool-toggle="${esc(id)}" aria-expanded="${open}" aria-controls="${esc(id)}-detail" title="${esc(note.command)}">
+        <span class="status-dot ${cls}" role="img" aria-label="${esc(pill)}"></span>
+        <span class="tool-target">${esc(commandName(note.command))}</span>
+        <span class="tool-state state-pill ${cls}">${esc(pill)}</span>
+        <span class="tool-chev" aria-hidden="true">›</span>
+      </div>
+      <div class="tool-detail" id="${esc(id)}-detail"${open ? '' : ' hidden'}>
+        <div class="tool-body"><pre>${esc(note.command)}</pre></div>
+        <div class="tool-body"><pre${failed ? ' class="is-error"' : ''}>${esc(output)}${esc(tail)}</pre></div>
+      </div>
+    </div>
+  </div></div>`;
+}
+
 // The role label shares the first line with the text; the time rides the right.
 export function renderMessage(m, tail = '', remove = false) {
   const t = hhmm(m.created);
@@ -623,6 +701,10 @@ export function renderMessage(m, tail = '', remove = false) {
     // The leading "[harness]" is stripped because the header already names the
     // speaker. Reports written before that was true are still in the transcript,
     // so this is done here rather than only at the source.
+    // The engine's report that a backgrounded command finished is its own shape: the
+    // wire format is the model's, and the operator gets the card that line deserves.
+    const shell = shellNoteOf(m);
+    if (shell) return shellNoteHtml(m, shell, line, taken, takenAttr, stamp);
     const label = m.description ? esc(m.description) : 'report';
     const body = String(m.text || '').replace(/^\s*\[harness\]\s*/i, '');
     // A PROHIBITED refusal is the one harness line in red: the operator's protected

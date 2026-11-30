@@ -1249,6 +1249,16 @@ the command; the brief names the pattern in one line, and a chat turn is told th
 turn watcher. A read of the engine path is refused with the project path in the note, and the gate copies
 the file at that moment. The copy is a snapshot: read it again after a pause. "Waiting" is not finishing.
 
+**When it finishes, the engine posts the result as a `synthetic` message — in its own wire format.** The
+text is `<shell id="sh_…" state="completed" command="…">output</shell>` and the `description` is the whole
+command, because that is what a model reads. It is not a report for a person: the mount point is
+`metadata` (`source:'shell'`, `shellID`, `state`, `exit`, `truncated`), and the page draws a tool row from
+those fields (`shellNoteOf` in `web/transcript.js`). Printed as a harness post it was the command as an
+uppercased header and the payload as run-together prose — the wrapper and all (30 Nov). The general rule:
+**when a synthetic message has a structured source, draw the structure, not the text.** Parsing that text is
+a trap even when there is no metadata: the tag ends at the `">` that closes the command attribute, not at its
+first `>`, which is usually a redirection inside the command.
+
 ## The harness core and the handover digest
 
 The project brief was doing two jobs: teaching the harness and carrying the project. Split them.
