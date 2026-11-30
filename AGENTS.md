@@ -165,6 +165,7 @@ open is a document that does not exist:
 | `docs/notes/web-search.md` | `src/search.js`, `src/mcp/search-server.js` or the browser search fallback — engines, 202 walls, cache and provenance |
 | `docs/notes/project-chat.md` | how a project, a chat or a compaction works — one chat per project, the project document, scratch, Private |
 | `docs/notes/timers.md` | a model waiting for something later — `src/timers.js`, `src/mcp/timer-server.js`, the wake and what a run waits for |
+| `docs/notes/screen-capture.md` | reading the operator's desktop — `src/mcp/screen-server.js`, `src/desktop/windows.ps1`, the capture ladder and why moving a window is not one |
 | `docs/notes/protection.md` | `src/protection.js`, the prohibited list or the Brave rule — what is refused without asking, and what the fence cannot see |
 | `docs/notes/tests.md` | adding a test, or when CI is red — the one rule a test must keep |
 | `docs/notes/git.md` | git, the diff or a checkpoint — who commits, what the private MinGit installs |

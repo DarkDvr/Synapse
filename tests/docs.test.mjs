@@ -56,6 +56,7 @@ const NOTES = [
   'docs/notes/web-search.md',
   'docs/notes/project-chat.md',
   'docs/notes/timers.md',
+  'docs/notes/screen-capture.md',
   'docs/notes/protection.md',
   'docs/notes/releases.md',
   'docs/notes/tests.md',

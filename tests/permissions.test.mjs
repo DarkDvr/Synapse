@@ -820,12 +820,15 @@ test('the managed cursor call is the mouse too', () => {
   assert.equal(asked.scope, 'desk');
 });
 
-test('running the project\'s own program asks for the screen', () => {
+test('running the project\'s own program asks for a window, not for the screen', () => {
   const exe = `${PROJECT}/bin/app/App.exe`;
-  for (const command of [`& "${exe}"`, `Start-Process "${exe}"`, `cmd /c "${exe}"`]) {
-    const asked = shell(command);
+  for (const command of [`& "${exe}"`, `Start-Pccess "${exe}"`, `cmd /c "${exe}"`]) {
+    const asked = shell(command.replace('Start-Pccess', 'Start-Process'));
     assert.equal(asked.effect, 'ask', command);
-    assert.equal(asked.scope, 'desk', command);
+    // A GUI program appears on the operator's desktop but takes nothing from them: it is
+    // its own question, so the card that means "I am about to use your mouse" stays rare
+    // (30 Nov).
+    assert.equal(asked.scope, 'window', command);
   }
   // Looking at the program is not running it.
   assert.equal(shell(`Get-Item "${exe}"`).effect, 'allow');

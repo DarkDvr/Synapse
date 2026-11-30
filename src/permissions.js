@@ -1298,17 +1298,27 @@ function decideShell(resources, ctx) {
   // after PROHIBITED, which still outranks every rule here. `deskHeld` is the lease
   // they gave for this run (src/desk.js).
   //
-  // Three shapes now, and the second and third were the 8 Nov hole: a call named in
-  // the command, a **script** the command runs whose text does it (`.\capture.ps1`
-  // moved the mouse and named nothing), and a **program the project built**, whose
-  // insides nobody can read (the widget takes the foreground itself).
-  const takesScreen =
-    screenTaking(command) || scriptTakesScreen(segments, ctx) || runsProjectProgram(segments, ctx);
+  // Two shapes, and they are different questions. **Taking** the screen is the mouse,
+  // the keyboard and the focus of whatever they are doing: a call named in the command,
+  // or a **script** the command runs whose text does it (`.\capture.ps1` moved the mouse
+  // and named nothing — 8 Nov). **Opening** a window is what running the project's own
+  // GUI program does: it appears on their desktop, but it takes nothing. Folding the two
+  // into one card made "Share Screen" meaningless — it was asked for on every app build
+  // (30 Nov), so the one card that really means "I am about to use your mouse" read as
+  // noise.
+  const takesScreen = screenTaking(command) || scriptTakesScreen(segments, ctx);
   if (takesScreen && !ctx.deskHeld) {
     return ask(
       'This would take your screen: the mouse, the keyboard and the focus of whatever you are doing.',
       true,
       'desk',
+    );
+  }
+  if (runsProjectProgram(segments, ctx) && !ctx.deskHeld) {
+    return ask(
+      'This runs a program that opens a window on your desktop. It does not take your mouse or keyboard.',
+      true,
+      'window',
     );
   }
   if (info.readsOnly) {

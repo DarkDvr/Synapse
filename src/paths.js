@@ -108,6 +108,9 @@ export const DELEGATE_SERVER = path.join(ROOT, 'src', 'mcp', 'delegate-server.js
 export const LEASE_SERVER = path.join(ROOT, 'src', 'mcp', 'lease-server.js');
 // A model's own alarm: wake me in ten minutes and tell me to check the download.
 export const TIMER_SERVER = path.join(ROOT, 'src', 'mcp', 'timer-server.js');
+// Reading the operator's desktop: what is open, and a picture of one window — taken where
+// it stands, or on a hidden desktop, never by showing anything.
+export const SCREEN_SERVER = path.join(ROOT, 'src', 'mcp', 'screen-server.js');
 // The Architect's rollback action: restore the project to the checkpoint kept
 // before the newest failed run.
 export const GIT_SERVER = path.join(ROOT, 'src', 'mcp', 'git-server.js');

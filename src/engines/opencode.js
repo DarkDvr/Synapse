@@ -14,7 +14,7 @@ import {
   normalizeSession,
   parseModelRef,
 } from './base.js';
-import { ROOT, TEMP_DIR, SEARCH_SERVER, DELEGATE_SERVER, LEASE_SERVER, TIMER_SERVER, GIT_SERVER, PROCESS_SERVER, BROWSER_SERVER, SKILL_SERVER, ENGINE_PID_FILE, SKILLS_DIR, VENDOR_ENGINE } from '../paths.js';
+import { ROOT, TEMP_DIR, SEARCH_SERVER, DELEGATE_SERVER, LEASE_SERVER, TIMER_SERVER, SCREEN_SERVER, GIT_SERVER, PROCESS_SERVER, BROWSER_SERVER, SKILL_SERVER, ENGINE_PID_FILE, SKILLS_DIR, VENDOR_ENGINE } from '../paths.js';
 import { providerApiKey } from '../config.js';
 import { vacuumStore } from '../engine-store.js';
 import { purgeProjectTraces } from '../engine-project-purge.js';
@@ -193,6 +193,7 @@ export class OpenCodeEngine extends Engine {
     delete servers['synapse-delegate'];
     delete servers['synapse-lease'];
     delete servers['synapse-timer'];
+    delete servers['synapse-screen'];
     delete servers['synapse-git'];
     delete servers['synapse-process'];
     delete servers['synapse-browser'];
@@ -241,6 +242,14 @@ export class OpenCodeEngine extends Engine {
       codemode: false,
     };
 
+    // Reading the operator's desktop: what is open, and a picture of one window. Nothing
+    // it does moves, raises or focuses a window (src/mcp/screen-server.js).
+    servers['synapse-screen'] = {
+      type: 'local',
+      command: [process.execPath, SCREEN_SERVER],
+      codemode: false,
+    };
+
     // The Architect's rollback: put the project back to the point before the
     // newest failed run. It refuses while a run is live, and a clean run has no
     // checkpoint to restore.
@@ -280,6 +289,7 @@ export class OpenCodeEngine extends Engine {
     delete legacyMcp['synapse-delegate'];
     delete legacyMcp['synapse-lease'];
     delete legacyMcp['synapse-timer'];
+    delete legacyMcp['synapse-screen'];
     delete legacyMcp['synapse-plan'];
     delete legacyMcp['synapse-skills'];
     delete legacyMcp.synapse;

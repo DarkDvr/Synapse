@@ -24,6 +24,10 @@ export function permissionLead(p) {
   // The screen is not a file, and the sentence has to say so: this card is the
   // "may I use your PC" question, and it is the only one that takes the mouse.
   if (p.scope === 'desk') return `${actor} wants to use your screen.`;
+  // Opening a window is not taking the screen — the app under test is launched — and the
+  // sentence must not read like the one above, or the desk card stops meaning anything
+  // (30 Nov).
+  if (p.scope === 'window') return `${actor} wants to open a window on your desktop.`;
   // A sign-in is a window on the operator's own desktop, so the sentence names the site
   // and says what the window is for (12 Nov).
   if (p.scope === 'browser') {
