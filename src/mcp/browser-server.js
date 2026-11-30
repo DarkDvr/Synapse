@@ -21,7 +21,7 @@ import { artifactDir, shotDir } from '../browser/artifacts.js';
 import { browserDownloadsPanel, clickSummary, createBrowser, findEdge, savedAnswer, requestAnswer, domAnswer } from '../browser/browser.js';
 import { askToSignIn } from '../browser/signin.js';
 import { browserSettings } from '../browser/settings.js';
-import { formatBytes, safeDownloadName, uniqueDownloadPath } from '../browser/downloads.js';
+import { formatBytes, recentDownload, newestFileIn, RECENT_DOWNLOAD_MS, safeDownloadName, uniqueDownloadPath } from '../browser/downloads.js';
 import { checkUrl, hostOf, localPageAllowed } from '../browser/allow.js';
 import { askOperator } from '../browser/handoff.js';
 import { watchForSignIn } from '../browser/session-watch.js';
@@ -475,12 +475,40 @@ async function handle(msg) {
             const url = String(args.url || '').trim();
             const timeoutMs = Math.min(600_000, Math.max(1000, Number(args.timeoutMs) || 120_000));
             let rec = null;
+            // True when the record came from "what just landed" rather than from a wait:
+            // the answer says so, because a file from ninety seconds ago is not the one
+            // this call was watching.
+            let landedRatherThanWaiting = false;
             if (url) {
               guard(url);
               rec = await browser.downloadFrom(url, { timeoutMs });
             } else {
               const active = browser.downloads().find((d) => ['starting', 'inProgress', 'saving'].includes(d.state));
-              rec = active ? await browser.waitForDownload({ since: active.startedAt, graceMs: 1000, timeoutMs }) : null;
+              if (active) {
+                rec = await browser.waitForDownload({ since: active.startedAt, graceMs: 1000, timeoutMs });
+              } else {
+                // Nothing in flight does not mean nothing happened: a small file lands
+                // between the click and this call, and the old answer was "No download
+                // started" with the file already in .project/downloads (30 Nov).
+                rec = recentDownload(browser.downloads(), { withinMs: RECENT_DOWNLOAD_MS });
+                landedRatherThanWaiting = Boolean(rec);
+              }
+            }
+            if (!rec && !url) {
+              // The browser's record can be empty — it was restarted, or the host did not
+              // write a line. The folder is the evidence that a file arrived, so look there
+              // before calling it a failure.
+              const landed = newestFileIn(DOWNLOADS, { sinceMs: Date.now() - RECENT_DOWNLOAD_MS });
+              if (landed) {
+                rec = {
+                  name: landed.name,
+                  path: landed.path,
+                  state: 'completed',
+                  received: landed.size,
+                  total: landed.size,
+                };
+                landedRatherThanWaiting = true;
+              }
             }
             if (!rec) {
               // The click may have been answered by a wall, by the site's own refusal, or
@@ -496,13 +524,20 @@ async function handle(msg) {
                     ? 'No download started: the site says the download link could not be retrieved / try again later. ' +
                       'That is the site refusing, not a missing click — report it and stop. Do not click the same control again ' +
                       'or guess a private endpoint.'
-                    : 'No download started. If the click opened a download-options dialog (Slow/Fast), take a plain snapshot ' +
+                    : 'No download started. Nothing is in flight, and nothing new appeared in .project/downloads in the last ' +
+                      'two minutes. If the click opened a download-options dialog (Slow/Fast), take a plain snapshot ' +
                       'and click the download control in it; if it is a direct address, call download with that url. ' +
                       'If the page shows its own error, report it and stop.',
                 true,
               );
             }
-            return toolText(id, downloadAnswer(rec), rec.state === 'canceled' || rec.state === 'interrupted');
+            const answer = downloadAnswer(rec);
+            // Said plainly: this is a file that arrived while the call was not watching,
+            // not one the call waited for. The model should not report it as "started".
+            const prefix = landedRatherThanWaiting && rec.state === 'completed'
+              ? 'Nothing was in flight, but a file landed in the last two minutes: '
+              : '';
+            return toolText(id, `${prefix}${answer}`, rec.state === 'canceled' || rec.state === 'interrupted');
           }
           case 'save': {
             const url = String(args.url || '').trim();

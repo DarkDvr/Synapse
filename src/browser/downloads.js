@@ -42,3 +42,56 @@ export function formatBytes(value) {
   if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
   return `${(n / (1024 * 1024 * 1024)).toFixed(1)} GB`;
 }
+
+/** How recent a finished download still counts as "the one that just landed". */
+export const RECENT_DOWNLOAD_MS = 2 * 60 * 1000;
+
+/**
+ * The download that has just finished, when nothing is in flight.
+ *
+ * A small file can land between the click and the model's `download()` call: there is no
+ * active record any more, and answering "No download started" while the file sits in
+ * `.project/downloads` is a lie the model then has to disprove with a shell listing
+ * (30 Nov — an AudioUtil zip on disk, a tool card saying Failed).
+ */
+export function recentDownload(records, { withinMs = RECENT_DOWNLOAD_MS, now = Date.now() } = {}) {
+  const ended = (Array.isArray(records) ? records : [])
+    .filter((d) => d && Number(d.endedAt) > 0 && now - Number(d.endedAt) <= withinMs)
+    .sort((a, b) => Number(b.endedAt) - Number(a.endedAt));
+  return ended[0] || null;
+}
+
+/**
+ * The newest file written into a folder since `sinceMs`, or null.
+ *
+ * The browser's record is the first source, but a restarted browser records nothing and a
+ * download still saves to the project: the folder is the evidence that a file arrived.
+ */
+export function newestFileIn(dir, { sinceMs = Date.now() - RECENT_DOWNLOAD_MS, fsImpl = fs } = {}) {
+  const folder = String(dir || '');
+  if (!folder) return null;
+  let entries = [];
+  try {
+    entries = fsImpl.readdirSync(folder, { withFileTypes: true });
+  } catch {
+    // No folder yet: nothing has ever been downloaded into this project.
+    return null;
+  }
+  let newest = null;
+  for (const entry of entries) {
+    if (!entry?.isFile?.()) continue;
+    const file = path.join(folder, entry.name);
+    let stat = null;
+    try {
+      stat = fsImpl.statSync(file);
+    } catch {
+      // A file that vanished between the listing and the stat is not a download.
+      continue;
+    }
+    if (!stat || stat.mtimeMs < sinceMs) continue;
+    if (!newest || stat.mtimeMs > newest.mtimeMs) {
+      newest = { name: entry.name, path: file, size: stat.size, mtimeMs: stat.mtimeMs };
+    }
+  }
+  return newest;
+}

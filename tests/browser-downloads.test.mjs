@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { installPage } from './fake-page.mjs';
-import { safeDownloadName, uniqueDownloadPath, formatBytes } from '../src/browser/downloads.js';
+import { safeDownloadName, uniqueDownloadPath, formatBytes, recentDownload, newestFileIn } from '../src/browser/downloads.js';
 import { createApi } from '../src/api.js';
 import { PROJECTS_ROOT } from '../src/paths.js';
 import { tmpdir } from './tmpdir.mjs';
@@ -149,4 +149,43 @@ test('the API keeps a download and refuses a folder outside the projects', async
   const outside = await api.browserDownload({ id: 'd2', dir: 'C:\\Windows\\System32', name: 'x.dll', state: 'completed' });
   assert.equal(outside.ok, false, 'a path outside the projects is accepted');
   assert.equal((await api.browserDownloads('C:\\Windows\\System32')).length, 0);
+});
+
+// "No download started" while the file sat in .project/downloads (30 Nov).
+//
+// A small file lands between the click and the model's download() call. Nothing is in
+// flight, the old code answered a failure, and the model had to disprove it with a shell
+// listing. The record first, the folder second, and the answer says which it found.
+test('a download that has just finished is not a failure', () => {
+  const now = 1_800_000_000_000;
+  const records = [
+    { name: 'old.zip', state: 'completed', startedAt: now - 900_000, endedAt: now - 890_000 },
+    { name: 'just.zip', state: 'completed', startedAt: now - 20_000, endedAt: now - 8_000 },
+    { name: 'half.zip', state: 'inProgress', startedAt: now - 5_000 },
+  ];
+  const found = recentDownload(records, { withinMs: 120_000, now });
+  assert.equal(found?.name, 'just.zip', 'the download that just landed was not found');
+  // An in-flight one has no end time and is not "just landed".
+  assert.equal(recentDownload([records[2]], { withinMs: 120_000, now }), null);
+  // Nothing recent: null, so the caller can go on to the folder.
+  assert.equal(recentDownload([records[0]], { withinMs: 120_000, now }), null);
+  assert.equal(recentDownload([], { now }), null);
+  assert.equal(recentDownload(null, { now }), null);
+});
+
+test('the folder is the evidence when the browser recorded nothing', () => {
+  const dir = tmpdir('synapse-landed-');
+  const old = path.join(dir, 'old.zip');
+  const fresh = path.join(dir, 'fresh.zip');
+  fs.writeFileSync(old, 'old');
+  fs.writeFileSync(fresh, 'newer file');
+  const later = Date.now() + 1000;
+  fs.utimesSync(old, new Date(later - 600_000), new Date(later - 600_000));
+  fs.utimesSync(fresh, new Date(later - 5_000), new Date(later - 5_000));
+  const landed = newestFileIn(dir, { sinceMs: later - 120_000 });
+  assert.equal(landed?.name, 'fresh.zip', 'the file that just arrived was not seen');
+  assert.equal(landed?.size, 'newer file'.length);
+  assert.equal(newestFileIn(dir, { sinceMs: later - 1_000 }), null, 'an older file was reported as new');
+  assert.equal(newestFileIn(path.join(dir, 'no-such-folder'), { sinceMs: 0 }), null);
+  assert.equal(newestFileIn('', { sinceMs: 0 }), null);
 });

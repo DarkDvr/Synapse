@@ -37,6 +37,14 @@ browser chrome: no downloads panel, no first-run or crash bubbles, no Edge taskb
 - **The first download fails** (`FileFailed`); the host absorbs it with a tiny data-URL
   warm-up in `%TEMP%` at startup, deleted afterwards. `DefaultDownloadFolderPath` must be
   set before the first download or `DownloadStarting` never fires.
+- **Nothing in flight does not mean nothing happened.** `download()` with no URL used to
+  look only for an *active* record, so a small file that landed between the click and the
+  call was answered "No download started" while it sat in `.project/downloads` — and the
+  model had to disprove the tool with a shell listing (30 Nov). It now looks at the
+  browser's record for anything that ended in the last two minutes, then at the folder
+  itself (a restarted browser records nothing), and says which it found:
+  *"Nothing was in flight, but a file landed in the last two minutes: Downloaded …"*.
+  The failure text says the folder was checked, so "no" is a fact rather than a guess.
 - **Close by HWND**: the host publishes its window handle in the state; the provider posts
   `WM_CLOSE` so the Closed handler disposes WebView2 and releases the profile. A forced
   tree kill is the fallback, by the pid in the state.
