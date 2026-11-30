@@ -275,6 +275,20 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
   addTimerNote = () => ({ ok: false }),
 }) {
   const app = logger.channel('app');
+
+  /**
+   * May this caller touch the timer in that session?
+   *
+   * The armed list hides a private project's timers from a LAN view (`GET /api/timers`),
+   * so the two things a view can *do* to a timer have to agree with what it can see:
+   * otherwise a chip that is not drawn could still be called, and a note would be
+   * delivered into a project the view cannot read.
+   */
+  function assertTimerVisible(sessionId, remote) {
+    if (!remote) return;
+    const timer = (listTimers()?.timers || []).find((t) => String(t.sessionId || '') === String(sessionId));
+    if (timer && isPrivateDir(timer.dir)) throw fail(403, 'that timer belongs to a private project');
+  }
   // One guard per chat the operator drives: the Architect's own turn has no run, and
   // nothing was watching it (13 Nov).
   const turnGuards = new Map();
@@ -1548,11 +1562,13 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
      *
      * `callId` is what keeps a stale chip honest — a second timer in one session
      * replaces the first, and the chip drawn for the first must not cancel the
-     * second.
+     * second. A LAN view may not touch a timer it cannot see: the armed list hides a
+     * private project's, so its Cancel chip must be refused too (30 Nov).
      */
-    cancelTimer: async (body) => {
+    cancelTimer: async (body, { remote = false } = {}) => {
       const sessionId = String(body?.sessionId || '').trim();
       if (!sessionId) throw fail(400, 'a session is required');
+      assertTimerVisible(sessionId, remote);
       const out = cancelTimer(sessionId, String(body?.callId || '').trim());
       if (out?.ok) app.info(`the operator cancelled the timer in ${sessionId}`);
       return out;
@@ -1563,9 +1579,10 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
      * a steer to the running turn and not a new request — it is read when the timer
      * fires, which may be hours from now.
      */
-    timerNote: async (body) => {
+    timerNote: async (body, { remote = false } = {}) => {
       const sessionId = String(body?.sessionId || '').trim();
       if (!sessionId) throw fail(400, 'a session is required');
+      assertTimerVisible(sessionId, remote);
       const note = String(body?.note || '').trim().slice(0, 500);
       const out = addTimerNote(sessionId, String(body?.callId || '').trim(), note);
       if (out?.ok) {
@@ -2972,6 +2989,17 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       const messages = await engine.getMessages(sessionId);
       const found = lastExchange(messages);
       if (!found.ok) throw fail(409, found.reason);
+      // A timer set by the exchange being removed must go with it: otherwise the
+      // operator deletes the turn that asked to be woken and the wake arrives into
+      // the chat anyway, with no card left to cancel (30 Nov).
+      const at = messages.findIndex((m) => m?.id === found.messageID);
+      const removedCalls = new Set(
+        messages
+          .slice(at < 0 ? messages.length : at)
+          .flatMap((m) => (Array.isArray(m?.parts) ? m.parts : []))
+          .filter((p) => p?.type === 'tool' && p?.id)
+          .map((p) => String(p.id)),
+      );
 
       try {
         await engine.stageRevert(sessionId, found.messageID);
@@ -2981,6 +3009,13 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
         // state. Clear it, but keep the original failure as the answer.
         try { await engine.clearRevert(sessionId); } catch { /* the session may be gone */ }
         throw err;
+      }
+      const dropped = listTimers().timers.filter(
+        (t) => String(t.sessionId || '') === String(sessionId) && removedCalls.has(String(t.callId || '')),
+      );
+      for (const timer of dropped) {
+        dropTimer(sessionId);
+        app.info(`timer in ${sessionId} dropped: the exchange that set it was removed`);
       }
       app.info(`removed the last exchange ${sessionId} (${found.count} message(s))`);
       return { ok: true, messageID: found.messageID, removed: found.count };

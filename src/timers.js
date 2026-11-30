@@ -106,6 +106,9 @@ export function createTimers({ engine, log, file, retired = null, notify = null,
     if (!key) return;
     recent.set(key, { callId: key, state, at: now() });
     while (recent.size > RECENT_MAX) recent.delete(recent.keys().next().value);
+    // Written with the armed set: a cancelled timer that came back after a restart
+    // would be the same bug the operator reported with a restart in front of it.
+    save();
   }
 
   /** The page draws the rail's glyph and the chips on the call from this list. */
@@ -124,10 +127,14 @@ export function createTimers({ engine, log, file, retired = null, notify = null,
   function read() {
     try {
       const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
-      return Array.isArray(parsed?.timers) ? parsed.timers : [];
+      const timers = Array.isArray(parsed?.timers) ? parsed.timers : [];
+      // What ended, so a cancelled timer is not armed again by a later turn (see
+      // observe). Older files have no record; they are read as "nothing ended".
+      const history = Array.isArray(parsed?.recent) ? parsed.recent : [];
+      return { timers, recent: history };
     } catch {
       // No file yet, or one that a kill left half-written: nothing was armed.
-      return [];
+      return { timers: [], recent: [] };
     }
   }
 
@@ -137,7 +144,7 @@ export function createTimers({ engine, log, file, retired = null, notify = null,
         sessionId, dir, callId, comment, note, due, at, askedAt,
       }));
       fs.mkdirSync(path.dirname(file), { recursive: true });
-      fs.writeFileSync(file, `${JSON.stringify({ version: 1, timers }, null, 2)}\n`, 'utf8');
+      fs.writeFileSync(file, `${JSON.stringify({ version: 2, timers, recent: recentList() }, null, 2)}\n`, 'utf8');
     } catch (err) {
       log?.warn(`could not save the timers: ${err.message}`);
     }
@@ -156,6 +163,9 @@ export function createTimers({ engine, log, file, retired = null, notify = null,
     const at = Math.max(now(), Math.min(due, now() + MAX_MS));
     const prev = armed.get(entry.sessionId);
     if (prev?.handle) clearTimeout(prev.handle);
+    // The call that loses its place says so on its own card: it used to keep counting
+    // down to a wake that had been moved to a newer call (30 Nov).
+    if (prev && prev.callId && prev.callId !== String(entry.callId || '')) remember(prev.callId, 'replaced');
     const rec = {
       sessionId: String(entry.sessionId),
       dir: String(entry.dir || ''),
@@ -247,15 +257,17 @@ export function createTimers({ engine, log, file, retired = null, notify = null,
     if (callId && rec.callId && rec.callId !== callId) return false;
     armed.delete(String(sessionId));
     save();
-    remember(rec.callId, 'woke');
-    changed('due');
     // A worker's run can be over before its timer came due: waking the session
     // then starts a turn nobody is watching. The harness cuts those, so do not
-    // start one.
+    // start one — and say "expired" rather than "woke", because nothing was sent.
     if (retired?.(rec.sessionId)) {
       log?.info(`timer in ${rec.sessionId} dropped: the run it belonged to is over`);
+      remember(rec.callId, 'expired');
+      changed('due');
       return false;
     }
+    remember(rec.callId, 'woke');
+    changed('due');
     try {
       await engine.synthetic(rec.sessionId, wakeText(rec, now()), { description: 'timer' });
       log?.info(`timer in ${rec.sessionId} woke it${rec.comment ? `: ${rec.comment}` : ''}`);
@@ -292,6 +304,18 @@ export function createTimers({ engine, log, file, retired = null, notify = null,
       }
     }
     if (!call) return null;
+    // A call that has already ended is finished with — cancelled by the operator,
+    // replaced by a newer one, woken, or expired with its run. Without this the next
+    // turn read the same call out of the transcript and armed it again: a cancelled
+    // timer came back 40 minutes later and woke the chat (30 Nov, reported as "the
+    // glyph is still on the project and the chips are still on a cancelled timer").
+    const ended = recent.get(String(call.callId || ''));
+    if (ended) {
+      log?.info(
+        `timer in ${sessionId} not armed: that call was already ${ended.state}`,
+      );
+      return null;
+    }
     const base = call.at || now();
     const woken = list.some(
       (m) =>
@@ -323,12 +347,20 @@ export function createTimers({ engine, log, file, retired = null, notify = null,
    */
   async function boot() {
     const saved = read();
+    // What ended before the restart: kept, so a turn that finishes tomorrow cannot
+    // read a cancelled timer back out of the transcript and arm it again.
+    for (const rec of saved.recent) {
+      const id = String(rec?.callId || '');
+      if (!id) continue;
+      recent.set(id, { callId: id, state: String(rec.state || ''), at: Number(rec.at) || 0 });
+    }
+    while (recent.size > RECENT_MAX) recent.delete(recent.keys().next().value);
     // A boot that runs before the engine is up cannot tell a session that is gone
     // from one it cannot ask about yet, so it does not guess: it keeps them and lets
     // the wake fail loudly if the session really is gone.
     const askable = engine.status ? Boolean(engine.status()?.ready) : true;
     let kept = 0;
-    for (const rec of saved) {
+    for (const rec of saved.timers) {
       if (!rec?.sessionId || !Number(rec.due ?? rec.at)) continue;
       const due = Number(rec.due ?? rec.at);
       if (now() - due > LATE_AT_BOOT_MS) {
@@ -350,7 +382,7 @@ export function createTimers({ engine, log, file, retired = null, notify = null,
       arm(rec);
       kept += 1;
     }
-    if (saved.length) log?.info(`timers after restart: ${kept} of ${saved.length} kept`);
+    if (saved.timers.length) log?.info(`timers after restart: ${kept} of ${saved.timers.length} kept`);
     save();
     return kept;
   }

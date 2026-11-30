@@ -170,6 +170,17 @@ test('the operator’s chips are on the call, and only while the timer is armed'
   state.timers = [{ sessionId: 'ses_2', dir: 'F:/two', callId: 'call-1', due: Date.now() + 1000 }];
   assert.equal(timerChips(part), '', 'a chip was drawn for another chat');
 
+  // A card whose timer is over offers nothing to do about it — even if the armed list
+  // still names the call, which is exactly how a cancelled card kept both chips (30 Nov).
+  state.timers = [
+    { sessionId: 'ses_1', dir: 'F:/one', callId: 'call-1', comment: 'check the download', due: Date.now() + 600_000 },
+  ];
+  state.timerRecent = [{ callId: 'call-1', state: 'cancelled', at: Date.now() }];
+  assert.equal(timerChips(part), '', 'a cancelled timer still offers Cancel');
+  state.timerRecent = [{ callId: 'call-1', state: 'woke', at: Date.now() }];
+  assert.equal(timerChips(part), '', 'a spent timer still offers Cancel');
+  state.timerRecent = [];
+
   // The rail: one glyph per project that has a wake coming, soonest first.
   state.timers = [
     { sessionId: 'a', dir: 'F:/one', callId: 'x', due: 2000, comment: 'later' },
@@ -249,7 +260,182 @@ test('the card for the call counts down instead of saying completed', () => {
   // A call whose time has passed says so, rather than counting to nothing.
   assert.match(timerClock({ ...part, _at: Date.now() - 11 * 60_000 }), />due</);
 
+  // Every way a wait can end is named on the card, and none of them keeps counting.
+  const ends = {
+    cancelled: /cancelled/,
+    woke: /woke/,
+    replaced: /replaced/,
+    expired: /expired/,
+  };
+  for (const [state, words] of Object.entries(ends)) {
+    const html = timerClock(part, null, { callId: 'call-1', state });
+    assert.match(html, words, `a ${state} timer is not named on its card`);
+    assert.match(html, /is-ended/, `a ${state} timer still counts down`);
+    assert.doesNotMatch(html, /data-timer-at=/, `a ${state} timer was left ticking`);
+  }
+
   // Only a timer wears this clock: a lease call has its own, and a shell call has none.
   assert.equal(timerClock({ type: 'tool', name: 'shell', input: { minutes: 10 }, _at: Date.now() }), '');
   assert.equal(timerClock({ type: 'tool', name: 'synapse-lease_lease', input: { minutes: 10 }, _at: Date.now() }), '');
+});
+
+test('a LAN view cannot cancel or note a timer it is not shown', async () => {
+  const { createApi } = await import('../src/api.js');
+  const { setPrivateDirs } = await import('../src/privacy.js');
+  const calls = [];
+  const stub = (dir) =>
+    createApi({
+      getConfig: () => ({}),
+      applyConfig: async () => {},
+      engine: { status: () => ({ ready: true, kind: 'stub' }) },
+      logger: { channel: () => ({ info() {}, debug() {}, warn() {}, error() {} }) },
+      getBootError: () => null,
+      projects: {},
+      toolStats: null,
+      probe: null,
+      modelCache: null,
+      inspectModel: null,
+      probeDir: null,
+      runs: null,
+      engineUpdate: null,
+      restart: null,
+      notify: () => {},
+      guard: null,
+      listTimers: () => ({ timers: [{ sessionId: 'ses_1', callId: 'c1', dir, comment: 'x', due: 1 }], recent: [] }),
+      cancelTimer: (sessionId, callId) => {
+        calls.push(['cancel', sessionId, callId]);
+        return { ok: true };
+      },
+      addTimerNote: (sessionId, callId, note) => {
+        calls.push(['note', sessionId, callId, note]);
+        return { ok: true, note };
+      },
+    });
+
+  try {
+    setPrivateDirs(['F:/secret']);
+    const api = stub('F:/secret');
+    // The armed list hides it, so the two things a chip could do must be refused too.
+    await assert.rejects(() => api.cancelTimer({ sessionId: 'ses_1', callId: 'c1' }, { remote: true }), /private project/);
+    await assert.rejects(() => api.timerNote({ sessionId: 'ses_1', note: 'x' }, { remote: true }), /private project/);
+    assert.deepEqual(calls, [], 'a hidden timer was cancelled or noted from another device');
+
+    // On this PC it is the operator's own project, and the chips work.
+    assert.equal((await api.cancelTimer({ sessionId: 'ses_1', callId: 'c1' })).ok, true);
+
+    // A LAN view of a public project is allowed.
+    const open = stub('F:/public');
+    setPrivateDirs([]);
+    assert.equal((await open.cancelTimer({ sessionId: 'ses_1', callId: 'c1' }, { remote: true })).ok, true);
+  } finally {
+    setPrivateDirs([]);
+  }
+});
+
+test('removing the exchange that set a timer takes the timer with it', async () => {
+  const { createApi } = await import('../src/api.js');
+  const dropped = [];
+  // The last prompt is the one that set the timer, so the removal takes its call —
+  // and the wake must not arrive into the chat afterwards (30 Nov).
+  const messages = [
+    { id: 'u1', type: 'user', created: 1, text: 'first' },
+    { id: 'a1', type: 'assistant', created: 2, completed: true, parts: [{ type: 'text', text: 'ok' }] },
+    { id: 'u2', type: 'user', created: 3, text: 'wake me in ten' },
+    {
+      id: 'a2',
+      type: 'assistant',
+      created: 4,
+      completed: true,
+      parts: [{ id: 'call-9', type: 'tool', name: 'synapse-timer_timer', input: { minutes: 10 } }],
+    },
+  ];
+  const api = createApi({
+    getConfig: () => ({}),
+    applyConfig: async () => {},
+    engine: {
+      status: () => ({ ready: true, kind: 'stub' }),
+      getSession: async () => ({ id: 'ses_1', single: true, raw: {} }),
+      listActiveSessions: async () => [],
+      listForms: async () => [],
+      listSessionPermissions: async () => [],
+      listInbox: async () => [],
+      getMessages: async () => messages,
+      stageRevert: async () => {},
+      commitRevert: async () => {},
+      clearRevert: async () => {},
+    },
+    logger: { channel: () => ({ info() {}, debug() {}, warn() {}, error() {} }) },
+    getBootError: () => null,
+    projects: {},
+    toolStats: null,
+    probe: null,
+    modelCache: null,
+    inspectModel: null,
+    probeDir: null,
+    runs: null,
+    engineUpdate: null,
+    restart: null,
+    notify: () => {},
+    guard: null,
+    listTimers: () => ({ timers: [{ sessionId: 'ses_1', callId: 'call-9', dir: 'F:/p', due: 1 }], recent: [] }),
+    dropTimer: (sessionId) => {
+      dropped.push(sessionId);
+      return true;
+    },
+  });
+  await api.removeLastExchange('ses_1');
+  assert.deepEqual(dropped, ['ses_1'], 'the removed exchange left its wake armed');
+});
+
+test('a timer set in an earlier exchange survives a removal', async () => {
+  const { createApi } = await import('../src/api.js');
+  const dropped = [];
+  const messages = [
+    { id: 'u1', type: 'user', created: 1, text: 'wake me in ten' },
+    {
+      id: 'a1',
+      type: 'assistant',
+      created: 2,
+      completed: true,
+      parts: [{ id: 'call-9', type: 'tool', name: 'synapse-timer_timer', input: { minutes: 10 } }],
+    },
+    { id: 'u2', type: 'user', created: 3, text: 'something else' },
+    { id: 'a2', type: 'assistant', created: 4, completed: true, parts: [{ type: 'text', text: 'ok' }] },
+  ];
+  const api = createApi({
+    getConfig: () => ({}),
+    applyConfig: async () => {},
+    engine: {
+      status: () => ({ ready: true, kind: 'stub' }),
+      getSession: async () => ({ id: 'ses_1', single: true, raw: {} }),
+      listActiveSessions: async () => [],
+      listForms: async () => [],
+      listSessionPermissions: async () => [],
+      listInbox: async () => [],
+      getMessages: async () => messages,
+      stageRevert: async () => {},
+      commitRevert: async () => {},
+      clearRevert: async () => {},
+    },
+    logger: { channel: () => ({ info() {}, debug() {}, warn() {}, error() {} }) },
+    getBootError: () => null,
+    projects: {},
+    toolStats: null,
+    probe: null,
+    modelCache: null,
+    inspectModel: null,
+    probeDir: null,
+    runs: null,
+    engineUpdate: null,
+    restart: null,
+    notify: () => {},
+    guard: null,
+    listTimers: () => ({ timers: [{ sessionId: 'ses_1', callId: 'call-9', dir: 'F:/p', due: 1 }], recent: [] }),
+    dropTimer: (sessionId) => {
+      dropped.push(sessionId);
+      return true;
+    },
+  });
+  await api.removeLastExchange('ses_1');
+  assert.deepEqual(dropped, [], 'a wake from an earlier turn was cancelled by an unrelated undo');
 });

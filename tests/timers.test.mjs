@@ -174,6 +174,8 @@ test('a session whose run is over is not woken', async () => {
     assert.equal(engine.sent.length, 0, 'a retired worker was woken');
     // Not left armed either: nothing would ever fire it.
     assert.equal(timers.list().length, 0);
+    // And the card says what happened: nothing was sent, so it did not "wake".
+    assert.deepEqual(timers.state().recent.map((r) => r.state), ['expired']);
   } finally {
     timers.stop();
   }
@@ -316,6 +318,62 @@ test('every change to the armed set is sent to the page', () => {
     assert.equal(events[1].timers[0].note, 'a note');
     assert.equal(events[2].timers.length, 0);
     assert.deepEqual(events[2].recent.map((r) => r.state), ['cancelled']);
+  } finally {
+    timers.stop();
+  }
+});
+
+test('a cancelled timer is not armed again by the next finished turn', () => {
+  // The reported bug (30 Nov): Cancel worked, the armed set was empty, and then the
+  // next turn ended and read the same call out of the transcript — so the timer came
+  // back and woke the chat at its due time, with the card still saying "cancelled".
+  const timers = createTimers({ engine: fakeEngine(), file: tmpFile() });
+  try {
+    const at = Date.now();
+    timers.observe('s1', transcript(at), { dir: 'F:/p' });
+    assert.equal(timers.cancel('s1', 'p1').ok, true, 'the cancel did not take');
+    assert.equal(timers.list().length, 0);
+
+    assert.equal(timers.observe('s1', transcript(at), { dir: 'F:/p' }), null, 'the cancelled call was armed again');
+    assert.equal(timers.list().length, 0, 'a cancelled timer is back in the armed set');
+    assert.deepEqual(timers.state().recent.map((r) => r.state), ['cancelled']);
+  } finally {
+    timers.stop();
+  }
+});
+
+test('a cancelled timer stays cancelled across a restart', async () => {
+  // The armed set is written to a file, so the record of what ended has to be too:
+  // otherwise cancelling, restarting Synapse and letting a turn finish re-arms it.
+  const file = tmpFile();
+  const at = Date.now();
+  const first = createTimers({ engine: fakeEngine(), file });
+  first.observe('s1', transcript(at), { dir: 'F:/p' });
+  first.cancel('s1', 'p1');
+  first.stop();
+
+  const again = createTimers({ engine: fakeEngine(), file });
+  try {
+    await again.boot();
+    assert.equal(again.observe('s1', transcript(at), { dir: 'F:/p' }), null, 'the restart forgot the cancel');
+    assert.equal(again.list().length, 0);
+  } finally {
+    again.stop();
+  }
+});
+
+test('a newer call replaces the old one, and the old card is told so', () => {
+  const timers = createTimers({ engine: fakeEngine(), file: tmpFile() });
+  try {
+    const at = Date.now();
+    timers.observe('s1', transcript(at, { id: 'p1' }), { dir: 'F:/p' });
+    // A later turn sets another wait, as a model does after checking on the work.
+    timers.observe('s1', transcript(at + 60_000, { id: 'p2', minutes: 5 }), { dir: 'F:/p' });
+    assert.equal(timers.list()[0].callId, 'p2', 'the newer call did not take over');
+    // The first call's card used to keep counting down to a wake that had moved on.
+    assert.equal(timers.state().recent.find((r) => r.callId === 'p1')?.state, 'replaced');
+    // And a transcript read that finds the spent call again does not arm it.
+    assert.equal(timers.observe('s1', transcript(at, { id: 'p1' }), { dir: 'F:/p' }), null);
   } finally {
     timers.stop();
   }

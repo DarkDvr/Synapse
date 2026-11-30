@@ -66,10 +66,25 @@ The armed set is `data/timers.json`, so an overnight wait survives a restart.
 - It fires. One wake per timer, then it is spent — a later turn that finds the same
   call again sees the wake after it and does nothing.
 - A second call in one turn replaces the first: one wait per session, as with a lease.
+  The replaced call's card says **replaced**, so it stops counting down to a wake that
+  moved to a newer call.
 - The folder is wiped or the conversation is deleted: `dropTimers` / `dropTimer` in
   `src/api.js`, before the wake could start a turn in a chat the operator just removed.
+  Removing the last exchange drops the timer that exchange set — the card goes with the
+  messages, and a wake with nothing to cancel it is worse than no wake.
 - The run it belonged to is over: a worker's session is retired when its run ends, and
-  waking it would start a turn nobody is watching (the harness cuts those).
+  waking it would start a turn nobody is watching (the harness cuts those). The card
+  says **expired**, not "woke", because nothing was sent.
+- **The operator cancels it, and that is final.** The armed set is not the last word:
+  `observe` reads the newest timer call out of the transcript after *every* finished
+  turn, so a cancelled call would be armed again by the next turn, and would wake the
+  chat at its old due time. It did exactly that on 30 Nov — cancelled at 21:12, woken
+  at 21:49, with the card still saying "cancelled". Every call that ends is recorded in
+  `recent` (`cancelled`, `woke`, `replaced`, `expired`) and `observe` refuses a call
+  with any record at all. `recent` is written to `data/timers.json` with the armed set,
+  so a restart between the cancel and the next turn cannot resurrect it either.
+- A LAN view may not cancel or note a timer it is not shown: `GET /api/timers` hides a
+  private project's, so `cancelTimer` and `timerNote` refuse one with 403.
 
 ## The card
 
@@ -127,3 +142,8 @@ a 30-second poll is the backstop for a page that missed one.
   has no chip there; Stop ends the run, and the run ending drops the wake.
 - A timer holds no local model server: between the wait and the wake the session owns
   nothing, so another project may use the server and the wake queues behind it.
+- **A card lost to a compaction leaves no chip.** The wake is still owed and still
+  fires; the rail keeps its ⏱, but the call that Cancel lives on is gone from the
+  transcript. Cancelling from the rail is the missing piece — it needs a confirmation
+  and a decision about what the rail's glyph is (a mark or a control), so it is parked
+  here rather than half-built (30 Nov).

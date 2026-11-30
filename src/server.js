@@ -428,10 +428,10 @@ export function createServer({ api, engine, logger, config, remote, onRemote }) 
       return sendJson(res, 200, { timers, recent: out?.recent || [] });
     }
     if (seg[0] === 'timers' && seg[1] === 'cancel' && method === 'POST') {
-      return sendJson(res, 200, await api.cancelTimer(await readBody(req)));
+      return sendJson(res, 200, await api.cancelTimer(await readBody(req), { remote: fromLan }));
     }
     if (seg[0] === 'timers' && seg[1] === 'note' && method === 'POST') {
-      return sendJson(res, 200, await api.timerNote(await readBody(req)));
+      return sendJson(res, 200, await api.timerNote(await readBody(req), { remote: fromLan }));
     }
 
     // POST /api/restart — relaunch Synapse (Settings > Save Changes).

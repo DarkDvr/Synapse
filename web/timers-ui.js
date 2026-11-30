@@ -79,11 +79,14 @@ export function timerGone(part) {
  * The two chips on the call: Cancel, and Add Note.
  *
  * Drawn only while the timer is armed — a spent or cancelled one leaves the call and
- * its countdown alone, because there is nothing left to do about it.
+ * its countdown alone, because there is nothing left to do about it. The record of
+ * what became of it wins over the armed list: a page that has been told the timer was
+ * cancelled must not offer to cancel it again (30 Nov — a cancelled card still had
+ * both chips, because the server had armed the same call once more).
  */
 export function timerChips(part) {
   const timer = timerFor(part);
-  if (!timer) return '';
+  if (!timer || timerGone(part)) return '';
   const sessionId = String(timer.sessionId || state.sessionId || '');
   const callId = String(timer.callId || part?.id || '');
   const noted = String(timer.note || '').trim();

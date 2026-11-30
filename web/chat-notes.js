@@ -265,6 +265,14 @@ export function timerClock(part, timer = null, gone = null) {
   if (state === 'woke') {
     return '<span class="tool-lease-clock is-ended" title="The timer fired and Synapse woke the session">woke</span>';
   }
+  // A newer call took the wait over, so this card must not keep counting down to it.
+  if (state === 'replaced') {
+    return '<span class="tool-lease-clock is-ended" title="A newer timer call replaced this one — this wake will not happen">replaced</span>';
+  }
+  // The run it belonged to was over when it came due, so nothing was sent.
+  if (state === 'expired') {
+    return '<span class="tool-lease-clock is-ended" title="It came due after the run it belonged to had ended, so nothing was sent">expired</span>';
+  }
   const at = base + minutes * 60_000;
   // Armed, or not yet armed because the turn it was set in is still running: both are
   // a wait that is still going to happen, so both count down.
