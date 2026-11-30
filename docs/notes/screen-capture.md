@@ -65,3 +65,59 @@ The new capture tools ask for **neither**: they take nothing.
   the honest one for models without vision.
 - **Driving** the UI — mouse, keys, focus — which is the desk lease's job and the operator's
   decision.
+
+## What the two test rounds found (30 Nov)
+
+Run through a real chat: 51 windows on this machine, a systray app (Glia), a WPF app
+(Synapse), an Electron page (the harness GUI), a minimized app (Mod Organizer 2), and nine
+deliberately broken calls. The tools never showed anything on the operator's screen — that
+half held. What follows is what did not.
+
+### Models were told the wrong thing
+
+1. **Minimized windows are dropped from `windows`.** The size filter (`w≥120, h≥60`) cuts
+   a minimized window to a 160×28 title bar, so MO2 — open, minimized, with its real title
+   — was invisible: the model was told *"No windows with a title are open."*
+2. **A minimized window that is captured is a false success.** `capture_window` on MO2
+   returned a 160×28 PNG of its title bar with `ok`, 46 colours, and no warning.
+3. **`match` picks by area, not by fit.** `match: "Synapse"` captured *"Synapse chat —
+   DeepSeek Harness"* (a different application) instead of the window titled exactly
+   `Synapse`. The model had to recover with an `hwnd`.
+4. **An empty filtered list lies.** With a `match` that found nothing the answer said
+   *"No windows with a title are open."* — there were 50.
+5. **A handle that never existed is called a closed window.** `hwnd: 1` and `999999999`
+   answered *"That window is gone: it closed between the list and the capture."*
+   (`IsWindow(1)` is false; the two cases are distinguishable.)
+6. **"exit 0" reached the operator.** A blank capture answered *"Could not photograph that
+   window: exit 0."* — the helper reports `reason` for a blank bitmap, and the server read
+   only `error`.
+7. **Console programs cannot be launched.** `launch` on `cmd.exe /k` and `pwsh.exe` failed:
+   the child inherits the helper's console, so its banner and prompt land in our stdout and
+   corrupt the JSON, and no separate window is created. `cmd /k` printed
+   `C:\Windows\System32>` into the answer.
+8. **A bare program name is not diagnosed.** `launch: "notepad.exe"` answered *"the program
+   would not start"*; the fix is "give the full path to the .exe".
+9. **Non-Latin titles arrived as `?????? ??????`** — the pipe had no console, so Windows
+   PowerShell wrote OEM. *Fixed during this round:* the helper sets UTF-8 on its own pipe,
+   verified through the server (a window called "Яндекс Музыка" now reads correctly).
+10. **`windows` is 51 rows of mostly junk** — `CiceroUIWndFrame`, `Window`, `Hidden
+    Window`, `Program Manager`, five helper windows per app — with no visible-first sort,
+    no de-duplication and no cap. The three windows a person would name were buried.
+
+### The chat made it worse
+
+11. **The card shows the raw MCP name**: `synapse-screen_capture_window`, where the browser
+    gets "SynaBrowse · Open". A reader has to translate.
+12. **An `hwnd` call has no target.** `toolTarget` reads only string arguments, so the card
+    is `… | (blank) | Failed` — the one thing that would identify the window is missing.
+13. **A failed capture shows only "Failed"**; the reason sits in the collapsed detail. The
+    model's own answer usually explains it, but the card does not.
+
+### A question, not a bug
+
+14. **Nothing narrows which windows may be photographed.** Any session, including a worker
+    running overnight, can capture any window on the desktop — a mail client, a bank page.
+    That is a *look*, not a touch, and it never shows anything on the operator's screen; but
+    whether a non-project window should need a card is the operator's call.
+    
+

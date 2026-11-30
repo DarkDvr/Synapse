@@ -30,6 +30,14 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+# The answer is JSON on a pipe, and a pipe has no console: Windows PowerShell falls back
+# to the OEM code page, which turns every non-Latin title into question marks — a window
+# called "Яндекс Музыка" arrived as "?????? ??????" (measured under the engine, 30 Nov).
+# Setting the pipe's encoding here is what keeps the operator's own windows readable.
+$utf8 = New-Object System.Text.UTF8Encoding $false
+[Console]::OutputEncoding = $utf8
+$OutputEncoding = $utf8
+
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System;
