@@ -608,6 +608,10 @@ const WINDOW_TOOL = /app-check[\\/]+bin[\\/]+(?:window\.ps1|app-check\.mjs)/i;
 // Asking what a window is called is not taking it, and neither is asking the tool
 // what its options are.
 const SCREEN_QUERY = /(?:-\s*action\s+"?query"?|--help\b|\s-h\b)/i;
+// `app-check --method print` photographs the window where it stands (`PrintWindow`) and
+// never touches the screen; its own default is `auto`, which may fall back to a screen
+// grab. So an explicit print is not a screen-taking call, and the card stays rare (30 Nov).
+const WINDOW_PRINT_ONLY = /--method\s+"?print\b/i;
 // The managed way to the same API: `[System.Windows.Forms.Cursor]::Position`.
 // Only the type's own member, never the word "cursor" — a CSS file full of
 // `cursor: pointer` must not read as a mouse grab (8 Nov).
@@ -629,8 +633,9 @@ export function screenTaking(command) {
   if (!text) return false;
   if (SCREEN_APIS.test(text) || MANAGED_CURSOR.test(text)) return true;
   // The shipped window tools: every action but `query` may put a window in front,
-  // because the screenshot falls back to the screen when PrintWindow is refused.
-  if (WINDOW_TOOL.test(text) && !SCREEN_QUERY.test(text)) return true;
+  // because the screenshot falls back to the screen when PrintWindow is refused — unless
+  // the command asked for the print method, which never leaves the window.
+  if (WINDOW_TOOL.test(text) && !SCREEN_QUERY.test(text) && !WINDOW_PRINT_ONLY.test(text)) return true;
   return false;
 }
 

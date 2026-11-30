@@ -8,7 +8,8 @@ export const TOOLS = [
     name: 'windows',
     description:
       'List the windows on the operator’s desktop: the handle, the title, the program and its size. ' +
-      'Read one with capture_window. This only looks: nothing is moved, raised or focused.',
+      'Read one with capture_window. This only looks: nothing is moved, raised or focused. An app on ' +
+      'the desktop is not a web page — for a page use `synapse-browser_open`, not this.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -26,9 +27,9 @@ export const TOOLS = [
       'Take a picture of one window and read its text. Two ways, both invisible to the operator: ' +
       'an open window is photographed where it stands (nothing moves, no focus), and a program you ' +
       'name with `launch` is started on a Windows desktop nobody can see, photographed and closed. ' +
-      'Some apps — Chromium, WinUI, an exclusive-fullscreen game — answer with a black rectangle; ' +
-      'the answer says so, and there is no silent way around that. The picture goes in the project’s ' +
-      '.project/shots and the answer gives its relative path, so the chat can show it.',
+      'Some apps — Chromium, WinUI, a hidden or minimized window, an exclusive-fullscreen game — answer ' +
+      'with a black rectangle; the answer says so, and there is no silent way around that. The picture ' +
+      'goes in the project’s .project/shots and the answer gives its relative path, so the chat can show it.',
     inputSchema: {
       type: 'object',
       properties: {

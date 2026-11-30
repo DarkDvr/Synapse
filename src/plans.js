@@ -111,9 +111,14 @@ export function harnessCore() {
     `Scratch is ${PLAN_DIR}/scratch, nowhere else. If a command needs a temp directory, set it there: $env:TEMP = "$PWD/${PLAN_DIR}/scratch/temp".`,
     'Browser: `synapse-browser_open`, `_snapshot`, `_click` reach pages `webfetch` cannot ' +
       '(signed in, bot check, drawn by script). After open, call `_snapshot` and click by the `ref` ' +
-      'it gives you — do not guess coordinates. A 404 from a fetch is a guessed path, not a wall: open the ' +
-      'site and follow its links.',
+      'it gives you — do not guess coordinates.',
     'Search: `synapse-search_websearch`; `synapse-search_webfetch` fetches a page. A bare `websearch` does not exist.',
+    // An app on the desktop is not a web page, and the two toolsets are not
+    // interchangeable: a model that wants to see what an app looks like has no other route
+    // (and no way to guess these names). The wall the old sentence described — a 404 is a
+    // guessed path — is said by the fetch error itself now, where it is actionable.
+    'Desktop apps: `synapse-screen_windows` lists the open ones; `synapse-screen_capture_window` ' +
+      'photographs one without it ever appearing on the operator’s screen.',
     // A wait that outlives the turn: a download, a deploy, a check every ten minutes.
     // The model cannot sleep inside a call, so the wake is a message into the session
     // later on — and a model that reads it as a repeating alarm waits for one that

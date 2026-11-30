@@ -106,7 +106,13 @@ function captureAnswer(json, { title = '', process = '' } = {}) {
 async function listWindows(match = '') {
   const { json, stderr, code } = await runHelper(['-Action', 'list']);
   if (!json?.ok) {
-    return { ok: false, text: `Could not list the windows: ${json?.error || stderr || `exit ${code}`}` };
+    return {
+      ok: false,
+      text:
+        `Could not list the windows: ${json?.error || stderr || `exit ${code}`}.\n` +
+        'Try once more; if it fails again the desktop helper cannot run here — say so and carry on ' +
+        'without looking at the screen.',
+    };
   }
   const needle = String(match || '').trim().toLowerCase();
   const list = (json.windows || []).filter((w) => !needle
@@ -157,13 +163,19 @@ async function captureOne(args) {
   const { json, stderr, code } = await runHelper(['-Action', 'capture', '-Hwnd', String(hwnd), '-Out', out]);
   if (!json?.ok) {
     try { fs.rmSync(out, { force: true }); } catch { /* nothing to remove */ }
+    // A window that closed between the listing and the shot is not a refusal: say the
+    // difference, or the model retries the wrong thing.
+    const gone = /no usable rectangle/i.test(String(json?.error || ''));
     return {
       ok: false,
-      text:
+      text: gone
+        ? `That window is gone: it closed between the list and the capture. Call \`windows\` again and use the new handle.`
+        :
         `Could not photograph that window: ${json?.error || stderr || `exit ${code}`}.\n` +
-        'Some apps (Chromium, WinUI, an exclusive-fullscreen game) refuse to draw themselves off-screen, ' +
-        'and there is no silent way around that — it needs a look at the operator’s screen, which is their ' +
-        'decision. Ask them, or use `launch` on the program if it is not already running.',
+        'A hidden, minimized or protected window renders blank, and so do many Chromium/WinUI apps and ' +
+        'an exclusive-fullscreen game. There is no silent way around that: ask the operator to bring it ' +
+        'up, or — only if the program is not already running — name it with `launch` and it will be ' +
+        'started where nobody can see it. Do not repeat the same capture.',
     };
   }
   const listed = Number(args.hwnd) ? null : await listWindows('');

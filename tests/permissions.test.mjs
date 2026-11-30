@@ -708,6 +708,12 @@ test('a command that takes the screen is recognised', () => {
   assert.equal(screenTaking('node "F:\\dev\\Synapse\\skills\\app-check\\bin\\app-check.mjs" --pid 1234 --out shots'), true);
   // Asking the tool what its options are is not taking anything.
   assert.equal(screenTaking('node "F:\\dev\\Synapse\\skills\\app-check\\bin\\app-check.mjs" --help'), false);
+  // `--method print` photographs the window where it stands and never touches the screen:
+  // the default is `auto`, which may fall back to a screen grab, so only the explicit
+  // print is free (30 Nov — "Share Screen" for every app build made the card meaningless).
+  assert.equal(screenTaking('node "F:\\dev\\Synapse\\skills\\app-check\\bin\\app-check.mjs" --exe app.exe --method print'), false);
+  assert.equal(screenTaking('node "F:\\dev\\Synapse\\skills\\app-check\\bin\\app-check.mjs" --exe app.exe --method screen'), true);
+  assert.equal(screenTaking('node "F:\\dev\\Synapse\\skills\\app-check\\bin\\app-check.mjs" --exe app.exe --method auto'), true);
   assert.equal(screenTaking('Add-Type -MemberDefinition "SetForegroundWindow" -Name W'), true);
   assert.equal(screenTaking('[System.Windows.Forms.SendKeys]::SendWait("x")'), true);
   // Ordinary work is not the screen.

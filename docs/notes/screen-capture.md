@@ -45,7 +45,9 @@ mouse (30 Nov). There are two questions, and they now read as two:
 - **`desk`** — a command that injects input or raises a window (`SendInput`, `SetCursorPos`,
   `SetForegroundWindow`, the app-check window tool, a script that does one of those). *"This
   would take your screen: the mouse, the keyboard and the focus of whatever you are
-  doing."* This is the one that hands over the desk lease (`src/desk.js`).
+  doing."* This is the one that hands over the desk lease (`src/desk.js`). `app-check
+  --method print` is the exception: it photographs the window where it stands and never
+  leaves it, so it takes nothing and asks nothing.
 - **`window`** — running the project's own GUI program. *"This runs a program that opens a
   window on your desktop. It does not take your mouse or keyboard."* No lease; the card is
   about a window appearing.
