@@ -6,6 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { installPage } from './fake-page.mjs';
+import { mirrorSteer } from '../src/shell-mirror.js';
 
 installPage();
 const { state } = await import('../web/state.js');
@@ -178,6 +179,38 @@ test('a turn is one post, and an alarm in it is a row at the step it happened', 
   const after = html.indexOf('After the refusal');
   assert.ok(before > 0 && after > 0, 'the steps are missing');
   assert.ok(alarm > before && alarm < after, 'the alarm is not between the steps it happened between');
+});
+
+test('a turn is one post, and the engine’s own notes about the work are rows in it', () => {
+  // "Shell finished" and "Background task" arrive *between* two steps of the same turn.
+  // As messages of their own they ended the post and opened another one, which the
+  // operator saw as a vertical line break inside one job (1 Dec).
+  const shell = {
+    id: 'm2',
+    type: 'synthetic',
+    created: 150,
+    text: '<shell id="sh_a" state="completed" command="powershell -File x.ps1">out</shell>',
+    description: 'powershell -File x.ps1',
+    raw: { metadata: { source: 'shell', shellID: 'sh_a', state: 'completed', truncated: false, exit: 0 } },
+  };
+  const background = { id: 'm3', type: 'user', created: 160, text: `[harness] ${mirrorSteer('sh_b')}` };
+  const page = reset([
+    { id: 'm1', type: 'assistant', completed: true, created: 100, parts: [{ type: 'reasoning', text: 'First step.', _k: 'm1:0' }] },
+    shell,
+    background,
+    { id: 'm4', type: 'assistant', completed: true, created: 200, parts: [{ type: 'text', text: 'Second step.', _k: 'm4:0' }] },
+  ]);
+  state.renderSig = '';
+  renderTranscript();
+  const html = page.innerHTML;
+  assert.equal((html.match(/data-msg="assistant"/g) || []).length, 1, 'the notes split the turn into two posts');
+  assert.match(html, /Shell finished/, 'the finished note is missing');
+  assert.match(html, /Background task/, 'the background note is missing');
+  const first = html.indexOf('First step');
+  const done = html.indexOf('Shell finished');
+  const task = html.indexOf('Background task');
+  const second = html.indexOf('Second step');
+  assert.ok(first < done && done < task && task < second, 'the notes are not in the order they happened');
 });
 
 test('a post with no parts says "…" only when there is nothing to show yet', () => {

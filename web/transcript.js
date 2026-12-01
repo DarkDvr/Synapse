@@ -379,7 +379,26 @@ export function renderTranscript() {
   // divider is a boundary the operator reads as "this is a different thing", and a turn
   // is not (1 Dec). What the old split was for — an alarm that happened between two steps
   // staying where it happened — is now done inside the post, by time (see `notes`).
-  const showable = groupTurns(tagged);
+  //
+  // The engine's own notes about the work — "Shell finished", "Background task" — are the
+  // same news: a message of their own would end the post and open another one mid-turn,
+  // which is exactly what the operator saw as a vertical line break inside one job. A note
+  // is *interior* when the nearest message before it and the nearest after it are both
+  // assistant steps: then it interrupted a turn, and it is drawn as a row inside that post.
+  // A note after a turn ended has nothing to interrupt, so it keeps the small post it was.
+  const isTurnNote = (m) =>
+    (m.type === 'synthetic' && Boolean(shellNoteOf(m))) || (m.type === 'user' && Boolean(backgroundNoteOf(m)));
+  const interior = new Set();
+  for (let i = 0; i < tagged.length; i += 1) {
+    if (!isTurnNote(tagged[i])) continue;
+    let before = null;
+    for (let j = i - 1; j >= 0 && !before; j -= 1) if (!isTurnNote(tagged[j])) before = tagged[j];
+    let after = null;
+    for (let j = i + 1; j < tagged.length && !after; j += 1) if (!isTurnNote(tagged[j])) after = tagged[j];
+    if (before?.type === 'assistant' && after?.type === 'assistant') interior.add(tagged[i]);
+  }
+  const turnNotes = tagged.filter((m) => interior.has(m));
+  const showable = groupTurns(tagged.filter((m) => !interior.has(m)));
   // The posts the delete chip would take: the last operator prompt and every post
   // after it. The server names the boundary, so the page never guesses which user
   // message is the last exchange.
@@ -441,10 +460,14 @@ export function renderTranscript() {
   // its remaining seconds are not: the ticker moves the number, so twenty ticks do not
   // rebuild the transcript twenty times.
   const powerSig = state.shutdownNode ? `${state.shutdownNode.at}:${state.shutdownNode.automated ? 1 : 0}` : '';
+  // The notes absorbed into a post are no longer part of the message list, so their own
+  // signature has to be in the draw's: a "Shell finished" that arrived would otherwise
+  // change nothing the signature knows about.
+  const turnSig = turnNotes.map((m) => `${m.id}:${Number(m.created) || 0}`).join(',');
   const sig = hasHistory
     ? `${showable.map((m) => `${m.id}:${m.completed || 0}:${messageSig(m)}`).join(',')}|${pending.length}|${modeNote ? state.modeNote?.at || 1 : 0}|${waitPost ? 1 : 0}|${state.streaming}|${traceSig()}|${alarmsHere().length}|${state.decisionSeq}|${
         compactPost ? `${compactPost.at}:${compactPost.summary.length}` : ''
-      }|${state.earlierCursor ? 1 : 0}|${timerSig}|${powerSig}`
+      }|${state.earlierCursor ? 1 : 0}|${timerSig}|${powerSig}|${turnSig}`
     : '';
   if (sig && sig === state.renderSig) {
     renderChatNav();
@@ -478,6 +501,26 @@ export function renderTranscript() {
     ...alarmsHere().map((a) => ({ at: Number(a.at) || 0, html: renderAlarm(a), placed: false })),
     ...chatErrorsHere().map((e) => ({ at: Number(e.at) || 0, html: renderChatError(e), placed: false })),
   ].sort((x, y) => x.at - y.at);
+  // The engine's notes about the work, as rows: one per run of them, the same shape they
+  // had as posts. `post` is the standalone version, used only if a note lands before any
+  // turn — a row with nowhere to live must not disappear.
+  const turnRows = [];
+  for (let i = 0; i < turnNotes.length; i += 1) {
+    const first = turnNotes[i];
+    const finished = Boolean(shellNoteOf(first));
+    const kind = finished ? 'finished' : 'started';
+    let j = i + 1;
+    while (j < turnNotes.length && Boolean(shellNoteOf(turnNotes[j])) === finished) j += 1;
+    const members = turnNotes.slice(i, j);
+    const runs = members.length > 1 ? { members } : null;
+    const line = ` data-line="msg:${esc(first.id)}"`;
+    const row = (bare) =>
+      finished
+        ? shellNoteHtml(first, shellNoteOf(first), runs, line, '', '', '', bare)
+        : backgroundNoteHtml(first, backgroundNoteOf(first), runs, line, '', '', '', bare);
+    turnRows.push({ at: Number(first.created) || 0, html: row(true), post: row(false), placed: false });
+    i = j - 1;
+  }
   const items = [
     ...tracesFor(currentProject()?.directory).map((t) => ({
       at: t.finishedAt ? Number(t.startedAt) || 0 : Number.MAX_SAFE_INTEGER,
@@ -553,7 +596,7 @@ export function renderTranscript() {
     // belongs to another chat or to a worker's run stays in the timeline.
     const until = Number(showable[i + 1]?.created) || Number.MAX_SAFE_INTEGER;
     const here = m.type === 'assistant'
-      ? notesOf.filter((n) => !n.placed && n.at >= at && n.at < until)
+      ? [...notesOf, ...turnRows].filter((n) => !n.placed && n.at >= at && n.at < until)
       : [];
     for (const n of here) n.placed = true;
     if (!movedCompactions.has(m)) {
@@ -564,6 +607,9 @@ export function renderTranscript() {
     const item = items[next++];
     if (!item.placed) html += item.html;
   }
+  // A note that landed before any turn has nowhere to be a row, so it is drawn as the
+  // small post it used to be rather than dropped.
+  for (const row of turnRows) if (!row.placed) html += row.post;
   if (liveTail && paneAt === -1) html += liveTail;
   // A lease that belongs to a run still on this page is drawn in that run's trace, beside its
   // thinking; the line is for a lease whose run has folded or is not here at all (21 Nov).
@@ -762,7 +808,7 @@ const noteHead = ({ cls, label, name, count = 0, target = '', pill = '', pillCls
       </div>`;
 
 /** A command sent to the background, and the copy of its output the model was pointed at. */
-function backgroundNoteHtml(m, note, runs, line, taken, takenAttr, stamp) {
+function backgroundNoteHtml(m, note, runs, line, taken, takenAttr, stamp, bare = false) {
   const id = `background:${m.id || note.name}`;
   const open = state.open.has(id);
   const count = runs ? runs.members.length : 1;
@@ -771,26 +817,26 @@ function backgroundNoteHtml(m, note, runs, line, taken, takenAttr, stamp) {
   // paths are one click away — the same "n calls" shape the browser group uses.
   const target = count > 1 ? '' : note.file;
   const label = count > 1 ? `${count} background tasks` : 'background task';
-  return `<div class="msg harness is-note${taken}"${line}${takenAttr} data-msg="synapse"><div class="msg-body">
-    <div class="tool-card${open ? ' open' : ''}" data-tool-card="${esc(id)}">${noteHead({
-      cls: 'ok',
-      label,
-      name: 'Background task',
-      count,
-      target,
-      stamp,
-      id,
-      open,
-    })}
+  const card = `<div class="tool-card${open ? ' open' : ''}" data-tool-card="${esc(id)}"${bare ? line : ''}>${noteHead({
+    cls: 'ok',
+    label,
+    name: 'Background task',
+    count,
+    target,
+    stamp,
+    id,
+    open,
+  })}
       <div class="tool-detail" id="${esc(id)}-detail"${open ? '' : ' hidden'}>
         <div class="tool-body"><pre>${esc(files.join('\n'))}</pre></div>
       </div>
-    </div>
-  </div></div>`;
+    </div>`;
+  if (bare) return card;
+  return `<div class="msg harness is-note${taken}"${line}${takenAttr} data-msg="synapse"><div class="msg-body">${card}</div></div>`;
 }
 
 /** A finished background command: one line, the state beside it, and the output folded. */
-function shellNoteHtml(m, note, runs, line, taken, takenAttr, stamp) {
+function shellNoteHtml(m, note, runs, line, taken, takenAttr, stamp, bare = false) {
   const id = `shell:${m.id || note.id || 'job'}`;
   const open = state.open.has(id);
   const members = runs ? runs.members.map((x) => shellNoteOf(x)).filter(Boolean) : [note];
@@ -808,25 +854,25 @@ function shellNoteHtml(m, note, runs, line, taken, takenAttr, stamp) {
   const blocks = count > 1
     ? members.map((n) => `${commandName(n.command)} — ${n.exit !== null && n.exit !== 0 ? `Exit ${n.exit}` : stopped ? 'Stopped' : 'Finished'}`)
     : [note.command, `${note.body || '(no output)'}${note.truncated ? '\n(output truncated by the engine)' : ''}`];
-  return `<div class="msg harness is-note${taken}"${line}${takenAttr} data-msg="synapse"><div class="msg-body">
-    <div class="tool-card${open ? ' open' : ''}" data-tool-card="${esc(id)}">${noteHead({
-      cls,
-      label: pill,
-      name: 'Shell finished',
-      count,
-      target: count > 1 ? '' : commandName(note.command),
-      pill,
-      pillCls: cls,
-      stamp,
-      id,
-      open,
-      title: count > 1 ? members.map((n) => commandName(n.command)).join(', ') : note.command,
-    })}
+  const card = `<div class="tool-card${open ? ' open' : ''}" data-tool-card="${esc(id)}"${bare ? line : ''}>${noteHead({
+    cls,
+    label: pill,
+    name: 'Shell finished',
+    count,
+    target: count > 1 ? '' : commandName(note.command),
+    pill,
+    pillCls: cls,
+    stamp,
+    id,
+    open,
+    title: count > 1 ? members.map((n) => commandName(n.command)).join(', ') : note.command,
+  })}
       <div class="tool-detail" id="${esc(id)}-detail"${open ? '' : ' hidden'}>
         ${blocks.map((text, i) => `<div class="tool-body"><pre${count === 1 && failed.length && i === blocks.length - 1 ? ' class="is-error"' : ''}>${esc(text)}</pre></div>`).join('')}
       </div>
-    </div>
-  </div></div>`;
+    </div>`;
+  if (bare) return card;
+  return `<div class="msg harness is-note${taken}"${line}${takenAttr} data-msg="synapse"><div class="msg-body">${card}</div></div>`;
 }
 
 /**
