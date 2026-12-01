@@ -1,4 +1,4 @@
-# The suite, and the run on GitHub
+# The suite, on this machine only
 
 `node --test "tests/*.test.mjs"` from the project root. Every test runs offline
 except `engine-contract.test.mjs`, which needs `SYNAPSE_E2E=1` and a live engine.
@@ -8,11 +8,11 @@ turns Auto-Shutdown off for every project first and **leaves it off**: an idle a
 plus a test run is exactly what the auto-shutdown tick waits for, and it powered the
 PC off under the suite on 11 and 15 Nov. Only the Synapse window may turn it back on.
 
-`.github/workflows/tests.yml` runs the same command on `windows-latest` for every
-push to `main`, and by hand from the Actions tab. Windows because the app is: the
-tests read Windows paths, drive Edge through `skills/visual-review` and read the WPF
-project file. Node 24, and one step checks Edge is on the runner so a missing browser
-is a sentence at the top instead of a failure fifteen minutes in.
+**GitHub runs nothing.** The repository has no workflows and Actions is turned off at
+the repository level (1 Dec, at the operator's request): a failing run on a runner this
+machine has never seen is an email, not a fact, and the suite is the gate here anyway.
+The command above is the same command on both, so nothing is lost by not running it
+twice. `docs/notes/tests.md` is the only place the suite is described.
 
 ## The one rule: a test may read only a file that travels in git
 

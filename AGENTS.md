@@ -99,7 +99,8 @@ and the commits, not the code. One reason per sentence.
 - **`data/`, `logs/` and the projects root stay out of git.**
 - **Check `git status` before and after**; no build junk, and no keys in the config.
 - **Remote: `origin` → `github.com/DarkDvr/Synapse` (private).** Push `main`; never
-  force-push or rewrite history. The suite and its GitHub run: `docs/notes/tests.md`.
+  force-push or rewrite history. **GitHub runs no workflows** — the suite is the gate
+  here: `docs/notes/tests.md`.
 
 ### Versioning: commit, bump, tag, push
 
@@ -167,7 +168,7 @@ open is a document that does not exist:
 | `docs/notes/timers.md` | a model waiting for something later — `src/timers.js`, `src/mcp/timer-server.js`, the wake and what a run waits for |
 | `docs/notes/screen-capture.md` | reading the operator's desktop — `src/mcp/screen-server.js`, `src/desktop/windows.ps1`, the capture ladder and why moving a window is not one |
 | `docs/notes/protection.md` | `src/protection.js`, the prohibited list or the Brave rule — what is refused without asking, and what the fence cannot see |
-| `docs/notes/tests.md` | adding a test, or when CI is red — the one rule a test must keep |
+| `docs/notes/tests.md` | adding a test, or when the suite is red — the one rule a test must keep |
 | `docs/notes/git.md` | git, the diff or a checkpoint — who commits, what the private MinGit installs |
 | `docs/notes/backlog.md` | choosing what to build next; parked defects live in `docs/notes/findings.md` |
 | `docs/notes/releases.md` | bumping, tagging or building a release — the three places the version lives |
