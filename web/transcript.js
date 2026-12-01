@@ -573,6 +573,33 @@ export function renderTranscript() {
 }
 
 /**
+ * How many nodes a post shows before the rest go behind its "Load Earlier" chip, and how
+ * many each press of that chip adds. Twenty is about a screenful of work; the chip is
+ * the operator's own decision about the rest, not a second fold the page invents.
+ */
+export const NODE_PAGE = 20;
+
+/** A node is work the model did in the post: a reasoning block, or a tool call. */
+const nodePart = (part) =>
+  (part?.type === 'reasoning' && String(part.text || '').trim()) || part?.type === 'tool';
+
+/**
+ * Show NODE_PAGE more nodes in one post. The next draw is the same conversation with a
+ * bigger window: the newly revealed nodes land under the chip, in the order they were
+ * done, and the chip keeps naming exactly what is still hidden.
+ */
+export function showMoreNodes(key) {
+  const k = String(key || '');
+  if (!k) return;
+  const now = Math.max(NODE_PAGE, Number(state.nodeShown?.get(k)) || 0);
+  state.nodeShown.set(k, now + NODE_PAGE);
+  // The budget is page state, not message state: nothing in the conversation changed,
+  // so the draw has to be asked for rather than waited for.
+  state.renderSig = '';
+  renderTranscript();
+}
+
+/**
  * The engine's note that a backgrounded command finished.
  *
  * The engine posts it as a synthetic message whose text is its own wire format —
@@ -922,28 +949,37 @@ export function renderMessage(m, tail = '', remove = false, runs = null) {
       lastText !== undefined &&
       parts.slice(0, lastText).some((p) => p.type === 'reasoning' || p.type === 'tool');
     const toolAfter = lastText !== undefined && parts.slice(lastText + 1).some((p) => p.type === 'tool');
-    // A long turn is forty reasoning blocks — one per step — and a fold each reads
-    // as a wall. The newest ten keep their own folds (the operator watched that
-    // thinking arrive, and ten is about a screenful of work), and everything older
-    // is one fold that opens, the same shape the worker trace uses for its older
-    // steps. Each fold carries its first sentence, so the line says what the block
-    // was about instead of only that it exists (8 Nov).
-    const REASONING_KEEP = 10;
-    // A reasoning part with no text is a step that has not thought yet: the engine
-    // opens the part before the first token, and it sat in the chat as an empty fold
-    // labelled "Reasoning" while the tools ran (8 Nov). Empty parts are not folds.
-    const reasoningAt = parts
-      .map((p, i) => (p.type === 'reasoning' && String(p.text || '').trim() ? i : -1))
-      .filter((i) => i >= 0);
-    const olderReasoning = (reasoningAt.length > REASONING_KEEP ? reasoningAt.slice(0, -REASONING_KEEP) : [])
-      // A fold the operator has open is never archived, however old it gets: the archive is
-      // one closed fold, so rolling an open one into it is the chat shutting something the
-      // operator was reading (reported twice, 18 Nov and again 19 Nov). It stays out until
-      // they close it, or until the turn ends and the page closes every reasoning fold.
-      .filter((n) => !state.open.has(parts[n]._k));
-    const recentReasoning = new Set(reasoningAt.slice(-REASONING_KEEP));
-    const archiveKey = `reasoning:${m.id}`;
+    // A post is a run of nodes: a reasoning block and a tool call are both something the
+    // model *did*, and they arrive in the order it did them. The page keeps the newest
+    // NODE_PAGE of them and puts the rest behind one chip at the top of the post; each
+    // press of the chip adds another NODE_PAGE to what that post shows (1 Dec). The
+    // operator reads as far back as they want, and nothing is thrown away: the chat is
+    // rebuilt from the same parts every poll.
+    const nodeKey = `nodes:${m.id || 'live'}`;
+    const shownNodes = Math.max(NODE_PAGE, Number(state.nodeShown?.get(nodeKey)) || 0);
+    const nodeAt = parts.map((p, i) => (nodePart(p) ? i : -1)).filter((i) => i >= 0);
+    const overflow = Math.max(0, nodeAt.length - shownNodes);
+    // An open fold is never hidden, however old it gets: the chip is one decision about
+    // a count, and rolling away the thing the operator is reading is the chat shutting
+    // it (reported twice, 18 and 19 Nov). It stays until they close it.
+    const hidden = new Set(nodeAt.slice(0, overflow).filter((i) => !state.open.has(parts[i]._k)));
+    if (hidden.size) {
+      body.push(
+        `<button type="button" class="load-nodes" data-load-nodes="${esc(nodeKey)}" ` +
+          `title="${hidden.size} earlier reasoning block(s) and tool call(s) are hidden in this post — press to show ${NODE_PAGE} more">` +
+          `Load Earlier<span class="load-nodes-count">×${hidden.size}</span></button>`,
+      );
+    }
+    // Which browser calls start a group, over the whole post: a hidden prefix must not
+    // leave the visible half of a group drawing itself as its own first call.
+    const browserStart = new Set();
+    parts.forEach((p, i) => {
+      if (p?.type !== 'tool' || !isBrowserTool(p)) return;
+      const before = parts[i - 1];
+      if (!(before?.type === 'tool' && isBrowserTool(before))) browserStart.add(i);
+    });
     for (const [i, part] of parts.entries()) {
+      if (hidden.has(i)) continue;
       // The model's actual answer goes in its own panel, rendered as markdown,
       // so it is visually separate from reasoning and tool noise. The separator
       // only exists when there was work in this turn to separate it from.
@@ -953,28 +989,19 @@ export function renderMessage(m, tail = '', remove = false, runs = null) {
         body.push(`<div class="msg-answer${answer}"${name}>${renderMarkdown(part.text)}</div>`);
       }
       else if (part.type === 'reasoning') {
-        // The archive takes the place of the oldest block, so the turn still reads
-        // in order: the early thinking folded, the recent thinking where it happened.
-        if (i === olderReasoning[0]) {
-          body.push(
-            `<details class="reasoning is-archive" data-k="${esc(archiveKey)}"${state.open.has(archiveKey) ? ' open' : ''}>` +
-              `<summary>${olderReasoning.length} earlier reasoning</summary>` +
-              `<div class="fold-wrap" data-fold-body>${olderReasoning.map((n) => `<pre>${esc(parts[n].text)}</pre>`).join('')}</div>` +
-              `</details>`,
-          );
-        } else if (recentReasoning.has(i) || state.open.has(part._k)) {
-          body.push(
-            `<details class="reasoning" data-k="${esc(part._k)}" data-line="part:${esc(part._k)}"${state.open.has(part._k) ? ' open' : ''}>` +
-              `<summary>${esc(reasoningGist(part.text))}</summary>` +
-              `<div class="fold-wrap" data-fold-body><pre>${esc(part.text)}</pre></div></details>`,
-          );
-        }
+        // Every visible reasoning block is its own fold: the chip above decides how
+        // many of them there are, so there is no second, older fold to explain.
+        if (!String(part.text || '').trim()) continue;
+        body.push(
+          `<details class="reasoning" data-k="${esc(part._k)}" data-line="part:${esc(part._k)}"${state.open.has(part._k) ? ' open' : ''}>` +
+            `<summary>${esc(reasoningGist(part.text))}</summary>` +
+            `<div class="fold-wrap" data-fold-body><pre>${esc(part.text)}</pre></div></details>`,
+        );
       }
       else if (part.type === 'tool') {
         if (isBrowserTool(part)) {
           // A run of browser calls is one intention; the first one draws the group.
-          const previous = parts[i - 1];
-          if (previous && previous.type === 'tool' && isBrowserTool(previous)) continue;
+          if (!browserStart.has(i)) continue;
           const group = [];
           for (let j = i; j < parts.length && parts[j].type === 'tool' && isBrowserTool(parts[j]); j += 1) group.push(parts[j]);
           body.push(group.length > 1 ? renderBrowserGroup(group, group[0]._k) : renderTool(part));

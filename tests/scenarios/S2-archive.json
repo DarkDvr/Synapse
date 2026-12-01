@@ -1,6 +1,6 @@
 {
-  "name": "S2 — a fold the operator has open is never archived",
-  "why": "A long turn keeps its newest ten reasoning blocks as their own folds and rolls everything older into one archive. If a block the operator has open rolls into that archive, its fold disappears and the archive is closed — the chat shut something they were reading (18 Nov, again 19 Nov). An open fold must stay out of the archive until it is closed or the turn ends.",
+  "name": "S2 — a fold the operator has open is never hidden",
+  "why": "A post keeps its newest twenty nodes (reasoning blocks and tool calls) and puts the rest behind one Load Earlier chip. If a block the operator has open drops into that chip, its fold disappears and the chip is closed — the chat shut something they were reading (18 Nov, again 19 Nov). An open fold stays out of the hidden set until it is closed.",
   "steps": [
     {
       "do": "messages",
@@ -21,7 +21,17 @@
             { "type": "reasoning", "text": "Thinking block 8 about the router and its tunnels." },
             { "type": "reasoning", "text": "Thinking block 9 about the router and its tunnels." },
             { "type": "reasoning", "text": "Thinking block 10 about the router and its tunnels." },
-            { "type": "reasoning", "text": "Thinking block 11 about the router and its tunnels." }
+            { "type": "reasoning", "text": "Thinking block 11 about the router and its tunnels." },
+            { "type": "reasoning", "text": "Thinking block 12 about the router and its tunnels." },
+            { "type": "reasoning", "text": "Thinking block 13 about the router and its tunnels." },
+            { "type": "reasoning", "text": "Thinking block 14 about the router and its tunnels." },
+            { "type": "reasoning", "text": "Thinking block 15 about the router and its tunnels." },
+            { "type": "reasoning", "text": "Thinking block 16 about the router and its tunnels." },
+            { "type": "reasoning", "text": "Thinking block 17 about the router and its tunnels." },
+            { "type": "reasoning", "text": "Thinking block 18 about the router and its tunnels." },
+            { "type": "reasoning", "text": "Thinking block 19 about the router and its tunnels." },
+            { "type": "reasoning", "text": "Thinking block 20 about the router and its tunnels." },
+            { "type": "reasoning", "text": "Thinking block 21 about the router and its tunnels." }
           ]
         }
       ]
@@ -29,9 +39,9 @@
     { "do": "render" },
     { "do": "open", "key": "m1:0" },
     { "do": "render" },
-    { "do": "parts", "id": "m1", "add": [{ "type": "reasoning", "text": "One more block, which pushes the oldest into the archive." }] },
+    { "do": "parts", "id": "m1", "add": [{ "type": "reasoning", "text": "One more block, which pushes the oldest nodes behind the chip." }] },
     { "do": "render" },
-    { "do": "parts", "id": "m1", "add": [{ "type": "reasoning", "text": "And another, so the archive has two candidates." }] },
+    { "do": "parts", "id": "m1", "add": [{ "type": "reasoning", "text": "And another, so the chip holds two nodes with the open one kept out." }] },
     { "do": "render" }
   ]
 }

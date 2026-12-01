@@ -1225,6 +1225,28 @@ body[data-view="session"] .chat-dock:not(.has-history) .composer { border-top-co
   background: rgba(237, 194, 90, 0.06); outline: none;
 }
 
+/* A post's own history: the reasoning blocks and tool calls older than the ones it
+   shows. Smaller and inline, left-aligned under the post's head — the page-level
+   "Load Earlier" above is about the conversation, this one is about one turn. It
+   carries how many nodes it is holding, so a long turn says so before it is opened. */
+.load-nodes {
+  /* Its own line, at the left: the speaker and the time own the first line of a post,
+     and a chip beside the name reads as part of the header. `width: fit-content` keeps
+     the row as wide as the chip, so nothing left of it is a click target. */
+  display: flex; width: fit-content; align-items: center; gap: 6px;
+  margin: 3px 0 6px; padding: 1px 8px;
+  border: 1px solid #33373f; border-radius: 999px; background: #1a1c20;
+  color: #8b8f97; font-family: var(--mono); font-size: calc(var(--chat-fs) * 0.72);
+  letter-spacing: 0.06em; text-transform: uppercase; cursor: pointer;
+}
+.load-nodes:hover, .load-nodes:focus-visible {
+  color: var(--yellow); border-color: rgba(237, 194, 90, 0.55); background: rgba(237, 194, 90, 0.06); outline: none;
+}
+.load-nodes-count {
+  font-variant-numeric: tabular-nums; color: var(--yellow); letter-spacing: 0;
+}
+.load-nodes:hover .load-nodes-count { color: var(--yellow); }
+
 .chat-tools {
   position: absolute; top: 7px; right: 112px;
   display: flex; align-items: center; gap: 8px;

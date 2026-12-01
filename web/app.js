@@ -124,6 +124,7 @@ import {
   renderTranscript,
   selectionInChat,
   toggleTool,
+  showMoreNodes,
   attachmentImage,
   browserLine,
   endsInProseToolCall,
@@ -2583,6 +2584,10 @@ document.addEventListener('keydown', (e) => {
     const noteChip = e.target.closest('[data-timer-note]');
     if (noteChip) { noteTimer(noteChip.dataset.timerNote, noteChip.dataset.timerCall); return; }
     if (e.target.closest('[data-error]')) return; // the error button is not a toggle
+    // "Load Earlier" on a post is not a fold: it asks for another page of that post's
+    // own history, and the answer is a redraw with a bigger window (1 Dec).
+    const more = e.target.closest('[data-load-nodes]');
+    if (more) { showMoreNodes(more.dataset.loadNodes); return; }
     const think = e.target.closest('[data-think-toggle]');
     if (think) { toggleThinking(think.dataset.thinkToggle); return; }
     const head = e.target.closest('[data-tool-toggle]');

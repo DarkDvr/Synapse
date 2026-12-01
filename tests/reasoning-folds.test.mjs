@@ -36,11 +36,13 @@ test('a fold carries the first sentence, flattened and whole', () => {
   assert.equal(reasoningGist(''), 'Reasoning');
 });
 
-test('the fold summary is the gist, and the last ten blocks keep their own', () => {
+test('the fold summary is the gist, and every visible block is its own fold', () => {
   const source = read('web/transcript.js');
-  assert.match(source, /const REASONING_KEEP = 10;/, 'ten recent blocks stay folds of their own');
   assert.match(source, /<summary>\$\{esc\(reasoningGist\(part\.text\)\)\}<\/summary>/, 'each fold names its own sentence');
-  assert.match(source, /class="reasoning is-archive"/, 'the older ones still fold into one');
+  // The old "N earlier reasoning" archive is gone: what is older than a post's window is
+  // behind its Load Earlier chip now, and what is shown is a fold of its own (1 Dec).
+  assert.doesNotMatch(source, /class="reasoning is-archive"/, 'the archive fold is back');
+  assert.doesNotMatch(source, /REASONING_KEEP/, 'the ten-block rule is back');
 });
 
 test('a compaction in flight says how full the window was', () => {
@@ -310,7 +312,8 @@ test('a tool call sits between the thoughts that surround it', () => {
 // "Reasoning" with nothing in it while the tools ran (8 Nov).
 test('an empty reasoning part is not a fold', () => {
   const src = read('web/transcript.js');
-  assert.match(src, /p\.type === 'reasoning' && String\(p\.text \|\| ''\)\.trim\(\)/);
+  // The test is the same rule in the new window logic: a node is a block that thought.
+  assert.match(src, /part\?\.type === 'reasoning' && String\(part\.text \|\| ''\)\.trim\(\)/);
 });
 
 // 9 Nov, the rewrite: the pane lives in ./thinking-pane.js — one text tail, one

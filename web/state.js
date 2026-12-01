@@ -191,6 +191,10 @@ export const state = {
   // transcript is rebuilt on every poll, so expansion state has to live outside
   // the DOM or it dies with the next render.
   open: new Set(),
+  // How many nodes (reasoning blocks and tool calls) each post shows before the rest
+  // go behind its "Load Earlier" chip: a post starts at 20, and each press of the chip
+  // adds 20. Keyed by post, so one long turn can be opened without opening the others.
+  nodeShown: new Map(),
   renderSig: '',
   // A render was held back because the operator is holding a selection in the chat
   // (see selectionInChat in web/transcript.js). Cleared when the selection is

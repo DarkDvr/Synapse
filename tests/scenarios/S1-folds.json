@@ -65,7 +65,7 @@
     },
     {
       "do": "open",
-      "key": "reasoning:m1"
+      "key": "m1:0"
     },
     {
       "do": "render"

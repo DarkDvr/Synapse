@@ -284,6 +284,18 @@ clock and picker joined into one row.
   compact opens is the same conversation, so it passes `{ keepDraft: true }` and leaves
   both alone (25 Nov). Clearing them made the operator retype the message and re-attach the
   files after every handover.
+- **A post keeps its newest twenty nodes, and the chip says what it is holding.** A node is
+  a reasoning block or a tool call — work the model did — and a post (one turn's block
+  between two breaks in the rule) shows the newest twenty of them, at every chat size. What
+  is older is behind one small `Load Earlier ×N` chip at the top of the post, left-aligned
+  and inline, and each press adds twenty to *that post's* window; the count is exact and
+  the window is page state, not message state, so a poll does not fold it back. This
+  replaced the ten-block rule and its "N earlier reasoning" fold (1 Dec): the page had
+  decided how much thinking was worth reading, and the operator could not ask for more.
+  Two invariants came with it — a block the operator has open never drops into the chip
+  (18 and 19 Nov), and the model's own words are never hidden, because the window is about
+  work and not about the conversation. A worker's trace keeps its own "Older entries" fold:
+  that pane is a run, not a post.
 - **A line that arrives animates.** The conversation is one rebuilt HTML string, so the page
   has to know what is new: every row that can arrive carries its name (`data-line="msg:<id>"`,
   `part:<message>:<index>`, `data-tool-card`, `data-trace`, a trace line's moment plus a
