@@ -80,7 +80,7 @@ test('a persona mode note is drawn as a harness line, with its Compact action', 
   assert.doesNotMatch(page.innerHTML, /data-mode-note/);
 });
 
-test('a worker trace renders its steer, its permission and one older-entries fold', async () => {
+test('a worker trace renders its steer, its permission and one window', async () => {
   const { renderTrace } = await import('../web/traces.js');
   const notes = [];
   for (let i = 0; i < 6; i += 1) notes.push({ at: i, text: `step ${i}` });
@@ -91,10 +91,11 @@ test('a worker trace renders its steer, its permission and one older-entries fol
     perm: { effect: 'deny', asked: true, decidedBy: 'operator', action: 'shell', resolved: ['Stop-Process -Name python'], reason: 'outside the project' },
   });
   const html = renderTrace({ key: 'k', role: 'coder-1', task: 't6', startedAt: 1, notes });
-  // Six steps and the permission line are the timeline; the four newest stay open, so
-  // three entries fold together with nothing of their own to say which kind they were.
-  assert.match(html, /Older entries \(3\)/, 'the older history is not one fold');
-  assert.match(html, /step 0/, 'the folded history lost its first step');
+  // Seven nodes are under the twenty-node window, so nothing is hidden: no chip, and no
+  // second fold either. The steers keep their own line and the refusal its chip (1 Dec).
+  assert.doesNotMatch(html, /data-load-nodes/, 'a chip appeared with nothing behind it');
+  assert.doesNotMatch(html, /Older entries/, 'the old archive is back');
+  assert.match(html, /step 0/, 'the oldest step is missing');
   assert.match(html, /watch the labels/, 'the steer is missing');
   assert.match(html, /is-steer is-pending/, 'the pending steer is not marked');
   assert.match(html, /class="tool-perm state-pill err"/, 'the refused permission has no chip');

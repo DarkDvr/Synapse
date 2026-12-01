@@ -188,10 +188,6 @@
     },
     {
       "do": "open",
-      "key": "k1:older"
-    },
-    {
-      "do": "open",
       "key": "k1:r120"
     },
     {

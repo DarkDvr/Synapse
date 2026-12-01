@@ -25,6 +25,9 @@ function reset(state) {
   state.downloads = new Map();
   state.sessionTrace = { key: '', stream: null };
   state.open = new Set();
+  // The node window is page state keyed by post or trace: a scenario must start at twenty
+  // every time, not at whatever the previous one left open.
+  state.nodeShown = new Map();
   state.renderSig = '';
   state.renderPaused = false;
   state.decisionSeq = 0;

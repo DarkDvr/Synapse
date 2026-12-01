@@ -34,14 +34,17 @@ test('a post and its parts carry the name the slide is keyed on', () => {
   assert.match(post, /data-tool-card="m2:2"/, 'a tool card has no name');
 });
 
-test('a worker trace names the lines that arrive, and not the ones folded away', () => {
+test('a worker trace names the lines that arrive, and not the ones behind the chip', () => {
   const notes = [];
-  for (let i = 0; i < 6; i += 1) notes.push({ at: i, text: `step ${i}` });
-  notes.push({ at: 10, steer: true, text: 'watch the labels' });
+  for (let i = 0; i < 25; i += 1) notes.push({ at: i, text: `step ${i}` });
+  notes.push({ at: 30, steer: true, text: 'watch the labels' });
   const html = renderTrace({ key: 'k1', role: 'coder-1', task: 't1', startedAt: 1, notes });
-  assert.match(html, /data-line="k1:n:5:/, 'the newest step has no name');
-  assert.match(html, /data-line="k1:n:10:/, 'a steer has no name');
-  assert.doesNotMatch(html, /data-line="k1:n:0:/, 'a step inside the older-entries fold was named');
+  assert.match(html, /data-line="k1:n:24:/, 'the newest step has no name');
+  assert.match(html, /data-line="k1:n:30:/, 'a steer has no name');
+  // Twenty-five steps and a steer are twenty-five nodes: the oldest five are behind the
+  // chip, so they are not rows that can arrive.
+  assert.doesNotMatch(html, /data-line="k1:n:0:/, 'a step behind the chip was named');
+  assert.match(html, /Load Earlier<span class="load-nodes-count">×5<\/span>/);
 });
 
 test('a new row slides; a new row inside a new row does not', () => {

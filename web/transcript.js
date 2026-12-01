@@ -25,6 +25,7 @@ import { currentProject, roleLabel, groupTurns, currentForm } from './run-view.j
 import { renderTrace, tracesFor, traceSig, renderSessionStream } from './traces.js';
 import { compactRow } from './compact-row.js';
 import { renderRemoveChip, removeButtonHtml } from './remove-exchange.js';
+import { nodeWindow, moreNodes, loadNodesHtml } from './node-window.js';
 
 const missing = (name) => () => {
   throw new Error(`transcript.js: ${name} was not wired at boot`);
@@ -574,25 +575,24 @@ export function renderTranscript() {
 
 /**
  * How many nodes a post shows before the rest go behind its "Load Earlier" chip, and how
- * many each press of that chip adds. Twenty is about a screenful of work; the chip is
- * the operator's own decision about the rest, not a second fold the page invents.
+ * many each press of that chip adds. The rule lives in web/node-window.js, because a
+ * worker's trace uses the same one.
  */
-export const NODE_PAGE = 20;
+export { NODE_PAGE } from './node-window.js';
 
 /** A node is work the model did in the post: a reasoning block, or a tool call. */
 const nodePart = (part) =>
   (part?.type === 'reasoning' && String(part.text || '').trim()) || part?.type === 'tool';
 
 /**
- * Show NODE_PAGE more nodes in one post. The next draw is the same conversation with a
- * bigger window: the newly revealed nodes land under the chip, in the order they were
- * done, and the chip keeps naming exactly what is still hidden.
+ * Show NODE_PAGE more nodes in one post or trace. The next draw is the same conversation
+ * with a bigger window: the newly revealed nodes land under the chip, in the order they
+ * were done, and the chip keeps naming exactly what is still hidden.
  */
 export function showMoreNodes(key) {
   const k = String(key || '');
   if (!k) return;
-  const now = Math.max(NODE_PAGE, Number(state.nodeShown?.get(k)) || 0);
-  state.nodeShown.set(k, now + NODE_PAGE);
+  moreNodes(k);
   // The budget is page state, not message state: nothing in the conversation changed,
   // so the draw has to be asked for rather than waited for.
   state.renderSig = '';
@@ -954,22 +954,13 @@ export function renderMessage(m, tail = '', remove = false, runs = null) {
     // NODE_PAGE of them and puts the rest behind one chip at the top of the post; each
     // press of the chip adds another NODE_PAGE to what that post shows (1 Dec). The
     // operator reads as far back as they want, and nothing is thrown away: the chat is
-    // rebuilt from the same parts every poll.
+    // rebuilt from the same parts every poll. A post still being written obeys the same
+    // rule — the oldest node drops as the newest arrives, open or closed.
     const nodeKey = `nodes:${m.id || 'live'}`;
-    const shownNodes = Math.max(NODE_PAGE, Number(state.nodeShown?.get(nodeKey)) || 0);
     const nodeAt = parts.map((p, i) => (nodePart(p) ? i : -1)).filter((i) => i >= 0);
-    const overflow = Math.max(0, nodeAt.length - shownNodes);
-    // An open fold is never hidden, however old it gets: the chip is one decision about
-    // a count, and rolling away the thing the operator is reading is the chat shutting
-    // it (reported twice, 18 and 19 Nov). It stays until they close it.
-    const hidden = new Set(nodeAt.slice(0, overflow).filter((i) => !state.open.has(parts[i]._k)));
-    if (hidden.size) {
-      body.push(
-        `<button type="button" class="load-nodes" data-load-nodes="${esc(nodeKey)}" ` +
-          `title="${hidden.size} earlier reasoning block(s) and tool call(s) are hidden in this post — press to show ${NODE_PAGE} more">` +
-          `Load Earlier<span class="load-nodes-count">×${hidden.size}</span></button>`,
-      );
-    }
+    const { shown, hidden } = nodeWindow(nodeKey, nodeAt.length);
+    const hiddenAt = new Set(nodeAt.slice(0, hidden));
+    body.push(loadNodesHtml(nodeKey, hidden));
     // Which browser calls start a group, over the whole post: a hidden prefix must not
     // leave the visible half of a group drawing itself as its own first call.
     const browserStart = new Set();
@@ -979,7 +970,7 @@ export function renderMessage(m, tail = '', remove = false, runs = null) {
       if (!(before?.type === 'tool' && isBrowserTool(before))) browserStart.add(i);
     });
     for (const [i, part] of parts.entries()) {
-      if (hidden.has(i)) continue;
+      if (hiddenAt.has(i)) continue;
       // The model's actual answer goes in its own panel, rendered as markdown,
       // so it is visually separate from reasoning and tool noise. The separator
       // only exists when there was work in this turn to separate it from.

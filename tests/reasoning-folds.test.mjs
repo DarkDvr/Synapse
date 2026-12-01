@@ -163,11 +163,11 @@ test('a finished worker step folds into one line in its trace', () => {
   assert.match(html, /data-k="k:r5"/, 'the fold remembers whether it was opened');
 });
 
-test('a long run folds its early history into one "Older entries" line', () => {
-  // One fold, not two. "12 earlier steps" over "9 earlier reasoning" was two headers
-  // for one idea — the run's history — and which one a line fell into was an accident
-  // of what it was rather than when it happened (10 Nov).
-  const reasons = Array.from({ length: 13 }, (_, i) => ({ text: `Thought number ${i} about the bar.`, at: i + 1 }));
+test('a long run keeps its newest twenty nodes and one chip', () => {
+  // The trace uses the chat's window now: twenty nodes (thinking and steps, in the order
+  // they happened), the rest behind one Load Earlier chip — not ten folds plus an
+  // "Older entries" archive (1 Dec).
+  const reasons = Array.from({ length: 15 }, (_, i) => ({ text: `Thought number ${i} about the bar.`, at: i + 1 }));
   const html = renderTrace({
     key: 'k',
     role: 'coder-1',
@@ -183,14 +183,15 @@ test('a long run folds its early history into one "Older entries" line', () => {
       { at: 0.6, text: 'summarised' },
     ],
   });
-  assert.equal((html.match(/class="reasoning is-trace"/g) || []).length, 10, 'the newest ten are their own folds');
-  assert.match(html, /Older entries \(5\)/, 'the rest is one line, thinking and steps together');
-  assert.doesNotMatch(html, /earlier reasoning|earlier step/, 'the two old headers are gone');
-  assert.match(html, /<pre class="trace-old">Thought number 0 about the bar\.<\/pre>/, 'and it opens to the text');
-  const at = html.indexOf('Older entries');
-  const archive = html.slice(at, html.indexOf('</details>', at));
-  assert.equal((archive.match(/<pre class="trace-old">/g) || []).length, 3, 'the archive holds exactly the older three thoughts');
-  assert.match(archive, /ran the probe/, 'and the older steps in the same fold');
+  assert.equal((html.match(/class="reasoning is-trace"/g) || []).length, 15, 'the twenty-node window is not drawn');
+  assert.equal((html.match(/class="trace-line"/g) || []).length, 5, 'the steps are missing from the window');
+  assert.match(html, /Load Earlier<span class="load-nodes-count">×1<\/span>/, 'the chip does not say what it holds');
+  assert.match(html, /data-load-nodes="nodes:trace:k"/, 'the chip names no window');
+  assert.doesNotMatch(html, /Older entries/, 'the old archive is still drawn');
+  // Fifteen thoughts and six steps are twenty-one nodes: the oldest step is the one that
+  // drops, and it is the step, not a thought, because the window is by time.
+  assert.doesNotMatch(html, /ran the probe/, 'a node older than the window is drawn');
+  assert.match(html, /Thought number 0 about the bar/, 'the newest twenty are not all there');
 });
 
 test('a steer and a compaction sit just above the live reasoning', () => {

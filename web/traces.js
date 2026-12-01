@@ -20,6 +20,7 @@ import { leaseClock, leaseFor, leaseCard, leaseChip } from './chat-notes.js';
 import { turnLive } from './turn-live.js';
 import { dirKey, roleLabel } from './run-view.js';
 import { compactRow } from './compact-row.js';
+import { nodeWindow, loadNodesHtml } from './node-window.js';
 
 const missing = (name) => () => {
   throw new Error(`traces.js: ${name} was not wired at boot`);
@@ -179,21 +180,19 @@ export function renderTrace(t) {
       `</div></div>`;
   };
   const notes = t.notes || [];
-  // Only the last few steps stay open. Everything before is one line that opens:
-  // a worker ten minutes in has done forty things, and forty lines of it is the
-  // whole chat. This is the shape an editor's agent uses, for the same reason.
+  // A worker's line of work is the same list a chat post has: steps, tool calls and the
+  // thinking between them, in the order they happened. It obeys the same window — the
+  // newest twenty nodes, the rest behind the chip (1 Dec). It used to be ten reasoning
+  // folds plus the last four steps, with everything older rolled into a second fold
+  // called "Older entries" — two rules for one run, and neither of them the operator's.
   //
-  // A steer is not a step and it is not pinned: it is the operator speaking at a
-  // moment, so it keeps that moment. It used to be dragged to the bottom with the
-  // compaction line, which meant an hour-old instruction sat beside the live
-  // thinking as if it had just been said (8 Nov). It is merged into the timeline by
-  // its own time, so the newest step stays below it and it never moves again.
+  // A steer is not a node: it is the operator speaking at a moment, so it keeps that
+  // moment and is never hidden. It used to be dragged to the bottom with the compaction
+  // line, which meant an hour-old instruction sat beside the live thinking as if it had
+  // just been said (8 Nov).
   const isSteer = (n) => typeof n === 'object' && n?.steer === true;
   const steps = notes.filter((n) => !isSteer(n));
   const steers = notes.filter(isSteer);
-  const cut = Math.max(0, steps.length - 4);
-  const olderSteps = steps.slice(0, cut);
-  const tail = steps.slice(cut);
   // What it is saying *now*. The words stream in as they are written, and the last
   // window stays on screen when the step ends — still, and dimmed. Removing it took
   // eleven lines out of the chat and put them back at every step boundary, which a
@@ -213,19 +212,6 @@ export function renderTrace(t) {
   const foldKey = (suffix) => `${t.key}:${suffix}`;
   const foldOpen = (key) => (state.open.has(key) ? ' open' : '');
   const reasonKey = (r) => foldKey(`r${Number(r.at) || 0}`);
-  // What the worker finished thinking: the chat's rule exactly — the newest ten as
-  // folds of their own, everything older as one "N earlier reasoning" fold. The
-  // trace is the only record of a worker's reasoning, so the words are kept behind
-  // the line rather than thrown away with the panel. Twelve open lines was the
-  // first cut and it read as a wall: the operator counted them (8 Nov).
-  //
-  // A fold the operator has open is never archived, here either: the archive is one closed
-  // fold, so rolling an open one into it is the chat shutting what they are reading — which
-  // is exactly what happened to a coder's thinking in a live run (19 Nov).
-  const olderReasons = reasons
-    .slice(0, Math.max(0, reasons.length - 10))
-    .filter((r) => !state.open.has(reasonKey(r)));
-  const recentReasons = reasons.filter((r) => !olderReasons.includes(r));
   const reasonFold = (r) =>
     `<details class="reasoning is-trace" data-k="${esc(reasonKey(r))}"${foldOpen(reasonKey(r))}>` +
     `<summary>${esc(reasoningGist(r.text))}</summary><div class="fold-wrap" data-fold-body><pre>${esc(r.text)}</pre></div></details>`;
@@ -249,24 +235,17 @@ export function renderTrace(t) {
     return `${t.key}:n:${when(n)}:${textHash(`${text}|${tool}`)}`;
   };
   const entries = [];
-  // Everything older is ONE fold, not two. "12 earlier steps" above "9 earlier
-  // reasoning" was two headers for one idea — the run's history — and which of them
-  // a line fell into was an accident of what it was, not of when it happened (10 Nov).
-  const older = [
-    ...olderSteps.map((n) => ({ at: when(n), html: note(n) })),
-    ...olderReasons.map((r) => ({ at: when(r), html: `<pre class="trace-old">${esc(r.text)}</pre>` })),
+  // One window for a run, the chat's window exactly: the newest NODE_PAGE nodes are the
+  // run as it stands, and everything older is behind the chip. A run still going obeys
+  // the same rule — the oldest node drops as the newest arrives, open or closed.
+  const windowKey = `nodes:trace:${t.key}`;
+  const nodes = [
+    ...steps.map((n) => ({ at: when(n), html: note(n, noteKey(n)) })),
+    ...reasons.map((r) => ({ at: when(r), html: reasonFold(r) })),
   ].sort((a, b) => a.at - b.at);
-  if (older.length) {
-    entries.push({
-      at: older[0].at,
-      html:
-        `<details class="trace-archive" data-k="${esc(foldKey('older'))}"${foldOpen(foldKey('older'))}>` +
-        `<summary>Older entries (${older.length})</summary>` +
-        `<div class="fold-wrap" data-fold-body>${older.map((e) => e.html).join('')}</div></details>`,
-    });
-  }
-  for (const n of tail) entries.push({ at: when(n), html: note(n, noteKey(n)) });
-  for (const r of recentReasons) entries.push({ at: when(r), html: reasonFold(r) });
+  const { shown: shownNodes, hidden: hiddenNodes } = nodeWindow(windowKey, nodes.length);
+  entries.push({ at: nodes[0] ? nodes[0].at : 0, html: loadNodesHtml(windowKey, hiddenNodes, 'step(s) and reasoning block(s)') });
+  for (const node of nodes.slice(hiddenNodes)) entries.push(node);
   for (const s of steers) entries.push({ at: when(s), html: note(s, noteKey(s)) });
   // A compaction is a moment in the run, not a permanent footer. Each one sits where
   // it happened, like a steer or a step, and stays there when the run folds.

@@ -126,13 +126,25 @@ test('the model’s words are never hidden', () => {
   assert.match(html, /Narration at 50\./, 'a sentence was hidden with the work around it');
 });
 
-test('a block the operator has open never drops into the chip', () => {
+test('a block the operator has open drops into the chip like any other', () => {
+  // The operator's rule (1 Dec): the window is a count, and an open fold is not an
+  // exception to it. Opening it again is one press of the chip away.
   const message = post(30);
   state.nodeShown = new Map();
   state.open = new Set(['m1:0']);
   const html = renderMessage(message);
-  assert.match(html, /Thinking block 1\./, 'the open block disappeared');
-  assert.match(html, /×9<\/span>/, 'the open block is still counted as hidden');
+  assert.doesNotMatch(html, /Thinking block 1\./, 'the open block was kept out of the count');
+  assert.match(html, /×10<\/span>/, 'the chip does not count the open block');
+});
+
+test('a post still being written obeys the same window', () => {
+  // The live post is not a special case: as the 21st node arrives the oldest leaves.
+  const message = { ...post(26), id: 'm-live', live: true, completed: false };
+  state.nodeShown = new Map();
+  state.open = new Set();
+  const html = renderMessage(message);
+  assert.equal(drawn(html), NODE_PAGE, 'the running post shows more than a finished one');
+  assert.match(html, /×6<\/span>/, 'the running post counts its history wrong');
 });
 
 test('a browser group is drawn or hidden whole, never half', () => {

@@ -1,8 +1,8 @@
 {
-  "name": "S3 — a coder's reasoning fold is not archived while it is open",
-  "why": "A worker's trace keeps its newest ten thinking blocks as folds of their own and rolls the rest into 'Older entries'. A block the operator opened rolled in and disappeared mid-run — the same fault the Architect's reasoning had, seen in a coder's trace (19 Nov). An open fold is never archived, in a trace either.",
+  "name": "S3 — a worker's trace keeps its newest twenty nodes",
+  "why": "A trace used to keep ten reasoning folds and the last four steps, with everything older rolled into an 'Older entries' fold. It now uses the chat's rule: the newest twenty nodes, the rest behind one Load Earlier chip (1 Dec).",
   "steps": [
-    { "do": "messages", "messages": [{ "id": "m1", "type": "user", "created": 1, "text": "go" }] },
+    { "do": "messages", "messages": [{ "id": "m1", "type": "user", "text": "go", "created": 1 }] },
     {
       "do": "trace",
       "trace": {
@@ -11,28 +11,39 @@
         "role": "coder-1",
         "task": "t1",
         "startedAt": 1,
+        "finishedAt": 0,
         "notes": [],
         "reasons": [
-        { "at": 100, "text": "Coder thought 1 about the status writer and its speed." },
-        { "at": 200, "text": "Coder thought 2 about the status writer and its speed." },
-        { "at": 300, "text": "Coder thought 3 about the status writer and its speed." },
-        { "at": 400, "text": "Coder thought 4 about the status writer and its speed." },
-        { "at": 500, "text": "Coder thought 5 about the status writer and its speed." },
-        { "at": 600, "text": "Coder thought 6 about the status writer and its speed." },
-        { "at": 700, "text": "Coder thought 7 about the status writer and its speed." },
-        { "at": 800, "text": "Coder thought 8 about the status writer and its speed." },
-        { "at": 900, "text": "Coder thought 9 about the status writer and its speed." },
-        { "at": 1000, "text": "Coder thought 10 about the status writer and its speed." },
-        { "at": 1100, "text": "Coder thought 11 about the status writer and its speed." }
+{ "at": 100, "text": "Coder thought 1 about the status writer and its speed." },
+{ "at": 200, "text": "Coder thought 2 about the status writer and its speed." },
+{ "at": 300, "text": "Coder thought 3 about the status writer and its speed." },
+{ "at": 400, "text": "Coder thought 4 about the status writer and its speed." },
+{ "at": 500, "text": "Coder thought 5 about the status writer and its speed." },
+{ "at": 600, "text": "Coder thought 6 about the status writer and its speed." },
+{ "at": 700, "text": "Coder thought 7 about the status writer and its speed." },
+{ "at": 800, "text": "Coder thought 8 about the status writer and its speed." },
+{ "at": 900, "text": "Coder thought 9 about the status writer and its speed." },
+{ "at": 1000, "text": "Coder thought 10 about the status writer and its speed." },
+{ "at": 1100, "text": "Coder thought 11 about the status writer and its speed." },
+{ "at": 1200, "text": "Coder thought 12 about the status writer and its speed." },
+{ "at": 1300, "text": "Coder thought 13 about the status writer and its speed." },
+{ "at": 1400, "text": "Coder thought 14 about the status writer and its speed." },
+{ "at": 1500, "text": "Coder thought 15 about the status writer and its speed." },
+{ "at": 1600, "text": "Coder thought 16 about the status writer and its speed." },
+{ "at": 1700, "text": "Coder thought 17 about the status writer and its speed." },
+{ "at": 1800, "text": "Coder thought 18 about the status writer and its speed." },
+{ "at": 1900, "text": "Coder thought 19 about the status writer and its speed." },
+{ "at": 2000, "text": "Coder thought 20 about the status writer and its speed." },
+{ "at": 2100, "text": "Coder thought 21 about the status writer and its speed." }
         ]
       }
     },
     { "do": "render" },
-    { "do": "open", "key": "k1:r200" },
+    { "do": "open", "key": "k1:r2000" },
     { "do": "render" },
-    { "do": "reasons", "key": "k1", "add": [{ "at": 1200, "text": "One more thought, which pushes the oldest into the archive." }] },
+    { "do": "reasons", "key": "k1", "add": [{ "at": 2200, "text": "One more thought, which pushes the oldest nodes behind the chip." }] },
     { "do": "render" },
-    { "do": "reasons", "key": "k1", "add": [{ "at": 1300, "text": "And another, so the archive has two entries." }] },
+    { "do": "reasons", "key": "k1", "add": [{ "at": 2300, "text": "And another, so the chip holds three nodes." }] },
     { "do": "render" }
   ]
 }

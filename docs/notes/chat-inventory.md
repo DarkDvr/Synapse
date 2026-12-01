@@ -77,8 +77,8 @@ Ids are stable: they are the ticket and scenario names. `M` = must, `P` = pain t
 | Id | Comes from | What appears | Must / Pain |
 |---|---|---|---|
 | C1 | a `reasoning` part | a fold, summary = its first sentence; every visible block keeps its own | M: open state survives every render; opening one does not move the reader's line. Fixed in 1.62.14 |
-| C2 | a post's older nodes | one chip at the top of the post: `Load Earlier ×N`, N = the reasoning blocks and tool calls older than the post's window | M: a post shows its newest 20 nodes; each press adds 20 to that post's window (and the chip counts down exactly); the window is per post and survives every render; a block the operator has open never drops into the chip; the model's words are never hidden. The old `N earlier reasoning` fold is gone (1 Dec) |
-| C2b | a worker's older trace entries | "Older entries (N)" | M: contents kept, key stable, opening it closes nothing else. P: an entry that rolls into the archive still loses its own key |
+| C2 | a post's older nodes | one chip at the top of the post: `Load Earlier ×N`, N = the reasoning blocks and tool calls older than the post's window | M: a post shows its newest 20 nodes; each press adds 20 to that post's window (and the chip counts down exactly); the window is per post and survives every render; a post still being written obeys the same rule; the model's words are never hidden. An open fold is **not** exempt — the window is a count, and the open fold goes behind the chip like any other node (1 Dec). The old `N earlier reasoning` fold is gone |
+| C2b | a worker's older trace entries | the same chip at the top of the trace: `Load Earlier ×N` | M: a trace shows its newest 20 nodes (its steps, tool calls and thinking, in the order they happened); each press adds 20; steers are not nodes and are never hidden. The old `Older entries (N)` fold is gone (1 Dec) |
 | C3 | loaded instructions | one line + fold with the file's text | M: one line in the chat; the path in the tooltip; the text behind it |
 | C4 | a tool card | detail: input, output, error, exit code | M: stays open across renders; body is `<pre>`; failures colour the body, not the whole card. When the call named a file the card carries `data-file`, which is what its right-click menu needs — and a **worker's** card carries it too, from the call's own arguments (`src/runs.js`), because the trace is polled as a name and a target |
 | C5 | a browser group | rows of calls | M: open state survives. P: keyed positionally (`browser-group-N`), so it survives only while the whole turn renders identically |
@@ -235,10 +235,10 @@ directly. The code is in the history before 1.64.0
 the list of defects in the chat that ships:
 
 - **a fold that rolls into the reasoning archive loses its own key**, so the next render
-  shuts it — the old archive (C2), replaced in 1.93.0 by the per-post `Load Earlier` chip,
-  which keeps an open fold visible; the same rule is still broken by the worker's
-  "Older entries" fold (C2b). The one rule the old chat still breaks: "nothing the operator
-  opened closes".
+  shuts it — the old archive (C2), replaced in 1.93 by the per-post `Load Earlier` chip,
+  which hides rather than collapses: a fold that drops behind the chip keeps its open state
+  and is there, still open, when the chip brings it back. The old chat's rule is now
+  inverted on purpose: the window is a count, and an open fold is not an exception to it.
 - **a browser group's card is keyed by position** (`browser-group-N`), not by the calls
   it holds, so it keeps its open state only while the whole turn renders identically
   (C5).
