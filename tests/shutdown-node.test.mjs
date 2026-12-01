@@ -20,7 +20,7 @@ const reset = () => {
   const page = installPage();
   state.messages = [{ id: 'm1', type: 'user', text: 'go', created: 1 }];
   state.sessionId = 'ses_1';
-  state.power = null;
+  state.shutdownNode = null;
   state.nodeShown = new Map();
   state.open = new Set();
   state.timers = [];
@@ -76,4 +76,38 @@ test('the node goes when the countdown is cancelled', () => {
   assert.match(page.innerHTML, /Auto-Shutdown/);
   hidePowerNode();
   assert.doesNotMatch(page.innerHTML, /Auto-Shutdown/, 'the cancelled countdown is still drawn');
+});
+
+test('the node is never drawn under the thinking pane', () => {
+  const page = reset();
+  // A live turn with its pane open: the shutdown node belongs above it, inside the post.
+  state.messages = [
+    { id: 'm1', type: 'user', text: 'go', created: 1 },
+    {
+      id: 'm2',
+      type: 'assistant',
+      completed: false,
+      live: true,
+      created: 2,
+      parts: [{ type: 'reasoning', text: 'Working on it.', _k: 'm2:0' }],
+    },
+  ];
+  state.sessionTrace = { key: 'ses_1', stream: { text: 'thinking hard', kind: 'think', ended: false } };
+  renderTranscript();
+  showPowerNode(20, true);
+  const html = page.innerHTML;
+  const pane = html.indexOf('class="trace-flow');
+  const node = html.indexOf('data-tool-card="power"');
+  assert.ok(pane > 0, 'the pane is not open in this fixture');
+  assert.ok(node > 0, 'the shutdown node is not drawn');
+  assert.ok(node < pane, 'the shutdown node spawned under the thinking pane');
+});
+
+test('a countdown whose deadline is long past is not drawn', () => {
+  const page = reset();
+  showPowerNode(20, true);
+  state.shutdownNode = { at: Date.now() - 5000, automated: true };
+  state.renderSig = '';
+  renderTranscript();
+  assert.doesNotMatch(page.innerHTML, /Auto-Shutdown/, 'a dead countdown is still on screen');
 });

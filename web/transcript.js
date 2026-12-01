@@ -430,7 +430,7 @@ export function renderTranscript() {
   // The shutdown node is drawn from page state too. Its deadline is in the signature and
   // its remaining seconds are not: the ticker moves the number, so twenty ticks do not
   // rebuild the transcript twenty times.
-  const powerSig = state.power ? `${state.power.at}:${state.power.automated ? 1 : 0}` : '';
+  const powerSig = state.shutdownNode ? `${state.shutdownNode.at}:${state.shutdownNode.automated ? 1 : 0}` : '';
   const sig = hasHistory
     ? `${showable.map((m) => `${m.id}:${m.completed || 0}:${messageSig(m)}`).join(',')}|${pending.length}|${modeNote ? state.modeNote?.at || 1 : 0}|${waitPost ? 1 : 0}|${state.streaming}|${traceSig()}|${alarmsHere().length}|${state.decisionSeq}|${
         compactPost ? `${compactPost.at}:${compactPost.summary.length}` : ''
@@ -488,7 +488,11 @@ export function renderTranscript() {
   // that post's tail, before the pane; they keep that place when the turn ends, so
   // the line does not jump down when the pane goes away.
   const movedCompactions = new Set();
-  let paneTail = liveTail;
+  // The shutdown countdown is the newest thing in the conversation, and the one rule the
+  // chat does not break is that nothing is drawn under the thinking pane: it goes into the
+  // pane's post, above the pane, or at the end when no pane is open (1 Dec).
+  const powerRow = powerNodeHtml();
+  let paneTail = powerRow + liveTail;
   if (paneAt >= 0) {
     const lines = [];
     for (let j = paneAt + 1; j < showable.length; j += 1) {
@@ -497,7 +501,7 @@ export function renderTranscript() {
       movedCompactions.add(next);
       lines.push(compactionLine(next, next.id ? ` data-line="msg:${esc(next.id)}"` : ''));
     }
-    if (lines.length) paneTail = lines.join('') + liveTail;
+    if (lines.length) paneTail = lines.join('') + powerRow + liveTail;
   }
   // A download is not a card of its own: the tool call that started it stays open until
   // the file is saved, so the call *is* the progress. It used to be a second row under
@@ -547,9 +551,9 @@ export function renderTranscript() {
   // countdown, the model's comment, the operator's note and both chips — rather than
   // leaving a wake nobody can see or cancel (30 Nov).
   html += orphanTimerHtml();
-  // And the shutdown countdown, which is the one node whose clock is short enough that
-  // missing it costs the machine.
-  html += powerNodeHtml();
+  // The shutdown countdown is drawn with the pane (see paneTail) or, with no pane open,
+  // here at the end. Never after the pane: nothing spawns under it, ever.
+  if (paneAt < 0) html += powerRow;
   // The engine gives the newest page and an opaque cursor for the page before it.
   // The button is part of the conversation, at its top, only when there is more.
   const earlier = hasHistory && state.earlierCursor
@@ -847,8 +851,8 @@ export function showPowerNode(seconds, automated = false) {
   const left = Math.max(0, Number(seconds) || 0);
   // A tick only moves the number, and the ticker does that without a redraw: a whole
   // transcript rebuilt every second for twenty seconds is the one thing not to do.
-  const had = Boolean(state.power);
-  state.power = { at: Date.now() + left * 1000, automated: Boolean(automated) };
+  const had = Boolean(state.shutdownNode);
+  state.shutdownNode = { at: Date.now() + left * 1000, automated: Boolean(automated) };
   if (had) return;
   state.renderSig = '';
   renderTranscript();
@@ -856,16 +860,22 @@ export function showPowerNode(seconds, automated = false) {
 
 /** The countdown ended — cancelled, refused or done. The node goes with it. */
 export function hidePowerNode() {
-  if (!state.power) return;
-  state.power = null;
+  if (!state.shutdownNode) return;
+  state.shutdownNode = null;
   state.renderSig = '';
   renderTranscript();
 }
 
 /** The node itself: dot, name, the countdown, Cancel, and what it will do. */
 export function powerNodeHtml() {
-  const power = state.power;
+  const power = state.shutdownNode;
   if (!power) return '';
+  // A countdown whose deadline is long past has ended, whatever the stream said: a row
+  // left saying 00:00:00 is the page claiming the machine is about to go when it is not.
+  if (power.at && Date.now() - power.at > 2000) {
+    state.shutdownNode = null;
+    return '';
+  }
   const name = power.automated ? 'Auto-Shutdown' : 'Shutdown';
   const lead = power.automated
     ? 'the harness is idle and Auto-Shutdown is on — Cancel keeps the PC on'

@@ -201,8 +201,9 @@ export const state = {
   nodeLeaving: new Map(),
   // A shutdown countdown the server is running: `{ at, automated }`, or null. It is a
   // node in the chat — not a message — because the server owns the clock and the page
-  // only draws it (1 Dec).
-  power: null,
+  // only draws it (1 Dec). Not `state.power`: that is the status line's own read of
+  // `/api/status`, and sharing the name made every status poll draw a shutdown node.
+  shutdownNode: null,
   renderSig: '',
   // A render was held back because the operator is holding a selection in the chat
   // (see selectionInChat in web/transcript.js). Cleared when the selection is

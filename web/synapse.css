@@ -1263,21 +1263,31 @@ body[data-view="session"] .chat-dock:not(.has-history) .composer { border-top-co
    is a countdown nobody reads (1 Dec). */
 .power-node .tool-card {
   border-color: var(--red);
-  background: rgba(240, 86, 63, 0.09);
-  box-shadow: 0 0 0 1px rgba(240, 86, 63, 0.35), inset 0 0 18px rgba(240, 86, 63, 0.08);
-  animation: power-breathe 1.8s ease-in-out infinite;
+  background: rgba(240, 86, 63, 0.12);
+  box-shadow: 0 0 0 1px rgba(240, 86, 63, 0.45), inset 0 0 20px rgba(240, 86, 63, 0.12);
+  animation: power-breathe 600ms ease-in-out infinite;
 }
 /* The rule down the post is the speaker's colour; here the speaker is the machine
    about to go, so it is red too rather than yellow beside a red card. */
 .power-node .msg-body { border-left-color: var(--red); }
 .power-node .tool-name { color: #ffb4a6; }
+/* The dot beats with it: the one element the eye lands on first. */
+.power-node .status-dot {
+  background: #ff5a44;
+  box-shadow: 0 0 0 3px rgba(240, 86, 63, 0.3);
+  animation: power-dot 600ms ease-in-out infinite;
+}
 .power-node .tool-head { cursor: default; }
 @keyframes power-breathe {
-  0%, 100% { border-color: rgba(240, 86, 63, 0.95); box-shadow: 0 0 0 1px rgba(240, 86, 63, 0.3), inset 0 0 14px rgba(240, 86, 63, 0.06); }
-  50% { border-color: #ff7a66; box-shadow: 0 0 0 3px rgba(240, 86, 63, 0.22), inset 0 0 22px rgba(240, 86, 63, 0.14); }
+  0%, 100% { border-color: rgba(240, 86, 63, 0.85); box-shadow: 0 0 0 1px rgba(240, 86, 63, 0.35), inset 0 0 14px rgba(240, 86, 63, 0.08); }
+  50% { border-color: #ff7a66; box-shadow: 0 0 0 4px rgba(240, 86, 63, 0.32), inset 0 0 26px rgba(240, 86, 63, 0.2); }
+}
+@keyframes power-dot {
+  0%, 100% { box-shadow: 0 0 0 2px rgba(240, 86, 63, 0.22); transform: scale(1); }
+  50% { box-shadow: 0 0 0 6px rgba(240, 86, 63, 0.28); transform: scale(1.25); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .power-node .tool-card { animation: none; }
+  .power-node .tool-card, .power-node .status-dot { animation: none; }
   .is-leaving { animation-duration: 1ms; }
 }
 
