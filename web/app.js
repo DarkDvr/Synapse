@@ -125,6 +125,8 @@ import {
   selectionInChat,
   toggleTool,
   showMoreNodes,
+  showPowerNode,
+  hidePowerNode,
   attachmentImage,
   browserLine,
   endsInProseToolCall,
@@ -535,6 +537,8 @@ function cancelShutdown({ quiet = false } = {}) {
   const wasShown = !$('shutdownModal').hidden;
   $('shutdownModal').hidden = true;
   shutdownWarned = false;
+  // The row in the chat is the same news: a cancelled countdown leaves nothing to cancel.
+  hidePowerNode();
   // Nothing armed and nothing on screen: this is the common case (it runs whenever
   // work starts), and posting a cancel for it would be a request per stream event.
   if (!wasShown) return;
@@ -1742,13 +1746,18 @@ function connectStream() {
       // The countdown is running: a person has to see it, wherever they are (12 Nov).
       blinkTaskbar('the PC is about to shut down');
       showShutdownWarning(ev.seconds);
+      // And it is a node in the chat, so the record of "the machine was about to go"
+      // outlives the dialog (1 Dec).
+      showPowerNode(ev.seconds, ev.automated);
       return;
     }
     if (ev.kind === 'shutdown-tick') {
       showShutdownWarning(ev.seconds);
+      showPowerNode(ev.seconds, ev.automated);
       return;
     }
     if (ev.kind === 'shutdown-done') {
+      hidePowerNode();
       noteShutdownDone();
       return;
     }
@@ -1756,6 +1765,7 @@ function connectStream() {
       const shown = !$('shutdownModal').hidden;
       shutdownWarned = false;
       $('shutdownModal').hidden = true;
+      hidePowerNode();
       if (shown) toast('PC Left On', ev.reason || 'The timed shutdown was cancelled.');
       return;
     }
@@ -2584,6 +2594,16 @@ document.addEventListener('keydown', (e) => {
     const noteChip = e.target.closest('[data-timer-note]');
     if (noteChip) { noteTimer(noteChip.dataset.timerNote, noteChip.dataset.timerCall); return; }
     if (e.target.closest('[data-error]')) return; // the error button is not a toggle
+    // The shutdown node's one control: keep the PC on. The server answers with
+    // `shutdown-cancelled`, which takes the node off; hiding it here too means the click
+    // lands without waiting for the round trip.
+    const powerCancel = e.target.closest('[data-power-cancel]');
+    if (powerCancel) {
+      hidePowerNode();
+      api('POST', '/api/power-off/cancel').catch(() => {});
+      toast('Shutdown Cancelled', 'The PC stays on.');
+      return;
+    }
     // "Load Earlier" on a post is not a fold: it asks for another page of that post's
     // own history, and the answer is a redraw with a bigger window (1 Dec).
     const more = e.target.closest('[data-load-nodes]');

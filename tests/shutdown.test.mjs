@@ -117,6 +117,26 @@ test('a timer set during the countdown stops it', async (t) => {
   assert.equal(offs(), 0, 'the PC was turned off under a wake that was owed');
 });
 
+test('the countdown says who armed it, so the chat can name the node', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  // Auto-Shutdown's own arm.
+  const auto = harness({ config: SHUTDOWN_ON });
+  await auto.api.armPowerCountdown();
+  const warning = auto.events.find((e) => e.kind === 'shutdown-warning');
+  assert.equal(warning.automated, true, 'the countdown does not say it was Auto-Shutdown');
+  t.mock.timers.tick(1000);
+  assert.equal(auto.events.find((e) => e.kind === 'shutdown-tick')?.automated, true, 'a tick loses the origin');
+  auto.api.cancelPowerOff();
+
+  // The operator's own "turn the PC off when the run finishes" wait, which runs out.
+  const manual = harness({ config: SHUTDOWN_ON });
+  await manual.api.armPowerOff({ minutes: 1, force: true });
+  t.mock.timers.tick(60_000);
+  const warned = manual.events.find((e) => e.kind === 'shutdown-warning');
+  assert.equal(warned.automated, false, 'a manual countdown is labelled as Auto-Shutdown');
+  manual.api.cancelPowerOff();
+});
+
 test('arming is refused when the setting is off', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   const { api, events } = harness({ config: { shutdown: { whenDone: false, minutes: 5 } } });
@@ -137,7 +157,11 @@ test('the server waits the minutes, warns for twenty seconds, then turns the PC 
   assert.deepEqual(events, [], 'nothing happens before the minute you typed is up');
 
   t.mock.timers.tick(1);
-  assert.deepEqual(events.at(-1), { kind: 'shutdown-warning', seconds: 20 }, 'the warning starts at 20');
+  assert.deepEqual(
+    events.at(-1),
+    { kind: 'shutdown-warning', seconds: 20, automated: false },
+    'the warning starts at 20, and says the operator armed it',
+  );
 
   t.mock.timers.tick(19_000);
   assert.equal(offs(), 0, 'nothing goes off during the countdown');

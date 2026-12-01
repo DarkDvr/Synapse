@@ -391,7 +391,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
     // Who armed it, remembered across clearPower() at the final tick.
     const automated = powerByAutomation;
     let left = POWER_COUNTDOWN_SEC;
-    notify?.({ kind: 'shutdown-warning', seconds: left });
+    notify?.({ kind: 'shutdown-warning', seconds: left, automated });
     powerTick = setInterval(() => {
       // A run that started during the countdown means the operator is back at work.
       if ((runs?.active?.() || []).length) {
@@ -410,7 +410,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       }
       left -= 1;
       if (left > 0) {
-        notify?.({ kind: 'shutdown-tick', seconds: left });
+        notify?.({ kind: 'shutdown-tick', seconds: left, automated });
         return;
       }
       clearPower();

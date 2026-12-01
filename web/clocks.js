@@ -230,6 +230,13 @@ export function tickClocks() {
     const text = at > now ? `wake in ${hhmmss(at - now)}` : 'due';
     if (el.textContent !== text) el.textContent = text;
   }
+  // The shutdown countdown: seconds left before the machine goes. It says 0:00 rather
+  // than a word, because the number is the fact — and the modal is what says "now".
+  for (const el of document.querySelectorAll('[data-power-at]')) {
+    const at = Number(el.dataset.powerAt) || 0;
+    const text = hhmmss(Math.max(0, at - now));
+    if (el.textContent !== text) el.textContent = text;
+  }
   // The plan's per-step stopwatches, before the early return below: they are
   // driven by the harness's run records (data-ms) plus this run's start, so they
   // do not depend on the card clocks existing yet.

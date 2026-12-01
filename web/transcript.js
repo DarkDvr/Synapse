@@ -11,7 +11,7 @@
 // and the compact post's metadata. Wired at boot; a missing one throws.
 import { state } from './state.js';
 import { $ } from './dom.js';
-import { esc, hhmm, toolTarget, toolFile, toolNameLabel, fileChip, shortName, reasoningGist } from './format.js';
+import { esc, hhmm, hhmmss, toolTarget, toolFile, toolNameLabel, fileChip, shortName, reasoningGist } from './format.js';
 import { renderMarkdown } from './md.js';
 import { waitPostHtml } from './wait-post.js';
 import { modeNoteHtml } from './mode-note.js';
@@ -427,10 +427,14 @@ export function renderTranscript() {
     (state.timers || []).map((t) => `${t.callId}:${t.due}:${t.note ? 1 : 0}`).join(',') +
     '|' +
     (state.timerRecent || []).map((r) => `${r.callId}:${r.state}`).join(',');
+  // The shutdown node is drawn from page state too. Its deadline is in the signature and
+  // its remaining seconds are not: the ticker moves the number, so twenty ticks do not
+  // rebuild the transcript twenty times.
+  const powerSig = state.power ? `${state.power.at}:${state.power.automated ? 1 : 0}` : '';
   const sig = hasHistory
     ? `${showable.map((m) => `${m.id}:${m.completed || 0}:${messageSig(m)}`).join(',')}|${pending.length}|${modeNote ? state.modeNote?.at || 1 : 0}|${waitPost ? 1 : 0}|${state.streaming}|${traceSig()}|${alarmsHere().length}|${state.decisionSeq}|${
         compactPost ? `${compactPost.at}:${compactPost.summary.length}` : ''
-      }|${state.earlierCursor ? 1 : 0}|${timerSig}`
+      }|${state.earlierCursor ? 1 : 0}|${timerSig}|${powerSig}`
     : '';
   if (sig && sig === state.renderSig) {
     renderChatNav();
@@ -543,6 +547,9 @@ export function renderTranscript() {
   // countdown, the model's comment, the operator's note and both chips — rather than
   // leaving a wake nobody can see or cancel (30 Nov).
   html += orphanTimerHtml();
+  // And the shutdown countdown, which is the one node whose clock is short enough that
+  // missing it costs the machine.
+  html += powerNodeHtml();
   // The engine gives the newest page and an opaque cursor for the page before it.
   // The button is part of the conversation, at its top, only when there is more.
   const earlier = hasHistory && state.earlierCursor
@@ -789,6 +796,54 @@ export function orphanTimerHtml() {
     _k: `timer-row:${timer.callId}`,
   };
   return `<div class="msg harness is-note" data-line="msg:timer:${esc(part.id)}" data-msg="synapse"><div class="msg-body">${renderTool(part)}</div></div>`;
+}
+
+/**
+ * The harness's shutdown countdown, as a node in the chat.
+ *
+ * It is the timer's card with one difference: there is nothing to add to it. A wake can
+ * carry a sentence from the operator; a machine turning itself off has no message, so the
+ * only thing to do about it is Cancel (1 Dec). It is not a message: the server owns the
+ * clock, tells the page on every tick, and the page draws what it is told.
+ */
+export function showPowerNode(seconds, automated = false) {
+  const left = Math.max(0, Number(seconds) || 0);
+  // A tick only moves the number, and the ticker does that without a redraw: a whole
+  // transcript rebuilt every second for twenty seconds is the one thing not to do.
+  const had = Boolean(state.power);
+  state.power = { at: Date.now() + left * 1000, automated: Boolean(automated) };
+  if (had) return;
+  state.renderSig = '';
+  renderTranscript();
+}
+
+/** The countdown ended — cancelled, refused or done. The node goes with it. */
+export function hidePowerNode() {
+  if (!state.power) return;
+  state.power = null;
+  state.renderSig = '';
+  renderTranscript();
+}
+
+/** The node itself: dot, name, the countdown, Cancel, and what it will do. */
+export function powerNodeHtml() {
+  const power = state.power;
+  if (!power) return '';
+  const name = power.automated ? 'Auto-Shutdown' : 'Shutdown';
+  const lead = power.automated
+    ? 'the harness is idle and Auto-Shutdown is on — Cancel keeps the PC on'
+    : 'the timer you set has run out — Cancel keeps the PC on';
+  return `<div class="msg harness is-note" data-line="msg:power" data-msg="synapse"><div class="msg-body">
+    <div class="tool-card" data-tool-card="power">
+      <div class="tool-head" title="${esc(lead)}">
+        <span class="status-dot warn" role="img" aria-label="shutting down"></span>
+        <span class="tool-name">${esc(name)}</span>
+        <span class="tool-lease-clock" data-power-at="${power.at}">${esc(hhmmss(Math.max(0, power.at - Date.now())))}</span>
+        <button type="button" class="timer-chip is-cancel" data-power-cancel title="Keep the PC on">Cancel</button>
+        <span class="tool-target">${esc(lead)}</span>
+      </div>
+    </div>
+  </div></div>`;
 }
 
 // The role label shares the first line with the text; the time rides the right.

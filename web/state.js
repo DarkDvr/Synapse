@@ -195,6 +195,10 @@ export const state = {
   // go behind its "Load Earlier" chip: a post starts at 20, and each press of the chip
   // adds 20. Keyed by post, so one long turn can be opened without opening the others.
   nodeShown: new Map(),
+  // A shutdown countdown the server is running: `{ at, automated }`, or null. It is a
+  // node in the chat — not a message — because the server owns the clock and the page
+  // only draws it (1 Dec).
+  power: null,
   renderSig: '',
   // A render was held back because the operator is holding a selection in the chat
   // (see selectionInChat in web/transcript.js). Cleared when the selection is
