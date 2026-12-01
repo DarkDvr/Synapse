@@ -104,6 +104,14 @@ execute PowerShell to find out what it will touch. The protection is a strong fe
 against the model that reaches for `C:\Windows` by name, not a kernel. The OS's own
 permissions are the last line, and Synapse does not change them.
 
+**An inline script is read as text, and text is full of near-paths.** Two shapes made an
+in-project `python -c` ask for a card on every call: `print('p%d'%n)` was read as an
+environment variable that does not exist (so the command "lands somewhere I cannot tell"),
+and `' / '.join(…)` was read as the root of the current drive (so it "reaches further").
+Both are fixed: `%NAME%` must be a name, and a leading slash is only a path when a folder
+name follows it (1 Dec). The honest limit stays — a one-liner that names a real path
+outside the project still asks, and one that *builds* an outside path is not understood.
+
 ## The screen is not a file
 
 A worker that launches an app or photographs a window takes the operator's mouse, keyboard

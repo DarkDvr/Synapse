@@ -35,6 +35,40 @@ const call = (action, resource, extra = {}) =>
 
 const shell = (command, extra = {}) => call('shell', command, extra);
 
+// An inline script is command text with quotes in it, and the analyser reads the words
+// like any other command. Two shapes in a Python one-liner used to make an in-project
+// read look either unknowable or like the root of the drive, so every one of them drew a
+// permission card that Full Auto then answered after the wait (1 Dec, the operator
+// working on a PDF inside the project).
+test('a format string is not an environment variable, and a bare slash is not a path', () => {
+  const format = shell(
+    [
+      'cd "F:\\dev\\Synapse.Projects\\demo"; python -c "',
+      "import json",
+      "d=json.load(open('src/data/demo.json',encoding='utf-8'))",
+      "for n,p in enumerate(d['pages'],4):",
+      "    print('interleaved on p%d'%n, [t['filled'] for t in p['tables']])",
+      '"',
+    ].join('\n'),
+  );
+  assert.equal(format.effect, 'allow', '%d is a format string, not a missing env var');
+  assert.equal(format.scope, 'project');
+
+  const slash = shell(
+    [
+      'cd "F:\\dev\\Synapse.Projects\\demo"; python -c "',
+      "for t in p['tables']:",
+      "    print('   ', ' / '.join(t['entries']))",
+      "    print('%-28s'%t['label'])",
+      '"',
+    ].join('\n'),
+  );
+  assert.equal(slash.effect, 'allow', "' / ' is a separator in the script, not the drive root");
+
+  // Neither loosening may hide a real path: an absolute path outside still asks.
+  assert.equal(shell('python -c "print(1)" > "C:\\Users\\tester\\out.txt"').effect, 'ask');
+});
+
 // ── the projects fence (15 Nov) ────────────────────────────────
 // A project may not look into another. The projects root is a mandatory protected
 // entry and the project in use is the more specific permitted subfolder, so this is

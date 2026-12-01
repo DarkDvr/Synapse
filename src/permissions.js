@@ -165,7 +165,12 @@ function expand(text, home) {
     if (value === undefined || value === '') { unknown = true; return ''; }
     return value;
   };
-  out = out.replace(/%([^%]+)%/g, (_, name) => env(name));
+  // A name, not "anything between two percent signs": an inline script is full of
+  // format strings (`print('p%d'%n)`, `'%-28s'%label`), and reading `%d'%` as an
+  // environment variable that does not exist made the whole command "somewhere I
+  // cannot tell" — a permission card for a one-liner that only reads a file in the
+  // project (1 Dec).
+  out = out.replace(/%([A-Za-z_][A-Za-z0-9_]*)%/g, (_, name) => env(name));
   out = out.replace(/\$env:([A-Za-z_][A-Za-z0-9_]*)/gi, (_, name) => env(name));
   if (/^~(?=$|[\\/])/.test(out)) out = `${home}${out.slice(1)}`;
   return { text: out, unknown };
@@ -180,6 +185,11 @@ function looksLikePath(token) {
   if (t === '.' || t === '..') return true;
   if (/^~(?=$|[\\/])/.test(t)) return true;
   if (/^\.{1,2}[\\/]/.test(t)) return true;
+  // A leading slash is the root of the current drive on Windows — but only when a
+  // name follows it. `/ ` is a separator inside an inline script (`' / '.join(…)`),
+  // and reading it as the drive root made a Python one-liner look like a write
+  // outside the project (1 Dec).
+  if (/^[\\/]/.test(t)) return /^[\\/][^\\/\s]/.test(t);
   if (t.includes('\\')) return true;
   if (t.includes('/') && !/^[a-z][a-z0-9+.-]*:\/\//i.test(t)) return true;
   if (/^(?:%[^%]+%|\$env:[A-Za-z_][A-Za-z0-9_]*)[\\/]/i.test(t)) return true;
