@@ -284,6 +284,13 @@ clock and picker joined into one row.
   compact opens is the same conversation, so it passes `{ keepDraft: true }` and leaves
   both alone (25 Nov). Clearing them made the operator retype the message and re-attach the
   files after every handover.
+- **One turn is one post.** The steps of a turn merge into a single block, and nothing cuts
+  it in two: a divider is a boundary, and the operator reads a boundary as "this is a
+  different thing". The old split existed so a PROHIBITED refusal that landed between two
+  steps would sit where it happened; it is now a **row inside the post**, placed by time
+  between the parts it fell between. The split also used to flicker — the alarm list
+  changing mid-turn merged the halves again, so the model's words jumped above the divider
+  and then the divider vanished (1 Dec).
 - **A post keeps its newest twenty nodes, and the chip says what it is holding.** A node is
   a reasoning block or a tool call — work the model did — and a post (one turn's block
   between two breaks in the rule) shows the newest twenty of them, at every chat size, while

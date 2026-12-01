@@ -159,6 +159,27 @@ test('a report that grows inside a part is redrawn, not left at its first words'
   assert.match(page.innerHTML, /Both halves verified/, 'the grown text was not redrawn');
 });
 
+test('a turn is one post, and an alarm in it is a row at the step it happened', () => {
+  // A PROHIBITED refusal that lands between two steps used to cut the turn in two: the
+  // divider appeared and, when the alarm list changed, vanished again, taking the model's
+  // words with it (1 Dec). One turn is one post; the refusal is a row inside it.
+  const page = reset([
+    { id: 'm1', type: 'assistant', completed: true, created: 100, parts: [{ type: 'reasoning', text: 'Before the refusal.', _k: 'm1:0' }] },
+    { id: 'm2', type: 'assistant', completed: true, created: 200, parts: [{ type: 'text', text: 'After the refusal.', _k: 'm2:0' }] },
+  ]);
+  state.alarms = [{ prohibited: true, action: 'shell', paths: ['node engine.test.js'], note: '', at: 150, sessionId: 'ses_test' }];
+  state.renderSig = '';
+  renderTranscript();
+  const html = page.innerHTML;
+  assert.equal((html.match(/data-msg="assistant"/g) || []).length, 1, 'the turn was split into two posts');
+  assert.match(html, /chat-alarm/, 'the alarm is not in the post at all');
+  const alarm = html.indexOf('chat-alarm');
+  const before = html.indexOf('Before the refusal');
+  const after = html.indexOf('After the refusal');
+  assert.ok(before > 0 && after > 0, 'the steps are missing');
+  assert.ok(alarm > before && alarm < after, 'the alarm is not between the steps it happened between');
+});
+
 test('a post with no parts says "…" only when there is nothing to show yet', () => {
   // The page opens an assistant post on the turn's first token, before the engine has
   // written any part of it. The ellipsis tells the operator "this is coming"; once the

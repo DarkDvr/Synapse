@@ -581,7 +581,7 @@ contract('the Architect’s live reasoning is drawn inside its own post', () => 
   const traces = read('web/traces.js');
   // renderMessage takes the tail and puts it inside .msg-body, which carries the
   // speaker's 2px rule.
-  assert.match(js, /function renderMessage\(m, tail = '', remove = false(?:, runs = null)?\) \{/);
+  assert.match(js, /function renderMessage\(m, tail = '', remove = false(?:, runs = null)?(?:, notes = \[\])?\) \{/);
   assert.match(js, /<div class="msg-body">\$\{body\.join\(''\)\}\$\{tail\}<\/div>/, 'the tail lands inside the post');
   // A download has no card of its own any more: the browser call that fetched the file
   // stays open until it is saved, so the call says Downloading, then Downloaded (30 Nov).
@@ -591,7 +591,7 @@ contract('the Architect’s live reasoning is drawn inside its own post', () => 
   assert.match(js, /const liveTail = renderSessionStream\(\);/, 'the live step is computed once');
   assert.match(
     js,
-    /renderMessage\(m, i === paneAt \? paneTail : '', removeFrom >= 0 && i >= removeFrom(?:, runs\.get\(m\) \|\| null)?\)/,
+    /renderMessage\(m, i === paneAt \? paneTail : '', removeFrom >= 0 && i >= removeFrom(?:, runs\.get\(m\) \|\| null)?(?:, here)?\)/,
     'and only the newest assistant message carries it',
   );
   assert.doesNotMatch(js, /html \+ downloadCardsHtml\(\)/, 'the old end-of-chat strip is gone');

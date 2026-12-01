@@ -110,7 +110,7 @@ Ids are stable: they are the ticket and scenario names. `M` = must, `P` = pain t
 | E2 | a live tool | "SynaBrowse is opening…", "Thinking…", "starting…" | M: says the tool is working while it emits nothing; goes when it ends |
 | E3 | a worker's lease | "Coder 1 asked for a 5:00 lease · 4:12 left · 'why'"; expired variant | M: the clock ticks without re-rendering the chat |
 | E4 | a harness alarm | amber line: title by kind + paths; detail in the tooltip | M: names what happened in the operator's words |
-| E5 | a PROHIBITED refusal | red line: "PROHIBITED · <tool> · <target>", folds open | M: one line, never a paragraph; the harness message that repeats it is dropped |
+| E5 | a PROHIBITED refusal | red line: "PROHIBITED · <tool> · <target>", folds open | M: one line, never a paragraph; the harness message that repeats it is dropped; it is a **row inside the turn it happened in**, at the step it happened at — the turn is never cut in two by it (1 Dec) |
 | E6 | a failure to keep | red block: title, detail, "Copy Error" when long | M: survives a reload (per chat); the same failure twice is one line |
 | E7 | a loop rescue | "Loop detected ×N of 3 — asking it to carry on" | M: sits where it happened; "marked ISSUES, next coder" at the limit |
 | E8 | a steer in a trace | "STEER: …" with file chips; pending state | M: keeps the moment it was sent, never dragged to the bottom; a purple dot breathes until `run.steer delivered`; a file-only steer is the tag plus its chip |

@@ -127,6 +127,12 @@ export function panePostIndex(showable) {
  * with it and stayed at the bottom of the chat (15 Nov). The first Assistant message at
  * or after the alarm is the step that follows it; the merge stops there, so the line
  * sits where it happened.
+ *
+ * **No longer used to cut a turn in two.** A break is drawn as a post boundary, and a
+ * boundary is a divider: when the alarm list changed mid-turn the two halves merged again,
+ * so the model's words jumped above the divider and then the divider vanished (1 Dec). One
+ * turn is one post now, and an alarm is placed *inside* it at the moment it happened (see
+ * the notes in `renderMessage`), so it cannot sink and no divider can appear.
  */
 export function alarmBreaks(messages, alarmTimes = []) {
   const breaks = new Set();
@@ -369,7 +375,11 @@ export function renderTranscript() {
       return m.error || m.type === 'user' || m.type === 'assistant' || m.type === 'synthetic';
     })
     .map((m) => (m.parts ? { ...m, parts: m.parts.map((p, i) => ({ ...p, _k: `${m.id}:${i}`, _at: Number(m.created) || 0 })) } : m));
-  const showable = groupTurns(tagged, { breakBefore: alarmBreaks(tagged, refusals) });
+  // One turn is one post. The steps of a turn merge, and nothing cuts them in two: a
+  // divider is a boundary the operator reads as "this is a different thing", and a turn
+  // is not (1 Dec). What the old split was for — an alarm that happened between two steps
+  // staying where it happened — is now done inside the post, by time (see `notes`).
+  const showable = groupTurns(tagged);
   // The posts the delete chip would take: the last operator prompt and every post
   // after it. The server names the boundary, so the page never guesses which user
   // message is the last exchange.
@@ -459,15 +469,21 @@ export function renderTranscript() {
   // the operator watching the end of the chat must see it there. It used to stay
   // at its start, so a deferral or an acknowledgement that arrived mid-run pushed
   // the live thinking up to third-from-last. When it reports, it settles back to
-  // its start. Alarms are merged by time for the same reason: a line *in* the
-  // conversation scrolls up with the rest of it instead of standing at the bottom.
+  // its start.
+  //
+  // An alarm or a chat error is a row, not a post: it is placed *inside* the turn it
+  // happened in, at the step it happened at (`notesOf`), and only one that belongs to no
+  // turn — a worker's, from before this chat — is merged with the timeline by time.
+  const notesOf = [
+    ...alarmsHere().map((a) => ({ at: Number(a.at) || 0, html: renderAlarm(a), placed: false })),
+    ...chatErrorsHere().map((e) => ({ at: Number(e.at) || 0, html: renderChatError(e), placed: false })),
+  ].sort((x, y) => x.at - y.at);
   const items = [
     ...tracesFor(currentProject()?.directory).map((t) => ({
       at: t.finishedAt ? Number(t.startedAt) || 0 : Number.MAX_SAFE_INTEGER,
       html: renderTrace(t),
     })),
-    ...alarmsHere().map((a) => ({ at: Number(a.at) || 0, html: renderAlarm(a) })),
-    ...chatErrorsHere().map((e) => ({ at: Number(e.at) || 0, html: renderChatError(e) })),
+    ...notesOf,
   ].sort((x, y) => x.at - y.at);
   let html = postHtml;
   let next = 0;
@@ -529,10 +545,25 @@ export function renderTranscript() {
     const m = showable[i];
     if (merged.has(m)) continue;
     const at = Number(m.created) || 0;
-    while (next < items.length && at && items[next].at < at) html += items[next++].html;
-    if (!movedCompactions.has(m)) html += renderMessage(m, i === paneAt ? paneTail : '', removeFrom >= 0 && i >= removeFrom, runs.get(m) || null);
+    while (next < items.length && at && items[next].at < at) {
+      const item = items[next++];
+      if (!item.placed) html += item.html;
+    }
+    // The rows that happened during this turn go inside it, in order. A row that
+    // belongs to another chat or to a worker's run stays in the timeline.
+    const until = Number(showable[i + 1]?.created) || Number.MAX_SAFE_INTEGER;
+    const here = m.type === 'assistant'
+      ? notesOf.filter((n) => !n.placed && n.at >= at && n.at < until)
+      : [];
+    for (const n of here) n.placed = true;
+    if (!movedCompactions.has(m)) {
+      html += renderMessage(m, i === paneAt ? paneTail : '', removeFrom >= 0 && i >= removeFrom, runs.get(m) || null, here);
+    }
   }
-  while (next < items.length) html += items[next++].html;
+  while (next < items.length) {
+    const item = items[next++];
+    if (!item.placed) html += item.html;
+  }
   if (liveTail && paneAt === -1) html += liveTail;
   // A lease that belongs to a run still on this page is drawn in that run's trace, beside its
   // thinking; the line is for a lease whose run has folded or is not here at all (21 Nov).
@@ -894,7 +925,7 @@ export function powerNodeHtml() {
 }
 
 // The role label shares the first line with the text; the time rides the right.
-export function renderMessage(m, tail = '', remove = false, runs = null) {
+export function renderMessage(m, tail = '', remove = false, runs = null, notes = []) {
   const t = hhmm(m.created);
   const stamp = t ? `<span class="msg-time">${t}</span>` : '';
   // The name this post travels under while it slides in. Every message the page draws
@@ -1083,6 +1114,13 @@ export function renderMessage(m, tail = '', remove = false, runs = null) {
     if (settle.leaving.size) scheduleLeavingDraw([...settle.leaving.values()]);
     const hiddenAt = new Set(nodeAt.filter((i) => !settle.visible.has(parts[i]._k)));
     body.push(loadNodesHtml(nodeKey, hiddenAt.size));
+    // A PROHIBITED refusal or a chat error that happened during this turn is a row in it,
+    // at the step it happened at — not a post boundary and not something that sinks to the
+    // bottom of the turn as the turn grows (1 Dec).
+    const pendingNotes = [...(notes || [])].sort((a, b) => a.at - b.at);
+    const flushNotes = (until) => {
+      while (pendingNotes.length && pendingNotes[0].at <= until) body.push(pendingNotes.shift().html);
+    };
     // Which browser calls start a group, over the whole post: a hidden prefix must not
     // leave the visible half of a group drawing itself as its own first call.
     const browserStart = new Set();
@@ -1093,6 +1131,7 @@ export function renderMessage(m, tail = '', remove = false, runs = null) {
     });
     for (const [i, part] of parts.entries()) {
       if (hiddenAt.has(i)) continue;
+      flushNotes(Number(part._at) || 0);
       // A node whose reason for staying has just gone: it fades rather than vanishing, so
       // the operator sees the pill say "cancelled" instead of a row blinking out.
       const fade = settle.leaving.has(part._k) && Date.now() - settle.leaving.get(part._k) >= LEAVE_HOLD_MS;
@@ -1125,6 +1164,8 @@ export function renderMessage(m, tail = '', remove = false, runs = null) {
         } else body.push(withLeaving(renderTool(part), leaving));
       }
     }
+    // A row that arrived after the last step of the turn belongs at the end of it.
+    flushNotes(Number.MAX_SAFE_INTEGER);
     // A post the page opened on the turn's first token has no parts yet; its
     // thinking is the live tail underneath, so the placeholder ellipsis would sit
     // above the words it is waiting for (10 Nov). A post opened at the *start* of the
