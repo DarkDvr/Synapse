@@ -66,7 +66,7 @@ test('twenty nodes are shown and the rest go behind one chip', () => {
   assert.equal(drawn(html), NODE_PAGE, `twenty nodes should be drawn, ${drawn(html)} were`);
   assert.match(html, /class="load-nodes" data-load-nodes="nodes:m1"/, 'no Load Earlier chip');
   assert.match(html, /Load Earlier<span class="load-nodes-count">×6<\/span>/, 'the chip does not say how many it holds');
-  assert.match(html, /6 earlier reasoning block\(s\) and tool call\(s\)/, 'the chip has no explanation on hover');
+  assert.match(html, /6 earlier line\(s\) of thinking, speech and tool calls/, 'the chip has no explanation on hover');
 });
 
 test('a post of exactly twenty nodes has no chip', () => {
@@ -118,12 +118,26 @@ test('one post opening does not open another', () => {
   assert.match(html.slice(html.indexOf('data-load-nodes="nodes:m2"')), /×10/, 'the second post opened with the first');
 });
 
-test('the model’s words are never hidden', () => {
-  // A sentence said before the newest twenty nodes: it stays where it is, because the
-  // window is about work, not about the conversation.
-  const message = post(30, { text: [50] });
-  const html = renderMessage(message);
-  assert.match(html, /Narration at 50\./, 'a sentence was hidden with the work around it');
+test('the model’s words are a node too: they land where they were said, and go with the work', () => {
+  // Reported 2 Dec: every sentence the model said to the operator piled up at the top of
+  // a long post, because the window counted only thinking and tool calls — the words
+  // stayed while the work between them went behind the chip.
+  const fresh = () => {
+    state.nodeShown = new Map();
+    state.nodePinned = new Map();
+    state.nodeLeaving = new Map();
+    state.open = new Set();
+  };
+  fresh();
+  const hidden = renderMessage(post(30, { text: [2] }));
+  assert.doesNotMatch(hidden, /Narration at 2\./, 'a sentence older than the window is still drawn at the top');
+  // And a sentence inside the window is drawn in its place, between its neighbours.
+  fresh();
+  const near = renderMessage(post(30, { text: [28] }));
+  const at = near.indexOf('Narration at 28.');
+  assert.ok(at > 0, 'a sentence in the window is missing');
+  const before = near.lastIndexOf('Thinking block 27.', at);
+  assert.ok(before > 0 && before < at, 'the sentence is not between the steps it was said between');
 });
 
 test('a block the operator has open drops into the chip like any other', () => {

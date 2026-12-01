@@ -668,9 +668,16 @@ export function renderTranscript() {
  */
 export { NODE_PAGE } from './node-window.js';
 
-/** A node is work the model did in the post: a reasoning block, or a tool call. */
+/**
+ * A node is one thing that happened in the post, in the order it happened: a reasoning
+ * block, a tool call — or the model speaking to the operator. Speech is a node too, which
+ * is what keeps the words where they were said: outside the count they piled up at the top
+ * of a long post, all the narration of the turn stacked above the work (2 Dec).
+ */
 const nodePart = (part) =>
-  (part?.type === 'reasoning' && String(part.text || '').trim()) || part?.type === 'tool';
+  part?.type === 'text' ||
+  (part?.type === 'reasoning' && String(part.text || '').trim()) ||
+  part?.type === 'tool';
 
 /** The tool's own status says it is still running: a download in progress, a shell that has not returned. */
 const stillRunning = (part) => /run|stream|pend|progress/i.test(String(part?.status || ''));

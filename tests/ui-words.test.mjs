@@ -355,11 +355,16 @@ contract('a file the engine loads is one collapsed line, not its whole text', ()
 
 // The answer, not the work: the last text of a tool-free assistant message gets
 // the green rule; narration in a step that also calls a tool stays plain.
-contract('the final answer has its own rule, and work does not', () => {
+contract('the final answer has its own gap, and the rule is never painted out for it', () => {
   const css = read('web/synapse.css');
   assert.match(css, /\.msg\.assistant \.msg-answer\.is-answer\s*\{[^}]*margin-top: 20px/);
-  assert.match(css, /\.msg\.assistant \.msg-answer\.is-answer::before\s*\{[^}]*background: var\(--chat-ink\)/);
-  assert.match(css, /\.chat-dock\s*\{[^}]*--chat-ink: #0a0d12/, 'the gap is the dock ink, not a lighter surface');
+  // A break in the speaker's rule reads as a new post, and one turn is one post (2 Dec).
+  assert.doesNotMatch(
+    css,
+    /\.msg\.assistant \.msg-answer\.is-answer::before\s*\{[^}]*background: var\(--chat-ink\)/,
+    'the rule is painted out above the answer again',
+  );
+  assert.match(css, /\.chat-dock\s*\{[^}]*--chat-ink: #0a0d12/, 'the dock still owns the ink');
   assert.match(
     css,
     /body\[data-ground="none"\] \.chat-dock \{ --chat-ink: var\(--surface\); \}/,
@@ -391,15 +396,15 @@ contract('prose and cards are separated wherever they meet, either way round', (
     /margin-top: 20px/,
     'a card after prose gets the gap above it, which is the gap under that prose',
   );
-  assert.match(
-    region('.msg.assistant .msg-body > :is(.reasoning, .tool-card) + .msg-answer::before'),
-    /background: var\(--chat-ink\)/,
-    'the rule must be painted out for the height of the gap',
+  // The gap separates the two kinds of thing; the rule does not break for it, in either
+  // direction (2 Dec — a break in the rule is a post boundary, and only turns have those).
+  const speechToWork = css.slice(
+    css.indexOf('.msg.assistant .msg-body > :is(.reasoning, .tool-card) + .msg-answer'),
   );
-  assert.match(
-    region('.msg.assistant .msg-body > .msg-answer + :is(.reasoning, .tool-card)::before'),
-    /background: var\(--chat-ink\)/,
-    'both directions break the rule',
+  assert.doesNotMatch(
+    speechToWork.slice(0, 900),
+    /::before\s*\{[^}]*background: var\(--chat-ink\)/,
+    'the rule is painted out where prose meets a card again',
   );
 });
 

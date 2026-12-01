@@ -37,7 +37,7 @@ export function moreNodes(key) {
 }
 
 /** The chip itself: small, left-aligned, and carrying how many are behind it. */
-export function loadNodesHtml(key, hidden, what = 'reasoning block(s) and tool call(s)') {
+export function loadNodesHtml(key, hidden, what = 'line(s) of thinking, speech and tool calls') {
   if (!hidden) return '';
   return (
     `<button type="button" class="load-nodes" data-load-nodes="${esc(key)}" ` +
