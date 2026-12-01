@@ -562,6 +562,12 @@ function decideWrite(resources, ctx) {
   if (!list.length) return ask('The harness cannot tell what this would write.', true, 'unknown');
   const zones = [];
   const paths = [];
+  // The operator's own answer for a folder outside the project: Settings > Prohibited
+  // is a per-path tick, and a tick on Write means "changes here are allowed" — the box
+  // says so itself. It was only ever read as a *refusal* (untick = prohibited), so a
+  // folder added as allowed still raised a permission card for every write and then had
+  // it allowed after the wait, which is what the operator reported on 1 Dec.
+  const granted = [];
   for (const value of list) {
     const target = resolvePath(first(value), ctx.cwd, { home: ctx.home });
     if (!target || target.unknown) return ask('The harness cannot tell which folder this is.', true, 'unknown');
@@ -575,7 +581,12 @@ function decideWrite(resources, ctx) {
     if (guarded) return guarded.id === 'projects' ? fenceDeny(guarded) : deny(`PROHIBITED: ${guarded.label} is on the protected list.`, true, 'prohibited');
     if (isSecret(target.path, ctx)) return deny('The harness never opens saved-password folders.', true, 'secret');
     paths.push(target.path);
-    zones.push(zoneOf(target.path, ctx));
+    const zone = zoneOf(target.path, ctx);
+    zones.push(zone);
+    // The same entry rule as a refusal: the most specific path wins, so a prohibited
+    // folder inside an allowed one still refuses, and an allowed one inside a
+    // prohibited one is still allowed.
+    granted.push(zone === 'project' || Boolean(decidingEntry(target.path, ctx)?.write));
   }
   if (zones.includes('harness')) {
     // The Synapse folder is a built-in protection, so reaching this line means the
@@ -584,6 +595,9 @@ function decideWrite(resources, ctx) {
     return ask('Synapse is the app itself. Changing it is a deliberate choice.', true, 'harness');
   }
   if (zones.includes('outside')) {
+    if (granted.every(Boolean)) {
+      return allow('The operator allows changes in this folder (Settings > Prohibited, Write ticked).', true, 'granted');
+    }
     return ask(
       paths.some(isUserDataPath)
         ? 'App data belongs in a data folder beside the executable, not the user profile. This is outside the project.'

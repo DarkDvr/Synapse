@@ -26,9 +26,17 @@ Two independent permissions per path:
 | column | means |
 |---|---|
 | Path | the file or folder; built-ins are marked **Built-in** |
-| **Write** | ticked: changes are allowed and the normal rules apply. cleared: every write, edit or destructive command aimed inside it is refused before a card exists |
+| **Write** | ticked: **changes are allowed** — a write or edit inside it is answered `allow` (scope `granted`) with no card and no wait. cleared: every write, edit or destructive command aimed inside it is refused before a card exists |
 | **Read** | ticked: reading is allowed. cleared: reads are refused too |
 | delete | removes an added path. A built-in's ✕ is permanently disabled |
+
+- **A ticked Write is a grant, not merely the absence of a refusal.** The box has always
+  said "Changes allowed: untick to refuse every change to this path", and the policy read
+  it only as "not prohibited" — so every write into a folder the operator had allowed still
+  raised a permission card and was allowed after the auto-permission wait. The operator
+  allowed `F:\Games\Skyrim.Merethic` and kept being asked for its files (1 Dec). The most
+  specific path still wins, so a protected folder inside an allowed one is still refused,
+  and an allowed folder inside a protected one is allowed.
 
 - **Built-ins**, from the machine's own variables: `%SystemRoot%`, `%ProgramFiles%`,
   `%ProgramFiles(x86)%`, `%ProgramData%`, and the folder Synapse runs from. They start

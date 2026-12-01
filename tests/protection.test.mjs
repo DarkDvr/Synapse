@@ -168,21 +168,33 @@ test('the Read box is independent: refused reads, allowed writes', () => {
   assert.equal(read.scope, 'prohibited');
 
   // A path with writes allowed but reads refused: the read is denied, and a write
-  // inside it is judged by the normal rules (here, outside the project → ask).
+  // inside it is allowed by the tick on Write.
   const odd = [{ path: 'D:\\Secrets', label: 'Secrets', write: true, read: false }];
   assert.equal(call('read', ['D:\\Secrets\\x'], { protection: odd }).effect, 'deny');
-  assert.equal(call('edit', ['D:\\Secrets\\x'], { protection: odd }).effect, 'ask');
+  assert.equal(call('edit', ['D:\\Secrets\\x'], { protection: odd }).effect, 'allow');
 });
 
-test('switching Write back on returns the normal rule, not a permanent no', () => {
+test('a ticked Write box is a grant: the folder is allowed, not merely un-refused', () => {
+  // The box says "Changes allowed: untick to refuse every change to this path", so a
+  // tick has to mean allowed. It was only read as "not prohibited", which left every
+  // write outside the project asking for a card and being allowed after the wait —
+  // the operator added a folder as read/write allowed and kept being asked (1 Dec).
   const open = [{ path: 'C:\\Windows', label: 'Windows', write: true, read: true }];
   const verdict = call('edit', ['C:\\Windows\\System32\\drivers\\etc\\hosts'], { protection: open });
-  assert.equal(verdict.effect, 'ask', 'outside the project, the operator is asked again');
+  assert.equal(verdict.effect, 'allow', 'a folder the operator allowed still asks');
+  assert.equal(verdict.scope, 'granted');
   assert.notEqual(verdict.scope, 'prohibited');
   assert.equal(
     entryBlockingWrite('C:\\Windows\\System32\\drivers\\etc\\hosts', { protection: { paths: [] } }, { env: {} }),
     null,
   );
+  // The most specific path still wins: a protected folder inside an allowed one refuses.
+  const nested = [
+    { path: 'C:\\Windows', label: 'Windows', write: true, read: true },
+    { path: 'C:\\Windows\\System32', label: 'System32', write: false, read: true },
+  ];
+  assert.equal(call('edit', ['C:\\Windows\\System32\\drivers\\etc\\hosts'], { protection: nested }).effect, 'deny');
+  assert.equal(call('write', ['C:\\Windows\\temp\\x.txt'], { protection: nested }).effect, 'allow');
 });
 
 test('the config keeps both answers, strips junk, and defaults sensibly', () => {
