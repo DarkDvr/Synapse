@@ -195,6 +195,10 @@ export const state = {
   // go behind its "Load Earlier" chip: a post starts at 20, and each press of the chip
   // adds 20. Keyed by post, so one long turn can be opened without opening the others.
   nodeShown: new Map(),
+  // The nodes of each post that are still happening (a live timer, lease or download), and
+  // the ones that have just stopped and are fading out. Keyed by post, then by node.
+  nodePinned: new Map(),
+  nodeLeaving: new Map(),
   // A shutdown countdown the server is running: `{ at, automated }`, or null. It is a
   // node in the chat — not a message — because the server owns the clock and the page
   // only draws it (1 Dec).

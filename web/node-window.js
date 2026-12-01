@@ -45,3 +45,51 @@ export function loadNodesHtml(key, hidden, what = 'reasoning block(s) and tool c
     `Load Earlier<span class="load-nodes-count">×${hidden}</span></button>`
   );
 }
+
+// ── the exceptions: work that is happening right now ───────────
+// A window is a count of history, and some nodes are not history while they run: a timer
+// that is still armed will wake the chat, a lease that is still held is on the operator's
+// screen, a download that is still running has bytes arriving. Those stay visible until
+// they end, and then they are history like everything else.
+//
+// "Ending" is not instant on screen, or it reads as a glitch. The node holds for a moment
+// after its reason is gone — long enough to see the pill say cancelled, or the card say
+// Downloaded — and then fades out (1 Dec).
+export const LEAVE_HOLD_MS = 1000;
+export const LEAVE_FADE_MS = 320;
+
+/**
+ * Which nodes a window draws: the newest `budget`, plus anything still pinned, plus a node
+ * that has just stopped being pinned (held for LEAVE_HOLD_MS, then faded for LEAVE_FADE_MS).
+ *
+ * `keys` is every node key in order, oldest first. `pinned` is the set of keys that must
+ * not disappear. `leaving` is the previous frame's map of key → when it started leaving,
+ * and the answer is the map to keep: the caller stores it back.
+ */
+export function settleWindow({ keys, budget, pinned, leaving, pinnedBefore, now }) {
+  const overflow = Math.max(0, keys.length - budget);
+  const visible = new Set(keys.slice(overflow));
+  const next = new Map(leaving || new Map());
+  // Back in the window (or pinned again): stop leaving.
+  for (const key of visible) next.delete(key);
+  for (const key of keys.slice(0, overflow)) {
+    if (pinned.has(key)) {
+      next.delete(key);
+      visible.add(key);
+      continue;
+    }
+    // It was pinned a moment ago and is not any more: give the operator a second to see
+    // what happened before it goes.
+    if (pinnedBefore?.has(key) && !next.has(key)) next.set(key, now);
+    const since = next.get(key);
+    if (since === undefined) continue;
+    const age = now - since;
+    if (age < LEAVE_HOLD_MS + LEAVE_FADE_MS) {
+      visible.add(key);
+      continue;
+    }
+    next.delete(key);
+  }
+  return { visible, leaving: next };
+}
+

@@ -298,6 +298,14 @@ clock and picker joined into one row.
   chip like any other (it keeps its open state and comes back open); and the model's own
   words are never hidden, because the window is about work and not about the conversation.
   A steer is not a node: it keeps its moment and is never hidden.
+- **Three nodes are exceptions, and only while they are happening.** A timer still armed
+  (its wake is owed), a lease still held (the operator's screen is gone), and a download
+  still running (bytes are arriving) stay visible past the window. When one ends — the timer
+  cancelled, the lease expired, the download finished — it is history like the rest, but it
+  **holds for a second and then fades** (`LEAVE_HOLD_MS` / `LEAVE_FADE_MS` in
+  `web/node-window.js`): the operator sees the pill say "cancelled", or the card say
+  Downloaded, instead of a row blinking out as if the page glitched. The hold is page state,
+  not an animation delay, so a poll in between does not restart it.
 - **A line that arrives animates.** The conversation is one rebuilt HTML string, so the page
   has to know what is new: every row that can arrive carries its name (`data-line="msg:<id>"`,
   `part:<message>:<index>`, `data-tool-card`, `data-trace`, a trace line's moment plus a

@@ -25,7 +25,7 @@ import { currentProject, roleLabel, groupTurns, currentForm } from './run-view.j
 import { renderTrace, tracesFor, traceSig, renderSessionStream } from './traces.js';
 import { compactRow } from './compact-row.js';
 import { renderRemoveChip, removeButtonHtml } from './remove-exchange.js';
-import { nodeWindow, moreNodes, loadNodesHtml } from './node-window.js';
+import { nodeWindow, moreNodes, loadNodesHtml, settleWindow, LEAVE_HOLD_MS, LEAVE_FADE_MS } from './node-window.js';
 
 const missing = (name) => () => {
   throw new Error(`transcript.js: ${name} was not wired at boot`);
@@ -591,6 +591,43 @@ export { NODE_PAGE } from './node-window.js';
 const nodePart = (part) =>
   (part?.type === 'reasoning' && String(part.text || '').trim()) || part?.type === 'tool';
 
+/** The tool's own status says it is still running: a download in progress, a shell that has not returned. */
+const stillRunning = (part) => /run|stream|pend|progress/i.test(String(part?.status || ''));
+
+/**
+ * Is this node still happening? Those are the three the window never hides: a timer that
+ * will wake the chat, a lease on the operator's screen, and a download with bytes arriving.
+ * Everything else — a cancelled timer, an ended lease, a finished download — is history and
+ * takes its turn behind the chip.
+ */
+function liveNode(part, leaseLive) {
+  if (part?.type !== 'tool') return false;
+  const name = String(part.name || '');
+  if (/(^|[_:])timer$/i.test(name)) return Boolean(timerFor(part)) && !timerGone(part);
+  if (/(^|[_:])lease$/i.test(name)) return Boolean(leaseLive?.(part));
+  if (/(^|[_:])download$/i.test(name)) return stillRunning(part);
+  return false;
+}
+
+/** Put the fade class on the node's own first tag, whatever shape it is. */
+const withLeaving = (html, leaving) =>
+  leaving ? String(html).replace(/^(\s*<[a-z]+[^>]*?) class="/, '$1 class="is-leaving ') : html;
+
+// A fade has a moment in it the next draw must catch; a quiet chat may poll a minute later.
+let leavingTimer = 0;
+function scheduleLeavingDraw(times) {
+  const soonest = Math.min(...times.map((at) => at + LEAVE_HOLD_MS + LEAVE_FADE_MS));
+  const wait = Math.max(16, soonest - Date.now() + 16);
+  clearTimeout(leavingTimer);
+  leavingTimer = setTimeout(() => {
+    leavingTimer = 0;
+    state.renderSig = '';
+    renderTranscript();
+  }, wait);
+  // A fade must not keep the process alive on its own.
+  leavingTimer.unref?.();
+}
+
 /**
  * Show NODE_PAGE more nodes in one post or trace. The next draw is the same conversation
  * with a bigger window: the newly revealed nodes land under the chip, in the order they
@@ -833,7 +870,7 @@ export function powerNodeHtml() {
   const lead = power.automated
     ? 'the harness is idle and Auto-Shutdown is on — Cancel keeps the PC on'
     : 'the timer you set has run out — Cancel keeps the PC on';
-  return `<div class="msg harness is-note" data-line="msg:power" data-msg="synapse"><div class="msg-body">
+  return `<div class="msg harness is-note power-node" data-line="msg:power" data-msg="synapse"><div class="msg-body">
     <div class="tool-card" data-tool-card="power">
       <div class="tool-head" title="${esc(lead)}">
         <span class="status-dot warn" role="img" aria-label="shutting down"></span>
@@ -1012,10 +1049,30 @@ export function renderMessage(m, tail = '', remove = false, runs = null) {
     // rebuilt from the same parts every poll. A post still being written obeys the same
     // rule — the oldest node drops as the newest arrives, open or closed.
     const nodeKey = `nodes:${m.id || 'live'}`;
+    const { budget } = nodeWindow(nodeKey, 0);
     const nodeAt = parts.map((p, i) => (nodePart(p) ? i : -1)).filter((i) => i >= 0);
-    const { shown, hidden } = nodeWindow(nodeKey, nodeAt.length);
-    const hiddenAt = new Set(nodeAt.slice(0, hidden));
-    body.push(loadNodesHtml(nodeKey, hidden));
+    // Which of them are still happening: a timer that will wake the chat, a lease on the
+    // operator's screen, a download with bytes still arriving (1 Dec).
+    const lease = sessionLease();
+    const leaseLive = (part) =>
+      Boolean(lease && Number(lease.until) > Date.now() && String(part.id || '') === newestLeaseCallId());
+    const pinned = new Set();
+    for (const i of nodeAt) if (liveNode(parts[i], leaseLive)) pinned.add(parts[i]._k);
+    const settle = settleWindow({
+      keys: nodeAt.map((i) => parts[i]._k),
+      budget,
+      pinned,
+      leaving: state.nodeLeaving?.get(nodeKey) || new Map(),
+      pinnedBefore: state.nodePinned?.get(nodeKey) || new Set(),
+      now: Date.now(),
+    });
+    state.nodeLeaving.set(nodeKey, settle.leaving);
+    state.nodePinned.set(nodeKey, pinned);
+    // A fade has a moment in it the next draw has to catch: the redraw is asked for, not
+    // waited for, because a poll may be a minute away in a quiet chat.
+    if (settle.leaving.size) scheduleLeavingDraw([...settle.leaving.values()]);
+    const hiddenAt = new Set(nodeAt.filter((i) => !settle.visible.has(parts[i]._k)));
+    body.push(loadNodesHtml(nodeKey, hiddenAt.size));
     // Which browser calls start a group, over the whole post: a hidden prefix must not
     // leave the visible half of a group drawing itself as its own first call.
     const browserStart = new Set();
@@ -1026,20 +1083,24 @@ export function renderMessage(m, tail = '', remove = false, runs = null) {
     });
     for (const [i, part] of parts.entries()) {
       if (hiddenAt.has(i)) continue;
+      // A node whose reason for staying has just gone: it fades rather than vanishing, so
+      // the operator sees the pill say "cancelled" instead of a row blinking out.
+      const fade = settle.leaving.has(part._k) && Date.now() - settle.leaving.get(part._k) >= LEAVE_HOLD_MS;
+      const leaving = fade ? ' is-leaving' : '';
       // The model's actual answer goes in its own panel, rendered as markdown,
       // so it is visually separate from reasoning and tool noise. The separator
       // only exists when there was work in this turn to separate it from.
       if (part.type === 'text') {
         const answer = i === lastText && workBefore && !toolAfter ? ' is-answer' : '';
         const name = part._k ? ` data-line="part:${esc(part._k)}"` : '';
-        body.push(`<div class="msg-answer${answer}"${name}>${renderMarkdown(part.text)}</div>`);
+        body.push(`<div class="msg-answer${answer}${leaving}"${name}>${renderMarkdown(part.text)}</div>`);
       }
       else if (part.type === 'reasoning') {
         // Every visible reasoning block is its own fold: the chip above decides how
         // many of them there are, so there is no second, older fold to explain.
         if (!String(part.text || '').trim()) continue;
         body.push(
-          `<details class="reasoning" data-k="${esc(part._k)}" data-line="part:${esc(part._k)}"${state.open.has(part._k) ? ' open' : ''}>` +
+          `<details class="reasoning${leaving}" data-k="${esc(part._k)}" data-line="part:${esc(part._k)}"${state.open.has(part._k) ? ' open' : ''}>` +
             `<summary>${esc(reasoningGist(part.text))}</summary>` +
             `<div class="fold-wrap" data-fold-body><pre>${esc(part.text)}</pre></div></details>`,
         );
@@ -1050,8 +1111,8 @@ export function renderMessage(m, tail = '', remove = false, runs = null) {
           if (!browserStart.has(i)) continue;
           const group = [];
           for (let j = i; j < parts.length && parts[j].type === 'tool' && isBrowserTool(parts[j]); j += 1) group.push(parts[j]);
-          body.push(group.length > 1 ? renderBrowserGroup(group, group[0]._k) : renderTool(part));
-        } else body.push(renderTool(part));
+          body.push(withLeaving(group.length > 1 ? renderBrowserGroup(group, group[0]._k) : renderTool(part), leaving));
+        } else body.push(withLeaving(renderTool(part), leaving));
       }
     }
     // A post the page opened on the turn's first token has no parts yet; its
@@ -1223,6 +1284,29 @@ function sessionLease() {
     leaseCache = { sig, lease: leaseOfMessages(messages) };
   }
   return leaseCache.lease;
+}
+
+// Which call is the lease *right now*: the newest one. A second call extends the first, so
+// the older call's card is history even while the lease is live.
+let leaseCallCache = { sig: '', id: '' };
+function newestLeaseCallId() {
+  const messages = state.messages || [];
+  const sig = `${messages.length}:${Number(messages[messages.length - 1]?.created) || 0}`;
+  if (leaseCallCache.sig === sig) return leaseCallCache.id;
+  let id = '';
+  let at = -1;
+  for (const m of messages) {
+    for (const p of Array.isArray(m?.parts) ? m.parts : []) {
+      if (p?.type !== 'tool' || !/(^|[_:])lease$/i.test(String(p.name || ''))) continue;
+      const when = Number(p._at) || Number(m.created) || 0;
+      if (when >= at) {
+        at = when;
+        id = String(p.id || '');
+      }
+    }
+  }
+  leaseCallCache = { sig, id };
+  return id;
 }
 
 // A tool call is one line until you ask for the detail — you rarely need the
