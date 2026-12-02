@@ -421,29 +421,21 @@ body.dark .sidebar .nav-link.active > span:first-child { color: #fff; }
   border-radius: 8px;
 }
 .tree-row.project:hover { background: rgba(255, 255, 255, 0.065); border-color: rgba(255, 255, 255, 0.11); }
-/* Private is a property of the project, not a state of the run: a quiet violet wash
-   and edge, the surface colour of the app rather than a signal colour. It is placed
-   before the current/working rules on purpose — "you are here" and "it is working"
-   are momentary and must win; "it is private" is still true when they are gone. */
-.tree-row.project.is-private { background: rgba(124, 108, 255, 0.07); border-color: rgba(124, 108, 255, 0.30); }
-.tree-row.project.is-private:hover { background: rgba(124, 108, 255, 0.11); border-color: rgba(124, 108, 255, 0.42); }
-/* The current project and session are yellow, the plan's in-hand colour, not a
-   violet fill: the left panel had the only violet surface left outside the
-   composer, and it read as a different product. Same recipe as the plan row —
-   a faint yellow wash and a yellow border — so "this is the one you are in"
-   looks the same in both places. */
-/* The current project wears the same mark as its session: a 1px border plus an
-   inset ring of the same colour, so selecting a project does not move the tree by
-   a pixel. Green when the chosen session is waiting, yellow while work is in
-   flight — the rail says what the rest of the app says, and "chosen" is not the
-   same fact as "busy". */
+/* Private is a property of the project, not a state of the run: one violet wash,
+   and it is the only thing in this rail that paints a row's background. It stays
+   put while the row is chosen or working — those are momentary, and they say
+   themselves with the edge and the inset ring alone (2 Dec: the operator asked
+   for a stronger violet here, and for no tint at all on a working row). */
+.tree-row.project.is-private { background: rgba(124, 108, 255, 0.12); border-color: rgba(124, 108, 255, 0.45); }
+.tree-row.project.is-private:hover { background: rgba(124, 108, 255, 0.17); border-color: rgba(124, 108, 255, 0.55); }
+/* The current project wears a green edge and ring, a working one the tape's
+   yellow. Neither paints a background any more: a grey row that is working looks
+   grey, with the tape running along its bottom edge. */
 .tree-row.project.is-current {
-  background: rgba(53, 192, 138, 0.08);
   border-color: rgba(53, 192, 138, 0.7);
   box-shadow: inset 0 0 0 1px rgba(53, 192, 138, 0.7);
 }
 .tree-row.project.is-current.has-work {
-  background: rgba(237, 194, 90, 0.10);
   border-color: var(--yellow);
   box-shadow: inset 0 0 0 1px var(--yellow);
 }
@@ -827,8 +819,10 @@ body.dark .sidebar-bottom,
   opacity: 0.5;
   animation: work-tape var(--work-speed) linear infinite;
 }
-/* The card is 96 px tall and the row 33: one strip size does not suit both. */
-.role-card.is-working::before { height: 7px; }
+/* Half the row's strip on a card: a card is 96 px tall, and the operator found a
+   7 px band too heavy over the Architect's own card and over every worker card
+   (2 Dec). */
+.role-card.is-working::before { height: 3.5px; }
 
 @keyframes work-tape {
   from { transform: translate3d(0, 0, 0); }
