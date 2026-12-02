@@ -483,7 +483,7 @@ contract('notices carry the yellow border and yellow text, and the working tape 
   assert.match(css, /\.toast\s*\{[^}]*color: var\(--yellow\)/);
   // 2 Dec: the working mark is construction tape along the bottom edge, moved by
   // transform (a painted background hitched a pixel at every wrap).
-  assert.match(css, /--work-speed: 1\.7s/);
+  assert.match(css, /--work-speed: 1\.13s/);
   assert.match(css, /animation: work-tape var\(--work-speed\) linear infinite/);
   assert.match(css, /@keyframes work-tape\s*\{[\s\S]*?translate3d\(var\(--work-period\), 0, 0\)/);
   assert.doesNotMatch(css, /work-spin|work-wash/, 'the wash and the turning ring are gone');

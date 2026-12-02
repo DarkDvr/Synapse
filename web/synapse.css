@@ -801,7 +801,7 @@ body.dark .sidebar-bottom,
   isolation: isolate;
   --work-band: 30px;
   --work-period: 84.85281456px;
-  --work-speed: 1.7s;
+  --work-speed: 1.13s;
   --work-ink: rgba(237, 194, 90, 0.85);
 }
 .tree-row.project.has-work { border-color: var(--yellow); overflow: hidden; }
