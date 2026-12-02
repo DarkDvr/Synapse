@@ -335,3 +335,37 @@ test('--diff refuses a bad argument before any browser starts', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// A specimen of Synapse's own interface has to be the app's page, not a drawing of
+// one. On 2 Dec a demonstration sheet hand-wrote its own @font-face, pointed it at
+// `web/vendor/dm-sans-var.woff2` (the file is at `web/vendor/fonts/`), and rendered
+// the whole thing in Segoe UI at 13px with no smoothing. The operator spotted the
+// difference before anybody else did. The harness is now a file, and this keeps its
+// four links honest: the app's order, and every path resolving where it says.
+test('the specimen harness loads the app four stylesheets, and they exist', () => {
+  const specimen = 'skills/visual-review/specimen.html';
+  const html = fs.readFileSync(specimen, 'utf8');
+  const links = [...html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(links, [
+    '../../web/vendor/fonts.css',
+    '../../web/baseline.css',
+    '../../web/synapse.css',
+    '../../web/panel.css',
+  ], 'the order web/index.html uses');
+  for (const href of links) {
+    const file = path.resolve(path.dirname(specimen), href);
+    assert.equal(fs.existsSync(file), true, `${href} resolves to a real file`);
+  }
+  // The fonts are vendored and their own folder is what makes the link portable:
+  // fonts.css is the only place that knows where the woff2 files live.
+  const fonts = fs.readFileSync('web/vendor/fonts.css', 'utf8');
+  assert.match(fonts, /url\('\.\/fonts\/dm-sans-var\.woff2'\)/, 'DM Sans, from its own folder');
+  assert.match(fonts, /url\('\.\/fonts\/manrope-var\.woff2'\)/, 'Manrope, likewise');
+  assert.equal(fs.existsSync('web/vendor/fonts/dm-sans-var.woff2'), true);
+  // The page is only faithful on file://, because the script's server is rooted at
+  // the page's own folder; the skill has to say so or the next agent shoots a white page.
+  const skill = fs.readFileSync('skills/visual-review/SKILL.md', 'utf8');
+  assert.match(skill, /Shoot a specimen with `--file`/);
+  assert.match(skill, /never hand-write `@font-face`/);
+});
+

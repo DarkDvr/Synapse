@@ -1,0 +1,92 @@
+<!doctype html>
+<!-- A specimen of Synapse's own interface.
+
+     Read this before drawing anything the operator will compare with their screen.
+
+     The app is four stylesheets, in this order (web/index.html):
+       1. web/vendor/fonts.css   DM Sans and Manrope, vendored as woff2
+       2. web/baseline.css       the Summit library, loaded as a lower cascade layer
+       3. web/synapse.css        Synapse's theme and components
+       4. web/panel.css          the stage grid
+
+     Load all four and the specimen *is* the app: same fonts, same 14px/1.55 body,
+     same `-webkit-font-smoothing: antialiased` from the baseline, same tokens.
+
+     Skip them and you get a picture that looks almost right and is not. Measured
+     on 2 Dec: a demo page that hand-wrote its own @font-face pointed at
+     `web/vendor/dm-sans-var.woff2` when the file is at
+     `web/vendor/fonts/dm-sans-var.woff2`, so the whole page silently rendered in
+     Segoe UI, at 13px/1.5, with no smoothing — and the operator spotted it before
+     anybody else did.
+
+     Two rules, then:
+       - never hand-write @font-face or copy the palette; link `vendor/fonts.css`
+         and read the tokens out of `synapse.css`;
+       - `../..` below is the fold from this file up to the harness root. Copied to
+         `data/temp/` the four lines already resolve. Anywhere else, change that
+         one prefix and check the picture.
+
+     Shoot it with the skill's own script, from the harness root, **with `--file`**:
+
+       node skills/visual-review/bin/shot.mjs data/temp/specimen.html \
+         --widths 1120 --height 900 --motion --file --out .project/shots
+
+     `--file` is not optional here. The script's own server serves *the page's own
+     folder*, so `../../web/synapse.css` is outside its root and answers 404 — the
+     page then renders as an unstyled white document, which is a whole other way to
+     be wrong. On `file://` the relative paths resolve and the fonts load: verified
+     in the browser, `document.fonts` reports DM Sans and Manrope `loaded` and the
+     body computes to `14px / 21.7px "DM Sans"`, smoothing `antialiased`.
+
+     `--motion` matters for anything animated; `zoom: 2` on a wrapper is the cheap
+     way to show a 6px strip or a 1px edge as a person would need to see it. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Synapse specimen</title>
+<link rel="stylesheet" href="../../web/vendor/fonts.css" />
+<link rel="stylesheet" href="../../web/baseline.css" />
+<link rel="stylesheet" href="../../web/synapse.css" />
+<link rel="stylesheet" href="../../web/panel.css" />
+<style>
+  /* Only the framing belongs here. Any component rule added below is a second,
+     wrong copy of something the app already says in synapse.css. */
+  body { padding: 18px; }
+  .specimen { display: flex; gap: 18px; align-items: flex-start; flex-wrap: wrap; }
+  .specimen-label {
+    margin: 0 0 6px; font: 600 10px/1 var(--mono); letter-spacing: .07em;
+    text-transform: uppercase; color: var(--muted);
+  }
+  .rail { width: var(--sidebar-w); }
+  .zoom { zoom: 2; }
+</style>
+
+<body class="dark">
+  <!-- Replace everything in this body with what you are showing. The two examples
+       below are here because they are the two places the working mark lives: a
+       project row and a role card. -->
+  <div class="specimen zoom">
+    <div class="rail">
+      <p class="specimen-label">Sidebar row</p>
+      <div class="project-tree">
+        <div class="tree-project">
+          <div class="tree-row project has-work">
+            <button class="tree-open"><span class="tree-name">Merethic</span></button>
+            <span class="tree-actions"><button class="tree-menu">⋯</button></span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <p class="specimen-label">Role card</p>
+      <article class="role-card is-working" style="width: 320px">
+        <header class="role-head">
+          <span class="status-dot live"></span><h3>Coder 1</h3>
+          <div class="role-tools"><select class="role-model"><option>hy4-flash</option></select></div>
+        </header>
+        <p class="role-task">Rewriting the node window's settle pass so a card that leaves keeps its slot for one second.</p>
+      </article>
+    </div>
+  </div>
+</body>
+</html>

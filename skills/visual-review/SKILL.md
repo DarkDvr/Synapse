@@ -184,6 +184,42 @@ that holds a profile. The script owns the browser, the port and the server. If i
 cannot answer what you need, say so in your report — that is a finding about the
 tool, and worth more than ten minutes of workarounds.
 
+## Showing Synapse's own interface
+
+If the picture is meant to be compared with the operator's screen — a look at a
+component, a state, a before/after — the page has to load **Synapse's own
+stylesheets**, in the app's order:
+
+```
+<link rel="stylesheet" href="../../web/vendor/fonts.css" />   ← DM Sans, Manrope
+<link rel="stylesheet" href="../../web/baseline.css" />       ← Summit, as a layer
+<link rel="stylesheet" href="../../web/synapse.css" />        ← the theme
+<link rel="stylesheet" href="../../web/panel.css" />          ← the stage grid
+```
+
+`specimen.html`, in this folder, is a working starting point: copy it, swap the
+markup, shoot it. The four lines are the whole trick — with them the specimen *is*
+the app, down to the 14px/1.55 body and the baseline's `-webkit-font-smoothing`.
+
+**Shoot a specimen with `--file`.** The script's own server serves the page's own
+folder, so `../../web/synapse.css` is outside its root and answers 404 — the page
+then renders as an unstyled white document, which is a whole other way to be wrong.
+On `file://` the relative paths resolve and the fonts load; verified in the browser,
+`document.fonts` reports DM Sans and Manrope `loaded` and the body computes to
+`14px / 21.7px "DM Sans"`.
+
+Without them it looks almost right, which is worse than wrong. Measured on 2 Dec: a
+demo page hand-wrote its own `@font-face` pointing at `web/vendor/dm-sans-var.woff2`
+— the file is at `web/vendor/fonts/dm-sans-var.woff2` — so the entire picture
+rendered in Segoe UI at 13px/1.5 with no smoothing, and the operator noticed before
+anybody else did. So: **never hand-write `@font-face`, and never copy the palette
+by hand** — `fonts.css` resolves its own font files, and the tokens live in
+`synapse.css`.
+
+Two habits for a detail shot: `--motion`, or an animated mark freezes at a random
+frame; and `zoom: 2` on a wrapper, or a 3.5px strip and a 1px edge are not
+reviewable at all.
+
 ## Where the images go
 
 Put them in the project: `.project/shots/` — the default, and the one folder inside
