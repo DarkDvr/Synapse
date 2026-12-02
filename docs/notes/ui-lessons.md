@@ -27,11 +27,17 @@ the grid can make definite. `panel.css` owns the two-column stage now.
   separated by their glow (`drop-shadow`), because the beads used to be orange and
   two hues on one thin line read as a colour bug. Delegation cards wear the same
   yellow while in flight, and **red means blocked and nothing else**.
-- **The working wash and ring:** an amber wash entering from both edges, 12.3% at
-  the edges, breathing every 2.7s, plus a 2px conic arc lapping the perimeter in
-  2.1s. It marks `.has-work` on a project row and `.is-working` on a card — the
-  card only while its own turn runs, not while it waits. Reduced motion keeps the
-  still tint and a fixed arc.
+- **The working mark is construction tape:** wide black and yellow bands at 50%,
+  running left to right along the bottom edge, with a plain yellow border above it,
+  at a brisk 1.7s per pattern period. It marks `.has-work` on a project row and
+  `.is-working` on a card — the card only while its own turn runs, not while it
+  waits. It replaced the amber wash and the 2px conic arc that lapped the
+  perimeter (2 Dec, the operator's pick from five edge treatments: the tape alone,
+  no border animation). Reduced motion keeps the tape and stops it.
+  Two rules earned here: the layer is one whole pattern-period wider than the box
+  and moves by **transform**, because `background-position` rounds to whole device
+  pixels and hitched a pixel at every wrap; and a demonstration of a moving mark
+  needs a **Freeze** control, or a still cannot show it at all.
 - **Buttons are Title Case.** That is buttons only — not headings, body text,
   labels or tooltips.
 - **Status dots are `display: inline-block`**; as inline spans they ignore

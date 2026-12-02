@@ -457,11 +457,16 @@ contract('the settings footer has one honest primary, not a Save Changes', () =>
   assert.doesNotMatch(js, /state\.settingsTab !== 'updates'/);
 });
 
-contract('notices carry the yellow border and yellow text, and the work ring is twice as quick', () => {
+contract('notices carry the yellow border and yellow text, and the working tape runs at a brisk beat', () => {
   const css = read('web/synapse.css');
   assert.match(css, /\.toast\s*\{[^}]*border: 1px solid var\(--yellow\)/);
   assert.match(css, /\.toast\s*\{[^}]*color: var\(--yellow\)/);
-  assert.match(css, /work-spin 2\.1s linear infinite/);
+  // 2 Dec: the working mark is construction tape along the bottom edge, moved by
+  // transform (a painted background hitched a pixel at every wrap).
+  assert.match(css, /--work-speed: 1\.7s/);
+  assert.match(css, /animation: work-tape var\(--work-speed\) linear infinite/);
+  assert.match(css, /@keyframes work-tape\s*\{[\s\S]*?translate3d\(var\(--work-period\), 0, 0\)/);
+  assert.doesNotMatch(css, /work-spin|work-wash/, 'the wash and the turning ring are gone');
 });
 
 contract('the provider Name control starts on the Type control’s line', () => {

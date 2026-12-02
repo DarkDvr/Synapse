@@ -12,10 +12,6 @@
    Status colours (green / amber / red) are semantic and never decorative.
    ══════════════════════════════════════════════════════════════════════════ */
 
-/* The working border light turns a conic-gradient angle; a plain custom
-   property cannot be interpolated without this registration. */
-@property --work-spin { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
-
 /* ── 0. scrollbar stability ────────────────────────────────────────────── */
 /* The chat panel must never reflow because a scrollbar appeared, so the panes
    that scroll *inside* the page reserve their gutter (see `.transcript` and the
@@ -787,49 +783,61 @@ body.dark .sidebar-bottom,
 }
 .role-card:hover { border-color: #454950; }
 
-/* ── the working wash and border light (28 Oct) ─────────────────────────────
-   The operator's choice from the demo: a soft amber wash entering from both
-   edges, breathing every 2.7 s, plus a 2 px light lapping the whole perimeter.
-   It marks the project row whose run is live and the role card whose turn is
-   running — the two places the operator looks to see "this is happening now".
-   The ring turns in 2.1 s; the first version took 4.2 s and read as too slow.
-   The wash sits behind the content (negative z-index inside an isolated
-   stacking context); the ring sits above it, but is only 2 px of edge.
-   `--work-spin` is registered above so the conic gradient can animate. */
+/* ── the working tape (2 Dec) ───────────────────────────────────────────────
+   Construction hazard tape: wide black and yellow bands at half strength,
+   running left to right along the bottom edge, with a plain yellow border above
+   it. It marks the project row whose run is live and the role card whose turn
+   is running — the two places the operator looks to see "this is happening now".
+
+   It replaces the amber wash and the 2 px conic light that lapped the
+   perimeter (28 Oct). The operator picked this from a demonstration of five
+   edge treatments: the tape alone, at 50% and at the brisk 1.7 s beat.
+
+   Two things here are not obvious and cost a round each:
+     - the layer is one whole pattern-period wider than the box, hanging off
+       both ends, so a pure translation by exactly that period loops with no
+       seam. Its two numbers are `--work-band` (one band's width across the
+       stripes) and `--work-period`, which is 2·√2·band — the horizontal period
+       of a 135° pair;
+     - it moves by transform, never by `background-position`. A painted
+       background is rounded to whole device pixels before it is drawn, so the
+       cycle ended on a rounded 85 and the pattern hitched about a pixel at
+       every wrap, which read as "not seamless". A transform is interpolated as
+       a float and composited, so the last frame is the first frame. */
 .tree-row.project.has-work,
-.role-card.is-working { isolation: isolate; }
+.role-card.is-working {
+  isolation: isolate;
+  --work-band: 30px;
+  --work-period: 84.85281456px;
+  --work-speed: 1.7s;
+  --work-ink: rgba(237, 194, 90, 0.85);
+}
+.tree-row.project.has-work { border-color: var(--yellow); overflow: hidden; }
+.role-card.is-working { border-color: var(--work-ink); }
+
 .tree-row.project.has-work::before,
 .role-card.is-working::before {
-  content: ""; position: absolute; inset: 0; border-radius: inherit; z-index: -1;
-  pointer-events: none;
-  background:
-    radial-gradient(120% 240% at 0% 50%,
-      rgba(237, 194, 90, 0.123) 0%, rgba(237, 194, 90, 0.028) 46%, transparent 68%),
-    radial-gradient(120% 240% at 100% 50%,
-      rgba(237, 194, 90, 0.123) 0%, rgba(237, 194, 90, 0.028) 46%, transparent 68%);
-  animation: work-wash 2.7s ease-in-out infinite;
+  content: ""; position: absolute; bottom: 0; left: calc(-1 * var(--work-period));
+  width: calc(100% + var(--work-period));
+  height: 6px;
+  z-index: -1; pointer-events: none;
+  background-image: repeating-linear-gradient(135deg,
+    var(--yellow) 0 var(--work-band),
+    #101010 var(--work-band) calc(var(--work-band) * 2));
+  opacity: 0.5;
+  animation: work-tape var(--work-speed) linear infinite;
 }
-.tree-row.project.has-work::after,
-.role-card.is-working::after {
-  content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 2px; z-index: 2;
-  pointer-events: none;
-  background: conic-gradient(from var(--work-spin),
-    rgba(237, 194, 90, 0) 0deg, rgba(237, 194, 90, 0) 246deg,
-    rgba(237, 194, 90, 0.9) 284deg, rgba(237, 194, 90, 1) 304deg,
-    rgba(237, 194, 90, 0.2) 330deg, rgba(237, 194, 90, 0) 350deg);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  mask-composite: exclude;
-  animation: work-spin 2.1s linear infinite;
+/* The card is 96 px tall and the row 33: one strip size does not suit both. */
+.role-card.is-working::before { height: 7px; }
+
+@keyframes work-tape {
+  from { transform: translate3d(0, 0, 0); }
+  to   { transform: translate3d(var(--work-period), 0, 0); }
 }
-@keyframes work-wash { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
-@keyframes work-spin { to { --work-spin: 360deg; } }
+/* A still tape is still a working mark: the pattern stays, the movement stops. */
 @media (prefers-reduced-motion: reduce) {
   .tree-row.project.has-work::before,
-  .role-card.is-working::before { animation: none; opacity: 0.55; }
-  .tree-row.project.has-work::after,
-  .role-card.is-working::after { animation: none; opacity: 0.4; }
+  .role-card.is-working::before { animation: none; }
 }
 
 
