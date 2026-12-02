@@ -173,6 +173,18 @@ Ids are stable: they are the ticket and scenario names. `M` = must, `P` = pain t
 | J4 | a failed transcript load | a chip, not a silent chat | M: one line in the status |
 | J5 | the engine down | the status chip; the composer refuses | M: the failure is named where the operator acts |
 | J6 | a provider failure mid-turn | the message's error + the role card's red text | M: the chat keeps the turn; Stop still works |
+| J7 | a turn that ends with nothing in it | Synapse's own row, "Carrying On", and one more turn | M: consecutive rescue only — two, then the operator is told |
+
+J7 is a message, not a status. On 2 Dec a Skyrim session stopped twice in one evening
+"as if finished", and the engine had been truthful both times: `finish: "stop"`, 17.7k
+and 9.2k characters of thinking, no text part, no tool part, `idle`/`succeeded`. The
+watcher asked the engine whether the session was active *before* it read the transcript,
+so the turn's last step was never looked at — and a turn that stopped looked exactly like
+a turn that finished. The transcript's `idle` is the end of a turn and it is written
+before the session goes quiet, so the transcript is read first.
+`src/silent-turn.js` recognises the shape, `src/turn-guard.js` reports it once, and the
+API answers with a `synthetic` message in the harness's voice ("You ended that turn
+without a word …"). Twice in a row, then a note to the operator and no more asking.
 
 ### K. Layout and rhythm
 

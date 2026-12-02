@@ -16,6 +16,12 @@
 //   - one nudge per `quietMs`, and a note to the operator at the third, so the model is
 //     given a chance to change course before anyone is told it is stuck.
 //
+// It also watches the *end* of the turn, which is a third job and the one it was
+// missing. When the engine's `idle` closes the turn, `onTurnEnd` is told what the last
+// step held — and a turn whose last step held neither words nor a tool call is a turn
+// that stopped mid-work (2 Dec, twice in one session). The guard does not act on that
+// itself: it says so, and the caller decides.
+//
 // The detection is the runner's own rule (`loop-detect.js`): the same call four times, or
 // the same answer three times, in a window of twelve. Nothing is invented here.
 
@@ -23,6 +29,7 @@ import { toolSignature, loopStrike, LOOP_WINDOW, LOOP_NUDGE } from './loop-detec
 // One definition of a target: offsets and limits included, so paging a file is not a loop.
 import { toolTarget } from './runs.js';
 import { backgroundShells, mirrorShells, mirrorSteer } from './shell-mirror.js';
+import { silentStop, turnClosed } from './silent-turn.js';
 
 export function createTurnGuard({
   engine,
@@ -40,18 +47,28 @@ export function createTurnGuard({
   // guard — it is the copy of a file the model cannot read (17 Nov), and every mode needs
   // it, including the operator's own chat.
   loops = true,
+  // Called once, when the turn closes: `{ silent }` is the verdict of `silentStop`
+  // (src/silent-turn.js), or null when the turn said or did something. The API is the
+  // caller that decides what to do about a silent one; a guard that ended the turn
+  // itself would be a second idea of how a chat continues.
+  onTurnEnd = null,
   now = () => Date.now(),
   setInterval: setTimer = setInterval,
   clearInterval: clearTimer = clearInterval,
 } = {}) {
   let timer = null;
   let stopped = false;
+  // Set when the turn is being stopped on purpose (the operator's Stop): the watcher
+  // still has to die, but the end it is watching is not a fault to report.
+  let discarded = false;
   let window = [];
   const seen = new Set();
   const toldShells = new Set();
   let strikes = 0;
   let lastNudge = 0;
   let told = false;
+  // Ticks spent waiting for the `idle` that closes a turn the engine says is over.
+  let closingTicks = 0;
 
   const stop = () => {
     stopped = true;
@@ -60,19 +77,48 @@ export function createTurnGuard({
       timer = null;
     }
   };
+  /** The turn is being ended on purpose: die quietly, and report nothing. */
+  const discard = () => {
+    discarded = true;
+    stop();
+  };
 
   const tick = async () => {
     if (stopped) return;
     try {
-      const active = await engine.listActiveSessions().catch(() => []);
-      if (!Array.isArray(active) || !active.includes(sessionId)) {
-        // The turn is over: a guard that keeps polling would nudge the next turn for the
-        // last one's repeats.
+      // The transcript first, because the end of a turn is a message in it (`idle`),
+      // and that is the one signal that arrives whether or not the session is still
+      // listed as active. The old order asked "is it active?" first and stopped there,
+      // so the turn's own last step was never read — and a turn that ended with
+      // nothing in it looked exactly like one that had finished (2 Dec).
+      const messages = await engine.getMessages(sessionId).catch(() => null);
+      const list = Array.isArray(messages) ? messages : [];
+      if (since && turnClosed(list, since)) {
+        const silent = onTurnEnd && !discarded ? silentStop(list, { since }) : null;
         stop();
+        if (onTurnEnd && !discarded) {
+          try {
+            onTurnEnd({ sessionId, dir, silent, messages: list });
+          } catch (err) {
+            log.warn?.(`the end of the turn in ${sessionId} could not be read: ${err.message}`);
+          }
+        }
         return;
       }
-      const messages = await engine.getMessages(sessionId).catch(() => null);
-      if (!Array.isArray(messages)) return;
+      const active = await engine.listActiveSessions().catch(() => []);
+      if (!Array.isArray(active) || !active.includes(sessionId)) {
+        // The engine says this session is no longer active and the transcript has no
+        // `idle` after the turn began. That is normally a chat that went away — deleted,
+        // or its engine stopped — but for one poll it is also what a turn looks like
+        // while the engine is writing its own end marker. Give that three ticks, then
+        // stop: a guard that keeps polling would nudge the next turn for the last one's
+        // repeats.
+        closingTicks += 1;
+        if (!onTurnEnd || !since || closingTicks >= 3) stop();
+        return;
+      }
+      closingTicks = 0;
+      if (!messages) return;
 
       // A backgrounded command writes its output under the harness, where the model may
       // not read it. Copy it into the project and tell this turn where — once per shell.
@@ -160,8 +206,10 @@ export function createTurnGuard({
       return this;
     },
     stop,
+    /** The turn was ended on purpose: stop, and do not report its end. */
+    discard,
     /** For a test: run one poll now. */
     poll: tick,
-    state: () => ({ strikes, window: window.length, stopped }),
+    state: () => ({ strikes, window: window.length, stopped, discarded }),
   };
 }

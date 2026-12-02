@@ -19,6 +19,7 @@ import { PROJECTS_ROOT, SKILLS_DIR, ROOT, scratchDir, normDir, WEB_DIR } from '.
 import { EV } from '../web/events.js';
 import { fail, refuseBusy } from './errors.js';
 import { createTurnGuard } from './turn-guard.js';
+import { createSilentRescue } from './silent-turn.js';
 import { braveEntries, entryBlockingWrite, protectionEntries, protectionFor } from './protection.js';
 import { mayRecycleFolder } from './projects.js';
 import { fetchProviderModels } from './providers.js';
@@ -292,10 +293,40 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
   // One guard per chat the operator drives: the Architect's own turn has no run, and
   // nothing was watching it (13 Nov).
   const turnGuards = new Map();
+  // A turn that ended with nothing in it is asked to carry on. `src/silent-turn.js`
+  // says what that shape is and why it is not a finished turn; the rescue is here
+  // because it needs the engine, the local-model lease and the next turn's watcher.
+  const silentTurns = createSilentRescue({
+    engine,
+    log: app,
+    notify,
+    localServerFor: (ref) => localServer(getConfig() || {}, ref),
+    lease: localLease,
+    watch: (sessionId, dir, since) => watchTurn(sessionId, dir, since),
+  });
   // Downloads are a live page state, not a chat message: the browser process reports
   // progress here, the page draws it, and a reload asks for what is still running.
   const browserDownloadLog = new Map();
   const browserDownloadState = new Set(['starting', 'inProgress', 'saving', 'completed', 'canceled', 'interrupted']);
+
+  /**
+   * Throw away the watcher for a session, whatever it was doing.
+   *
+   * Stop is the operator ending the turn themselves, so the tail it leaves is not a
+   * fault: the guard is discarded without reporting, and the count of silent rescues
+   * goes with it. The same is done when a turn is started again — a watcher for a turn
+   * nobody owns any more would only report the wrong turn's end.
+   */
+  function forgetTurn(sessionId) {
+    const guard = turnGuards.get(sessionId);
+    turnGuards.delete(sessionId);
+    silentTurns.reset(sessionId);
+    if (!guard) return false;
+    if (typeof guard.discard === 'function') guard.discard();
+    else guard.stop?.();
+    return true;
+  }
+
   function watchTurn(sessionId, dir, since = 0) {
     // The loop guard can be off; the background-output mirror still has to run, so the
     // watcher always starts and `loops` decides only the nudging half.
@@ -309,6 +340,24 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       notify,
       since,
       loops,
+      // The end of the turn: a silent one is asked to carry on, and any other one is
+      // proof the chat is healthy again.
+      onTurnEnd: ({ silent }) => {
+        if (!silent) {
+          silentTurns.reset(sessionId);
+          return;
+        }
+        // A live delegation owns the Architect: the runner wakes it when a worker
+        // reports, and a rescue on top of that would be two voices in one turn.
+        const liveRun = (runs?.active?.() || []).some((run) => normDir(run?.dir) === normDir(dir));
+        if (liveRun) {
+          app.info(`${path.basename(String(dir || '')) || sessionId}: a run is live, so a silent turn is left to it`);
+          return;
+        }
+        silentTurns.carryOn({ sessionId, dir, silent }).catch((err) => {
+          app.warn(`${path.basename(String(dir || '')) || sessionId}: could not answer a silent turn: ${err.message}`);
+        });
+      },
       // The mirror does not need the loop guard's four-second rhythm: a backgrounded
       // command runs for minutes. Polling less often when that half is off keeps a long
       // chat from re-reading its transcript every four seconds.
@@ -3192,6 +3241,10 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       // the run (Test project, 3 Nov: "Single color" came back Red for a turn that
       // had asked for Yellow as the recommended option).
       questionHistory.delete(sessionId);
+      // The operator speaking is a fresh intent, so the count of silent stops this chat
+      // has been rescued from starts over: the rescue is about a chain of turns that
+      // went quiet, not about the chat's whole life.
+      silentTurns.reset(sessionId);
       // The project's role file is the first source for the Architect, then the
       // session (a project written before this file existed), then the config
       // template. An external edit of roles.json is honoured on the next message:
@@ -3568,6 +3621,10 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       // A compact is a request plus a wait; Stop must end that wait, or the page
       // sits on "Compacting…" until the three-minute timeout.
       if (cancelCompact(sessionId)) app.info(`compact cancelled for ${sessionId}`);
+      // A stop is the operator ending the turn on purpose, so the turn is not silent —
+      // it was answered, by them. The watcher is dropped before it can read the tail
+      // and ask the model to carry on into work the operator just cut.
+      forgetTurn(sessionId);
       // A message waiting for the local server is not a turn, so there is nothing to
       // interrupt — but Stop is the one way out of the queue, and it must take it.
       if (localLease?.waiting(sessionId)) {
@@ -3595,6 +3652,9 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       // it; the gentle one did not, so Stop during a compact sat behind the grace
       // while the page said "Compacting…".
       if (cancelCompact(sessionId)) app.info(`compact cancelled for ${sessionId}`);
+      // The gentle Stop is the operator's decision too: drop the watcher so the turn it
+      // is cutting is not read as a silent stop and rescued back to life.
+      forgetTurn(sessionId);
       // The queue is not a turn: the gentle Stop still means "do not send it".
       if (localLease?.waiting(sessionId)) {
         localLease.releaseSession(sessionId);
