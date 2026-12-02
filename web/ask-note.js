@@ -133,14 +133,6 @@ export function permissionTip(d) {
  */
 export function permissionChip(d) {
   if (!d || !d.effect) return '';
-  // A chip means the operator was in the loop, or the call was refused. An answer the
-  // harness gave itself — a policy allow, Full Auto, or the Auto-Permissions timeout —
-  // used to leave one too, so a turn that crossed an outside folder drew an amber
-  // "permission" on every row: a screen of pills for decisions nobody made (2 Dec).
-  // The decision log still has every one of them.
-  const waiting = d.decided === false;
-  const byOperator = d.decidedBy === 'operator';
-  if (!waiting && !byOperator && d.effect !== 'deny') return '';
-  const cls = d.effect === 'deny' ? 'err' : waiting ? 'warn' : 'ok';
+  const cls = d.effect === 'deny' ? 'err' : d.asked ? 'warn' : 'ok';
   return `<span class="tool-perm state-pill ${cls}" title="${esc(permissionTip(d))}">permission</span>`;
 }

@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { askHeadNote, answerTimeline, permissionNote, permissionChip } from '../web/ask-note.js';
+import { askHeadNote, answerTimeline, permissionNote } from '../web/ask-note.js';
 import { formPages } from '../src/auto-answer.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -144,20 +144,4 @@ test('the note sits flush with the panel, and no nav reserve is left behind', ()
   assert.match(css, /\.ask-head \{[^}]*padding-right:\s*0/);
   assert.doesNotMatch(css, /\.ask-head \{[^}]*padding-right:\s*104px/, 'the old reserve is gone');
   assert.doesNotMatch(css, /body:has\(\.chat-nav/, 'and so is the rule that stepped aside for it');
-});
-
-// The chip on a tool row: who decided. A turn that crosses an outside folder asks on
-// every call, and with Auto-Permissions the harness answers each one itself — which left
-// an amber "permission" pill on every row, a screen of them for decisions the operator
-// never made (2 Dec).
-test('the permission chip marks the operator and refusals, not the harness', () => {
-  const chip = (d) => permissionChip(d);
-  assert.equal(chip({ effect: 'allow', decided: true, decidedBy: 'harness', asked: false, outside: true }), '');
-  assert.equal(chip({ effect: 'allow', decided: true, decidedBy: 'timeout', asked: true, outside: true }), '');
-  assert.equal(chip({ effect: 'allow', decided: true, decidedBy: 'full-auto', asked: false, outside: true }), '');
-  assert.equal(chip(null), '', 'no decision, no chip');
-
-  assert.match(chip({ effect: 'allow', decided: true, decidedBy: 'operator', asked: true, action: 'write' }), /state-pill ok/);
-  assert.match(chip({ effect: 'ask', decided: false, asked: true, action: 'write' }), /state-pill warn/);
-  assert.match(chip({ effect: 'deny', decided: true, decidedBy: 'harness', action: 'read' }), /state-pill err/);
 });
