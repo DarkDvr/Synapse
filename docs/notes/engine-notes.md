@@ -461,23 +461,22 @@ the task and its detail, the last thing it said, and "the project's files are th
 status/diff, keep what is done, continue, do not repeat". Three replacements per task, then the old retry
 path applies.
 
-**"Keep" writes a deliberate project copy (28 Oct, renamed 2 Dec).** An attachment is normally inline in the
-operator's message, where a compaction may leave it out of the model's context; the session still has it, but
-the durable copy is what survives. Checking **Keep** writes the bytes to
-`.project/attachments/<name>-<stamp>` before the prompt, appends a `### attachment` line to the Log, and every
-brief says the folder holds kept copies only. Unchecking writes nothing, deleting the project deletes it.
+**Every attachment is saved (28 Oct, simplified 2 Dec).** An attachment is normally inline in the operator's
+message, where a compaction may leave it out of the model's context; the session still has it, but the durable
+copy is what survives. So *every* file the operator sends is written to
+`.project/attachments/<name>_<stamp>` before the prompt, a `### attachment` line goes to the Log, and the brief
+says where the copy is. There is no "Keep" tick any more: it was a second place for one file to be or not be,
+and nothing in the conversation said which — an Architect went looking for the picture it had been shown, found
+the previous day's copy, and reported the wrong image (2 Dec).
 
 The stamp is **local** time and it is added **once**, when the message is normalised
-(`normalizeAttachments`), so the name on disk is the name in the transcript — `pic1-2026-12-02-15-41-22.png`.
-Two things forced that shape. Every pasted screenshot is called `pic1.png` by design, because the operator's
-sentence says "see pic1", so yesterday's kept copy and today's unkept attachment shared a name; an Architect
-listed the folder, found yesterday's `pic1`, and reported that the operator had attached an old image (2 Dec).
-And a second stamp inside `keepAttachments` produced `2026-12-02-…-pic1-2026-12-02-….png`, which is a name
-nothing else in the conversation uses. A repeated name within one message is numbered (`…-2.png`) rather than
-overwritten, and a name that already ends in a stamp is left alone, so a queued or reused send is not stamped
-twice. The chat hides the stamp again: `displayName` in `web/format.js` shows `pic1.png` on the chip and keeps
-`pic1-2.png` for a second file of the same name, with the name on disk in the chip's title. The model reads
-the stamped name, the operator reads theirs.
+(`normalizeAttachments`), so the name on disk is the name in the transcript —
+`pic1_2026-12-02-15-41-22.png`. Every pasted screenshot is called `pic1.png` by design, because the operator's
+sentence says "see pic1", so without the stamp yesterday's copy and today's file share a name. A repeated name
+within one message is numbered (`…_2.png`) rather than overwritten, and a name that already ends in a stamp is
+left alone, so a queued or reused send is not stamped twice. The chat hides the stamp and the extension —
+`displayName` in `web/format.js` shows `pic1` on the chip (the tag already says PNG) with the name on disk in
+its title. The model reads the stamped name, the operator reads theirs.
 
 **A shell command is judged per statement (28 Oct).** A QC migration read `%APPDATA%` and wrote its
 report in scratch; judging the whole command as one outside write asked for a card three times.

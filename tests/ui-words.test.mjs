@@ -126,20 +126,20 @@ contract('a file chip is one function, and its source says where the picture is'
   // 2 Dec: an attachment's name carries the second it was sent, so two days' pic1.png
   // cannot be confused on disk. The chip shows the name the operator typed; the title
   // carries the name on disk, which is the one an agent will quote back.
-  const stamped = fileChip({ name: 'pic1-2026-12-02-15-56-27.png', mime: 'image/png' });
-  assert.match(stamped, /<span class="chat-image-name">pic1\.png<\/span>/, 'the chip shows the plain name');
-  assert.match(stamped, /title="pic1-2026-12-02-15-56-27\.png"/, 'the title carries the name on disk');
+  const stamped = fileChip({ name: 'pic1_2026-12-02-15-56-27.png', mime: 'image/png' });
+  assert.match(stamped, /<span class="chat-image-name">pic1<\/span>/, 'the chip shows the name alone, without the type the tag carries');
+  assert.match(stamped, /title="pic1_2026-12-02-15-56-27\.png"/, 'the title carries the name on disk');
   assert.match(
-    fileChip({ name: 'pic1-2026-12-02-15-56-27-2.png', mime: 'image/png' }),
-    /<span class="chat-image-name">pic1-2\.png<\/span>/,
+    fileChip({ name: 'pic1_2026-12-02-15-56-27_2.png', mime: 'image/png' }),
+    /<span class="chat-image-name">pic1_2<\/span>/,
     'a second file of the same name keeps its number',
   );
 });
 
 contract('the stamp is stripped for the eye, and only when it is a stamp', () => {
-  assert.equal(displayName('pic1-2026-12-02-15-56-27.png'), 'pic1.png');
-  assert.equal(displayName('mock-settings-2026-12-02-15-41-22.html'), 'mock-settings.html');
-  assert.equal(displayName('pic1-2026-12-02-15-56-27-2.png'), 'pic1-2.png');
+  assert.equal(displayName('pic1_2026-12-02-15-56-27.png'), 'pic1.png');
+  assert.equal(displayName('mock-settings_2026-12-02-15-41-22.html'), 'mock-settings.html');
+  assert.equal(displayName('pic1_2026-12-02-15-56-27_2.png'), 'pic1_2.png');
   // A date that is not a stamp is part of the operator's name, and stays.
   assert.equal(displayName('report-2026-12.pdf'), 'report-2026-12.pdf');
   assert.equal(displayName('pic1.png'), 'pic1.png');

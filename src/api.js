@@ -10,7 +10,7 @@ import { commitLabel, commitVcs, ensureVcs } from './project-vcs.js';
 import { createFormAuto } from './form-auto.js';
 import { setHold as holdTimers, clearHold as releaseTimers, isHeld } from './hold.js';import { answerTimeoutMs, formPages } from './auto-answer.js';
 import { AUTOMATION_DEFAULTS, AUTOMATION_KEYS, cleanAutomation, nextSynapse, mayEnableAutoShutdown } from './automation.js';
-import { keepAttachments, stampAttachmentName, uniqueAttachmentName } from './keep-attachments.js';
+import { saveAttachments, stampAttachmentName, uniqueAttachmentName } from './attachment-files.js';
 import { skillRules, chatSkillRules, describeSkills } from './skills.js';
 import { lastExchange } from './session-remove.js';
 import { rulesFor, decide, resolvePath, refusalNote, SINGLE_RULES } from './permissions.js';
@@ -199,7 +199,6 @@ export function normalizeAttachments(list) {
     out.push({
       name,
       mime: String(item.mime || 'application/octet-stream').slice(0, 120),
-      keep: item.keep === true,
       data,
     });
   }
@@ -3218,26 +3217,26 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
         stopper.clear(directory);
         runs?.resume?.(directory);
       }
-      // "Keep" is a deliberate project file, written before the message goes. The
-      // inline copy is still what the model reads now; this copy is what survives a
-      // compact and what a later Architect or a worker can open. Not a temp file:
-      // it lives under the project and is deleted with the project.
-      let kept = [];
-      if (directory && attachments.some((f) => f.keep)) {
+      // Every attachment is written into the project before the message goes: the
+      // inline copy is what the model reads now, and this copy is what survives a
+      // compact, a replaced conversation, or a later agent told to open it. Not a
+      // temp file: it lives under the project and is deleted with the project.
+      let saved = [];
+      if (directory && attachments.length) {
         try {
-          kept = keepAttachments(directory, attachments);
-          for (const file of kept) {
+          saved = saveAttachments(directory, attachments);
+          for (const file of saved) {
             const written = appendEntry(
               directory,
               'attachment',
-              `Kept ${file.path} (${file.mime}, ${file.bytes} bytes).`,
+              `Saved ${file.path} (${file.mime}, ${file.bytes} bytes).`,
             );
             if (written && written.ok === false) {
-              app.warn(`could not record the kept attachment: ${written.error}`);
+              app.warn(`could not record the saved attachment: ${written.error}`);
             }
           }
         } catch (err) {
-          app.warn(`could not keep the attachments: ${err.message}`);
+          app.warn(`could not save the attachments: ${err.message}`);
         }
       }
       // A new message is a new intent, so the question-loop history starts over.
@@ -3341,7 +3340,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
           app.info(
             `message queued in ${directory}: ${architectServer.label} is busy with ${owner.holder || 'another turn'}`,
           );
-          return { ok: true, kept, queued: true };
+          return { ok: true, saved, queued: true };
         }
         const lease = await localLease.acquire({
           serverKey: architectServer.key,
@@ -3374,7 +3373,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       // From here the turn is the engine's: the runner is not waiting on it, so the loop
       // guard has to be a watcher of its own (13 Nov).
       watchTurn(sessionId, String(directory || ''), turnStartedAt);
-      return { ok: true, kept };
+      return { ok: true, saved };
     },
 
     /**
@@ -3435,10 +3434,10 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       if (busy.kind === 'run') {
         // The worker's session is not the chat, so the run card is the only place
         // the operator's picture can be seen after they send it. The bytes go into
-        // the project — the folder "Keep" already uses — and the card reads them
+        // the project — the attachments folder — and the card reads them
         // from there; the engine gets the bytes on the prompt as before.
         const saved = attachments.length
-          ? keepAttachments(directory, attachments.map((f) => ({ ...f, keep: true })))
+          ? saveAttachments(directory, attachments)
           : [];
         const result = await runs?.steer?.(directory, { text, files: attachments, saved, actor });
         if (!result?.ok) {
@@ -4227,4 +4226,5 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
     },
   };
 }
+
 

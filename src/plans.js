@@ -1142,11 +1142,11 @@ export function briefSession({ dir, role = 'architect', auto = false, single = f
   lines.push(
     `Scratch folder: ${scratch}. Probe scripts, screenshots and temporary data go there — never the machine's temp folder. It is yours, and it is inside the project.`,
   );
-  // "Keep" on an attachment writes a deliberate copy under the project. It is
-  // not in the transcript, so the next session can only find it by being told
-  // where to look; one line here is the whole rule.
+  // Every attachment is written under the project as well as travelling in the
+  // message, so a later session can open one it was only told about. One line
+  // here is the whole rule.
   lines.push(
-    `Attachments travel in the message, stamped with their send time; \`.project/attachments/\` holds only kept copies, never the one just sent.`,
+    `Attachments travel in the message and are saved in \`.project/attachments/\` — that copy is the one to open.`,
   );
   // The browser and search tools are named in the harness core, not here: they are the
   // same tools for every role, they are absent when the browser is off, and a model

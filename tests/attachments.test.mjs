@@ -12,20 +12,20 @@ const check = (name, ok, detail = '') => {
 };
 
 const b64 = (bytes) => Buffer.alloc(bytes, 0x41).toString('base64');
-const STAMP = /-\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2}(?:-\d+)?\./;
+const STAMP = /_\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2}(?:_\d+)?\./;
 
 {
   const out = normalizeAttachments([
     { name: 'notes.txt', mime: 'text/plain', data: b64(12) },
     { name: 'photo.png', mime: 'image/png', data: `data:image/png;base64,${b64(8)}` },
   ]);
-  check('a plain attachment is kept', out.length === 2 && out[0].name.startsWith('notes-'),
+  check('a plain attachment is kept', out.length === 2 && out[0].name.startsWith('notes_'),
     JSON.stringify(out.map((f) => f.name)));
   check('the data: prefix is stripped', !out[1].data.startsWith('data:'), out[1].data.slice(0, 12));
   check('the mime travels with it', out[1].mime === 'image/png');
   check('the name carries the time it was sent', STAMP.test(out[0].name) && out[0].name.endsWith('.txt'),
     out[0].name);
-  check('the stem the operator names is kept', out[1].name.startsWith('photo-') && out[1].name.endsWith('.png'),
+  check('the stem the operator names is kept', out[1].name.startsWith('photo_') && out[1].name.endsWith('.png'),
     out[1].name);
 }
 
@@ -44,8 +44,8 @@ const STAMP = /-\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2}(?:-\d+)?\./;
 {
   // A file that already carries a stamp (a kept attachment put back through Reuse) is
   // not stamped twice.
-  const once = normalizeAttachments([{ name: 'pic1-2026-12-02-15-12-03.png', data: b64(4) }]);
-  check('an already-stamped name is left alone', once[0]?.name === 'pic1-2026-12-02-15-12-03.png', once[0]?.name);
+  const once = normalizeAttachments([{ name: 'pic1_2026-12-02-15-12-03.png', data: b64(4) }]);
+  check('an already-stamped name is left alone', once[0]?.name === 'pic1_2026-12-02-15-12-03.png', once[0]?.name);
 }
 
 {
@@ -56,7 +56,7 @@ const STAMP = /-\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2}(?:-\d+)?\./;
   const missingMime = normalizeAttachments([{ name: 'a.bin', data: b64(4) }]);
   check('a missing mime gets a safe default', missingMime[0]?.mime === 'application/octet-stream', missingMime[0]?.mime);
   const noName = normalizeAttachments([{ data: b64(4) }]);
-  check('a missing name gets one', /^attachment-\d{4}-\d{2}-\d{2}-/.test(noName[0]?.name || ''), noName[0]?.name);
+  check('a missing name gets one', /^attachment_\d{4}-\d{2}-\d{2}-/.test(noName[0]?.name || ''), noName[0]?.name);
 }
 
 {
@@ -70,7 +70,7 @@ const STAMP = /-\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2}(?:-\d+)?\./;
     { name: 'small', data: b64(10) },
   ]);
   check('a refused file does not take the rest with it',
-    mixed.length === 1 && mixed[0].name.startsWith('small-'), JSON.stringify(mixed.map((f) => f.name)));
+    mixed.length === 1 && mixed[0].name.startsWith('small_'), JSON.stringify(mixed.map((f) => f.name)));
 }
 
 {

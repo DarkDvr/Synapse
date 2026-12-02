@@ -181,17 +181,24 @@ export function shortName(name) {
 /**
  * The name the operator typed, without the time Synapse added to it.
  *
- * `pic1-2026-12-02-15-56-27.png` is `pic1.png` on the chip and in a sentence: the
- * stamp exists so that two days' `pic1.png` cannot be confused on disk (src/keep-attachments.js),
- * and a chip that shows `pic1-2026-12-…` tells the operator nothing they asked for.
- * The second file of one message keeps its number, `pic1-2.png`, because that is the
- * one thing that tells two identically named attachments apart.
+ * `pic1_2026-12-02-15-56-27.png` is `pic1` on the chip and in a sentence: the stamp
+ * exists so that two days' `pic1.png` cannot be confused on disk
+ * (src/attachment-files.js), and a chip that shows `pic1_2026-12-…` tells the operator
+ * nothing they asked for. The second file of one message keeps its number, `pic1_2`,
+ * because that is the one thing that tells two identically named attachments apart.
  */
 export function displayName(name) {
   const text = String(name || '');
-  const m = /^(.*?)-\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2}(?:-(\d+))?(\.[^.]*)?$/.exec(text);
+  const m = /^(.*?)_\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2}(?:_(\d+))?(\.[^.]*)?$/.exec(text);
   if (!m) return text;
-  return `${m[1]}${m[2] ? `-${m[2]}` : ''}${m[3] || ''}`;
+  return `${m[1]}${m[2] ? `_${m[2]}` : ''}${m[3] || ''}`;
+}
+
+/** `pic1.png` -> `pic1`: the chip already carries the type, so the name need not. */
+function stemOf(name) {
+  const text = String(name || '');
+  const dot = text.lastIndexOf('.');
+  return dot > 0 ? text.slice(0, dot) : text;
 }
 
 /**
@@ -209,7 +216,7 @@ export function fileChip(file, { src = '', msgId = '', index = 0 } = {}) {
   // The chip shows the operator's name; the title carries the name on disk, which is
   // the one an agent will quote. See `displayName`.
   const shown = displayName(f.name);
-  const name = esc(shortName(shown));
+  const name = esc(shortName(stemOf(shown)));
   const alt = esc(f.name || '');
   const tip = esc(f.name || shown);
   const inner =

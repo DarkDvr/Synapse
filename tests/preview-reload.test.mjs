@@ -29,7 +29,7 @@ function counted() {
   return { img, loads: () => loads, src: () => src };
 }
 
-const attach = (id, data = 'AAAA') => ({ id, name: `${id}.png`, mime: 'image/png', size: data.length, data, keep: true });
+const attach = (id, data = 'AAAA') => ({ id, name: `${id}.png`, mime: 'image/png', size: data.length, data });
 
 test('the same picture is not loaded twice, however often it is hovered', () => {
   installPage();

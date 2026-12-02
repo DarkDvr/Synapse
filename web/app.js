@@ -2273,21 +2273,6 @@ function wire() {
     hideAttachPreview();
     renderAttachments();
   });
-  // Keep is a per-attachment choice, not a mode. It is read at send; unchecking
-  // before sending leaves nothing behind.
-  $('attachStrip').addEventListener('change', (e) => {
-    const box = e.target.closest('input[data-keep]');
-    if (!box) return;
-    const file = (state.attachments || []).find((f) => f.id === box.dataset.keep);
-    if (!file) return;
-    file.keep = box.checked;
-    const label = box.closest('.attach-keep');
-    if (label) {
-      label.title = file.keep
-        ? 'Kept — a copy will be saved in .project/attachments when you send. It survives compaction and workers can read it. Click to stop keeping it.'
-        : 'Keep a copy in this project when you send. It survives compaction and workers can read it.';
-    }
-  });
   $('attachStrip').addEventListener('mouseover', (e) => {
     const chip = e.target.closest('.attach-chip[data-image]');
     if (chip) showAttachPreview(chip.dataset.attach);

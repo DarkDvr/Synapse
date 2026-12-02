@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { markWritten, wroteIt, forgetWrites } from '../src/synapse-writes.js';
-import { keepAttachments } from '../src/keep-attachments.js';
+import { saveAttachments } from '../src/attachment-files.js';
 import { writeDoc } from '../src/project-doc.js';
 import { alarmTitle, renderAlarm } from '../web/chat-notes.js';
 import { tmpdir } from './tmpdir.mjs';
@@ -42,16 +42,16 @@ try {
   forgetWrites();
   check('forgetting clears it', wroteIt(one, 0) === false);
 
-  // ── a kept attachment says so ─────────────────────────────────
-  const kept = keepAttachments(dir, [
-    { name: 'image.png', mime: 'image/png', keep: true, data: Buffer.from('89504e470d0a1a0a', 'hex').toString('base64') },
-    { name: 'skipped.png', mime: 'image/png', keep: false, data: 'AAAA' },
+  // ── an attachment the harness writes says so ──────────────────
+  const kept = saveAttachments(dir, [
+    { name: 'image.png', mime: 'image/png', data: Buffer.from('89504e470d0a1a0a', 'hex').toString('base64') },
+    { name: 'skipped.png', mime: 'image/png', data: 'AAAA' },
   ]);
-  check('the kept attachment is written', kept.length === 1, JSON.stringify(kept));
+  check('every attachment is written now', kept.length === 2, JSON.stringify(kept));
   const keptFull = path.join(dir, ...String(kept[0]?.path || '').split('/'));
   check('the file is there', fs.existsSync(keptFull), keptFull);
   check("the harness's own copy is excused", wroteIt(keptFull, startedAt) === true);
-  check('an unkept attachment is not written', !fs.existsSync(path.join(dir, '.project', 'attachments', 'skipped.png')));
+  check('and every file of the message is on disk', fs.readdirSync(path.join(dir, '.project', 'attachments')).length === 2);
 
   // ── an answered question says so ──────────────────────────────
   forgetWrites();

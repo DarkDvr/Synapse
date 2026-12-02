@@ -3,12 +3,13 @@
 // A question is answered in the panel, and some answers need a file: a screenshot
 // of the error, a log, the sketch the question is about. The panel used to be
 // text-only, so the operator had to answer, wait for the turn to carry on, and
-// send the file as a second message. This is the same strip the composer uses,
-// with the same limits and the same Keep choice.
+// send the file as a second message. This is the same strip the composer uses, with
+// the same limits, and the same rule: every file is written into the project.
 //
 // The engine's form reply takes an answer and nothing else, so the files travel
 // with a short steer sent after the answer settles (see ask-panel.js). They reach
-// the model on its next step, and a kept copy stays in `.project/attachments/`.
+// the model on its next step, and the copy in `.project/attachments/` is what can
+// be opened later.
 import { esc, fmtBytes, shortName } from './format.js';
 import { ATTACH_TOTAL_BYTES, addFilesToList, filesFromClipboard, hasDragFiles } from './composer.js';
 
