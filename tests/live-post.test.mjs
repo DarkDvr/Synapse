@@ -113,8 +113,14 @@ check(
         },
       },
       {
+        // The operator allowed this one, so it wears a green chip.
         at: 7,
-        perm: { effect: 'allow', action: 'read', role: 'coder-1', asked: false, decidedBy: 'policy', resolved: ['README.md'] },
+        perm: { effect: 'allow', action: 'read', role: 'coder-1', asked: true, decidedBy: 'operator', resolved: ['README.md'] },
+      },
+      {
+        // The policy allowed this one; nobody was asked, so there is nothing to mark.
+        at: 8,
+        perm: { effect: 'allow', action: 'read', role: 'coder-1', asked: false, decidedBy: 'policy', resolved: ['CHANGELOG.md'] },
       },
     ],
   });
@@ -128,7 +134,11 @@ check(
   check('and what it named is the target', /class="tool-target"[^>]*>Stop-Process -Name python</.test(html));
   check('it wears the shared permission chip', /class="tool-perm state-pill err" title="/.test(html), 'no chip, or the wrong colour');
   check('the reason rides the chip\'s tooltip', /could take the machine down/.test(html), 'the refusal reason is not in the title');
-  check('an allowed one is a green chip', /class="tool-perm state-pill ok"/.test(html));
+  check('one the operator allowed is a green chip', /class="tool-perm state-pill ok"/.test(html));
+  // 2 Dec: the harness's own answers stopped drawing a chip — a turn that crosses an
+  // outside folder asks on every call, and a screen of amber pills for decisions nobody
+  // made is not a record, it is noise. Three decisions here, two chips.
+  check('a policy allow draws no chip at all', (html.match(/class="tool-perm/g) || []).length === 2, 'three decisions, two chips');
   check('and the second row shape is gone', !/trace-line is-perm/.test(html));
 }
 

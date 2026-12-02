@@ -1471,12 +1471,12 @@ export function renderTool(part) {  const status = String(part.status || 'unknow
         : status;
   const detail = part.error || output || '(no output)';
 
-  // A chip only when the call reached outside the project: green when the policy
-  // allowed it without asking, amber when the operator had to, red when it was
-  // refused. A write inside the workspace has nothing to report. The chip itself is
-  // one component (`permissionChip`), so a worker's trace wears the same one.
+  // A chip only when the operator was in the loop or the call was refused: an answer
+  // the harness gave itself is not news on the row. Green for an allow they made,
+  // amber while a card is waiting, red for a refusal. The chip itself is one
+  // component (`permissionChip`), so a worker's trace wears the same one.
   const decision = part.id ? state.permissionDecisions?.get(part.id) : null;
-  const permChip = decision?.outside ? permissionChip(decision) : '';
+  const permChip = decision ? permissionChip(decision) : '';
   // A failed call put its reason in the collapsed detail, so a card said "Failed" and
   // nothing else. The pill carries the first line on hover — the tool's own words, not a
   // summary (30 Nov).
