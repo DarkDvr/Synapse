@@ -86,6 +86,36 @@ test('a note without metadata still reads, from the tag alone', () => {
   assert.equal(note.state, 'completed');
 });
 
+test('a command with newlines inside the tag is still a note, not raw markup', () => {
+  // The engine's command carries the operator's newlines, so the `<shell …>` tag spans
+  // several lines and its `">` is not on the first one. Reading only the first line found
+  // no end, resigned the message to the generic synthetic post, and printed the wire
+  // format with the whole command as a header (2 Dec, a BSArch unpack).
+  const command = [
+    'New-Item -ItemType Directory -Force -Path "F:\\p\\.project\\scratch\\nif" | Out-Null',
+    '& "F:\\Tools\\BSArch64.exe" unpack "F:\\Game\\Skyrim - Meshes0.bsa" "F:\\p\\.project\\scratch\\nif" -q -mt',
+  ].join('\n');
+  const m = {
+    id: 'msg_shell_multi',
+    type: 'synthetic',
+    created: 1,
+    description: command,
+    text: `<shell id="sh_multi" state="completed" command="${command}">\nBSArch v0.9c\n[1%] [2%] done\n\nExited with code 0\n</shell>`,
+    raw: { metadata: { source: 'shell', shellID: 'sh_multi', state: 'completed', truncated: false, exit: 0 } },
+  };
+  const note = shellNoteOf(m);
+  assert.ok(note, 'a multi-line command is not recognised as a shell note');
+  assert.equal(note.command, command);
+  assert.equal(note.body, 'BSArch v0.9c\n[1%] [2%] done');
+
+  const html = renderMessage(m);
+  assert.doesNotMatch(html, /&lt;shell|<shell/, 'the wire format reached the operator');
+  assert.doesNotMatch(html, /SYNAPSE · NEW-ITEM/i, 'the command is the header again');
+  assert.match(html, /Shell finished/);
+  assert.match(html, /BSArch v0\.9c/, 'the output is not in the fold');
+  assert.match(html, /Exit 0|Finished/);
+});
+
 test('every other harness post is left exactly as it was', () => {
   const html = renderMessage({
     id: 'msg_refused',

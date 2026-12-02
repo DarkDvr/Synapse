@@ -743,16 +743,30 @@ export function showMoreNodes(key) {
  */
 export function shellNoteOf(m) {
   const text = String(m?.text || '');
-  if (!/^<shell\b/.test(text)) return null;
   const meta = m?.raw?.metadata && typeof m.raw.metadata === 'object' ? m.raw.metadata : {};
-  // The tag ends at the `">` that closes the command attribute — not at its first
-  // `>`, which is usually a redirection inside the command itself.
-  const nl = text.indexOf('\n');
-  const tag = nl === -1 ? text : text.slice(0, nl);
-  const cut = tag.lastIndexOf('">');
-  if (cut < 0) return null;
-  const at = tag.indexOf('command="');
-  const inner = nl === -1 ? '' : text.slice(nl + 1).replace(/<\/shell>\s*$/, '');
+  // The engine says this message is a shell's result on its metadata; the wire text is a
+  // second opinion. A background command's output arrives *after* the turn it belongs to,
+  // so the message can be the only one of its kind — it must be read whatever the text
+  // looks like (2 Dec).
+  if (!/^<shell\b/.test(text) && String(meta.source || '') !== 'shell') return null;
+  const command = String(m?.description || '').trim();
+  // The tag can span lines: the command inside it contains the operator's newlines
+  // (`… | Out-Null\n& "…\BSArch64.exe" unpack …`). Anchoring on the command itself is the
+  // only reliable end — its first `">` may be inside the command, and its first line may
+  // not hold the `">` at all. That multi-line shape used to fail the match and fall back
+  // to the raw wire format, header and all (2 Dec).
+  let start = -1;
+  if (command) {
+    const at = text.indexOf(`command="${command}"`);
+    if (at >= 0) start = text.indexOf('">', at + 9 + command.length) + 2;
+  }
+  if (start < 2) {
+    const close = text.indexOf('">');
+    if (close < 0) return null;
+    start = close + 2;
+  }
+  const tag = text.slice(0, start);
+  const inner = text.slice(start).replace(/<\/shell>\s*$/, '');
   // The engine writes "Exited with code N" into the body as well; the pill carries it.
   const body = inner
     .replace(/\s*Exited with code \d+\s*$/i, '')
@@ -762,7 +776,7 @@ export function shellNoteOf(m) {
   const exit = typeof meta.exit === 'number' ? meta.exit : null;
   return {
     id: String(meta.shellID || '').trim(),
-    command: String(m?.description || '').trim() || (at >= 0 ? tag.slice(at + 9, cut).trim() : ''),
+    command,
     state: String(meta.state || tagState || '').trim(),
     exit,
     truncated: Boolean(meta.truncated),
