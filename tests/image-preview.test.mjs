@@ -40,6 +40,7 @@ test('the preview opens at the panel’s size, not as a thumbnail', () => {
   ];
   const chip = { dataset: { msg: 'm1', file: '0', alt: 'pic1.png' } };
   showChatImagePreview(chip);
+  img().onload();
 
   assert.equal(box().hidden, false, 'the preview did not open');
   assert.equal(img().src, 'data:image/png;base64,AAAB');
@@ -60,6 +61,7 @@ test('the preview opens at the panel’s size, not as a thumbnail', () => {
 test('a composer attachment opens the same way, and closing it clears the size', () => {
   state.attachments = [{ id: 'a1', name: 'sketch.png', mime: 'image/png', data: 'QUJD' }];
   showAttachPreview('a1');
+  img().onload();
   assert.equal(box().hidden, false);
   assert.ok(img().src.startsWith('data:image/png;base64,'), 'the attachment did not reach the preview');
   assert.equal(label().textContent, 'sketch.png');

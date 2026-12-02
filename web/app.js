@@ -2315,7 +2315,11 @@ function wire() {
       return;
     }
     const chip = e.target.closest('.chat-image');
-    if (chip && !chip.contains(e.relatedTarget)) previewDeparture();
+    // A chip with no `relatedTarget` was *removed* from under the pointer, which is what a
+    // transcript redraw does dozens of times a minute in a live turn. Closing for that is
+    // the flicker the operator reported (2 Dec): the picture flashed, went, and came back
+    // loading again. A real departure names where the pointer went; a redraw names nothing.
+    if (chip && e.relatedTarget && !chip.contains(e.relatedTarget)) previewDeparture();
   });
   $('stopBtn').addEventListener('click', interrupt);
   $('deskTakeBack')?.addEventListener('click', takeBackScreen);

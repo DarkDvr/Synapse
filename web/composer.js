@@ -821,6 +821,12 @@ export function showAttachPreview(id) {
 /** The chip the open preview belongs to: re-found after a re-render, never held. */
 let previewAnchor = null;
 let previewTimer = 0;
+// What the box is already showing. A live turn rebuilds the transcript dozens of times a
+// minute, so a hover over the same chip arrives again and again; assigning `img.src` each
+// time made the browser decode the picture again from nothing, and the box sat there with
+// its name and an empty frame while a full-page screenshot loaded (2 Dec). The bytes are
+// the same bytes: only a different picture is a new request.
+let previewSrc = '';
 
 /** The chat panel's own room, with a small inset so the preview never touches an edge. */
 function previewFrame() {
@@ -854,12 +860,25 @@ function previewFor(anchor, src, name) {
   img.style.maxWidth = `${imageWidth}px`;
   img.style.maxHeight = `${imageHeight}px`;
   label.textContent = name || '';
-  box.hidden = false;
-  // A new picture while the box is already open: the size it lands at is measured on
-  // load, so it is placed twice - once now, once when the bytes are in.
-  img.onload = () => { if (!box.hidden) placePreviewBox(); };
+  // A picture that is already decoded appears at once. A new one is shown when its bytes
+  // are in — an empty frame with a title is what the operator photographed, and it reads
+  // as a picture that never arrives (2 Dec).
+  if (previewSrc === src) {
+    box.hidden = false;
+    placePreviewBox();
+    return;
+  }
+  previewSrc = src;
+  const show = () => {
+    box.hidden = false;
+    placePreviewBox();
+  };
+  img.onload = show;
+  img.onerror = () => {
+    label.textContent = name ? `${name} — could not be loaded` : 'Could not be loaded';
+    show();
+  };
   img.src = src;
-  placePreviewBox();
 }
 
 /** Centre the open preview in the chat panel. */
