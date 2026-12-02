@@ -1028,3 +1028,44 @@ test('a method call\'s closing parenthesis is not part of the path', () => {
   assert.equal(own.effect, 'allow', own.reason);
   assert.equal(own.scope, 'project');
 });
+
+// A folder the operator has ticked in Settings > Protected is a folder a model may
+// work in — the write rules already say so. A shell command that merely names it was
+// judged by hand instead: four cards for one extraction, all inside a permitted folder
+// (2 Dec). `decidingEntry` is the same most-specific rule the write path uses.
+test('a permitted folder does not draw a card, and one that is not still does', () => {
+  const PROT = [
+    { path: HARNESS, label: 'Synapse', write: false, read: true },
+    { path: 'F:/Games', label: 'Games', write: true, read: true },
+    { path: 'F:/Sealed', label: 'Sealed', write: true, read: false },
+  ];
+  const list = shell('tar -tf "F:\\Games\\AMON ENB for NAT III.rar" 2>&1 | Select-Object -First 25', { protection: PROT });
+  assert.equal(list.effect, 'allow', 'naming a permitted folder is not reaching further');
+
+  const extract = shell(
+    'New-Item -ItemType Directory -Force -Path ".project/scratch/amon" -Out-Null; ' +
+      'tar -xf "F:\\Games\\AMON ENB for NAT III.rar" -C ".project/scratch/amon" "enbseries.ini"',
+    { protection: PROT },
+  );
+  assert.equal(extract.effect, 'allow', 'reading there and writing here');
+
+  // Unticked is unticked: the same command naming another folder still asks.
+  assert.equal(shell('tar -tf "F:\\wabbajack\\X.rar"', { protection: PROT }).effect, 'ask');
+
+  // Write permitted, read sealed: a shell command could read what the entry forbids.
+  assert.notEqual(shell('tar -tf "F:\\Sealed\\X.rar"', { protection: PROT }).effect, 'allow');
+
+  // And the project fence still holds: another project is permitted by nothing.
+  assert.notEqual(shell('tar -tf "F:\\dev\\Synapse.Projects\\other\\x.rar"', { protection: PROT }).effect, 'allow');
+});
+
+test('a cd into a permitted folder is the same permission, with no path named', () => {
+  const PROT = [
+    { path: HARNESS, label: 'Synapse', write: false, read: true },
+    { path: 'F:/Games', label: 'Games', write: true, read: true },
+  ];
+  assert.equal(shell('cd "F:\\Games"; Remove-Item *.tmp -Force', { protection: PROT }).effect, 'allow');
+  assert.equal(shell('cd "F:\\wabbajack"; Remove-Item *.tmp -Force', { protection: PROT }).effect, 'ask');
+  // The fence is not a permission: another project stays out of reach.
+  assert.notEqual(shell('cd "F:\\dev\\Synapse.Projects\\other"; Remove-Item *.tmp -Force', { protection: PROT }).effect, 'allow');
+});

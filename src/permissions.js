@@ -1395,13 +1395,32 @@ function decideShell(resources, ctx) {
   const parts = Array.isArray(info.segments) && info.segments.length
     ? info.segments
     : [{ paths: info.paths, redirects: info.redirects, readsOnly: info.readsOnly, verbRead: info.readsOnly }];
+  // A folder the operator has permitted is not "somewhere else" in the sense that
+  // asks. They ticked write (and left read on), so a change there is already allowed
+  // by the write rules — a shell command that merely *names* it is doing what the
+  // project folder lets it do. Without this, `tar -tf "F:\wabbajack\X.rar"` drew a
+  // card although that folder is ticked for read and write: four cards for one
+  // extraction (2 Dec). `decidingEntry` is the most specific covering entry, the same
+  // rule the write path uses, so a permitted folder inside a prohibited one still
+  // wins, and a permitted folder that seals reads does not: a command there could
+  // read what the entry forbids.
+  const permittedHere = (target) => {
+    const entry = decidingEntry(target, ctx);
+    return Boolean(entry && entry.write === true && entry.read !== false);
+  };
   const outsideWrites = [];
   for (const part of parts) {
-    const outsidePartPaths = part.paths.filter((p) => zoneOf(p, ctx) === 'outside' && !programInTool(p, part));
-    const outsidePartRedirects = part.redirects.filter((p) => zoneOf(p, ctx) === 'outside');
+    const outsidePartPaths = part.paths.filter(
+      (p) => zoneOf(p, ctx) === 'outside' && !permittedHere(p) && !programInTool(p, part),
+    );
+    const outsidePartRedirects = part.redirects.filter(
+      (p) => zoneOf(p, ctx) === 'outside' && !permittedHere(p),
+    );
     // A write with no explicit path runs in the statement's directory: `del x`
-    // after `cd D:\projects` is an outside write, though it names nothing.
-    const dirOutside = part.dir && zoneOf(part.dir, ctx) === 'outside';
+    // after `cd D:\projects` is an outside write, though it names nothing. A
+    // permitted folder is the exception, for the same reason as above: `cd` into it
+    // and work there is what the tick means.
+    const dirOutside = part.dir && zoneOf(part.dir, ctx) === 'outside' && !permittedHere(part.dir);
     if (!outsidePartPaths.length && !outsidePartRedirects.length) {
       if (!part.verbRead && dirOutside) outsideWrites.push(part.dir);
       continue;
