@@ -164,8 +164,15 @@ generated map of who may write where, and the notepad of durable facts. It repla
 - **The notepad is the old facts file**, folded in and deleted once, including in a
   project that already had its own `AGENTS.md`.
 - **One author.** The Architect keeps the notepad; every other role is denied `edit`
-  on `AGENTS.md`, relative and absolute. The cap (6,000 characters) applies to the
+  on `AGENTS.md`, relative and absolute. The cap (6,000 **words**) applies to the
   notepad, not to the block.
+- **The notepad is a map, not the manual.** The template tells the Architect to keep
+  it under 6,000 words and to give a growing aspect, module or topic its own file under
+  `docs/`, named in one line under `## Knowledge files`. The rule used to be "keep the
+  facts in this one file", which made every project document a second, unindexed manual
+  — read on every turn of every role (2 Dec). The cap is counted in words
+  (`AGENTS_LIMIT_WORDS`), and the Architect's brief quotes it: *"Cap 6000 words; it is N
+  now"*, with "move the detail into its own file" as the way back under.
 
 ## Scratch is the project's
 

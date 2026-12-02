@@ -12,7 +12,7 @@ import path from 'node:path';
 import { tmpdir } from './tmpdir.mjs';
 import { briefSession, roleWriteRules } from '../src/plans.js';
 import {
-  AGENTS_LIMIT,
+  AGENTS_LIMIT_WORDS,
   AGENTS_NAME,
   agentsStatus,
   ensureAgents,
@@ -40,7 +40,9 @@ test('a new project gets the header and the notepad, and no facts file', () => {
   for (const heading of ['## Stack and layout', '## Outside the project', '## Harness quirks', '## Lessons learned']) {
     assert.ok(text.includes(heading), `the notepad lost ${heading}`);
   }
-  assert.ok(text.includes(`under ${AGENTS_LIMIT} characters`), 'nothing says the cap');
+  assert.ok(text.includes(`under ${AGENTS_LIMIT_WORDS.toLocaleString('en-US')} words`), 'nothing says the cap');
+  assert.ok(text.includes('## Knowledge files'), 'the notepad has no place to list its knowledge files');
+  assert.ok(/own file under `docs\/`/.test(text), 'nothing says where the long version goes');
   assert.equal(fs.existsSync(path.join(dir, '.project', 'facts.md')), false, 'a facts file was created');
 });
 
@@ -56,9 +58,10 @@ test('the header names the paths and the fence, in words a model can act on', ()
   assert.ok(/designer\s*\|[^\n]*design/.test(header), 'the designer is not given its folder');
   assert.ok(header.includes('coder-1, coder-2'), 'the coders are not named');
   assert.ok(
-    header.includes('Project facts') && header.includes('not in `facts.md` or any'),
+    header.includes('Project facts') && header.includes('not in `facts.md` or a'),
     'the header does not say where facts live now',
   );
+  assert.ok(/its own file under `docs\/`/.test(header), 'the header does not say where the long version goes');
   assert.ok(header.includes('Single mode has no roles'), 'single mode is not explained');
 });
 
@@ -135,12 +138,12 @@ test('the size the brief quotes is the notepad only, and the cap is real', () =>
   const small = agentsStatus(dir);
   assert.equal(small.exists, true);
   assert.equal(small.over, false);
-  assert.ok(small.chars > 0, 'the notepad reads as empty');
-  assert.ok(small.chars < AGENTS_LIMIT);
+  assert.ok(small.words > 0, 'the notepad reads as empty');
+  assert.ok(small.words < AGENTS_LIMIT_WORDS);
   const headerOnly = read(dir).slice(read(dir).indexOf(END));
   assert.ok(small.chars < headerOnly.length + 1, 'the header is counted as notepad');
   // The notepad is what the cap applies to; the generated block is not.
-  const big = `${read(dir)}\n${'x'.repeat(AGENTS_LIMIT)}\n`;
+  const big = `${read(dir)}\n${'word '.repeat(AGENTS_LIMIT_WORDS + 1)}\n`;
   fs.writeFileSync(agentsFile(dir), big, 'utf8');
   assert.equal(agentsStatus(dir).over, true);
   assert.equal(agentsStatus(project()).exists, false, 'a missing file is not an error');
@@ -152,7 +155,7 @@ test('the Architect is told about the file and no worker is pointed at it', () =
   const brief = briefSession({ dir, role: 'architect' });
   assert.match(brief, /Project facts: AGENTS\.md/, 'the architect does not know the file exists');
   assert.match(brief, /You own it and every role reads it/i, 'nobody owns the notepad, or the architect does not know workers read it');
-  assert.match(brief, /Cap 6000 characters; it is \d+ now/, 'the brief does not quote the cap and size');
+  assert.match(brief, /Cap 6000 words; it is \d+ now/, 'the brief does not quote the cap and size');
   assert.doesNotMatch(brief, /add a dated line/, 'the brief repeats the file\'s own instructions');
   assert.doesNotMatch(briefSession({ dir, role: 'coder-1' }), /Project facts:/, 'a worker was pointed at it');
 });
@@ -183,5 +186,7 @@ test('the scratch lives inside the project, and every role may write there', () 
 });
 
 test('the notepad template stays small enough to be worth reading', () => {
-  assert.ok(notepadTemplate().length < 900, `the template is ${notepadTemplate().length} characters`);
+  // It is a page of instructions, not a document: the rule it carries ("keep this a map,
+  // give a growing topic its own file under docs/") is worth the extra line it takes.
+  assert.ok(notepadTemplate().length < 1100, `the template is ${notepadTemplate().length} characters`);
 });

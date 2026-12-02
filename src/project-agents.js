@@ -37,8 +37,15 @@ const PLAN_DIR = '.project';
 export const AGENTS_NAME = 'AGENTS.md';
 /** Project-relative, the form the briefs and the refusal notes use. */
 export const AGENTS_RELATIVE = AGENTS_NAME;
-/** A screen of facts, not a second document. Past this the Architect condenses. */
-export const AGENTS_LIMIT = 6000;
+/**
+ * The notepad's ceiling, in words.
+ *
+ * It was characters — about a page — and the rule that produced it was "keep the facts in
+ * this one file", which is how a project document becomes a second, unindexed manual. A
+ * project now keeps a *map* here and one knowledge file per topic under `docs/`; the words
+ * are the budget for what a session pays for on every turn (2 Dec).
+ */
+export const AGENTS_LIMIT_WORDS = 6000;
 
 // The markers. Stable on purpose: changing them would orphan every file ever written,
 // and an orphaned file is treated as all-notepad (see compose) — their text survives,
@@ -119,9 +126,11 @@ export function headerText(dir, { scratch = '', harness = ROOT } = {}) {
     'file instead of keeping a second copy: nothing you overwrite is lost, and a second copy',
     'is how the wrong one gets built.',
     '',
-    '**Project facts** belong below the end marker, in this file — not in `facts.md` or any',
-    'other file. The harness folded the old file in; this is the only copy. One dated line',
-    'per fact, under its heading.',
+    '**Project facts** belong below the end marker, in this file — not in `facts.md` or a',
+    'second copy. The harness folded the old file in; this is the only copy. One dated line',
+    'per fact, under its heading. This file is the map and the short facts: when a topic grows',
+    'past a few lines, it gets its own file under `docs/` (one file per module, aspect or',
+    'topic) and this file keeps one line saying where it is and when to read it.',
     END,
   ].join('\n');
 }
@@ -132,13 +141,17 @@ export function notepadTemplate() {
     '',
     '# Project facts',
     '',
-    'The Architect keeps this section. One dated line per fact, under the heading it',
-    'belongs to: what a run taught that will still be true next week — a command that',
-    'fails here, a path that resolves oddly, an account or tool the project depends on,',
-    `a limit the operator set. Keep it under ${AGENTS_LIMIT} characters: past that,`,
-    'condense before adding. Delete a fact that stopped being true instead of writing a',
-    'newer one beside it. It is reference, not narrative; the reports hold the story and',
-    'the plan holds the work.',
+    'The Architect keeps this section: the map, not the manual. One dated line per fact,',
+    'under the heading it belongs to — a command that fails here, a path that resolves oddly,',
+    'an account or tool the project depends on, a limit the operator set.',
+    '',
+    `**Keep this file under ${AGENTS_LIMIT_WORDS.toLocaleString('en-US')} words, and keep it a map.**`,
+    'When an aspect, module or topic needs more than a few lines — how the build works, why a',
+    'shader path is what it is, the rules of a subsystem — write it in its own file under',
+    '`docs/`, one file per topic, and leave one line here: what the file is, and when to read',
+    'it. A fact nobody can find is not a fact, and a file nobody can hold in their head is',
+    'not a map. Delete what stopped being true instead of writing a newer line beside it; the',
+    'reports hold the story and the plan holds the work.',
     '',
     '## Stack and layout',
     '',
@@ -147,6 +160,8 @@ export function notepadTemplate() {
     '## Harness quirks',
     '',
     '## Lessons learned',
+    '',
+    '## Knowledge files',
     '',
   ].join('\n');
 }
@@ -265,19 +280,21 @@ export function ensureAgents(dir, { harness = ROOT, log = null } = {}) {
 
 /** How big the notepad is now — the number the Architect's brief quotes. */
 export function agentsStatus(dir) {
-  if (!String(dir || '').trim()) return { exists: false, chars: 0, lines: 0, over: false };
+  if (!String(dir || '').trim()) return { exists: false, chars: 0, words: 0, lines: 0, over: false };
   try {
     const text = fs.readFileSync(agentsPath(dir), 'utf8');
     const notepad = notepadOf(text).trim();
+    const words = notepad ? notepad.split(/\s+/).filter(Boolean).length : 0;
     return {
       exists: true,
       chars: notepad.length,
+      words,
       lines: notepad ? notepad.split('\n').length : 0,
-      over: notepad.length > AGENTS_LIMIT,
+      over: words > AGENTS_LIMIT_WORDS,
     };
   } catch {
     // No file yet reads the same as an empty one: the brief says it is there to fill,
     // and quotes a size of 0. There is nothing to report to the operator.
-    return { exists: false, chars: 0, lines: 0, over: false };
+    return { exists: false, chars: 0, words: 0, lines: 0, over: false };
   }
 }

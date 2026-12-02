@@ -23,7 +23,7 @@ import { digest as projectDigest, DOC_RELATIVE } from './project-doc.js';
 // the fence is generated from these constants, so the file cannot describe a rule
 // the ruleset does not enforce.
 import {
-  AGENTS_LIMIT,
+  AGENTS_LIMIT_WORDS,
   AGENTS_RELATIVE,
   EVIDENCE_DIR,
   OWNED_DIR,
@@ -1440,8 +1440,10 @@ export function briefSession({ dir, role = 'architect', auto = false, single = f
     const agents = agentsStatus(dir);
     lines.push(
       `Project facts: ${AGENTS_RELATIVE} - the notepad under the generated header; it is the only copy. ` +
-        `You own it and every role reads it. Cap ${AGENTS_LIMIT} characters; it is ${agents.chars} now` +
-        (agents.over ? ' - over the cap: condense it before you add.' : '.'),
+        `You own it and every role reads it. Cap ${AGENTS_LIMIT_WORDS} words; it is ${agents.words} now` +
+        (agents.over
+          ? ' - over the cap: condense it, or move the detail into its own file under docs/, before you add.'
+          : '.'),
     );
     lines.push(
       'The harness records each run\'s change as a diff under .project/reports/diffs, named in the report. Read ' +

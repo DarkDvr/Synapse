@@ -175,7 +175,10 @@ open is a document that does not exist:
 
 Two rules: **a new lesson goes in `docs/notes/`, not here**; and a rule you move out leaves
 its invariant behind in one line. **A past session's constraint is history, not a rule**:
-this file wins a disagreement.
+this file wins a disagreement. **Keep this file under 6,000 words** — it is the map, read
+at the start of every session; a topic that outgrows a paragraph gets its own
+`docs/notes/` file and one line in the table above. The same rule is written into every
+project's `AGENTS.md`.
 
 ## Running it
 
