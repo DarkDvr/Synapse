@@ -875,8 +875,22 @@ function previewFor(anchor, src, name) {
   };
   img.onload = show;
   img.onerror = () => {
-    label.textContent = name ? `${name} — could not be loaded` : 'Could not be loaded';
-    show();
+    // Say which kind of nothing this is. A chip outlives its file: a model's own tidy-up
+    // can delete `.project/shots`, and then the picture behind an old answer is gone —
+    // "could not be loaded" left the operator asking whether the message was too old for
+    // the page (2 Dec). The route's status is the answer.
+    const said = (why) => {
+      label.textContent = name ? `${name} — ${why}` : why;
+      show();
+    };
+    Promise.resolve()
+      .then(() => fetch(src))
+      .then((res) => {
+        if (res.status === 404) said('the file is not there any more');
+        else if (res.status === 403) said('the harness will not show that file');
+        else said('could not be loaded');
+      })
+      .catch(() => said('could not be loaded'));
   };
   img.src = src;
 }

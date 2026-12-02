@@ -58,6 +58,10 @@ test('the header names the paths and the fence, in words a model can act on', ()
   assert.ok(/designer\s*\|[^\n]*design/.test(header), 'the designer is not given its folder');
   assert.ok(header.includes('coder-1, coder-2'), 'the coders are not named');
   assert.ok(
+    /Do not delete them in a tidy-up/.test(header),
+    'nothing tells a model that the shots and reports are the record',
+  );
+  assert.ok(
     header.includes('Project facts') && header.includes('not in `facts.md` or a'),
     'the header does not say where facts live now',
   );

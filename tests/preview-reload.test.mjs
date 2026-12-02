@@ -46,6 +46,37 @@ test('the same picture is not loaded twice, however often it is hovered', () => 
   assert.equal(document.getElementById('attachPreview').hidden, false, 'the box is not open');
 });
 
+test('a picture whose file is gone says so, and in words that fit', async () => {
+  installPage();
+  const box = document.getElementById('attachPreview');
+  const img = document.getElementById('attachPreviewImg');
+  const label = document.getElementById('attachPreviewName');
+  box.hidden = true;
+  // A project has to be open: the chip's picture is read from the open project's folder.
+  state.sessionId = 'ses_1';
+  state.view = 'session';
+  state.projects = [{ id: 'p1', name: 'P', directory: 'F:/proj', sessions: [{ id: 'ses_1' }] }];
+  const realFetch = globalThis.fetch;
+  let status = 404;
+  globalThis.fetch = async () => ({ status });
+  try {
+    // The chip's picture is a file in the project: a 404 is a deleted shot, not a bug.
+    composer.showChatImagePreview({ dataset: { src: '.project/shots/p004-794.png', alt: 'Page 4' } });
+    img.onerror();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(box.hidden, false, 'a failed picture shows nothing at all');
+    assert.match(label.textContent, /not there any more/, 'the failure does not say the file is gone');
+    status = 403;
+    composer.hideAttachPreview();
+    composer.showChatImagePreview({ dataset: { src: '.project/shots/p004-794.png', alt: 'Page 4' } });
+    img.onerror();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.match(label.textContent, /will not show/, 'a refused picture is reported as a broken one');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
 test('a hidden box keeps its picture, so showing it again is instant', () => {
   installPage();
   state.attachments = [attach('b1', 'CCCC'), attach('b2', 'BBBBBB')];
