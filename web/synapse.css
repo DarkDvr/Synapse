@@ -419,6 +419,11 @@ body.dark .sidebar .nav-link.active > span:first-child { color: #fff; }
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(255, 255, 255, 0.07);
   border-radius: 8px;
+  /* The row you have open steps out of the rail by 10px, and 350ms is what makes it
+     read as a slide rather than a jump: the new row moves out, the old one comes back
+     in line. A transform, so nothing reflows — the row keeps its width, and the tape,
+     the ring and its own menu travel with it. */
+  transition: transform 350ms cubic-bezier(0.22, 0.61, 0.36, 1);
 }
 .tree-row.project:hover { background: rgba(255, 255, 255, 0.065); border-color: rgba(255, 255, 255, 0.11); }
 /* Private is a property of the project, not a state of the run: one violet wash,
@@ -434,6 +439,7 @@ body.dark .sidebar .nav-link.active > span:first-child { color: #fff; }
 .tree-row.project.is-current {
   border-color: rgba(53, 192, 138, 0.7);
   box-shadow: inset 0 0 0 1px rgba(53, 192, 138, 0.7);
+  transform: translateX(10px);
 }
 .tree-row.project.is-current.has-work {
   border-color: var(--yellow);
@@ -832,6 +838,8 @@ body.dark .sidebar-bottom,
 @media (prefers-reduced-motion: reduce) {
   .tree-row.project.has-work::before,
   .role-card.is-working::before { animation: none; }
+  /* The step is a position, not a decoration: it stays, and only the slide goes. */
+  .tree-row.project { transition: none; }
 }
 
 

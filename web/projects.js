@@ -299,9 +299,26 @@ export function renderTree() {
   // as a stutter every few seconds (reported 21 Nov). The markup only changes when a
   // row does, so it is compared first — stored on the element, so a fresh page or a
   // test's new element always paints.
+  //
+  // The row you have open is the one thing that moves without the rail changing:
+  // opening a project marks a different row current and nothing else. Rebuilding for
+  // that would throw both rows away, and an element that has just been created cannot
+  // animate — the new row would appear already stepped out and the old one would pop
+  // back, which is the opposite of the deliberate 350ms slide. So when the marker
+  // alone has moved, it is applied to the rows that are already there.
+  const bare = html.replace(/ is-current/g, '');
   if (el._treeSig !== html) {
+    const onlyMarkerMoved = el._treeBare === bare;
     el._treeSig = html;
-    el.innerHTML = html;
+    el._treeBare = bare;
+    const rows = onlyMarkerMoved ? [...(el.querySelectorAll?.('[data-project-row]') || [])] : [];
+    if (rows.length) {
+      const open = state.projects.find((p) => projectChatOpen(p));
+      const openId = open ? String(open.id) : '';
+      for (const row of rows) row.classList.toggle('is-current', row.dataset.projectRow === openId);
+    } else {
+      el.innerHTML = html;
+    }
   }
   renderEmpty();
 }

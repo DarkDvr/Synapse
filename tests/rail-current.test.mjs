@@ -1,0 +1,75 @@
+// The row you have open steps out of the rail.
+//
+// The rail is rebuilt whenever its markup changes, and opening a project changes it —
+// so a plain CSS transition would never run: both rows would be brand-new elements,
+// the new one already stepped out and the old one already back. The marker alone is
+// therefore applied to the rows that are already there, which is what lets 350ms show
+// as one row sliding out and the other sliding back (2 Dec).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { installPage } from './fake-page.mjs';
+
+const page = installPage();
+const { state } = await import('../web/state.js');
+const { renderTree } = await import('../web/projects.js');
+
+const read = (rel) => fs.readFileSync(rel, 'utf8');
+const css = read('web/synapse.css');
+
+const row = (id) => {
+  const classes = new Set();
+  return {
+    dataset: { projectRow: id },
+    classList: {
+      set: classes,
+      toggle(name, force) {
+        const on = force === undefined ? !classes.has(name) : Boolean(force);
+        if (on) classes.add(name);
+        else classes.delete(name);
+        return on;
+      },
+    },
+  };
+};
+
+test('the open row is ten pixels out of the rail, and the slide is 350ms', () => {
+  const rule = /\.tree-row\.project\.is-current \{([\s\S]*?)\}/.exec(css);
+  assert.ok(rule, 'the chosen row has a rule');
+  assert.match(rule[1], /transform: translateX\(10px\)/, 'it steps out by ten');
+  assert.match(css, /\.tree-row\.project \{[\s\S]*?transition: transform 350ms/);
+  // Movement is a transform, so the rail does not reflow and the tape and ring travel
+  // with the row.
+  assert.doesNotMatch(rule[1], /margin-left/, 'not a margin: that would reflow');
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{[\s\S]*?\.tree-row\.project \{ transition: none; \}/);
+});
+
+test('opening another project moves the marker without rebuilding the rail', () => {
+  state.projects = [
+    { id: 'p1', name: 'One', directory: 'F:/p1', sessions: [{ id: 'c1', created: 1 }] },
+    { id: 'p2', name: 'Two', directory: 'F:/p2', sessions: [{ id: 'c2', created: 2 }] },
+  ];
+  state.view = 'session';
+  state.sessionId = 'c1';
+
+  const el = page.el('projectTree');
+  const rows = [row('p1'), row('p2')];
+  el.querySelectorAll = () => rows;
+
+  renderTree();
+  const painted = el.innerHTML;
+  assert.match(painted, /is-current[^>]*data-project-row="p1"/, 'the first paint marks the open project');
+
+  // The operator opens the other project: the markup differs by the marker alone.
+  state.sessionId = 'c2';
+  renderTree();
+  assert.equal(el.innerHTML, painted, 'the rail was rebuilt, so nothing could slide');
+  assert.equal(rows[0].classList.set.has('is-current'), false, 'the old row comes back in line');
+  assert.equal(rows[1].classList.set.has('is-current'), true, 'the new row steps out');
+
+  // A real change still rebuilds: the rail is not frozen to save an animation.
+  state.projects = [...state.projects, { id: 'p3', name: 'Three', directory: 'F:/p3', sessions: [] }];
+  renderTree();
+  assert.notEqual(el.innerHTML, painted, 'a new project must be drawn');
+  assert.match(el.innerHTML, /Three/);
+});
