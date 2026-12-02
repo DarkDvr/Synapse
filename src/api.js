@@ -10,7 +10,7 @@ import { commitLabel, commitVcs, ensureVcs } from './project-vcs.js';
 import { createFormAuto } from './form-auto.js';
 import { setHold as holdTimers, clearHold as releaseTimers, isHeld } from './hold.js';import { answerTimeoutMs, formPages } from './auto-answer.js';
 import { AUTOMATION_DEFAULTS, AUTOMATION_KEYS, cleanAutomation, nextSynapse, mayEnableAutoShutdown } from './automation.js';
-import { keepAttachments } from './keep-attachments.js';
+import { keepAttachments, stampAttachmentName, uniqueAttachmentName } from './keep-attachments.js';
 import { skillRules, chatSkillRules, describeSkills } from './skills.js';
 import { lastExchange } from './session-remove.js';
 import { rulesFor, decide, resolvePath, refusalNote, SINGLE_RULES } from './permissions.js';
@@ -176,6 +176,10 @@ export function normalizeAttachments(list) {
   if (!Array.isArray(list)) return [];
   const out = [];
   let total = 0;
+  // One clock for the message: every file it carries is stamped with the same second,
+  // and a repeated name within it is numbered rather than overwritten.
+  const at = Date.now();
+  const taken = new Set();
   for (const item of list) {
     if (!item || typeof item !== 'object') continue;
     if (out.length >= ATTACH_MAX_COUNT) break;
@@ -190,8 +194,10 @@ export function normalizeAttachments(list) {
     // fit, so this does not abandon the rest.
     if (total + size > ATTACH_TOTAL_BYTES) continue;
     total += size;
+    const name = uniqueAttachmentName(stampAttachmentName(String(item.name || 'attachment').slice(0, 120), at), taken);
+    taken.add(name);
     out.push({
-      name: String(item.name || 'attachment').slice(0, 120),
+      name,
       mime: String(item.mime || 'application/octet-stream').slice(0, 120),
       keep: item.keep === true,
       data,

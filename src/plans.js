@@ -1146,7 +1146,7 @@ export function briefSession({ dir, role = 'architect', auto = false, single = f
   // not in the transcript, so the next session can only find it by being told
   // where to look; one line here is the whole rule.
   lines.push(
-    `Attachments the operator chose to keep are in .project/attachments/ — list that folder when a task may need one.`,
+    `Attachments travel in the message, stamped with their send time; \`.project/attachments/\` holds only kept copies, never the one just sent.`,
   );
   // The browser and search tools are named in the harness core, not here: they are the
   // same tools for every role, they are absent when the browser is off, and a model

@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { fileChip } from '../web/format.js';
+import { fileChip, displayName } from '../web/format.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -123,6 +123,26 @@ contract('a file chip is one function, and its source says where the picture is'
   const plain = fileChip({ name: 'notes.txt', mime: 'text/plain' });
   assert.match(plain, /class="chat-image is-file"/);
   assert.match(plain, />TXT</, 'the tag is the extension');
+  // 2 Dec: an attachment's name carries the second it was sent, so two days' pic1.png
+  // cannot be confused on disk. The chip shows the name the operator typed; the title
+  // carries the name on disk, which is the one an agent will quote back.
+  const stamped = fileChip({ name: 'pic1-2026-12-02-15-56-27.png', mime: 'image/png' });
+  assert.match(stamped, /<span class="chat-image-name">pic1\.png<\/span>/, 'the chip shows the plain name');
+  assert.match(stamped, /title="pic1-2026-12-02-15-56-27\.png"/, 'the title carries the name on disk');
+  assert.match(
+    fileChip({ name: 'pic1-2026-12-02-15-56-27-2.png', mime: 'image/png' }),
+    /<span class="chat-image-name">pic1-2\.png<\/span>/,
+    'a second file of the same name keeps its number',
+  );
+});
+
+contract('the stamp is stripped for the eye, and only when it is a stamp', () => {
+  assert.equal(displayName('pic1-2026-12-02-15-56-27.png'), 'pic1.png');
+  assert.equal(displayName('mock-settings-2026-12-02-15-41-22.html'), 'mock-settings.html');
+  assert.equal(displayName('pic1-2026-12-02-15-56-27-2.png'), 'pic1-2.png');
+  // A date that is not a stamp is part of the operator's name, and stays.
+  assert.equal(displayName('report-2026-12.pdf'), 'report-2026-12.pdf');
+  assert.equal(displayName('pic1.png'), 'pic1.png');
 });
 
 contract('an attached picture uses the same chip as a picture the model shows', () => {
@@ -866,3 +886,4 @@ test('a tool left streaming after the run stops says Stopped', () => {
   assert.match(js, /running && !state\.busy/, 'the renderer checks the chat is still busy');
   assert.match(js, /'Stopped'/, 'and does not keep a streaming dot alive');
 });
+

@@ -19,6 +19,8 @@ test('a kept file lands in .project/attachments with its bytes', () => {
   assert.match(kept[0].path, /^\.project\/attachments\//);
   assert.equal(fs.readFileSync(path.join(dir, kept[0].path), 'utf8'), 'hello');
   assert.equal(kept[0].bytes, 5);
+  // The name on disk is the name in the transcript: stem, then the time it was sent.
+  assert.match(kept[0].name, /^log-\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2}\.txt$/);
 });
 
 test('unchecked files are not written', () => {
@@ -27,7 +29,7 @@ test('unchecked files are not written', () => {
     { name: 'no.txt', data: b64('x') },
     { name: 'yes.txt', data: b64('y'), keep: true },
   ]);
-  assert.deepEqual(kept.map((k) => k.name).map((n) => n.endsWith('yes.txt')), [true]);
+  assert.deepEqual(kept.map((k) => k.name.startsWith('yes-')), [true], kept.map((k) => k.name).join(' '));
   assert.equal(fs.existsSync(path.join(dir, '.project', 'attachments')), true);
   assert.equal(fs.readdirSync(path.join(dir, '.project', 'attachments')).length, 1);
 });

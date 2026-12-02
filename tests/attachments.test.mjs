@@ -12,15 +12,40 @@ const check = (name, ok, detail = '') => {
 };
 
 const b64 = (bytes) => Buffer.alloc(bytes, 0x41).toString('base64');
+const STAMP = /-\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2}(?:-\d+)?\./;
 
 {
   const out = normalizeAttachments([
     { name: 'notes.txt', mime: 'text/plain', data: b64(12) },
     { name: 'photo.png', mime: 'image/png', data: `data:image/png;base64,${b64(8)}` },
   ]);
-  check('a plain attachment is kept', out.length === 2 && out[0].name === 'notes.txt', JSON.stringify(out.map((f) => f.name)));
+  check('a plain attachment is kept', out.length === 2 && out[0].name.startsWith('notes-'),
+    JSON.stringify(out.map((f) => f.name)));
   check('the data: prefix is stripped', !out[1].data.startsWith('data:'), out[1].data.slice(0, 12));
-  check('the name and mime travel with it', out[1].name === 'photo.png' && out[1].mime === 'image/png');
+  check('the mime travels with it', out[1].mime === 'image/png');
+  check('the name carries the time it was sent', STAMP.test(out[0].name) && out[0].name.endsWith('.txt'),
+    out[0].name);
+  check('the stem the operator names is kept', out[1].name.startsWith('photo-') && out[1].name.endsWith('.png'),
+    out[1].name);
+}
+
+{
+  // Two screenshots are both called pic1.png. Sent together, neither may shadow the other,
+  // and both must differ from yesterday's pic1.png.
+  const out = normalizeAttachments([
+    { name: 'pic1.png', mime: 'image/png', data: b64(8) },
+    { name: 'pic1.png', mime: 'image/png', data: b64(9) },
+  ]);
+  check('two files with one name both travel', out.length === 2, String(out.length));
+  check('the second is numbered, not overwritten', out[0].name !== out[1].name, out.map((f) => f.name).join(' '));
+  check('both are stamped', out.every((f) => STAMP.test(f.name)), out.map((f) => f.name).join(' '));
+}
+
+{
+  // A file that already carries a stamp (a kept attachment put back through Reuse) is
+  // not stamped twice.
+  const once = normalizeAttachments([{ name: 'pic1-2026-12-02-15-12-03.png', data: b64(4) }]);
+  check('an already-stamped name is left alone', once[0]?.name === 'pic1-2026-12-02-15-12-03.png', once[0]?.name);
 }
 
 {
@@ -31,7 +56,7 @@ const b64 = (bytes) => Buffer.alloc(bytes, 0x41).toString('base64');
   const missingMime = normalizeAttachments([{ name: 'a.bin', data: b64(4) }]);
   check('a missing mime gets a safe default', missingMime[0]?.mime === 'application/octet-stream', missingMime[0]?.mime);
   const noName = normalizeAttachments([{ data: b64(4) }]);
-  check('a missing name gets one', noName[0]?.name === 'attachment', noName[0]?.name);
+  check('a missing name gets one', /^attachment-\d{4}-\d{2}-\d{2}-/.test(noName[0]?.name || ''), noName[0]?.name);
 }
 
 {
@@ -44,7 +69,8 @@ const b64 = (bytes) => Buffer.alloc(bytes, 0x41).toString('base64');
     { name: 'huge', data: b64(9 * 1024 * 1024) },
     { name: 'small', data: b64(10) },
   ]);
-  check('a refused file does not take the rest with it', mixed.length === 1 && mixed[0].name === 'small');
+  check('a refused file does not take the rest with it',
+    mixed.length === 1 && mixed[0].name.startsWith('small-'), JSON.stringify(mixed.map((f) => f.name)));
 }
 
 {
@@ -54,7 +80,8 @@ const b64 = (bytes) => Buffer.alloc(bytes, 0x41).toString('base64');
   const twelve = Array.from({ length: 12 }, (_, i) => ({ name: `small${i}.png`, data: b64(1024) }));
   check('twelve small files travel together', normalizeAttachments(twelve).length === 12);
   const longName = normalizeAttachments([{ name: 'a'.repeat(400), data: b64(4) }]);
-  check('a huge name is cut to 120', longName[0].name.length === 120, String(longName[0].name.length));
+  check('a huge name is cut short', longName[0].name.length <= 120 && longName[0].name.length > 20,
+    String(longName[0].name.length));
 }
 
 {

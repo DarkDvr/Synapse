@@ -179,6 +179,22 @@ export function shortName(name) {
 }
 
 /**
+ * The name the operator typed, without the time Synapse added to it.
+ *
+ * `pic1-2026-12-02-15-56-27.png` is `pic1.png` on the chip and in a sentence: the
+ * stamp exists so that two days' `pic1.png` cannot be confused on disk (src/keep-attachments.js),
+ * and a chip that shows `pic1-2026-12-…` tells the operator nothing they asked for.
+ * The second file of one message keeps its number, `pic1-2.png`, because that is the
+ * one thing that tells two identically named attachments apart.
+ */
+export function displayName(name) {
+  const text = String(name || '');
+  const m = /^(.*?)-\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2}(?:-(\d+))?(\.[^.]*)?$/.exec(text);
+  if (!m) return text;
+  return `${m[1]}${m[2] ? `-${m[2]}` : ''}${m[3] || ''}`;
+}
+
+/**
  * One attachment, drawn the one way Synapse draws attachments.
  *
  * This is the chat's chip — the tag, the short name, the picture on hover — and it
@@ -190,8 +206,12 @@ export function shortName(name) {
 export function fileChip(file, { src = '', msgId = '', index = 0 } = {}) {
   const f = file || {};
   const tag = fileTag(f.name, f.mime);
-  const name = esc(shortName(f.name));
+  // The chip shows the operator's name; the title carries the name on disk, which is
+  // the one an agent will quote. See `displayName`.
+  const shown = displayName(f.name);
+  const name = esc(shortName(shown));
   const alt = esc(f.name || '');
+  const tip = esc(f.name || shown);
   const inner =
     `<span class="chat-image-tag" aria-hidden="true">${esc(tag)}</span>` +
     `<span class="chat-image-name">${name}</span>`;
@@ -199,14 +219,14 @@ export function fileChip(file, { src = '', msgId = '', index = 0 } = {}) {
   if (image && msgId) {
     // The bytes are on the message's own record: the chip carries the message and
     // the file's index, not a second copy of the base64.
-    return `<span class="chat-image" data-msg="${esc(msgId)}" data-file="${Number(index) || 0}" data-alt="${alt}" title="${name}">${inner}</span>`;
+    return `<span class="chat-image" data-msg="${esc(msgId)}" data-file="${Number(index) || 0}" data-alt="${alt}" title="${tip}">${inner}</span>`;
   }
   if (image && src) {
     // The bytes are a file in the project — a kept attachment, a steer's picture —
     // and `/api/image` reads it. Same chip, different place to look.
-    return `<span class="chat-image" data-src="${esc(src)}" data-alt="${alt}" title="${name}">${inner}</span>`;
+    return `<span class="chat-image" data-src="${esc(src)}" data-alt="${alt}" title="${tip}">${inner}</span>`;
   }
-  return `<span class="chat-image is-file" title="${alt}">${inner}</span>`;
+  return `<span class="chat-image is-file" title="${tip}">${inner}</span>`;
 }
 
 /** "3m ago", "just now": how long ago something happened, in the operator's words.
@@ -239,3 +259,4 @@ export function reasoningGist(text) {
   const end = flat.search(/[.!?](?:\s|$)/);
   return `Reasoning • ${end > 0 ? flat.slice(0, end + 1) : flat}`;
 }
+
