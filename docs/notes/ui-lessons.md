@@ -82,8 +82,9 @@ columns and two rows at every window size:
   to the stage's edge whatever the columns were doing, so the switch re-laid the text out
   in one frame while only the rail moved.
 - **The open project is marked twice: it steps out of the rail and an arrow points at
-  it.** The row moves 10px right and a green triangle sits in the gutter it left
-  behind, both over 250ms (3 Dec; it was 350ms for half a day). The step is a
+  it.** The row moves 10px right and a triangle sits in the gutter it left behind —
+  green, or the tape's yellow while the project is working — both over 150ms, and the
+  arrow arrives from the left (3 Dec: 350ms, then 250ms, for one afternoon). The step is a
   `transform`, so nothing reflows, and the arrow is on the `.tree-project` wrapper
   because a working row sets `overflow: hidden` to keep its tape inside — anything
   drawn outside that box would be cut off. That is also why the marker is set on both

@@ -253,7 +253,7 @@ function projectRow(p) {
   const waitNote =
     waiting === 'answer' ? ' · waiting on your answer' : waiting === 'decision' ? ' · waiting for your decision' : '';
   const title = `${p.name}${p.private ? ' · private' : ''}${p.archived ? ' · archived' : ''}${working ? ' · working' : ''}${waitNote}${timerNote}${p.exists === false ? ' · folder missing' : ''}`;
-  return `<div class="tree-project${current ? ' is-current' : ''}">
+  return `<div class="tree-project${current ? ' is-current' : ''}${working ? ' has-work' : ''}">
     <div class="tree-row project${current ? ' is-current' : ''}${working ? ' has-work' : ''}${waiting ? ' has-question' : ''}${p.private ? ' is-private' : ''}${p.archived ? ' is-archived' : ''}" data-project-row="${esc(p.id)}">
       <button class="tree-open" data-project="${esc(p.id)}" title="${esc(title)}">
         <span class="tree-name">${esc(p.name)}</span>

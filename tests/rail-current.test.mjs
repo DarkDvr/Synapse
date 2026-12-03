@@ -46,11 +46,11 @@ const row = (id) => {
   };
 };
 
-test('the open row steps out of the rail, marked by an arrow, in 250ms', () => {
+test('the open row steps out of the rail, marked by an arrow, in 150ms', () => {
   const rule = /\.tree-row\.project\.is-current \{([\s\S]*?)\}/.exec(css);
   assert.ok(rule, 'the chosen row has a rule');
   assert.match(rule[1], /transform: translateX\(10px\)/, 'it steps out by ten');
-  assert.match(css, /\.tree-row\.project \{[\s\S]*?transition: transform 250ms/);
+  assert.match(css, /\.tree-row\.project \{[\s\S]*?transition: transform 150ms/);
   // Movement is a transform, so the rail does not reflow and the tape and ring travel
   // with the row.
   assert.doesNotMatch(rule[1], /margin-left/, 'not a margin: that would reflow');
@@ -63,7 +63,9 @@ test('the open row steps out of the rail, marked by an arrow, in 250ms', () => {
   assert.match(arrow[1], /border-left: 7px solid var\(--green\)/, 'green, and a triangle');
   assert.match(arrow[1], /opacity: 0/, 'hidden until the row is open');
   assert.match(css, /\.tree-project\.is-current::after \{ opacity: 1;/, 'shown for the open project');
-  assert.match(arrow[1], /transition: transform 250ms/, 'it arrives rather than blinking on');
+  assert.match(arrow[1], /transition: transform 150ms/, 'it arrives rather than blinking on');
+  assert.match(arrow[1], /transform: translate\(-6px, -50%\)/, 'it slides in from the left');
+  assert.match(css, /\.tree-project\.is-current\.has-work::after \{ border-left-color: var\(--yellow\); \}/, 'yellow while the project is working');
 });
 
 test('opening another project moves the marker without rebuilding the rail', () => {
