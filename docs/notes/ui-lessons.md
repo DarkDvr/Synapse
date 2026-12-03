@@ -298,11 +298,16 @@ clock and picker joined into one row.
   keyed like a reasoning fold's; `forgetConversation(dir, oldSessionId)` drops the fold lines
   and alarms, which were that chat's evidence. A compact is also one quiet line where it
   happened: `⤵ Compacted — the conversation was summarised · 172K prompt, 2K summary`.
-- **A compact keeps the unsent box.** `openSession` clears the draft and attachments on a
-  normal chat switch because they belong to the chat they were typed in; the replacement a
-  compact opens is the same conversation, so it passes `{ keepDraft: true }` and leaves
-  both alone (25 Nov). Clearing them made the operator retype the message and re-attach the
-  files after every handover.
+- **The unsent box belongs to its project.** Switching chats keeps what was typed and
+  attached, per project (`web/drafts.js`, `state.drafts`), and puts it back in the box on
+  return: a glance at another project used to cost a half-written question (3 Dec). It is
+  memory only — a reload forgets — because the other half is a file, and a file means
+  writing every pasted screenshot twice on each switch; the operator's call was "nice, not
+  required". Passing `{ keepDraft: true }` still leaves the box alone entirely, because a
+  compact opens the same conversation (25 Nov).
+- **A compact keeps the unsent box.** The replacement a compact opens is the same
+  conversation, so it passes `{ keepDraft: true }` and leaves the sentence and its files
+  alone — clearing them made the operator retype everything after every handover.
 - **One turn is one post.** The steps of a turn merge into a single block, and nothing cuts
   it in two: a divider is a boundary, and the operator reads a boundary as "this is a
   different thing". Two kinds of message used to cut it: a PROHIBITED refusal (now a row

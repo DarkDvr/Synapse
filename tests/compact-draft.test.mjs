@@ -15,13 +15,17 @@ test('a compact keeps the same chat and reloads its transcript', () => {
   assert.doesNotMatch(compact, /openSession\(/, 'the compact opens a replacement chat');
 });
 
-test('an ordinary chat switch still starts with an empty box', () => {
+test('an ordinary chat switch swaps the box for that project\'s own draft', () => {
   const app = read('web/app.js');
   assert.match(app, /async function openSession\(id, \{ keepDraft = false \} = \{\}\)/, 'no explicit opt-in');
   const block = app.slice(app.indexOf('async function openSession'), app.indexOf('state.busyInfo = null'));
-  assert.match(block, /if \(!keepDraft\) \{/, 'the clear is not guarded');
-  assert.match(block, /\$\('promptInput'\)\.value = ''/, 'the draft is not cleared');
-  assert.match(block, /state\.attachments = \[\];/, 'the attachments are not cleared');
+  assert.match(block, /if \(!keepDraft\) \{/, 'the swap is not guarded');
+  // 3 Dec: the box is not emptied on a switch. The words go with the project they
+  // were typed in and come back with it (web/drafts.js).
+  assert.match(block, /stashDraft\(state\.drafts, leaving\?\.id, boxDraft\(\)\)/, 'the draft is not kept');
+  assert.match(block, /fillDraft\(readDraft\(state\.drafts/, 'the next project\'s draft is not put back');
+  assert.doesNotMatch(block, /\$\('promptInput'\)\.value = ''/, 'the box is cleared on a switch again');
+  assert.doesNotMatch(block, /state\.attachments = \[\];/, 'the attachments are cleared on a switch again');
 });
 
 test('the compact itself does not empty the composer on the way through', () => {

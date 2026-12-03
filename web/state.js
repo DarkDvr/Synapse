@@ -105,6 +105,9 @@ export const state = {
   // size, data }, where `data` is base64 without the data: prefix. Cleared on a
   // successful send, kept on a failed one.
   attachments: [],
+  // Unsent words and files, per project id, so switching projects does not lose them
+  // (web/drafts.js). Memory only: a reload forgets them on purpose.
+  drafts: new Map(),
   // The open session's own last prompt, for the corner of the Architect's card: it
   // is not a delegated run, so nothing in `runs` describes it. Kept with the
   // session id that sent it, so switching sessions cannot show the old one's size.

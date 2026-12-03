@@ -12,6 +12,7 @@ import { renderMarkdown } from './md.js';
 import { EV, turnEnded, turnOver, shortEvent } from './events.js';
 import { busyNow } from './turn-live.js';
 import { state } from './state.js';
+import { stashDraft, readDraft } from './drafts.js';
 import { waitBegin, waitStep, waitToken, waitRetry, waitMetrics, waitEnd, waitingText } from './waiting.js';
 import { startWaitMetrics, stopWaitMetrics } from './wait-metrics.js';
 import { loadPersona, clearPersonaState, renderPersonaCard } from './persona.js';
@@ -155,6 +156,8 @@ import {
   hideAttachPreview,
   previewDeparture,
   installPreviewDismiss,
+  boxDraft,
+  fillDraft,
   showChatImagePreview,
   interrupt,
   interruptSession,
@@ -873,6 +876,9 @@ function clearSelection() {
   }
 }
 async function openSession(id, { keepDraft = false } = {}) {
+  // Who we are leaving, before `sessionId` becomes the new chat: the draft belongs to
+  // the project we are in, and its words are read from the box on the way out.
+  const leaving = projectOf(state.sessionId);
   // The previous chat's reading belongs to it: write it before the swap, including a
   // running `since`, so coming back later still knows when its turn began (16 Nov).
   flushClocks();
@@ -901,15 +907,15 @@ async function openSession(id, { keepDraft = false } = {}) {
   endWait();
   clearModeNote();
   clearPersonaState();
-  // A draft belongs to the chat it was typed in. Carrying it across the switch sent
-  // one project's words into another as a Steer (21 Nov): the box goes with the chat.
-  // A compact is the exception: the new session is the same conversation, so the
-  // operator's unsent sentence and attachments stay in the box (25 Nov) instead of
-  // making them retype everything after every handover.
+  // A draft belongs to the chat it was typed in: the words and files stay with that
+  // project, and coming back puts them in the box again. They never travel to another
+  // chat — carrying them across the switch sent one project's words out as another's
+  // Steer (21 Nov) — and they are not thrown away either (3 Dec: a glance at another
+  // project cost a half-written question). A compact is the exception: the new session
+  // is the same conversation, so the box is left exactly as it is (25 Nov).
   if (!keepDraft) {
-    if ($('promptInput')) $('promptInput').value = '';
-    state.attachments = [];
-    renderAttachments();
+    stashDraft(state.drafts, leaving?.id, boxDraft());
+    fillDraft(readDraft(state.drafts, projectOf(id)?.id));
   }
   // The project lock belongs to the chat that was open, like the permissions and the
   // trace. Keeping it let the previous chat's "busy" answer read as this chat's work,

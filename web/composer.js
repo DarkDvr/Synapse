@@ -748,6 +748,28 @@ export async function onComposerPaste(e) {
   }
 }
 
+/** What is in the box right now: the words and the files waiting to be sent. */
+export function boxDraft() {
+  return { text: $('promptInput')?.value || '', files: [...(state.attachments || [])] };
+}
+
+/**
+ * Put a draft in the box: another project's unsent sentence and screenshots.
+ *
+ * The pair of `boxDraft` — one reads, one writes, and neither knows whose draft
+ * it is. `app.js` keeps them per project (web/drafts.js) so switching chats does not
+ * cost the operator what they had typed.
+ */
+export function fillDraft(draft = {}) {
+  const input = $('promptInput');
+  if (input) {
+    input.value = String(draft?.text ?? '');
+    autoGrow(input);
+  }
+  state.attachments = Array.isArray(draft?.files) ? [...draft.files] : [];
+  renderAttachments();
+}
+
 /**
  * The attachments waiting to be sent, as panels above the box.
  *
