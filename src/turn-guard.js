@@ -31,6 +31,18 @@ import { toolTarget } from './runs.js';
 import { backgroundShells, mirrorShells, mirrorSteer } from './shell-mirror.js';
 import { silentStop, turnClosed } from './silent-turn.js';
 
+// A command that took longer than this gets one sentence from the harness: a click or a
+// read is not worth one, and the model cannot see a clock from inside a tool call.
+const LONG_COMMAND_MS = 60_000;
+
+/** `95000` -> `2 minutes`: the words the note uses. */
+const longLabel = (ms) => {
+  const seconds = Math.round(Number(ms) / 1000);
+  if (seconds < 90) return `${seconds} seconds`;
+  const minutes = Math.round(seconds / 60);
+  return `${minutes} minute${minutes === 1 ? '' : 's'}`;
+};
+
 export function createTurnGuard({
   engine,
   sessionId,
@@ -67,6 +79,8 @@ export function createTurnGuard({
   let strikes = 0;
   let lastNudge = 0;
   let told = false;
+  // One sentence per turn about a long command, so a run of them is not a lecture.
+  let toldLong = false;
   // Ticks spent waiting for the `idle` that closes a turn the engine says is over.
   let closingTicks = 0;
 
@@ -137,6 +151,41 @@ export function createTurnGuard({
           }
         }
       }
+      // A command that took minutes, without a lease: say so once, while the turn is
+      // still live. The model cannot see the clock from inside a tool call, so the one
+      // thing that teaches it to declare the next one is a sentence after this one — and
+      // the harness already has the number (`ms` is the engine's own start and end).
+      // The check runs before the de-duplication below, because a part is first seen
+      // while it is still running and only later carries its duration (3 Dec).
+      if (!toldLong) {
+        const long = messages
+          .filter((m) => {
+            const created = Number(m?.created || 0);
+            return !since || !created || created >= since;
+          })
+          .flatMap((m) => m?.parts || [])
+          .find((part) => part?.name && /shell/i.test(part.name) && Number(part.ms) >= LONG_COMMAND_MS);
+        const leased = messages.some((m) =>
+          (m?.parts || []).some((part) => part?.name && /lease/i.test(part.name)),
+        );
+        if (long && !leased) {
+          toldLong = true;
+          const label = longLabel(Number(long.ms));
+          log.info(`a command ran for ${label} in ${sessionId} without a lease — asking for one next time`);
+          try {
+            await engine.prompt(
+              sessionId,
+              `[harness] That command ran for ${label}. Next time it is the same shape, call lease ` +
+                'with your estimate before you start it: Synapse then waits for it instead of calling ' +
+                'the silence a stall.',
+              { delivery: 'steer' },
+            );
+          } catch (err) {
+            log.warn?.(`could not ask ${sessionId} to lease a long command: ${err.message}`);
+          }
+        }
+      }
+
       if (!loops) return;
 
       for (const message of messages) {

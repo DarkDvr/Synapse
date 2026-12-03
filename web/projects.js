@@ -129,6 +129,24 @@ export const isStalled = (sessionId) =>
   Date.now() - lastProgress(sessionId) > STALL_MS;
 
 /**
+ * Is a tool still running anywhere in this chat's transcript?
+ *
+ * The poll seeds "a tool is in flight" from the transcript, so that a page reloaded in the
+ * middle of a long command does not read as a stall. It used to look at the newest message
+ * only — and the engine can append a message of its own (a note, a compaction line) after
+ * the step that called the tool, so the one message that says "running" stops being the
+ * last one, the seed finds nothing, and three quiet minutes paint Stalled over a command
+ * that is working (3 Dec, a long scan over a modlist that the model had given a
+ * three-minute timeout).
+ */
+export const toolRunning = (messages) =>
+  (Array.isArray(messages) ? messages : []).some((m) =>
+    (m?.parts || []).some(
+      (p) => p?.type === 'tool' && /run|stream|pend|progress/i.test(String(p?.status || '')),
+    ),
+  );
+
+/**
  * The one dot the rail still draws: a stalled session, in red, clickable to interrupt.
  *
  * It used to have three more states — amber breathing while working, green for "has a

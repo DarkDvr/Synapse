@@ -29,6 +29,7 @@ chatSession,
   sessionWorking,
   isBusy,
   isStalled,
+  toolRunning,
   newestSession,
   projectsWiring,
   toggleArchiveSection,
@@ -1371,16 +1372,13 @@ function updateBusyFromMessages() {
   // every tool call: Stop went, and the thinking pane was dropped and rebuilt (21 Nov).
   const activeNow = busyNow(state.sessionId, state.busySessions);
   state.busy = activeNow;
-  const convo = state.messages.filter((m) => m.type === 'user' || m.type === 'assistant');
-  const last = convo[convo.length - 1];
 
   // Seed "a tool is running" from the transcript too, so a reload in the middle
   // of a long tool does not look like a stall — but only for a session the engine
-  // still reports as active.
+  // still reports as active. Every message is read, not just the newest: the engine
+  // appends notes of its own after the step that called the tool (toolRunning).
   if (state.sessionId) {
-    const running =
-      activeNow &&
-      (last?.parts || []).some((p) => p.type === 'tool' && /run|stream|pend|progress/i.test(String(p.status || '')));
+    const running = activeNow && toolRunning(state.messages);
     if (running) state.toolsInFlight.add(state.sessionId);
     else state.toolsInFlight.delete(state.sessionId);
   }
