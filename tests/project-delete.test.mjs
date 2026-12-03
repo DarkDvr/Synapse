@@ -75,3 +75,22 @@ test('bin\\ is measured, not assumed', () => {
 
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+// The engine holds a project loaded once it has served a turn there, and a loaded
+// location keeps a handle on the folder — so the Recycle Bin refuses with "being
+// used" and Synapse used to blame "something else on the machine" for its own handle
+// (3 Dec: the engine released the location at 11:00:47 and the folder was still
+// locked at 11:01:00, while six empty test projects deleted without trouble).
+test('the chats are closed before the folder is recycled', () => {
+  const src = fs.readFileSync(path.join(process.cwd(), 'src/api.js'), 'utf8');
+  const at = src.indexOf('deleteProject: async (id, body)');
+  const body = src.slice(at, src.indexOf('if (wasPrivate) {', at));
+  const drop = body.indexOf('const dropSessions = ');
+  const firstClose = body.indexOf('await dropSessions();');
+  const recycle = body.indexOf('await recycleFolder(current.directory);');
+  assert.ok(drop > -1 && firstClose > -1 && recycle > -1, 'the delete keeps its three steps');
+  assert.ok(firstClose < recycle, 'the chats are closed after the folder is moved, so the engine holds it');
+  // And the report says which of the two it was, instead of blaming the machine.
+  assert.match(body, /Synapse\\'s own engine is still holding the folder/);
+  assert.match(body, /Synapse let go of the folder, so a file in it is open in something else/);
+});
