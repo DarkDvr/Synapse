@@ -65,3 +65,18 @@ test('a wheel while the pane follows either reads back or stays, never takes a d
   assert.deepEqual(wheelIntent(true, -120, 0, atEnd), { action: 'chat' }, 'up at the top is the conversation');
   assert.deepEqual(wheelIntent(false, -120, 0, 0), { action: 'chat' }, 'a pane with nothing to read back is the chat');
 });
+
+// One blank line is the most the pane draws. A model writes its thinking in bursts, and
+// a burst that closes a paragraph and opens the next leaves three or four newlines in the
+// log — `pre-wrap` painted them all, so the operator saw two and three empty lines in a
+// row (3 Dec). The log keeps the newlines; only the display collapses them.
+test('never two empty lines in a row, one is the most', () => {
+  assert.equal(paneShown('a\n\nb'), 'a\n\nb', 'one blank line stays');
+  assert.equal(paneShown('a\n\n\nb'), 'a\n\nb', 'two blank lines become one');
+  assert.equal(paneShown('a\n\n\n\n\nb'), 'a\n\nb', 'a run of them becomes one');
+  assert.equal(paneShown('a\r\n\r\n\r\nb'), 'a\n\nb', 'the same for a CRLF stream');
+  // A run at the very end is still just the end: trimmed, never drawn.
+  assert.equal(paneShown('a\n\n\n\n'), 'a');
+  // And nothing else is touched: single newlines and spaces inside a line stay.
+  assert.equal(paneShown('a\nb c'), 'a\nb c');
+});

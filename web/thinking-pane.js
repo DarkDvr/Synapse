@@ -71,8 +71,16 @@ export function paneTrim(text) {
  *
  * The lines stay in `s.text`, because they are the paragraph break and the next words need
  * them. Only the pane's end ignores them.
+ *
+ * One blank line is the most it ever draws (3 Dec). A model writes its thinking in bursts,
+ * and a burst that ends a paragraph and starts the next leaves three or four newlines in
+ * the log, which `pre-wrap` paints as two or three empty lines in a row: the operator asked
+ * for one. The log keeps them, for the same reason as above — this is the display only.
  */
-export const paneShown = (text) => String(text ?? '').replace(/\s+$/, '');
+export const paneShown = (text) =>
+  String(text ?? '')
+    .replace(/(?:\r?\n){3,}/g, '\n\n')
+    .replace(/\s+$/, '');
 
 /**
  * What a wheel over the pane should do: `stay` swallows it, `read` moves the pane and takes
