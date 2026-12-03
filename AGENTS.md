@@ -6,6 +6,27 @@ how to run it, and the engine traps that cost real time. Read this, then the one
 
 ---
 
+## Rule 1 — every reply ends with a TLDR
+
+**Every post you write to the operator ends with a `TLDR`**: a short version of what
+you just told them, in plain English, **100 words at most**, as the last thing in the
+reply.
+
+- It summarises the *message*, not the work: what changed, what it means for them, and
+  what they choose or do next.
+- A one-line answer gets a one-line TLDR. A long one gets its best two or three
+  sentences, not a second copy of the post.
+- The detail above it stays. The TLDR is a second door into the answer, not a
+  replacement for it.
+
+**Why this is rule 1.** The operator reads every word you write, and a wall of text is
+where their attention dies — a simple question answered with everything you know is a
+question they spend minutes on and then skim. They asked for this rule at the top
+because a rule further down the file is forgotten by the tenth reply; it is here so
+that it is the first thing you read, every session.
+
+---
+
 ## What Synapse is
 
 A self-contained Windows agent-build harness: pick models in the UI, discuss the work,
