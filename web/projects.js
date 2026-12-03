@@ -253,7 +253,7 @@ function projectRow(p) {
   const waitNote =
     waiting === 'answer' ? ' · waiting on your answer' : waiting === 'decision' ? ' · waiting for your decision' : '';
   const title = `${p.name}${p.private ? ' · private' : ''}${p.archived ? ' · archived' : ''}${working ? ' · working' : ''}${waitNote}${timerNote}${p.exists === false ? ' · folder missing' : ''}`;
-  return `<div class="tree-project">
+  return `<div class="tree-project${current ? ' is-current' : ''}">
     <div class="tree-row project${current ? ' is-current' : ''}${working ? ' has-work' : ''}${waiting ? ' has-question' : ''}${p.private ? ' is-private' : ''}${p.archived ? ' is-archived' : ''}" data-project-row="${esc(p.id)}">
       <button class="tree-open" data-project="${esc(p.id)}" title="${esc(title)}">
         <span class="tree-name">${esc(p.name)}</span>
@@ -315,7 +315,12 @@ export function renderTree() {
     if (rows.length) {
       const open = state.projects.find((p) => projectChatOpen(p));
       const openId = open ? String(open.id) : '';
-      for (const row of rows) row.classList.toggle('is-current', row.dataset.projectRow === openId);
+      for (const row of rows) {
+        const on = row.dataset.projectRow === openId;
+        row.classList.toggle('is-current', on);
+        // The green arrow lives on the wrapper, so the marker is set twice.
+        row.parentElement?.classList?.toggle('is-current', on);
+      }
     } else {
       el.innerHTML = html;
     }

@@ -19,8 +19,21 @@ const css = read('web/synapse.css');
 
 const row = (id) => {
   const classes = new Set();
+  const wrapper = new Set();
   return {
     dataset: { projectRow: id },
+    // The arrow that points at the open row lives on the wrapper.
+    parentElement: {
+      classList: {
+        toggle(name, force) {
+          const on = force === undefined ? !wrapper.has(name) : Boolean(force);
+          if (on) wrapper.add(name);
+          else wrapper.delete(name);
+          return on;
+        },
+      },
+    },
+    wrapper,
     classList: {
       set: classes,
       toggle(name, force) {
@@ -33,15 +46,24 @@ const row = (id) => {
   };
 };
 
-test('the open row is ten pixels out of the rail, and the slide is 350ms', () => {
+test('the open row steps out of the rail, marked by an arrow, in 250ms', () => {
   const rule = /\.tree-row\.project\.is-current \{([\s\S]*?)\}/.exec(css);
   assert.ok(rule, 'the chosen row has a rule');
   assert.match(rule[1], /transform: translateX\(10px\)/, 'it steps out by ten');
-  assert.match(css, /\.tree-row\.project \{[\s\S]*?transition: transform 350ms/);
+  assert.match(css, /\.tree-row\.project \{[\s\S]*?transition: transform 250ms/);
   // Movement is a transform, so the rail does not reflow and the tape and ring travel
   // with the row.
   assert.doesNotMatch(rule[1], /margin-left/, 'not a margin: that would reflow');
-  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{[\s\S]*?\.tree-row\.project \{ transition: none; \}/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{[\s\S]*?\.tree-project::after \{ transition: none; \}/);
+
+  // The arrow: a green triangle in the gutter the step left behind, on the wrapper
+  // (a working row clips its own edges to keep its tape in).
+  const arrow = /\.tree-project::after \{([\s\S]*?)\}/.exec(css);
+  assert.ok(arrow, 'the arrow has a rule');
+  assert.match(arrow[1], /border-left: 7px solid var\(--green\)/, 'green, and a triangle');
+  assert.match(arrow[1], /opacity: 0/, 'hidden until the row is open');
+  assert.match(css, /\.tree-project\.is-current::after \{ opacity: 1;/, 'shown for the open project');
+  assert.match(arrow[1], /transition: transform 250ms/, 'it arrives rather than blinking on');
 });
 
 test('opening another project moves the marker without rebuilding the rail', () => {
@@ -66,6 +88,8 @@ test('opening another project moves the marker without rebuilding the rail', () 
   assert.equal(el.innerHTML, painted, 'the rail was rebuilt, so nothing could slide');
   assert.equal(rows[0].classList.set.has('is-current'), false, 'the old row comes back in line');
   assert.equal(rows[1].classList.set.has('is-current'), true, 'the new row steps out');
+  assert.equal(rows[0].wrapper.has('is-current'), false, 'and its arrow goes with it');
+  assert.equal(rows[1].wrapper.has('is-current'), true, 'the new one gets the arrow');
 
   // A real change still rebuilds: the rail is not frozen to save an animation.
   state.projects = [...state.projects, { id: 'p3', name: 'Three', directory: 'F:/p3', sessions: [] }];

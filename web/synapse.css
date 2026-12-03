@@ -421,9 +421,9 @@ body.dark .sidebar .nav-link.active > span:first-child { color: #fff; }
   border-radius: 8px;
   /* The row you have open steps out of the rail by 10px, and 350ms is what makes it
      read as a slide rather than a jump: the new row moves out, the old one comes back
-     in line. A transform, so nothing reflows — the row keeps its width, and the tape,
+     in line, both in 250ms. A transform, so nothing reflows — the row keeps its width, and the tape,
      the ring and its own menu travel with it. */
-  transition: transform 350ms cubic-bezier(0.22, 0.61, 0.36, 1);
+  transition: transform 250ms cubic-bezier(0.22, 0.61, 0.36, 1);
 }
 .tree-row.project:hover { background: rgba(255, 255, 255, 0.065); border-color: rgba(255, 255, 255, 0.11); }
 /* Private is a property of the project, not a state of the run: one violet wash,
@@ -451,7 +451,23 @@ body.dark .sidebar .nav-link.active > span:first-child { color: #fff; }
    one project became a 674px empty box. Rows keep their own height and the
    free space sits at the bottom, where the scrollbar grows into it. */
 .project-tree { display: grid; gap: 3px; align-content: start; }
-.tree-project { display: grid; gap: 1px; align-content: start; }
+.tree-project { display: grid; gap: 1px; align-content: start; position: relative; }
+/* The open project is marked twice: it steps out of the rail, and a green arrow in the
+   gutter it left behind points at it. The arrow lives on the wrapper, not the row: a
+   working row clips its own edges to keep its tape inside, and anything drawn outside
+   that box would be cut off (2 Dec). */
+.tree-project::after {
+  content: ''; position: absolute; left: 1px; top: 50%; z-index: 1;
+  width: 0; height: 0;
+  border-left: 7px solid var(--green);
+  border-top: 5px solid transparent;
+  border-bottom: 5px solid transparent;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(4px, -50%);
+  transition: transform 250ms cubic-bezier(0.22, 0.61, 0.36, 1), opacity 180ms ease-out;
+}
+.tree-project.is-current::after { opacity: 1; transform: translate(0, -50%); }
 
 /* Archived projects are still projects: the section is a quiet shelf at the
    bottom of the rail, closed until the operator asks for it. */
@@ -838,8 +854,9 @@ body.dark .sidebar-bottom,
 @media (prefers-reduced-motion: reduce) {
   .tree-row.project.has-work::before,
   .role-card.is-working::before { animation: none; }
-  /* The step is a position, not a decoration: it stays, and only the slide goes. */
-  .tree-row.project { transition: none; }
+  /* The step and the arrow are positions, not decoration: they stay, and only the
+     slide goes. */
+  .tree-row.project, .tree-project::after { transition: none; }
 }
 
 

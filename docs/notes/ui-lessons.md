@@ -81,6 +81,18 @@ columns and two rows at every window size:
 - **The chat is in column 1 in both modes.** Spanning both columns pinned its right edge
   to the stage's edge whatever the columns were doing, so the switch re-laid the text out
   in one frame while only the rail moved.
+- **The open project is marked twice: it steps out of the rail and an arrow points at
+  it.** The row moves 10px right and a green triangle sits in the gutter it left
+  behind, both over 250ms (3 Dec; it was 350ms for half a day). The step is a
+  `transform`, so nothing reflows, and the arrow is on the `.tree-project` wrapper
+  because a working row sets `overflow: hidden` to keep its tape inside — anything
+  drawn outside that box would be cut off. That is also why the marker is set on both
+  the row and its wrapper when it moves.
+- **A moved marker is applied, not re-drawn.** The rail is rebuilt whenever its markup
+  changes, so a transition on a rebuilt row would have nothing to animate: the new row
+  would appear already stepped out and the old one already back. When only the current
+  marker changes, `renderTree` toggles the class on the rows that are there; every other
+  change still rebuilds, which is what keeps the working row's tape from restarting.
 - **A mode switch animates exactly one property:** `grid-template-columns` over `240ms
   ease` (measured 747 → 1107 in fifteen frames, the rail 360 → 0 in step).
 - **The rail's contents are right-anchored while the column shrinks** (`margin-left: auto`
