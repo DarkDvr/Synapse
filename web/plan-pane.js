@@ -240,7 +240,7 @@ export function planClockMarkup() {
   const text = planClockText();
   if (!text) return '';
   const title = Number(state.planState?.bornAt)
-    ? 'Time since this plan was made. It starts again when the plan is replaced, and it does not pause.'
+    ? 'Time this plan has spent working since it was made. The project being idle is not plan time, and a replaced plan starts again.'
     : 'Time this chat has spent working — it pauses whenever no card is working, and whenever you are being waited on.';
   return `<span class="plan-clock" id="planClock" title="${esc(title)}">${text}</span>`;
 }

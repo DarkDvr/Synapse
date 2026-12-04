@@ -40,7 +40,16 @@ export function clocksWiring(fns) {
 export const clockKey = (id) => `synapse.clocks.${id}`;
 
 export function loadClocks(sessionId) {
-  const c = { sessionId: sessionId || null, session: { ms: 0, since: null, last: 0 }, roles: {}, ticks: 0, at: 0 };
+  const c = {
+    sessionId: sessionId || null,
+    session: { ms: 0, since: null, last: 0 },
+    // The plan's active time, from the plan file's birth: ornAt is what it belongs to,
+    // and it is dropped the moment a different plan appears.
+    plan: { ms: 0, since: null, bornAt: 0 },
+    roles: {},
+    ticks: 0,
+    at: 0,
+  };
   if (!sessionId) return c;
   try {
     const raw = JSON.parse(localStorage.getItem(clockKey(sessionId)) || 'null');
@@ -52,6 +61,9 @@ export function loadClocks(sessionId) {
       c.session.since = Number(raw.session?.since) || null;
       c.session.last = Math.max(0, Number(raw.session?.last) || 0);
       c.at = Math.max(0, Number(raw.at) || 0);
+      c.plan.ms = Math.max(0, Number(raw.plan?.ms) || 0);
+      c.plan.since = Number(raw.plan?.since) || null;
+      c.plan.bornAt = Number(raw.plan?.bornAt) || 0;
       for (const [role, v] of Object.entries(raw.roles || {})) {
         c.roles[role] = {
           ms: Math.max(0, Number(v?.ms) || 0),
@@ -90,7 +102,12 @@ function saveClocks() {
     c.at = Date.now();
     localStorage.setItem(
       clockKey(c.sessionId),
-      JSON.stringify({ session: { ms: c.session.ms, since: c.session.since, last: c.session.last }, roles, at: c.at }),
+      JSON.stringify({
+        session: { ms: c.session.ms, since: c.session.since, last: c.session.last },
+        plan: { ms: c.plan?.ms || 0, since: c.plan?.since || null, bornAt: c.plan?.bornAt || 0 },
+        roles,
+        at: c.at,
+      }),
     );
   } catch { /* full or blocked storage must not break a turn */ }
 }
@@ -199,7 +216,7 @@ export function reconcileClocks({ busy = false, endedAt = null, fallbackMs = 0, 
   }
   const known = Number(endedAt) || 0;
   const saved = Number(c.at) || 0;
-  for (const rec of [c.session, c.roles.architect]) {
+  for (const rec of [c.session, c.roles.architect, c.plan]) {
     if (!rec?.since) continue;
     const end = known >= rec.since ? known : saved >= rec.since ? saved : now;
     rec.last = Math.max(0, end - rec.since);
@@ -311,6 +328,27 @@ export function tickClocks() {
     changed = true;
   }
 
+  // The plan's own stopwatch: the same active time the cards measure, counted from the
+  // moment the plan file was made. An idle project is not plan time, which is what the
+  // operator asked for after the wall clock it briefly was (4 Dec). A replaced plan
+  // starts again; the total is kept with the session so a reload does not restart it.
+  const bornAt = Number(state.planState?.bornAt) || 0;
+  const plan = (c.plan ||= { ms: 0, since: null, bornAt: 0 });
+  if (plan.bornAt !== bornAt) {
+    plan.bornAt = bornAt;
+    plan.ms = 0;
+    plan.since = null;
+    changed = true;
+  }
+  if (bornAt) {
+    if (anyWorking && !plan.since) plan.since = now;
+    else if (!anyWorking && plan.since) {
+      plan.ms += now - plan.since;
+      plan.since = null;
+      changed = true;
+    }
+  }
+
   paintClocks(now);
   // Persist on a real transition, and every so often while running: the totals
   // only move at transitions, so this is a handful of writes per run.
@@ -376,7 +414,13 @@ export function roleTime(role, now) {
  */
 export function planClockText(now = Date.now()) {
   const bornAt = Number(state.planState?.bornAt) || 0;
-  if (bornAt > 0) return hhmmss(Math.max(0, now - bornAt));
+  if (bornAt > 0) {
+    const plan = state.clocks?.plan;
+    // No accumulator yet (a page that loaded before this existed): the plan's age is the
+    // honest answer until the first tick starts the real one.
+    const ms = plan ? plan.ms + (plan.since ? now - plan.since : 0) : Math.max(0, now - bornAt);
+    return hhmmss(Math.max(0, ms));
+  }
   const c = state.clocks;
   if (!c) return '';
   return hhmmss(c.session.ms + (c.session.since ? now - c.session.since : 0));

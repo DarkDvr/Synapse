@@ -18,28 +18,37 @@ import { tmpdir } from './tmpdir.mjs';
 
 const T0 = 1_796_500_000_000;
 
-test('the footer counts from the plan, not from the chat', () => {
-  state.clocks = { session: { ms: 9 * 3600_000, since: null } };
-  // Two minutes of a plan that was made an hour ago.
-  state.planState = { bornAt: T0 - 3600_000 };
-  assert.equal(planClockText(T0), '01:00:00', 'wall time since the plan was made');
+test('the footer counts the plan\'s active time, not the chat\'s', () => {
+  state.clocks = { session: { ms: 9 * 3600_000, since: null }, plan: { ms: 3600_000, since: null, bornAt: T0 - 5 * 3600_000 } };
+  // An hour of active time on a plan that has been open for five hours.
+  state.planState = { bornAt: T0 - 5 * 3600_000 };
+  assert.equal(planClockText(T0), '01:00:00', 'the active time the plan has spent');
   const markup = planClockMarkup();
   assert.match(markup, /id="planClock"/, 'the footer keeps its span');
-  assert.match(markup, /Time since this plan was made/, 'and its title says which clock it is');
+  assert.match(markup, /Time this plan has spent working/, 'and its title says which clock it is');
+
+  // Idle is not plan time: the accumulated total stands still.
+  state.clocks.plan = { ms: 900_000, since: null, bornAt: T0 - 5 * 3600_000 };
+  assert.equal(planClockText(T0), '00:15:00', 'an idle project adds nothing');
+  // A working one does, from the moment it started.
+  state.clocks.plan = { ms: 900_000, since: T0 - 60_000, bornAt: T0 - 5 * 3600_000 };
+  assert.equal(planClockText(T0), '00:16:00', 'a working project counts');
+
   // The chat's stopwatch is nine hours and does not vote.
   assert.notEqual(planClockText(T0), '09:00:00');
 });
 
 test('a plan made now reads zero, and never goes backwards', () => {
-  state.clocks = { session: { ms: 5_000, since: null } };
+  state.clocks = { session: { ms: 5_000, since: null }, plan: { ms: 0, since: null, bornAt: T0 } };
   state.planState = { bornAt: T0 };
   assert.equal(planClockText(T0), '00:00:00');
-  // A clock that has not caught up with the file's own timestamp shows zero, not a minus.
-  assert.equal(planClockText(T0 - 1000), '00:00:00');
+  // A clock that has not caught up shows its total, not a minus.
+  state.clocks.plan = { ms: 60_000, since: null, bornAt: T0 };
+  assert.equal(planClockText(T0 - 1000), '00:01:00');
 });
 
 test('with no plan file the chat keeps its stopwatch', () => {
-  state.clocks = { session: { ms: 60_000, since: T0 - 30_000 } };
+  state.clocks = { session: { ms: 60_000, since: T0 - 30_000 }, plan: { ms: 0, since: null, bornAt: 0 } };
   state.planState = { exists: false };
   assert.equal(planClockText(T0), '00:01:30', 'the stopwatch still counts while it runs');
 });
