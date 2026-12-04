@@ -50,6 +50,16 @@ const HARNESS_DENIED = ['data/', 'config/', 'bin/', '.git/', 'vendor/', 'node_mo
 // only looks at them.
 const HARNESS_READABLE = ['data/browser/shots/'];
 
+// The harness folders a project may take a copy *out* of. `skills/` ships the scaffolds
+// and tools, `web/vendor/` ships the fonts and stylesheets the interface itself uses —
+// both exist to be used by a project, and both are readable anyway. `src/` is Synapse's
+// own code: readable, but not an asset, so a copy of it is still refused.
+//
+// This is not "anything readable": on 4 Dec a model may read a font and was refused its
+// copy, so it fetched the same font from a CDN instead — the one thing a project with no
+// network at runtime cannot have.
+const HARNESS_ASSETS = ['skills/', 'web/vendor/'];
+
 // Credential stores. Reading these is never part of building a project, and the
 // operator allowed reads outside the workspace — this is the exception that
 // makes that safe to say.
@@ -1160,7 +1170,17 @@ function decideShell(resources, ctx) {
     if (!dest || dest.unknown || !dest.path) return null;
     if (inside(dest.path, ctx.harnessRoot)) return null;
     const sources = positional.map((word) => resolvePath(word, ctx.cwd, { home: ctx.home }));
-    if (!sources.every((source) => source && !source.unknown && source.path && inside(source.path, skillsRoot))) return null;
+    // Every source must be a shipped asset: `skills/` for scaffolds, `web/vendor/` for the
+    // fonts and stylesheets the interface ships. The rule is a list of folders rather than
+    // "anything readable", so the harness's own code is still not something a project
+    // vendors (4 Dec).
+    const assetSource = (path) => {
+      const rel = `${key(path).slice(key(ctx.harnessRoot).length)}`.replace(/^\/+/, '');
+      return HARNESS_ASSETS.some((folder) => rel.startsWith(key(folder)));
+    };
+    if (!sources.every((source) => source && !source.unknown && source.path && assetSource(source.path))) {
+      return null;
+    }
     return { sources: sources.map((source) => source.path), destination: dest.path };
   };
 
@@ -1442,7 +1462,7 @@ function decideShell(resources, ctx) {
   }
 
   if (copies.size && !outside) {
-    return allow('This copies a shipped skill into the project.', false, 'project');
+    return allow('This copies a shipped asset into the project.', false, 'project');
   }
   if (zones.length === 0 && redirectZones.length === 0) {
     return allow('This runs in the project folder.', false, 'project');

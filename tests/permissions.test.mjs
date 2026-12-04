@@ -393,7 +393,7 @@ test('a skill may copy its assets into a project', () => {
   assert.equal(copy.effect, 'allow');
   assert.equal(copy.outside, false);
   assert.equal(copy.scope, 'project');
-  assert.match(copy.reason, /copies a shipped skill/);
+  assert.match(copy.reason, /copies a shipped asset/);
   // The aliases, a wildcard and the flag forms are the same command.
   assert.equal(shell(`cp -Recurse "${scaffold}\\*" "bin\\app"`).effect, 'allow');
   assert.equal(shell(`Copy-Item -Path "${scaffold}" -Destination "bin\\app" -Recurse`).effect, 'allow');
@@ -405,6 +405,26 @@ test('a skill may copy its assets into a project', () => {
   );
 });
 
+// The fonts and stylesheets the interface ships are assets too. A model could read a font
+// and was refused its copy — it fetched the same open-licence font from a CDN instead, the
+// one thing a project with no network at runtime cannot have (4 Dec).
+test('a font the interface ships may be copied into a project', () => {
+  const font = 'F:\\dev\\Synapse\\web\\vendor\\fonts\\manrope-var.woff2';
+  assert.equal(shell(`Copy-Item "${font}" "design\\fonts\\manrope-var.woff2"`).effect, 'allow');
+  assert.equal(shell(`Copy-Item "${font}" "design\\fonts\\manrope-var.woff2" -Force`).effect, 'allow');
+  assert.equal(
+    shell(`New-Item -ItemType Directory -Force -Path design\\fonts | Out-Null; Copy-Item "${font}" "design\\fonts\\manrope-var.woff2" -Force; Get-ChildItem design`).effect,
+    'allow',
+    'the command a model actually wrote',
+  );
+  // The stylesheet beside the fonts is the same kind of asset.
+  assert.equal(shell('Copy-Item "F:\\dev\\Synapse\\web\\vendor\\summit.css" ".\\assets"').effect, 'allow');
+  // The harness's own code is readable but not an asset, and the folders that hold keys
+  // and state are not readable at all.
+  assert.equal(shell('Copy-Item "F:\\dev\\Synapse\\src\\permissions.js" ".\\bin"').effect, 'deny');
+  assert.equal(shell('Copy-Item "F:\\dev\\Synapse\\config\\synapse.config.json" ".\\x"').effect, 'deny');
+  assert.equal(shell(`Copy-Item "${font}" "F:\\dev\\Synapse\\web\\vendor\\x.woff2"`).effect, 'deny', 'into Synapse is still a change');
+});
 test('the copy carve-out is a copy, not a way into the harness', () => {
   const scaffold = 'F:\\dev\\Synapse\\skills\\win-app\\template';
   // A move would delete the skill it names.
