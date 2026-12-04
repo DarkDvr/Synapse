@@ -1,0 +1,116 @@
+// Where the stepped things land in a post: the interrupted step where it happened, and a
+// trailing background note above the thinking pane rather than under it.
+//
+// Both were reported together (4 Dec): a red "Step interrupted" sat at the bottom of a
+// whole turn, under work it never saw, and a "Background task" row — which arrives *after*
+// the last step — was drawn below the pane, which nothing may be.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { installPage } from './fake-page.mjs';
+
+const page = installPage();
+const { state } = await import('../web/state.js');
+const { renderTranscript, transcriptWiring } = await import('../web/transcript.js');
+const { chatScrollWiring } = await import('../web/chat-scroll.js');
+
+chatScrollWiring({ renderTranscript, traceOf: () => null, currentRun: () => null, askHost: () => null });
+transcriptWiring({ renderRoleActivity() {}, mountAskPost() {}, renderPermissions: () => '', compactPostOf: () => null });
+
+const backgroundNote = (id, created) => ({
+  id,
+  type: 'user',
+  created,
+  text:
+    '[harness] The engine moved that command to the background. Its output is being copied to ' +
+    `.project/logs/shell-${id}.out — read that file, and read it again while the command runs; ` +
+    'do not end the turn waiting.',
+});
+
+function reset(messages, { live = false } = {}) {
+  state.messages = messages;
+  state.sessionId = 'ses_test';
+  state.busy = live;
+  state.sessionTrace = live
+    ? { key: 'sess:ses_test', stream: { kind: 'think', text: 'thinking about the next step', ended: false } }
+    : { key: '', stream: null };
+  state.traces = new Map();
+  state.turnNotes = [];
+  state.forms = [];
+  state.permissions = [];
+  state.runs = new Map();
+  state.open = new Set();
+  state.errors = [];
+  state.alarms = [];
+  state.timers = [];
+  state.leases = new Map();
+  state.compactPost = null;
+  state.renderSig = '';
+  page.el('transcript').innerHTML = '';
+  renderTranscript();
+  return page.el('transcript').innerHTML;
+}
+
+test('an aborted step is a quiet line where it happened, not a red block at the end', () => {
+  const html = reset([
+    { id: 'u1', type: 'user', created: 10, text: 'go on' },
+    {
+      id: 'a1',
+      type: 'assistant',
+      created: 20,
+      completed: 21,
+      error: 'Step interrupted',
+      raw: { error: { type: 'aborted', message: 'Step interrupted' } },
+      parts: [{ type: 'tool', id: 'call_1', name: 'shell', status: 'error', output: 'refused' }],
+    },
+    {
+      id: 'a2',
+      type: 'assistant',
+      created: 30,
+      completed: 31,
+      parts: [{ type: 'text', text: 'Carried on after it.' }],
+    },
+  ]);
+  assert.match(html, /Step interrupted/, 'the record is kept');
+  assert.doesNotMatch(html, /msg-error/, 'an aborted step is not a failure of the turn');
+  const step = html.indexOf('Step interrupted');
+  const later = html.indexOf('Carried on after it.');
+  assert.ok(step >= 0 && later > step, 'it sits before the work that came after it');
+});
+
+test('a step that really failed keeps the red block, still in its place', () => {
+  const html = reset([
+    { id: 'u1', type: 'user', created: 10, text: 'go on' },
+    {
+      id: 'a1',
+      type: 'assistant',
+      created: 20,
+      completed: 21,
+      error: 'The provider returned 500',
+      parts: [],
+    },
+    { id: 'a2', type: 'assistant', created: 30, completed: 31, parts: [{ type: 'text', text: 'After it.' }] },
+  ]);
+  assert.match(html, /msg-error/, 'a real failure is red');
+  assert.match(html, /The provider returned 500/);
+  // One copy only: the message-level block is not drawn again at the end of the turn.
+  assert.equal((html.match(/The provider returned 500/g) || []).length, 1);
+});
+
+test('a trailing background note is drawn above the pane, never under it', () => {
+  const html = reset(
+    [
+      { id: 'u1', type: 'user', created: 10, text: 'start it' },
+      { id: 'a1', type: 'assistant', created: 20, completed: null, parts: [{ type: 'text', text: 'Starting.' }] },
+      backgroundNote('n1', 30),
+    ],
+    { live: true },
+  );
+  const pane = html.indexOf('trace-flow-body');
+  assert.ok(pane > 0, 'the pane is drawn');
+  const note = html.indexOf('Background task');
+  assert.ok(note > 0, 'the note is drawn');
+  assert.ok(note < pane, 'the note is above the pane, not below it');
+  // And it is inside the post, not a post of its own after it.
+  const post = html.lastIndexOf('data-msg="assistant"', note);
+  assert.ok(post >= 0, 'the note belongs to the assistant post');
+});

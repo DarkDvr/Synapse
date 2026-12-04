@@ -1668,6 +1668,9 @@ body[data-mode="single"] #runAuto { display: none; }
   font-size: calc(var(--chat-fs) * 0.96); line-height: 1.5; color: #8b8f97;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+/* A step the engine cut, drawn where it happened: a record, not an alarm. The red block
+   is kept for a step that really failed (4 Dec). */
+.trace-line.is-quiet { opacity: 0.72; }
 /* A steer is the operator speaking into the run, not another tool call: it wears
    the operator's violet, because it is the operator's own words. It is a flex row
    so the tag sits on the sentence's centre line rather than a baseline nudge, and

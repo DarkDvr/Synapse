@@ -10,6 +10,7 @@
 // chat's height, the role cards' activity, the question post, the permission cards
 // and the compact post's metadata. Wired at boot; a missing one throws.
 import { state } from './state.js';
+import { turnLive } from './turn-live.js';
 import { $ } from './dom.js';
 import { esc, hhmm, hhmmss, toolTarget, toolFile, toolNameLabel, fileChip, shortName, reasoningGist } from './format.js';
 import { renderMarkdown } from './md.js';
@@ -374,7 +375,28 @@ export function renderTranscript() {
       }
       return m.error || m.type === 'user' || m.type === 'assistant' || m.type === 'synthetic';
     })
-    .map((m) => (m.parts ? { ...m, parts: m.parts.map((p, i) => ({ ...p, _k: `${m.id}:${i}`, _at: Number(m.created) || 0 })) } : m));
+    .map((m) => {
+      const parts = m.parts ? m.parts.map((p, i) => ({ ...p, _k: `${m.id}:${i}`, _at: Number(m.created) || 0 })) : m.parts;
+      // A step the engine cut ends its message with an error, and one turn is one post:
+      // carried on the message, it was a red "Step interrupted" under the *whole* turn,
+      // long after the step it happened in, reading as a verdict on work it never saw
+      // (4 Dec). It becomes a part of its own step, so it is drawn where it happened —
+      // quiet when the engine says the step was aborted, red when it really failed.
+      if (m.type === 'assistant' && m.error) {
+        const kind = String(m.raw?.error?.type || m.errorKind || '').toLowerCase();
+        const quiet = kind === 'aborted' || /step interrupted/i.test(String(m.error));
+        const list = Array.isArray(parts) ? parts : [];
+        list.push({
+          type: 'error',
+          text: String(m.error),
+          quiet,
+          _k: `${m.id}:error`,
+          _at: Number(m.created) || 0,
+        });
+        return { ...m, parts: list };
+      }
+      return { ...m, parts };
+    });
   // One turn is one post. The steps of a turn merge, and nothing cuts them in two: a
   // divider is a boundary the operator reads as "this is a different thing", and a turn
   // is not (1 Dec). What the old split was for — an alarm that happened between two steps
@@ -388,6 +410,18 @@ export function renderTranscript() {
   // A note after a turn ended has nothing to interrupt, so it keeps the small post it was.
   const isTurnNote = (m) =>
     (m.type === 'synthetic' && Boolean(shellNoteOf(m))) || (m.type === 'user' && Boolean(backgroundNoteOf(m)));
+  // Will this draw have a thinking pane at the bottom of it? The pane is `traced` from the
+  // session's own stream, belongs only to this chat, and only to a live turn — the same
+  // three rules `renderSessionStream` applies, asked early so a trailing note can be placed
+  // inside the pane's post instead of under it.
+  const paneWillLive = () => {
+    const t = state.sessionTrace;
+    const text = String(t?.stream?.text || '');
+    if (!t?.key || !text.trim()) return false;
+    if (String(t.key).startsWith('sess:') && t.key !== `sess:${state.sessionId}`) return false;
+    return turnLive();
+  };
+
   const interior = new Set();
   for (let i = 0; i < tagged.length; i += 1) {
     if (!isTurnNote(tagged[i])) continue;
@@ -396,6 +430,19 @@ export function renderTranscript() {
     let after = null;
     for (let j = i + 1; j < tagged.length && !after; j += 1) if (!isTurnNote(tagged[j])) after = tagged[j];
     if (before?.type === 'assistant' && after?.type === 'assistant') interior.add(tagged[i]);
+  }
+  // A note that is the last thing in the chat has no assistant step after it, so the rule
+  // above leaves it a small post of its own — and that post is drawn *after* the pane's,
+  // which puts it under the thinking pane while the turn is still running. Nothing is
+  // drawn under the pane: while one is live, a trailing note joins the pane's post, above
+  // it (4 Dec). A note that arrives after the turn ended keeps its own small post, because
+  // there is no pane then.
+  if (paneWillLive()) {
+    let lastStep = null;
+    for (let i = tagged.length - 1; i >= 0 && !lastStep; i -= 1) if (!isTurnNote(tagged[i])) lastStep = tagged[i];
+    if (lastStep?.type === 'assistant') {
+      for (let i = tagged.length - 1; i >= 0 && isTurnNote(tagged[i]); i -= 1) interior.add(tagged[i]);
+    }
   }
   const turnNotes = tagged.filter((m) => interior.has(m));
   const showable = groupTurns(tagged.filter((m) => !interior.has(m)));
@@ -1236,6 +1283,14 @@ export function renderMessage(m, tail = '', remove = false, runs = null, notes =
           body.push(withLeaving(group.length > 1 ? renderBrowserGroup(group, group[0]._k) : renderTool(part), leaving));
         } else body.push(withLeaving(renderTool(part), leaving));
       }
+      // The step's own error, at the step: a quiet line for one the engine aborted (a
+      // Stop, a refused call) and the red block only for a step that really failed.
+      else if (part.type === 'error') {
+        const name = part._k ? ` data-line="part:${esc(part._k)}"` : '';
+        body.push(part.quiet
+          ? `<div class="trace-line is-quiet"${name}>${esc(part.text || 'Step interrupted')}</div>`
+          : `<div class="msg-error"${name}>${esc(part.text || 'The step failed')}</div>`);
+      }
     }
     // A row that arrived after the last step of the turn belongs at the end of it.
     flushNotes(Number.MAX_SAFE_INTEGER);
@@ -1258,7 +1313,10 @@ export function renderMessage(m, tail = '', remove = false, runs = null, notes =
           : '<span class="msg-text">…</span>',
       );
     }
-    if (m.error) body.push(`<div class="msg-error">${esc(m.error)}</div>`);
+    // The error is already a part of its own step (see `tagged`): drawing it again here
+    // would put a second copy at the end of the turn, under everything the turn did
+    // after it. Only a message whose parts never reached this loop keeps it here.
+    if (m.error && !parts.some((p) => p?.type === 'error')) body.push(`<div class="msg-error">${esc(m.error)}</div>`);
     return `<div class="msg assistant${taken}"${line}${takenAttr} data-msg="assistant"><div class="msg-body">${body.join('')}${tail}</div></div>`;
   }
   const body = m.error
