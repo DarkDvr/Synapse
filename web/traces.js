@@ -32,6 +32,9 @@ const wired = {
 /** Hand this module the one thing that lives in app.js. Called once, at boot. */
 export function tracesWiring(fns) {
   Object.assign(wired, fns);
+  // The fold itself is chat-scroll's: it knows how a stream becomes one reasoning line, and
+  // importing it here would be a cycle.
+  if (fns?.foldStream) wiredFold = fns.foldStream;
 }
 
 /**
@@ -199,7 +202,9 @@ export function renderTrace(t) {
   // fast model does several times a second. The whole block is rendered and the
   // panel keeps its window; nothing is sliced here, so a re-render never changes a
   // line break.
-  const streaming = t.stream && t.stream.text ? paneMarkup(t) : '';
+  // A finished trace has no live pane: whatever it wrote is behind a reasoning fold now, and
+  // a pane left over from a run that ended would sit there saying "Thinking…" (4 Dec).
+  const streaming = !t.finishedAt && t.stream && t.stream.text ? paneMarkup(t) : '';
   // What the worker finished thinking: the chat's rule exactly — the newest ten as
   // folds of their own, everything older as one "N earlier reasoning" fold. The
   // trace is the only record of a worker's reasoning, so the words are kept behind
@@ -346,6 +351,44 @@ export const steerNotes = (run) =>
 export function traceOf(run) {
   return run ? state.traces.get(traceKeyOf(run)) || null : null;
 }
+
+/**
+ * Close a trace whose run is not on the board any more.
+ *
+ * A worker that ends a turn with nothing — the model simply stops after thinking — finishes
+ * with a normal "completed" event, so nothing marks the trace over. Its pane then stayed
+ * open on the last reasoning it wrote, and collapsing it left the pane's own "Thinking…"
+ * chip behind: a live promise about a turn that ended minutes ago (4 Dec).
+ *
+ * The run list is the authority (`/api/runs` and the runner's own events keep it). A trace
+ * older than the grace window whose run is gone is therefore finished: its open stream is
+ * folded into the reasoning it belongs to, so the words stay behind a fold, and it stops
+ * being drawn as live.
+ */
+const SETTLE_GRACE_MS = 45_000;
+export function settleTraces(now = Date.now()) {
+  const alive = new Set([...state.runs.values()].map((run) => traceKeyOf(run)));
+  const settled = [];
+  for (const t of state.traces.values()) {
+    if (t.finishedAt || alive.has(t.key)) continue;
+    const started = Number(t.startedAt) || 0;
+    if (!started || now - started < SETTLE_GRACE_MS) continue;
+    // The stream becomes one more reasoning fold; `foldStream` is the one place that knows
+    // how, and it does nothing for a stream that is not a worker's thinking.
+    try {
+      wiredFold?.(t);
+    } catch { /* a fold that cannot close must not stop the draw */ }
+    t.finishedAt = now;
+    t.outcome = t.outcome || 'finished';
+    t.settled = true;
+    settled.push(t);
+  }
+  return settled;
+}
+
+// `foldStream` lives in chat-scroll.js, which imports this module; the wiring keeps the
+// cycle out of the module graph.
+let wiredFold = null;
 
 /**
  * The trace a runner event belongs to.

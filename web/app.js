@@ -87,6 +87,7 @@ import {
   restoreChatSlack,
   CHAT_FOLLOW_SLACK,
   chatScrollWiring,
+  foldStream,
 } from './chat-scroll.js';
 import {
   ROLES,
@@ -3139,7 +3140,7 @@ async function bootPage() {
   // trace a piece of writing belongs to, and need the question post as a jump target.
   chatScrollWiring({ renderTranscript, traceOf, currentRun, askHost });
   // A trace that ends has to be redrawn where it stands.
-  tracesWiring({ renderTranscript });
+  tracesWiring({ renderTranscript, foldStream });
   // The transcript asks the app for its height, the cards' activity, the question
   // post, the permission cards and the compact post's metadata.
   transcriptWiring({

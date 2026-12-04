@@ -23,7 +23,7 @@ import { alarmsHere, renderAlarm, leasesHere, renderLease, chatErrorsHere, rende
 import { timerChips, timerFor, timerGone } from './timers-ui.js';
 import { chatAtBottom, chatFollows, scrollChatToBottom, renderChatNav, captureChatSlack, restoreStreamView } from './chat-scroll.js';
 import { currentProject, roleLabel, groupTurns, currentForm } from './run-view.js';
-import { renderTrace, tracesFor, traceSig, renderSessionStream } from './traces.js';
+import { renderTrace, tracesFor, traceSig, renderSessionStream, settleTraces } from './traces.js';
 import { compactRow } from './compact-row.js';
 import { renderRemoveChip, removeButtonHtml } from './remove-exchange.js';
 import { nodeWindow, moreNodes, loadNodesHtml, settleWindow, LEAVE_HOLD_MS, LEAVE_FADE_MS } from './node-window.js';
@@ -292,6 +292,10 @@ function arrive(el, before, firstDraw) {
 }
 
 export function renderTranscript() {
+  // A trace whose run is off the board is over, whatever its last event said. Closing it
+  // here is what stops a finished worker's pane from sitting on screen saying "Thinking…"
+  // about a turn that ended minutes ago (4 Dec).
+  settleTraces();
   const el = $('transcript');
   if (!el) return;
   // A fold or the thinking pane is opening or closing, and the animation owns the markup for
