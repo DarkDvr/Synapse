@@ -99,3 +99,16 @@ test('opening another project moves the marker without rebuilding the rail', () 
   assert.notEqual(el.innerHTML, painted, 'a new project must be drawn');
   assert.match(el.innerHTML, /Three/);
 });
+
+// A project row is a button, so a click leaves it focused. With no rule of its own the
+// browser drew its default focus ring — a rectangle around a rounded row that outlived
+// the click and read as a strange double border on the row just opened (4 Dec). Focus
+// has a house style now, so the browser's can never appear.
+test('a focused row draws the design ring, not the browser rectangle', () => {
+  assert.match(css, /\.tree-open:focus \{ outline: none; \}/, 'no default ring, ever');
+  const ring = /\.tree-open:focus-visible \{([\s\S]*?)\}/.exec(css);
+  assert.ok(ring, 'the keyboard still gets a ring');
+  assert.match(ring[1], /outline: none/, 'and it is ours, not the browser’s');
+  assert.match(ring[1], /box-shadow: inset/, 'inset, so it follows the row');
+  assert.match(ring[1], /border-radius/, 'and the row’s shape');
+});

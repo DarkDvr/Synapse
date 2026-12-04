@@ -530,6 +530,12 @@ body.dark .sidebar .nav-link.active > span:first-child { color: #fff; }
 /* The project you are in is marked in yellow: this rail's one "active" colour,
    and the same yellow a running session wears. */
 .tree-row.project.is-current .tree-open { color: #fff; }
+/* A row is a button, and a click leaves it focused. The browser's own focus ring is a
+   rectangle drawn around a rounded row — it outlived the click, stayed until the next
+   one, and read as a strange double border on the project just opened (4 Dec). Focus is
+   part of this design: no default ring, and a thin inset one in the row's own shape. */
+.tree-open:focus { outline: none; }
+.tree-open:focus-visible { outline: none; border-radius: 6px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.34); }
 .tree-open .tree-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 
 /* row actions: the waiting badge, the state dot and the ⋯ menu */
