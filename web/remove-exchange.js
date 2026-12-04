@@ -35,19 +35,47 @@ function transcript() {
   return $('transcript');
 }
 
+/**
+ * Is there no exchange this chat could ever remove? Then there is no control at all.
+ *
+ * Two things are permanent: the server saying the boundary is not clean (a steer, a
+ * compaction, a refusal inside the turn), and a Multi-mode chat, where removing one
+ * exchange is not the model of what happened.
+ */
+function removeRefused() {
+  if (!state.removeInfo?.available) return true;
+  if (state.mode !== 'single') return true;
+  if (!state.sessionId) return true;
+  if (!state.removeInfo.messageID) return true;
+  return false;
+}
+
+/**
+ * Why the control is disabled right now, or null when it can be used.
+ *
+ * Everything here is temporary, and it is spoken rather than hidden: after a Stop the
+ * control vanished for a poll or two and the operator was left guessing whether the
+ * feature had broken (4 Dec). A control that says what it is waiting for beats a control
+ * that disappears.
+ */
+export function removeBlocked() {
+  if (busy) return 'The last exchange is being removed.';
+  const messages = state.messages || [];
+  if (!messages.length || !messages.some((m) => m.id === state.removeInfo?.messageID)) return 'The chat is still loading.';
+  if (state.streaming || state.compacting) return 'Wait for the answer to finish.';
+  if (state.stopping) return 'Waiting for the chat to stop.';
+  if (state.busy || state.busyInfo?.busy || state.busySessions?.has(state.sessionId) || state.canStop) {
+    return 'Wait for the turn to finish.';
+  }
+  if (state.forms?.length || state.permissions?.length || state.lease) return 'Answer the card over the chat first.';
+  if (state.runs?.size) return 'A delegation is running.';
+  if (messages.some((m) => String(m?.id || '').startsWith('local-'))) return 'A message is still being sent.';
+  return null;
+}
+
 /** Can this chat offer the one deletion right now? */
 function ready() {
-  if (busy || !state.removeInfo?.available) return false;
-  if (!state.sessionId || state.mode !== 'single') return false;
-  if (!state.removeInfo.messageID) return false;
-  const messages = state.messages || [];
-  if (!messages.length || !messages.some((m) => m.id === state.removeInfo.messageID)) return false;
-  if (state.busy || state.busyInfo?.busy || state.streaming || state.compacting || state.stopping) return false;
-  if (state.busySessions?.has(state.sessionId) || state.canStop) return false;
-  if (state.forms?.length || state.permissions?.length || state.lease) return false;
-  if (state.runs?.size) return false;
-  if ((state.messages || []).some((m) => String(m?.id || '').startsWith('local-'))) return false;
-  return true;
+  return !removeRefused() && !removeBlocked();
 }
 
 function setHighlight(which) {
@@ -74,17 +102,30 @@ function notesLine() {
 
 /** The delete control, in the header of the one post it can remove. */
 export function removeButtonHtml(message, remove) {
-  if (!remove || message?.type !== 'user' || !state.removeInfo?.available || !ready()) return '';
+  if (!remove || message?.type !== 'user' || removeRefused()) return '';
   const id = String(message.id || '');
   if (!id || id !== state.removeInfo.messageID) return '';
   const confirming = Date.now() < confirmUntil;
   const tail = notesLine();
-  return `<button type="button" class="msg-remove${confirming ? ' is-confirm' : ''}"` +
-    ` data-remove-msg="${esc(id)}" title="${confirming
-      ? `Click again to remove your last message and its response.${tail} The files, the plan and any worker work stay.`
-      : `Remove your last message and its response from this chat.${tail} The files, the plan and any worker work stay.`}"` +
-    ` aria-label="${confirming ? 'Confirm removing the last exchange' : 'Remove the last exchange'}">` +
-    `${confirming ? 'Remove Exchange?' : 'Remove Exchange'}</button>`;
+  // Disabled rather than absent while something temporary is in the way, with the
+  // reason in its own tooltip: a control that disappears teaches nothing (4 Dec).
+  const blocked = removeBlocked();
+  const base =
+    `The files, the plan and any worker work stay.${tail}`;
+  const title = blocked
+    ? `${blocked} ${base}`
+    : confirming
+      ? `Click again to remove your last message and its response. ${base}`
+      : `Remove your last message and its response from this chat. ${base}`;
+  const label = blocked
+    ? `Remove the last exchange — ${blocked}`
+    : confirming
+      ? 'Confirm removing the last exchange'
+      : 'Remove the last exchange';
+  const armed = confirming && !blocked;
+  return `<button type="button" class="msg-remove${armed ? ' is-confirm' : ''}${blocked ? ' is-blocked' : ''}"` +
+    ` data-remove-msg="${esc(id)}"${blocked ? ' disabled aria-disabled="true"' : ''} title="${esc(title)}"` +
+    ` aria-label="${esc(label)}">${armed ? 'Remove Exchange?' : 'Remove Exchange'}</button>`;
 }
 
 /** Update the one in-post button when the page's state changes under it. */
@@ -102,7 +143,26 @@ export function renderRemoveChip() {
     }
     return;
   }
-  if (!ready()) {
+  const blocked = removeBlocked();
+  if (blocked) {
+    // The same sentence the fresh markup carries: the control stays where it is and
+    // says what it is waiting for, instead of vanishing for a poll and coming back
+    // (4 Dec, right after a Stop).
+    for (const btn of buttons) {
+      btn.hidden = false;
+      btn.disabled = true;
+      btn.classList.remove('is-confirm');
+      btn.classList.add('is-blocked');
+      btn.textContent = 'Remove Exchange';
+      btn.title = `${blocked} The files, the plan and any worker work stay.`;
+      btn.setAttribute('aria-label', `Remove the last exchange — ${blocked}`);
+    }
+    confirmUntil = 0;
+    clearTimeout(confirmTimer);
+    setHighlight(null);
+    return;
+  }
+  if (removeRefused()) {
     for (const btn of buttons) {
       btn.hidden = true;
       btn.disabled = false;

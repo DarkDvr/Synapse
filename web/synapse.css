@@ -1945,6 +1945,10 @@ body[data-mode="single"] #runAuto { display: none; }
   background: rgba(34, 20, 20, 0.92);
 }
 .msg.user .msg-remove { margin-left: 0; }
+/* Waiting for something: the control stays in place, dimmed and unclickable, so its
+   tooltip can say what it is waiting for instead of the control vanishing (4 Dec). */
+.msg-remove.is-blocked { opacity: 0.3; cursor: default; }
+.msg-remove.is-blocked:hover { opacity: 0.3; color: #8b8f97; border-color: #353941; }
 
 /* ── a markdown body ──────────────────────────────────────────────────────
    One class for both the Architect's answer and Synapse's reports: they are the

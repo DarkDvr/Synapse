@@ -111,10 +111,21 @@ test('a first click asks; reset returns the button to idle', () => {
   assert.equal(page.el('transcript').classList.contains('is-remove-confirm'), false);
 });
 
-test('busy, Multi and an unavailable boundary hide the button', () => {
-  for (const options of [{ busy: true }, { mode: 'multi' }, { available: false }]) {
+test('a permanent reason removes the control; a temporary one disables it', () => {
+  // Multi mode and a boundary the server will not take: the control does not belong
+  // on the page at all.
+  for (const options of [{ mode: 'multi' }, { available: false }]) {
     const page = reset(options);
     renderTranscript();
     assert.doesNotMatch(page.el('transcript').innerHTML, /data-remove-msg/);
   }
+  // A turn still running keeps it where it is and says what it is waiting for: it used
+  // to vanish for a poll or two, which read as the feature breaking (4 Dec).
+  const page = reset({ busy: true });
+  renderTranscript();
+  const html = page.el('transcript').innerHTML;
+  assert.match(html, /data-remove-msg="u2"/, 'the control stays');
+  assert.match(html, /disabled/, 'and cannot be used');
+  assert.match(html, /Wait for the turn to finish/, 'and says why');
+  assert.doesNotMatch(html, /Remove Exchange\?/, 'never armed while blocked');
 });

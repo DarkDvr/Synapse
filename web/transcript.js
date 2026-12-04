@@ -464,10 +464,16 @@ export function renderTranscript() {
   // signature has to be in the draw's: a "Shell finished" that arrived would otherwise
   // change nothing the signature knows about.
   const turnSig = turnNotes.map((m) => `${m.id}:${Number(m.created) || 0}`).join(',');
+  // The one deletion is drawn from the server's verdict, so the verdict is part of what
+  // the draw depends on: a chat whose answer turned "removable" with no other change
+  // kept its old transcript, and the button never appeared (suspected 4 Dec).
+  const removeSig = state.removeInfo?.available
+    ? `1:${state.removeInfo.messageID || ''}:${state.removeInfo.notes || 0}`
+    : '0';
   const sig = hasHistory
     ? `${showable.map((m) => `${m.id}:${m.completed || 0}:${messageSig(m)}`).join(',')}|${pending.length}|${modeNote ? state.modeNote?.at || 1 : 0}|${waitPost ? 1 : 0}|${state.streaming}|${traceSig()}|${alarmsHere().length}|${state.decisionSeq}|${
         compactPost ? `${compactPost.at}:${compactPost.summary.length}` : ''
-      }|${state.earlierCursor ? 1 : 0}|${timerSig}|${powerSig}|${turnSig}`
+      }|${state.earlierCursor ? 1 : 0}|${timerSig}|${powerSig}|${turnSig}|${removeSig}`
     : '';
   if (sig && sig === state.renderSig) {
     renderChatNav();
