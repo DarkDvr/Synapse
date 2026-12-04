@@ -244,6 +244,12 @@ body[data-view="none"] .rail-plan { display: none; }
 /* ── 4. view states ────────────────────────────────────────────────────── */
 
 .stage-empty { display: none; }
+/* The empty state is the page talking, not the work: it centres in the room the operator
+   can see, right of the rail. The room itself is capped at the working width and anchored
+   left (a card and a chat do not want to be 2,400px wide), so without this the sentence
+   sat at the centre of the *cap* — a third of the way across a wide window, looking
+   off-centre and accidental (reported 4 Dec on a 2,560px window). */
+body[data-view="none"] .room { max-width: none; }
 body[data-view="none"] .stage-empty {
   display: grid; place-content: center; justify-items: center; gap: 4px;
   text-align: center; color: var(--muted);
