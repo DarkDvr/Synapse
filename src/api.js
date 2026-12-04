@@ -22,6 +22,11 @@ import { createTurnGuard } from './turn-guard.js';
 import { createSilentRescue } from './silent-turn.js';
 import { braveEntries, entryBlockingWrite, protectionEntries, protectionFor } from './protection.js';
 import { mayRecycleFolder } from './projects.js';
+import { folderBytes, folderLabel } from './folder-size.js';
+
+// A workspace this big cannot be staged as a revert inside the engine's thirty seconds.
+// Three gigabytes is far above any project here that has not downloaded something huge.
+const REVERT_WORKSPACE_MAX = 3 * 1024 ** 3;
 import { fetchProviderModels } from './providers.js';
 import { providerId } from './providers.js';
 import { isLocalProvider, providerUp } from './providers.js';
@@ -3121,6 +3126,33 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
           .map((p) => String(p.id)),
       );
 
+      // The engine stages a revert by walking the session's workspace, and every engine
+      // call gets thirty seconds. A workspace that has grown to gigabytes cannot be
+      // staged in that time, and the operator used to get "no answer within 30s" with
+      // nothing to explain it (4 Dec: a project holding 137 GB of model weights that a
+      // model had downloaded into `.project\scratch`). Ask the size first, name it, and
+      // name the folder that is usually to blame — a refusal that says what to clear is
+      // worth more than a timeout that says nothing.
+      let workspace = '';
+      try {
+        workspace = String((await engine.getSession(sessionId))?.directory || '');
+      } catch { /* a session we cannot read has no size to check */ }
+      if (workspace && fs.existsSync(workspace)) {
+        const size = folderBytes(workspace, { budgetMs: 1200 });
+        if (size.bytes > REVERT_WORKSPACE_MAX) {
+          const scratch = scratchDir(workspace);
+          const inner = scratch && fs.existsSync(scratch) ? folderBytes(scratch, { budgetMs: 800 }) : null;
+          const heavy = inner && inner.bytes > size.bytes / 2;
+          const where = heavy ? ' — almost all of it in `.project\\scratch`' : '';
+          const what = heavy ? 'Clear that folder (the models in it were downloaded, not built)' : 'Clear the big folders';
+          throw fail(
+            409,
+            `"${path.basename(workspace)}" is ${folderLabel(size.bytes)} on disk${where}, and the engine cannot ` +
+              `stage a revert of a workspace that big: it walks every file and answers within thirty seconds. ` +
+              `${what}, then remove the exchange.`,
+          );
+        }
+      }
       try {
         await engine.stageRevert(sessionId, found.messageID);
         await engine.commitRevert(sessionId);
