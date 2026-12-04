@@ -13,6 +13,7 @@ import { $ } from './dom.js';
 import { api } from './api.js';
 import { currentRun } from './run-view.js';
 import { orderPlan, parentOf } from './plan-order.js';
+import { planClockText } from './clocks.js';
 
 const missing = (name) => () => {
   throw new Error(`plan-pane.js: ${name} was not wired at boot`);
@@ -226,16 +227,22 @@ export function paintPlan(body) {
     `<p class="rail-note plan-meta"><span title="${esc(metaTitle)}">${esc(meta.join(' · '))}</span>${planClockMarkup()}</p>`;
 }
 
-/** The session's own stopwatch, in the plan footer: time spent working, paused
- *  whenever the cards show nobody working. It is rendered here so a plan poll
- *  repaints it with the right value instead of zeroing it. */
+/**
+ * The session's own stopwatch, in the plan footer: time spent working, paused
+ * whenever the cards show nobody working. It is rendered here so a plan poll
+ * repaints it with the right value instead of zeroing it.
+ *
+ * The number itself comes from `planClockText` in clocks.js, which owns the two meanings
+ * (a plan's age when there is a plan, this stopwatch when there is not).
+ */
 export function planClockMarkup() {
-  const c = state.clocks;
-  if (!c) return '';
-  const ms = c.session.ms + (c.session.since ? Date.now() - c.session.since : 0);
-  // The stopwatch stays; the plan's tok/s label was removed (17 Nov). It read as a
-  // stray value at the foot of the chat and duplicated the role cards.
-  return `<span class="plan-clock" id="planClock" title="Time this chat has spent working — it pauses whenever no card is working, and whenever you are being waited on.">${hhmmss(ms)}</span>`;
+  if (!state.clocks) return '';
+  const text = planClockText();
+  if (!text) return '';
+  const title = Number(state.planState?.bornAt)
+    ? 'Time since this plan was made. It starts again when the plan is replaced, and it does not pause.'
+    : 'Time this chat has spent working — it pauses whenever no card is working, and whenever you are being waited on.';
+  return `<span class="plan-clock" id="planClock" title="${esc(title)}">${text}</span>`;
 }
 
 /**

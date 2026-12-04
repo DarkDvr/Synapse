@@ -14,6 +14,7 @@ import { currentRun } from './run-view.js';
 import { isBusy } from './projects.js';
 import { paintRates } from './rate-view.js';
 
+
 const missing = (name) => () => {
   throw new Error(`clocks.js: ${name} was not wired at boot`);
 };
@@ -361,6 +362,26 @@ export function roleTime(role, now) {
   return { total, running, last };
 }
 
+/**
+ * What the plan footer's clock says now.
+ *
+ * The plan's own age, from the moment its file was made: the whole time this plan has
+ * been in hand, whether a card was working or not. It used to be this chat's stopwatch —
+ * time the session had spent working, which pauses and carries across plans — so the
+ * number at the foot of a work list counted something else entirely (4 Dec). A plan that
+ * is replaced starts again, because its file is new; the same file amended keeps going.
+ *
+ * With no plan file at all (Single mode, or a project that never had one) the chat's own
+ * stopwatch is the only clock there is, and it stays as it was.
+ */
+export function planClockText(now = Date.now()) {
+  const bornAt = Number(state.planState?.bornAt) || 0;
+  if (bornAt > 0) return hhmmss(Math.max(0, now - bornAt));
+  const c = state.clocks;
+  if (!c) return '';
+  return hhmmss(c.session.ms + (c.session.since ? now - c.session.since : 0));
+}
+
 export function paintClocks(now) {
   if (typeof document === 'undefined') return;
   const c = state.clocks;
@@ -379,7 +400,10 @@ export function paintClocks(now) {
   }
   const clock = $('planClock');
   if (clock) {
-    clock.textContent = hhmmss(c.session.ms + (c.session.since ? now - c.session.since : 0));
+    // One function decides what that number means (a plan's age, or the chat's own
+    // stopwatch when there is no plan) — the ticker only repaints it.
+    const text = planClockText(now);
+    if (text && clock.textContent !== text) clock.textContent = text;
   }
   paintRates(now);
 }

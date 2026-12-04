@@ -621,6 +621,12 @@ export function readPlan(dir) {
     ...base,
     exists: true,
     mtime: stat.mtimeMs,
+    // When the plan itself was made. The footer clock counts from here, so it starts
+    // again when the file is replaced — a new plan is a new job — and keeps counting
+    // while the same file is amended, which is what the Architect does on every pass.
+    // `birthtime` is the file's creation on NTFS; a filesystem that does not keep one
+    // reports 0, and then the earliest timestamp it does keep is the honest answer.
+    bornAt: Number(stat.birthtimeMs) || Number(stat.ctimeMs) || Number(stat.mtimeMs) || null,
     stat: { size: stat.size, mtime: stat.mtimeMs },
     problems,
     features,
