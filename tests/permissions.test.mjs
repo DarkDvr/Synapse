@@ -1030,10 +1030,19 @@ test('a permitted subfolder inside a prohibited folder wins', () => {
 
 // The browser writes a screenshot for the model and answers with its path; refusing the
 // read made the tool pointless. data\ stays closed except for that one folder.
-test('the harness gives the model its own screenshots, and nothing else under data', () => {
+test('the harness gives the model its own work, and nothing else under data', () => {
   assert.equal(call('read', `${HARNESS}/data/browser/shots/shot-1.png`).effect, 'allow');
+  // The engine's own copy of a command's output: the tool result names this file when the
+  // output is too long, so it is the model's own words (4 Dec — the read was refused, the
+  // step ended interrupted, and the harness copied the file into the project instead).
+  assert.equal(
+    call('read', `${HARNESS}/data/engine/opencode/data/opencode/shell/global/sh_abc.out`).effect,
+    'allow',
+  );
   assert.equal(call('read', `${HARNESS}/data/browser/profile/Cookies`).effect, 'deny');
   assert.equal(call('read', `${HARNESS}/data/engine/opencode/opencode.json`).effect, 'deny');
+  assert.equal(call('read', `${HARNESS}/data/engine/opencode/auth.json`).effect, 'deny');
+  assert.equal(call('read', `${HARNESS}/data/engine/opencode/data/opencode/opencode.db`).effect, 'deny');
 });
 
 test('a method call\'s closing parenthesis is not part of the path', () => {

@@ -48,7 +48,13 @@ const HARNESS_DENIED = ['data/', 'config/', 'bin/', '.git/', 'vendor/', 'node_mo
 // What the harness writes *for* the model, inside a folder that is otherwise closed.
 // It is a read exception, never a write one: the harness makes these files, the model
 // only looks at them.
-const HARNESS_READABLE = ['data/browser/shots/'];
+//
+// The engine's shell-output folder is the third: a command whose output was too long for
+// the tool result is written there by the engine, and the tool result names the path. The
+// model was refused the read of its own command's output, the engine ended the step as
+// interrupted, and the harness copied the file into the project so it could be read — a
+// step and a red PROHIBITED card for reading its own words (4 Dec).
+const HARNESS_READABLE = ['data/browser/shots/', 'data/engine/opencode/data/opencode/shell/'];
 
 // The harness folders a project may take a copy *out* of. `skills/` ships the scaffolds
 // and tools, `web/vendor/` ships the fonts and stylesheets the interface itself uses —
