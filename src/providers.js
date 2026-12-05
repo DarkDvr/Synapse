@@ -549,7 +549,22 @@ function normaliseList(body) {
       // editor has a field for it — so a provider that states it is recorded rather
       // than left to the engine's catalog. Only what the server said, never a guess.
       const output = typeof m === 'string' ? 0 : Number.parseInt(m?.limit?.output, 10) || 0;
-      return { id, name: name || id, context, ...(output > 0 ? { output } : {}) };
+      // Thinking levels the server reports for this model, highest first (`thinking` on a
+      // Glia row, `rungs` from its /api/thinking). Stored **lowest first**, the way the
+      // page's three-chevron rule counts them: last is the strongest, so three chevrons is
+      // that one. Only what the server said; a model with none is left with none.
+      const said = typeof m === 'string' ? [] : Array.isArray(m?.thinking) ? m.thinking : Array.isArray(m?.rungs) ? m.rungs : [];
+      const efforts = said
+        .map((word) => String(word || '').trim())
+        .filter(Boolean)
+        .reverse();
+      return {
+        id,
+        name: name || id,
+        context,
+        ...(output > 0 ? { output } : {}),
+        ...(efforts.length ? { efforts } : {}),
+      };
     })
     .filter(Boolean)
     .sort((a, b) => a.id.localeCompare(b.id));

@@ -350,6 +350,12 @@ export class OpenCodeEngine extends Engine {
       for (const m of p.models) {
         const context = Number(m.context) || 0;
         const output = Number(m.output) || 0;
+        // A model's thinking levels are NOT written here. In a provider entry the engine's
+        // schema allows `variants: { <id>: { disabled } }` only — an array of settings is
+        // invalid there and could take the whole provider out. The effort list belongs in a
+        // *model definition* (`capabilities.reasoning.effort`), which is a different config
+        // section and still to be proven on 2.4.5 (measured against opencode.ai/config.json,
+        // 5 Dec).
         models[m.id] = {
           name: m.name,
           // A provider model's `limit` is **all or nothing**: measured on 2.1.2 with

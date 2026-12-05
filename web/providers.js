@@ -298,6 +298,10 @@ export async function refreshProviderModels(index) {
         name: m.name || old.name || m.id,
         ...(m.context || old.context ? { context: m.context || old.context } : {}),
         ...(old.output ? { output: old.output } : {}),
+        // The thinking levels the server reports for this model, lowest first (the order
+        // the card's chevrons count in). Kept even when the server has stopped reporting
+        // them: the word already saved for a role has to keep working.
+        ...(m.efforts || old.efforts ? { efforts: m.efforts || old.efforts } : {}),
       };
     })
     .sort((a, b) => a.id.localeCompare(b.id));
