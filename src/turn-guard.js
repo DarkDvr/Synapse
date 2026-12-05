@@ -29,7 +29,7 @@ import { toolSignature, loopStrike, LOOP_WINDOW, LOOP_NUDGE } from './loop-detec
 // One definition of a target: offsets and limits included, so paging a file is not a loop.
 import { toolTarget } from './runs.js';
 import { backgroundShells, mirrorShells, mirrorSteer } from './shell-mirror.js';
-import { silentStop, turnClosed } from './silent-turn.js';
+import { silentStop, refusedStop, turnClosed } from './silent-turn.js';
 
 // A command that took longer than this gets one sentence from the harness: a click or a
 // read is not worth one, and the model cannot see a clock from inside a tool call.
@@ -109,10 +109,14 @@ export function createTurnGuard({
       const list = Array.isArray(messages) ? messages : [];
       if (since && turnClosed(list, since)) {
         const silent = onTurnEnd && !discarded ? silentStop(list, { since }) : null;
+        // A turn that stopped on the harness's own refusal is not silent: it called a tool
+        // and was told no. It gets its own rescue, because the way out is different —
+        // carry on, or ask the operator for that one step.
+        const refused = onTurnEnd && !discarded && !silent ? refusedStop(list, { since }) : null;
         stop();
         if (onTurnEnd && !discarded) {
           try {
-            onTurnEnd({ sessionId, dir, silent, messages: list });
+            onTurnEnd({ sessionId, dir, silent, refused, messages: list });
           } catch (err) {
             log.warn?.(`the end of the turn in ${sessionId} could not be read: ${err.message}`);
           }

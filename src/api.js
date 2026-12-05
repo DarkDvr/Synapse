@@ -352,7 +352,21 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       loops,
       // The end of the turn: a silent one is asked to carry on, and any other one is
       // proof the chat is healthy again.
-      onTurnEnd: ({ silent }) => {
+      onTurnEnd: ({ silent, refused }) => {
+        // A turn that stopped on the harness's own refusal gets the same rescue, with the
+        // note that names the policy and offers the operator's hands (5 Dec).
+        if (refused && !silent) {
+          const liveRun = (runs?.active?.() || []).some((run) => normDir(run?.dir) === normDir(dir));
+          const name = path.basename(String(dir || '')) || sessionId;
+          if (liveRun) {
+            app.info(`${name}: a run is live, so a refusal is left to it`);
+            return;
+          }
+          silentTurns.carryOn({ sessionId, dir, refused }).catch((err) => {
+            app.warn(`${name}: could not answer a refused turn: ${err.message}`);
+          });
+          return;
+        }
         if (!silent) {
           silentTurns.reset(sessionId);
           return;

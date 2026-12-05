@@ -512,7 +512,7 @@ export function refusalNote({ role, scope, reason, single = false, policy = fals
   // a sweep instead of one id, an elevation prompt nobody can answer — says what is
   // wrong and what to do instead, in the policy's own sentence.
   if (policy && why && (scope === 'processes' || scope === 'elevation')) {
-    return `The harness refused that command, not the work. ${why}`;
+    return `The harness refused that command, not the work. ${why}${ASK_OPERATOR}`;
   }
   if (scope === 'prohibited') {
     return (
@@ -565,7 +565,7 @@ export function refusalNote({ role, scope, reason, single = false, policy = fals
   if (policy) {
     return (
       `The harness refused that request, not the work.${why ? ` ${why}` : ''} ` +
-      'Carry on another way, and say what you needed it for.'
+      `Carry on another way, and say what you needed it for.${ASK_OPERATOR}`
     );
   }
   return worker
@@ -883,6 +883,19 @@ const FAMILY_TEXT =
   'A name stops every process that carries it, and a language runtime\'s name is shared by every other ' +
   'program written in it - one of them may be a service this run depends on. Stop the one process you ' +
   'started, by its id: Stop-Process -Id <pid>.';
+
+// The way out of a policy refusal: the person at the keyboard.
+//
+// A rule can refuse the only route a model has, and the note used to end at "carry on
+// another way" — which, when there is no other way, is the end of the run (5 Dec: a
+// `Stop-Process` refused mid-plan and the turn simply stopped). The operator asked for the
+// work and is sitting there; they can run one command or click one dialog by hand. So the
+// note says so, and says how to ask: one line, then carry on with the rest.
+const ASK_OPERATOR =
+  ' The operator is at the keyboard — they asked for this work and can run that one step by ' +
+  'hand. If it truly cannot be done another way, ask them in one short line: say exactly what ' +
+  'you need done and why, then carry on with the rest of the task. Do not stop the turn ' +
+  'waiting for the answer.';
 
 /** Anything in a command that can end a process, including the forms with no verb. */
 const STOP_ANYWHERE =
