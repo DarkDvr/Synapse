@@ -1967,6 +1967,16 @@ body[data-mode="single"] #runAuto { display: none; }
   margin: 5px 0 0;
   font-size: var(--chat-fs); line-height: 1.55; color: #d3d6db;
 }
+/* The last words of a finished turn break the rule (5 Dec). The house rule is that a
+   break means "a different post" — so there is exactly one, where the turn really ends:
+   the statement the model stopped on gets its own segment of the line, and the work above
+   it keeps its own. A live turn has no closing statement yet, so nothing breaks while it
+   works. */
+.msg.assistant .msg-body:has(> .msg-work) { border-left: 0; padding-left: 0; }
+.msg.assistant .msg-work { border-left: 2px solid var(--speaker); padding-left: 10px; }
+.msg.assistant .msg-answer.is-closing {
+  border-left: 2px solid var(--speaker); padding-left: 10px; margin-top: 14px;
+}
 /* The answer, not the work: a wider gap separates the reply from the reasoning and tool
    cards above it. The speaker's rule is NOT broken for it — a break in the rule reads as
    a new post, and one turn is one post (2 Dec). */

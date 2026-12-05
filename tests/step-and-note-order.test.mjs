@@ -114,3 +114,45 @@ test('a trailing background note is drawn above the pane, never under it', () =>
   const post = html.lastIndexOf('data-msg="assistant"', note);
   assert.ok(post >= 0, 'the note belongs to the assistant post');
 });
+
+// The one break in the green rule: before the statement a finished turn stopped on.
+// Everything above it is work; the closing words get their own segment, and a live turn
+// has none, so nothing breaks while it works (5 Dec).
+test('a finished turn breaks the rule before its closing statement', () => {
+  const html = reset([
+    { id: 'u1', type: 'user', created: 10, text: 'do it' },
+    {
+      id: 'a1',
+      type: 'assistant',
+      created: 20,
+      completed: 40,
+      parts: [
+        { type: 'reasoning', text: 'thinking it through' },
+        { type: 'tool', id: 'call_1', name: 'shell', status: 'completed', output: 'ok' },
+        { type: 'text', text: 'Done — the file is written.' },
+      ],
+    },
+  ]);
+  assert.match(html, /class="msg-work"/, 'the work is its own segment');
+  assert.match(html, /msg-answer is-answer is-closing/, 'and the closing statement is marked');
+  const work = html.indexOf('class="msg-work"');
+  const closing = html.indexOf('is-closing');
+  assert.ok(work >= 0 && closing > work, 'the closing statement comes after the work');
+
+  // A live turn is still working: its text is not a closing statement.
+  const live = reset(
+    [
+      { id: 'u1', type: 'user', created: 10, text: 'do it' },
+      {
+        id: 'a1',
+        type: 'assistant',
+        created: 20,
+        completed: null,
+        parts: [{ type: 'tool', id: 'call_2', name: 'shell', status: 'completed', output: 'ok' }, { type: 'text', text: 'Trying.' }],
+      },
+    ],
+    { live: true },
+  );
+  assert.doesNotMatch(live, /is-closing/, 'nothing closes while the turn runs');
+  assert.doesNotMatch(live, /class="msg-work"/, 'and the rule is not broken for it');
+});

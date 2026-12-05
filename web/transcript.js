@@ -1265,8 +1265,18 @@ export function renderMessage(m, tail = '', remove = false, runs = null, notes =
       // only exists when there was work in this turn to separate it from.
       if (part.type === 'text') {
         const answer = i === lastText && workBefore && !toolAfter ? ' is-answer' : '';
+        // The last words of a *finished* turn break the post's rule (5 Dec). Everything
+        // above is the work; this is the statement the model stopped on, and the operator
+        // asked for the one break in the green line to sit exactly there — a signal that
+        // the turn is over, not a divider inside the work.
+        const closing = Boolean(answer) && Boolean(m.completed) && !m.live;
+        if (closing && body.length) {
+          body.splice(0, body.length, `<div class="msg-work">${body.join('')}</div>`);
+        }
         const name = part._k ? ` data-line="part:${esc(part._k)}"` : '';
-        body.push(`<div class="msg-answer${answer}${leaving}"${name}>${renderMarkdown(part.text)}</div>`);
+        body.push(
+          `<div class="msg-answer${answer}${closing ? ' is-closing' : ''}${leaving}"${name}>${renderMarkdown(part.text)}</div>`,
+        );
       }
       else if (part.type === 'reasoning') {
         // Every visible reasoning block is its own fold: the chip above decides how
