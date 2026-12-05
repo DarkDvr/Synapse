@@ -1160,10 +1160,8 @@ body.dark .sidebar-bottom,
 /* chevrons are inline SVG strokes, not a font and not rotated bordered boxes:
    a 1.6px round cap stays crisp at 22px where those alias into odd shapes */
 .effort-chev { display: block; }
-.effort-auto {
-  width: 5px; height: 5px; border-radius: 50%;
-  background: currentColor; opacity: 0.5;
-}
+/* The "default" dot is gone (5 Dec): the button always stands on a real level, so there is
+   no third state to draw. A model with one level shows its three chevrons, disabled. */
 /* the pencil is a text glyph: give it its own box so it can be made larger
    without touching the button's 22px frame */
 .role-glyph {

@@ -74,24 +74,29 @@ export function renderEffort(roleId) {
   const btn = document.querySelector(`.role-effort[data-role="${roleId}"]`);
   if (!btn) return;
   const model = modelByRef(sel?.value);
-  const top = topEfforts(model);
-  // A stored effort that is not one of the three the button offers shows as
-  // default; the next click (or save) writes a value the control can express.
+  // Ascending, strongest last. The button shows the *top three* of whatever the model
+  // offers: three chevrons for the strongest, two for the next, one for the third — so a
+  // model with two levels offers 3 and 2, and a model with one offers 3 and nothing else.
+  // There is no "default" position any more; a stored `default` reads as the strongest
+  // rung until the next click writes a real one (5 Dec).
+  const states = topEfforts(model);
   const saved = selectionFor(roleId).variant;
-  const idx = top.findIndex((v) => v.id === saved);
-  const level = idx >= 0 ? idx + 1 : 0;
-  // the provider's own label (reasoningEffort), not just our id
-  const label = idx >= 0 ? top[idx].label : 'default';
+  const found = states.findIndex((v) => v.id === saved);
+  const idx = states.length ? (found >= 0 ? found : states.length - 1) : -1;
+  const level = idx >= 0 ? 3 - (states.length - 1 - idx) : 0;
+  const label = idx >= 0 ? states[idx].label || states[idx].id : '';
 
-  btn.disabled = top.length === 0;
+  btn.disabled = states.length <= 1;
   btn.dataset.level = String(level);
-  btn.innerHTML = level
-    ? `<span class="effort-glyph">${effortChevrons(level)}</span>`
-    : '<span class="effort-glyph"><span class="effort-auto"></span></span>';
+  btn.innerHTML = level ? `<span class="effort-glyph">${effortChevrons(level)}</span>` : '';
   const tools = Array.isArray(model?.tools) && model.tools.length ? ` · ${model.tools.length} tools` : '';
-  btn.title = top.length
-    ? `Current thinking effort: ${label}${tools}`
-    : `No thinking-effort control for ${model?.name || 'this model'}${tools}`;
+  if (!states.length) {
+    btn.title = `No thinking-effort control for ${model?.name || 'this model'}${tools}`;
+  } else if (states.length === 1) {
+    btn.title = `Thinking effort: ${label} — the only level this model has${tools}`;
+  } else {
+    btn.title = `Thinking effort: ${label} — ${level} of ${Math.min(states.length, 3)} levels${tools}`;
+  }
   btn.setAttribute('aria-label', btn.title);
 }
 
@@ -466,16 +471,19 @@ export async function setRoleModel(roleId, ref) {
   }
 }
 
-// default → 1 chevron → 2 → 3 → back to default. Keeping the default reachable
-// matters: it is the engine's own choice, not an absence of one.
+// One click moves one rung down the model's ladder, strongest first, and wraps from the
+// weakest back to the strongest. There is no default rung to return to (5 Dec).
 export async function cycleEffort(roleId) {
   const sel = document.querySelector(`.role-model[data-role="${roleId}"]`);
   const btn = document.querySelector(`.role-effort[data-role="${roleId}"]`);
   if (!btn || btn.disabled || !sel?.value) return;
   const ids = topEfforts(modelByRef(sel.value)).map((v) => v.id);
   if (ids.length === 0) return;
-  const idx = ids.indexOf(selectionFor(roleId).variant);
-  const next = idx === -1 ? ids[0] : idx < ids.length - 1 ? ids[idx + 1] : '';
+  // Down the ladder: strongest -> next -> weakest -> back to strongest. Never '' — the
+  // default position is gone, and a click must always leave a real level behind (5 Dec).
+  const running = ids.indexOf(selectionFor(roleId).variant);
+  const idx = running >= 0 ? running : ids.length - 1;
+  const next = idx > 0 ? ids[idx - 1] : ids[ids.length - 1];
   const picker = pickers.get(roleId);
   const input = picker?.input;
   input?.classList.add('is-saving');
