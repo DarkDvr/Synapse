@@ -901,16 +901,28 @@ async function main() {
   // toolset discovery is the part that costs a turn, and that only happens when
   // the operator selects a model.
   if (engine.status().ready) {
-    engine
-      .listModels()
-      .then((list) => {
-        const changed = modelCache.record(list);
-        // One line on the console every launch: which catalog this engine is
-        // serving, so a stale model list is visible without opening a log.
-        app.info(`catalog: ${list.length} model(s) from engine ${engine.status().version || '?'}`);
-        if (changed) app.info(`model cache: ${changed} model(s) recorded or updated`);
-      })
-      .catch((err) => app.warn(`model cache refresh failed: ${err.message}`));
+    // An empty catalog is not a fact until it has been asked twice: a newer engine
+    // builds its provider registry after it reports ready, and the first read on 2.4.5
+    // came back empty while the same call a second later listed 171 models (5 Dec).
+    (async () => {
+      let list = await engine.listModels().catch(() => null);
+      for (let attempt = 0; attempt < 3 && !list?.length; attempt += 1) {
+        await new Promise((r) => setTimeout(r, 1500));
+        list = await engine.listModels().catch(() => null);
+      }
+      if (!list) {
+        app.warn('model cache refresh failed: the engine did not list its models');
+        return;
+      }
+      const changed = modelCache.record(list);
+      // One line on the console every launch: which catalog this engine is
+      // serving, so a stale model list is visible without opening a log.
+      app.info(`catalog: ${list.length} model(s) from engine ${engine.status().version || '?'}`);
+      if (!list.length) {
+        app.warn('the engine lists no models at all — check Settings → Providers; it may still be building its registry, or its config may be unreadable');
+      }
+      if (changed) app.info(`model cache: ${changed} model(s) recorded or updated`);
+    })();
   }
 
   // ── remote access (LAN) ──────────────────────────────────────

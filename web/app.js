@@ -592,8 +592,26 @@ const windowSignature = (c) =>
     .map((p) => `${p.id}:${(p.models || []).map((m) => `${m.id}=${m.context}`).join(',')}`)
     .join('|');
 
+/**
+ * The catalog, read with a little patience.
+ *
+ * The engine answers `/api/models` from its own provider registry, and a newer engine
+ * builds that registry after it says it is ready: the first read came back empty on
+ * 2.4.5 and the page then showed "No models match" for a catalog that was full a second
+ * later (5 Dec). An empty answer is retried for a few seconds before it is believed; a
+ * real answer — even an error — is taken at once.
+ */
 async function loadModels() {
-  try { state.models = (await api('GET', '/api/models')).models; } catch { state.models = []; }
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    try {
+      const list = (await api('GET', '/api/models')).models;
+      state.models = Array.isArray(list) ? list : [];
+      if (state.models.length) break;
+    } catch {
+      state.models = [];
+    }
+    if (attempt < 3) await new Promise((r) => setTimeout(r, 1200));
+  }
   fillRoleModels();
 }
 
@@ -3178,7 +3196,7 @@ async function bootPage() {
   // empty view.
   projectsWiring({ createChat, openSession, setEventChip, showNothing });
   // The model menu asks for the labels, the issues title and the select fill.
-  modelPickerWiring({ fillRoleModels, modelLabel, modelMeta, modelTitle, issuesTitle });
+  modelPickerWiring({ fillRoleModels, modelLabel, modelMeta, modelTitle, issuesTitle, loadModels });
   // The compact chip reloads this chat after the engine writes its card; the role
   // cards ask for their labels, the settings dialog and the cards' activity.
   compactWiring({ loadMessages });

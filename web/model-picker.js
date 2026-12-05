@@ -24,6 +24,10 @@ const wired = {
   modelMeta: missing('modelMeta'),
   modelTitle: missing('modelTitle'),
   issuesTitle: missing('issuesTitle'),
+  // The catalog reader. Asked for again when the menu opens on an empty list: a page
+  // that asked while the engine was restarting kept an empty catalog for ever, and the
+  // picker said "No models match" over a full one (5 Dec).
+  loadModels: missing('loadModels'),
 };
 
 /** Hand this module the 5 things that live in app.js. Called once, at boot. */
@@ -39,7 +43,8 @@ export function modelPickerWiring(fns) {
 // filters; a model can be set only by choosing an option.
 export const pickers = new Map();
 export let menuRole = null;
-export let menuIndex = -1;
+export let menuReloading = false;
+let menuIndex = -1;
 export let menuRefs = [];
 
 export function setupModelPickers() {
@@ -208,6 +213,18 @@ export function openModelMenu(role, fromTyping) {
   const p = pickers.get(role);
   const menu = $('modelMenu');
   if (!p || !menu) return;
+  // An empty catalog is not worth a menu: ask again, then draw what comes back. The
+  // engine may have been restarting when the page first asked, and a list that never
+  // retries leaves "No models match" over a catalog that is full.
+  if (!state.models.length && !menuReloading) {
+    menuReloading = true;
+    Promise.resolve(wired.loadModels())
+      .catch(() => {})
+      .finally(() => {
+        menuReloading = false;
+        if (state.models.length && menuRole) openModelMenu(menuRole, true);
+      });
+  }
   menuRole = role;
   if (!fromTyping) p.input.select();
   const q = fromTyping ? p.input.value.trim().toLowerCase() : '';
