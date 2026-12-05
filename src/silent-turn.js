@@ -158,12 +158,10 @@ export function refusedNudge() {
   return (
     "[harness] That call was refused by Synapse's own policy, not by the operator. The refusal note above " +
     'says which rule and why; it is not a judgement of the work.\n' +
-    'Carry on from where you were — the files and the transcript still hold what you had done. Do not retry ' +
-    'the refused call.\n' +
-    'If that one step truly cannot be done another way, ask the operator for it: one short line saying exactly ' +
-    'what you need done and why, then keep working on the rest while they answer. Assume they are at the ' +
-    'keyboard — they can run a command, open an app or click a dialog by hand.\n' +
-    'Do not end the turn waiting for that answer, and do not stop silently.'
+    'Find a better way — the files and the transcript still hold what you had done. Do not retry the refused ' +
+    'call.\n' +
+    'If you are stuck, ask the operator for help — if he is at the keyboard, he will help. Keep working on the ' +
+    'rest meanwhile, and do not end the turn waiting.'
   );
 }
 

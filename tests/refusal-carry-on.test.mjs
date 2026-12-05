@@ -31,7 +31,7 @@ const note = (over = {}) => ({
 });
 const idle = () => ({ id: 'i1', type: 'idle', created: T0 + 4000, raw: { outcome: 'succeeded' } });
 
-test('the refusal note tells the model the operator is at the keyboard', () => {
+test('the refusal note points at a better way, and at the operator if he is there', () => {
   const note = refusalNote({
     scope: 'processes',
     reason:
@@ -40,10 +40,12 @@ test('the refusal note tells the model the operator is at the keyboard', () => {
   });
   assert.match(note, /not the work/, 'the policy made the decision, not the operator');
   assert.match(note, /Stop-Process -Id <pid>/, 'the policy’s own way on is passed through whole');
-  assert.match(note, /operator is at the keyboard/, 'and the person who can help is named');
-  assert.match(note, /ask them in one short line/, 'with how to ask');
-  assert.match(note, /carry on with the rest/, 'and permission to keep working meanwhile');
-  assert.match(note, /Do not stop the turn waiting/, 'no stalling for an answer');
+  assert.match(note, /Find a better way/, 'a better way is named first');
+  assert.match(note, /ask the operator for help/, 'and the person who can help');
+  assert.match(note, /if he is at the keyboard, he will help/, 'without claiming he is there');
+  assert.match(note, /Carry on with the rest/, 'and permission to keep working meanwhile');
+  assert.match(note, /do not stop the turn waiting/, 'no stalling for an answer');
+  assert.doesNotMatch(note, /The operator is at the keyboard/, 'nobody claims he is sitting there');
 });
 
 test('an absolute refusal still does not invite asking', () => {
@@ -76,10 +78,10 @@ test('an ordinary turn with a failed tool is not a refusal', () => {
 test('the nudge says whose decision it was and what to do now', () => {
   const text = refusedNudge();
   assert.match(text, /refused by Synapse's own policy, not by the operator/);
-  assert.match(text, /Carry on from where you were/);
-  assert.match(text, /ask the operator for it/);
-  assert.match(text, /Assume they are at the keyboard/);
-  assert.match(text, /Do not end the turn waiting/);
+  assert.match(text, /Find a better way/);
+  assert.match(text, /ask the operator for help/);
+  assert.match(text, /if he is at the keyboard, he will help/);
+  assert.match(text, /do not end the turn waiting/);
 });
 
 test('the guard reports it and the API rescues it', async () => {

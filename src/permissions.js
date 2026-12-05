@@ -884,18 +884,16 @@ const FAMILY_TEXT =
   'program written in it - one of them may be a service this run depends on. Stop the one process you ' +
   'started, by its id: Stop-Process -Id <pid>.';
 
-// The way out of a policy refusal: the person at the keyboard.
+// The way out of a policy refusal: a better way, and the person who may be there.
 //
 // A rule can refuse the only route a model has, and the note used to end at "carry on
 // another way" — which, when there is no other way, is the end of the run (5 Dec: a
-// `Stop-Process` refused mid-plan and the turn simply stopped). The operator asked for the
-// work and is sitting there; they can run one command or click one dialog by hand. So the
-// note says so, and says how to ask: one line, then carry on with the rest.
+// `Stop-Process` refused mid-plan and the turn simply stopped). So the note says to find a
+// better way, and that asking the operator is the next step if it is stuck — without
+// claiming they are there: an overnight run must not wait on a person who is asleep.
 const ASK_OPERATOR =
-  ' The operator is at the keyboard — they asked for this work and can run that one step by ' +
-  'hand. If it truly cannot be done another way, ask them in one short line: say exactly what ' +
-  'you need done and why, then carry on with the rest of the task. Do not stop the turn ' +
-  'waiting for the answer.';
+  ' Find a better way. If you are stuck, ask the operator for help — if he is at the keyboard, he will help. ' +
+  'Carry on with the rest of the task meanwhile, and do not stop the turn waiting.';
 
 /** Anything in a command that can end a process, including the forms with no verb. */
 const STOP_ANYWHERE =
