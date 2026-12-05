@@ -27,6 +27,21 @@ that it is the first thing you read, every session.
 
 ---
 
+## Rule 2 — a provider is the authority about its own models
+
+Synapse **reads** what a provider reports — its model list, each model's context, its thinking
+levels — and trusts it. It never declares, guesses or invents that metadata, and it never
+writes it into the engine's configuration to make a feature work. A model's capabilities are a
+fact about the model, held by whoever runs it; an entry invented here is wrong in a way only
+its owner can explain.
+
+**A local engine, the models it serves and their own projects are somebody else's code.** They
+are not edited, configured, restarted or tuned from here — and a fix that belongs in one of
+them is named and left alone, even when the operator's words sound like a request to do it.
+They are developed in their own chats, where the evidence lives.
+
+---
+
 ## What Synapse is
 
 A self-contained Windows agent-build harness: pick models in the UI, discuss the work,

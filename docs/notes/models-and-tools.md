@@ -448,3 +448,22 @@ after that start cannot run until the next restart — which is why this is a bo
   one sentence for the providers that did not answer.
 - A role whose saved ref is no longer in the catalog shows an **empty model field with a
   red border**, and sending is refused with the reason, in both modes.
+
+## A provider is the authority about its own models
+
+Measured on 5 Dec while building the thinking-effort button. Synapse could read a local
+server's thinking levels per model, but the engine had no way to be told them, and the plan
+was to write that list into the engine's own configuration. That is not Synapse's to write.
+
+The levels are a fact about a model that whoever runs it reports. An entry invented here is
+wrong in a way only its owner can explain — and the engine's provider schema accepts a
+per-level on/off switch there, not a list of words, so a well-meant entry is at best ignored
+and at worst drops the whole provider ("skipped malformed recognized value" is how a bad
+`limit` already failed once).
+
+- **Read what is reported and offer it**: `thinking` on a `/api/models` row, `rungs` from a
+  local `/api/thinking`, or the catalog's `variants` for a hosted model. Never declare,
+  guess or invent a level, a context window or a variant.
+- **A local engine, the models it serves and their own project are a different chat's
+  code.** Not edited, configured, restarted or tuned from here. If a fix belongs there, name
+  it and stop — even when the operator's words sound like a request to do it.
