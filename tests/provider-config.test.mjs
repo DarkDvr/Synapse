@@ -687,3 +687,32 @@ check('every loaded window comes back in one request', both.get('qwen3.8-27b-ud'
 const failed = checks.filter((c) => !c.ok);
 console.log(`\n${checks.length - failed.length}/${checks.length} passed`);
 process.exit(failed.length ? 1 : 0);
+// The Glia/Basalt family answers /v1/models with three fields of its own: `profile_context`
+// (what the profile file asks for, always present), `max_context` (the ceiling it was built
+// with) and `context` (the running engine's, null until the model is loaded — the dev's own
+// warning against using it for "how much can this model take", 5 Dec).
+const glia = await fetchProviderModels(
+  { baseURL: 'http://127.0.0.1:8080/v1', apiKey: '' },
+  {
+    fetchImpl: stub(
+      JSON.stringify({
+        object: 'list',
+        data: [
+          { id: 'qwen4-35b-a3b-1m', object: 'model', status: { value: 'unloaded' }, max_context: 1048576, context: null, profile_context: 1048576 },
+          { id: 'qwen4-35b-a3b-512k', max_context: 524288, context: null, profile_context: 524288 },
+          { id: 'running-one', max_context: 524288, context: 204800, profile_context: 524288 },
+          { id: 'only-loaded', context: 204800 },
+        ],
+      }),
+    ),
+  },
+);
+check('profile_context is read as the window', glia.models[0].context === 1048576, String(glia.models[0].context));
+check('max_context is read too', glia.models[1].context === 524288, String(glia.models[1].context));
+check(
+  'the profile wins over the loaded value: it is what the model can take',
+  glia.models[2].context === 524288,
+  String(glia.models[2].context),
+);
+check('a null context is not mistaken for a window', glia.models[1].context !== 0, String(glia.models[1].context));
+check('context alone is never used: null when unloaded means nothing to read', glia.models[3].context === 0, String(glia.models[3].context));

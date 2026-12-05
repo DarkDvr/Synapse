@@ -75,7 +75,11 @@ const CONTEXT_KEYS = ['context_length', 'max_context_length', 'loaded_context_le
 // the model could take, not what it was loaded at, and reporting it as a window is
 // how a 42k model gets treated as a 262k one.
 const LOADED_KEYS = ['loaded_context_length', 'n_ctx', 'context_length', 'max_model_len'];
-const MAX_ONLY_KEYS = ['max_context_length', 'context_window'];
+// profile_context and max_context are what the Glia/Basalt family answers: one is what the
+// profile file asks for, the other the ceiling it was built with. context is deliberately
+// *not* read here — that one is the running engine's, and null until the model is loaded
+// (the dev's note, 5 Dec).
+const MAX_ONLY_KEYS = ['profile_context', 'max_context', 'max_context_length', 'context_window'];
 
 /**
  * The window a list entry reports, wherever that server chose to put it.
