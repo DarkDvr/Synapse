@@ -52,10 +52,16 @@ test('the app repairs a runtime that does not match the release', () => {
   assert.match(boot, /repairRuntime\(\{ engine, log: app \}\)/, 'boot calls it before the UI reads the catalog');
 });
 
-test('a newer engine cannot be installed before the Synapse that understands it', () => {
+test('a newer engine than this build expects is installed, with a warning', () => {
+  // It used to be refused outright — "Update Synapse first" — which left no way forward at
+  // all when this Synapse was already the newest release (5 Dec). The operator decides, and
+  // the boot repair no longer puts the old engine back.
   const src = read('src/engine-update.js');
-  assert.match(src, /Update Synapse first/);
-  assert.match(src, /compareVersions\(online\.latest, ENGINE_VERSION\) > 0/);
+  assert.doesNotMatch(src, /Update Synapse first/, 'the wall is gone');
+  assert.match(src, /engineAheadWarning\(\{ offered/, 'the warning is what replaces it');
+  const repair = read('src/runtime-repair.js');
+  assert.match(repair, /runtimeRepairNeeded\(\{ got, want \}\)/, 'the boot only repairs an older engine');
+  assert.match(repair, /newer than the \$\{want\} this build expects; leaving it/, 'and says so');
 });
 
 

@@ -36,8 +36,7 @@ const CACHE_FILE = path.join(DATA_DIR, 'engine-update.json');
 const PACKAGE = '@opencode/cli';
 
 /** 2.1.0, v2.1.0 and 2.1 all mean the same thing here. */
-function parts(version) {
-  const raw = String(version || '')
+function parts(version) {  const raw = String(version || '')
     .replace(/^v/i, '')
     .split(/[.\-+]/)
     .slice(0, 3)
@@ -54,6 +53,24 @@ export function compareVersions(a, b) {
     if (A[i] !== B[i]) return A[i] > B[i] ? 1 : -1;
   }
   return 0;
+}
+
+/**
+ * What to say when npm offers an engine newer than the one this build was shipped with.
+ *
+ * Null when there is nothing to say. A sentence — not a refusal — when there is: the
+ * operator asked for this update and gets it, but they are told what they are taking, and
+ * what stands behind it if it misbehaves.
+ */
+export function engineAheadWarning({ offered, built, app } = {}) {
+  const want = String(built || '').trim();
+  const gets = String(offered || '').trim();
+  if (!want || !gets || compareVersions(gets, want) <= 0) return null;
+  return (
+    `This Synapse (${app || 'this build'}) is built and tested with engine ${want}, and ${gets} is newer. ` +
+    `You asked for it, so it is installed: the previous binary is kept beside it as opencode.exe.bak, ` +
+    'and Synapse will not put the old engine back while this one works. If models or tools misbehave, restore that file.'
+  );
 }
 
 /** The npm package a binary belongs to, by walking up from it. Null when the
@@ -321,20 +338,20 @@ export function createEngineUpdate({ engine, logger, runs, notify }) {
       };
     }
 
-    // The engine is part of a Synapse release, not a free-floating latest. A newer
-    // engine can change the provider and skill config before Synapse knows how to
-    // read it (1.47.2 installed 2.4.1, then 1.82.7 showed no models and no skills).
-    // Update Synapse first; its full runtime carries the matching engine.
+    // The engine is part of a Synapse release, not a free-floating latest: a newer one can
+    // change the provider and skill config before Synapse knows how to read it (1.47.2
+    // installed 2.4.1, then 1.82.7 showed no models and no skills).
+    //
+    // It is a warning, not a wall (5 Dec). The refusal left no way forward at all: this
+    // Synapse IS the newest release, npm had a newer engine, and every update was refused
+    // with "update Synapse first" — advice with nothing behind it. The operator decides;
+    // the previous binary stays as `opencode.exe.bak`, and the boot repair stops replacing
+    // an engine that is newer than this build expects (see runtime-repair.js).
+    let headWarning = null;
     if (ENGINE_VERSION) {
       const online = await check({ online: true }).catch(() => null);
-      if (online?.latest && compareVersions(online.latest, ENGINE_VERSION) > 0) {
-        return {
-          ok: false,
-          error:
-            `This Synapse (${APP_VERSION}) is built for engine ${ENGINE_VERSION}, and npm offers ${online.latest}. ` +
-            'Update Synapse first — its full runtime carries the matching engine.',
-        };
-      }
+      headWarning = engineAheadWarning({ offered: online?.latest, built: ENGINE_VERSION, app: APP_VERSION });
+      if (headWarning) log.warn(`engine update: ${headWarning}`);
     }
 
     log.info(`engine update: ${before.version || 'unknown'} -> npm latest`);
@@ -373,6 +390,9 @@ export function createEngineUpdate({ engine, logger, runs, notify }) {
       to: after.version || null,
       installed: !installError,
       restarted: !startError,
+      // Said once, after the update worked: what this build expects, what it got, and how
+      // to go back. A refusal would have been a wall with no door (5 Dec).
+      warn: !installError && !startError ? headWarning : null,
       error: installError || startError || null,
     };
     if (result.ok) {

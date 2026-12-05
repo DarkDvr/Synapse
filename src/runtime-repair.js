@@ -10,6 +10,23 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { DATA_DIR, ROOT } from './paths.js';
 import { APP_VERSION, ENGINE_VERSION } from './version.js';
+import { compareVersions } from './engine-update.js';
+
+/**
+ * Should the boot repair replace the engine on disk?
+ *
+ * Only when it is **older** than the one this build was shipped with — that is the broken
+ * case the repair exists for (a program-only update left an old or mismatched runtime and
+ * the catalog came back empty). An engine **newer** than this build expects is the
+ * operator's deliberate update: putting the old one back would undo it at every start, and
+ * that is the second half of "there is no path forward" (5 Dec).
+ */
+export function runtimeRepairNeeded({ got, want } = {}) {
+  const have = String(got || '').trim();
+  const expect = String(want || '').trim();
+  if (!expect || !have) return false;
+  return compareVersions(have, expect) < 0;
+}
 
 const FULL_ASSET = 'Synapse-full-win-x64.zip';
 const FULL_URL = (version) =>
@@ -75,8 +92,14 @@ export async function repairRuntime({ engine, log } = {}) {
     got = '';
   }
   if (!got || got === want) return false;
+  if (!runtimeRepairNeeded({ got, want })) {
+    // Newer than this build expects: an engine the operator chose deliberately. Say so and
+    // leave it alone — replacing it would undo the update at every start.
+    log?.info?.(`runtime repair: engine ${got} is newer than the ${want} this build expects; leaving it`);
+    return false;
+  }
 
-  log?.warn?.(`runtime repair: engine ${got} is not the ${want} this Synapse was built for`);
+  log?.warn?.(`runtime repair: engine ${got} is older than the ${want} this Synapse was built for`);
   const updateDir = path.join(DATA_DIR, 'update');
   const zip = path.join(updateDir, FULL_ASSET);
   const stage = path.join(updateDir, `runtime-${APP_VERSION}`);

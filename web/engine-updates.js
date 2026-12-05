@@ -194,7 +194,11 @@ export async function applyEngineUpdate() {
   }
   state.updateBusy = null;
   pushUpdateLog(r.ok ? `Engine updated to ${r.to || 'the new version'}.` : `Update failed: ${r.error || 'unknown error'}`);
+  // A newer engine than this build expects is installed on purpose: say what it is, once.
+  if (r.ok && r.warn) pushUpdateLog(r.warn);
   if (r.ok) {
+    // The toast says what changed; the warning (a newer engine than this build expects)
+    // rides in the update log, where a long sentence belongs.
     toast('Engine Updated', `${r.from || 'previous'} → ${r.to || 'new'}. The model list has been re-read.`);
   } else {
     toast('Update Failed', r.error || 'The engine was not updated.');
