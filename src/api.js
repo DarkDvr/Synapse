@@ -19,7 +19,8 @@ import { PROJECTS_ROOT, SKILLS_DIR, ROOT, scratchDir, normDir, WEB_DIR } from '.
 import { EV } from '../web/events.js';
 import { fail, refuseBusy } from './errors.js';
 import { createTurnGuard } from './turn-guard.js';
-import { createSilentRescue } from './silent-turn.js';
+import { createSilentRescue, refusedStop } from './silent-turn.js';
+import { setRefusalHandler } from './refusal-watch.js';
 import { braveEntries, entryBlockingWrite, protectionEntries, protectionFor } from './protection.js';
 import { mayRecycleFolder } from './projects.js';
 import { folderBytes, folderLabel } from './folder-size.js';
@@ -313,6 +314,25 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
     localServerFor: (ref) => localServer(getConfig() || {}, ref),
     lease: localLease,
     watch: (sessionId, dir, since) => watchTurn(sessionId, dir, since),
+  });
+  // A refused call ends the step it was in, and the engine usually ends the turn with it.
+  // The gate reports the refusal as it happens; the transcript is read a moment later and
+  // the same rescue a silent turn gets is offered — with the words built for a refusal.
+  // This does not depend on the refusal note arriving, which it sometimes did not.
+  setRefusalHandler(({ sessionId, dir = '', at = Date.now() } = {}) => {
+    if (!sessionId) return;
+    setTimeout(async () => {
+      try {
+        if (!silentTurns) return;
+        const messages = await engine.getMessages(sessionId).catch(() => null);
+        if (!Array.isArray(messages) || !messages.length) return;
+        const refused = refusedStop(messages, { since: Number(at) - 300_000, requireNote: false });
+        if (!refused) return;
+        await silentTurns.carryOn({ sessionId, dir, refused });
+      } catch (err) {
+        app.warn(`could not answer a refusal in ${sessionId}: ${err.message}`);
+      }
+    }, 2500);
   });
   // Downloads are a live page state, not a chat message: the browser process reports
   // progress here, the page draws it, and a reload asks for what is still running.

@@ -942,7 +942,10 @@ export class OpenCodeEngine extends Engine {
   async synthetic(sessionId, text, { description } = {}) {
     const body = { text };
     if (description) body.description = description;
-    this.sessionLog.info(`synthetic -> ${sessionId}: ${String(description || text).slice(0, 200)}`);
+    // A channel that is not there used to throw *before* the request, and the caller's
+    // `?.` made that silent: the refusal note was never sent, and the refusal looked
+    // delivered (5 Dec). Logging a note must never be the reason a note does not arrive.
+    this.sessionLog?.info?.(`synthetic -> ${sessionId}: ${String(description || text).slice(0, 200)}`);
     return this.request('POST', `/api/session/${encodeURIComponent(sessionId)}/synthetic`, body);
   }
 

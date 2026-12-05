@@ -95,3 +95,33 @@ test('the guard reports it and the API rescues it', async () => {
   const silent = fs.readFileSync('src/silent-turn.js', 'utf8');
   assert.match(silent, /const text = refused \? refusedNudge\(\) : silentNudge\(\)/, 'with the right words');
 });
+
+test('a refusal the gate reports is enough — the note is not required', () => {
+  // The note is one `synthetic` away from being lost (it was, twice). The refusal itself is
+  // the harness's own record, so the detector can believe it without the note.
+  const found = refusedStop([step(), idle()], { since: T0, requireNote: false });
+  assert.ok(found, 'a closed turn whose last step failed is a refused stop');
+  assert.equal(found.note, '', 'with no note to quote');
+  // With the note required — the turn guard's road — the same transcript is not enough.
+  assert.equal(refusedStop([step(), idle()], { since: T0 }), null);
+});
+
+test('the gate reports a refusal and the API watches the turn', async () => {
+  const fs = await import('node:fs');
+  const { setRefusalHandler, reportRefusal } = await import('../src/refusal-watch.js');
+  const seen = [];
+  setRefusalHandler((info) => seen.push(info));
+  reportRefusal({ sessionId: 's1', scope: 'processes', at: 5 });
+  assert.deepEqual(seen, [{ sessionId: 's1', scope: 'processes', at: 5 }], 'the handler hears it once');
+  setRefusalHandler(() => { throw new Error('boom'); });
+  assert.equal(reportRefusal({ sessionId: 's2' }), false, 'a broken watcher does not throw');
+  setRefusalHandler(null);
+
+  const gate = fs.readFileSync('src/permission-gate.js', 'utf8');
+  assert.match(gate, /onRefused\?\.\(\{/, 'the gate reports the refusal');
+  const boot = fs.readFileSync('src/index.js', 'utf8');
+  assert.match(boot, /onRefused: \(info\) => reportRefusal\(info\)/, 'the server passes it on');
+  const api = fs.readFileSync('src/api.js', 'utf8');
+  assert.match(api, /setRefusalHandler\(\(/, 'the API installs a watcher');
+  assert.match(api, /requireNote: false/, 'and does not need the note to believe it');
+});

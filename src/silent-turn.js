@@ -116,7 +116,7 @@ export function silentNudge() {
  * The shape: the turn closed, its last step called a tool that failed, the harness's own
  * refusal note follows that step, and no step came after the note.
  */
-export function refusedStop(messages, { since = 0 } = {}) {
+export function refusedStop(messages, { since = 0, requireNote = true } = {}) {
   const list = Array.isArray(messages) ? messages : [];
   const idle = turnClosed(list, since);
   if (!idle) return null;
@@ -135,7 +135,14 @@ export function refusedStop(messages, { since = 0 } = {}) {
       m?.type === 'synthetic' &&
       /^(PROHIBITED|permission refused)$/i.test(String(m?.description || '').trim()),
   );
-  if (!note) return null;
+  if (!note && requireNote) return null;
+  if (!note) {
+    // The gate knows a refusal just happened, so the note is not needed to believe it —
+    // and the note is exactly the thing that may never have arrived (5 Dec).
+    const later = after.filter((m) => m?.type === 'assistant');
+    if (later.length) return null;
+    return { at: Number(step.created || 0), stepId: String(step.id || ''), note: '', words: 0 };
+  }
   // A step after the note means the model heard it and carried on: nothing to rescue.
   const later = after.slice(after.indexOf(note) + 1);
   if (later.some((m) => m?.type === 'assistant')) return null;
@@ -194,15 +201,23 @@ export function createSilentRescue({
   max = SILENT_RESCUES_MAX,
 } = {}) {
   const rescued = new Map(); // sessionId -> rescues in a row
+  // One rescue per refused step, whichever road reported it: the gate and the turn guard can
+  // both see the same refusal, and two nudges into one chat read as a fault of their own.
+  const rescuedSteps = new Set();
 
   const reset = (sessionId) => rescued.delete(sessionId);
 
   const countOf = (sessionId) => rescued.get(sessionId) || 0;
 
   async function carryOn({ sessionId, dir = '', silent = null, refused = null }) {
+    if (refused?.stepId) {
+      const key = `${sessionId}:${refused.stepId}`;
+      if (rescuedSteps.has(key)) return { rescued: false, reason: 'already answered' };
+      rescuedSteps.add(key);
+    }
     // Which of the two rescues this is: a turn that said nothing, or a turn that stopped
     // on a refusal. The second gets the note that names the policy, the way on and the
-    // operator at the keyboard.
+    // operator if there is one.
     const text = refused ? refusedNudge() : silentNudge();
     const name = String(dir || '').split(/[\\/]/).filter(Boolean).pop() || sessionId;
     const done = countOf(sessionId);

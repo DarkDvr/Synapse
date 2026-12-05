@@ -27,6 +27,9 @@ export function createPermissionGate({
   root,
   home = os.homedir(),
   onDecision,
+  // A refusal the policy made, which the caller may want to answer: the turn it ends is the
+  // one a model cannot resume by itself (src/api.js watches it and asks it to carry on).
+  onRefused,
   memory,
   // The enabled PROHIBITED list, read per request so a Settings change applies to
   // the next tool call without a restart.
@@ -545,11 +548,34 @@ export function createPermissionGate({
             `there. The output of that command is copied to ${adopted.path} — read that file; it grows while ` +
             `the command runs.`
           : refusalNote({ role: info.role, scope: verdict.scope, reason: verdict.reason, policy: true });
-        Promise.resolve(
-          engine.synthetic?.(request.sessionId, note, {
+        // The note is the only thing that reaches the model after a refusal, and a turn that
+        // is refused ends there — so it has to arrive, and it has to be said out loud when it
+        // does not. A missing `synthetic` used to be swallowed by the `?.` on the call (5 Dec:
+        // two refusals, no notes, no log line, and the turn stopped with nothing said).
+        const send = engine.synthetic;
+        if (typeof send !== 'function') {
+          log.warn(`refusal note not sent to ${request.sessionId}: this engine has no synthetic() — the model will not hear about it`);
+        } else {
+          Promise.resolve(send.call(engine, request.sessionId, note, {
             description: verdict.scope === 'prohibited' ? 'PROHIBITED' : 'permission refused',
-          }),
-        ).catch((err) => log.warn(`could not explain the refusal to ${request.sessionId}: ${err.message}`));
+          }))
+            .then(() => log.debug(`refusal noted to ${request.sessionId} (${verdict.scope})`))
+            .catch((err) => log.warn(`could not explain the refusal to ${request.sessionId}: ${err.message}`));
+        }
+        // The refusal just ended a step, and the model may stop there. The caller is told
+        // at once, in this request's own voice, so it can watch that turn — the note above
+        // may never arrive, and the run does not have to depend on it.
+        try {
+          onRefused?.({
+            sessionId: request.sessionId,
+            dir: info.directory || '',
+            scope: verdict.scope,
+            reason: verdict.reason,
+            at: Date.now(),
+          });
+        } catch (err) {
+          log.warn(`could not tell the caller about a refusal in ${request.sessionId}: ${err.message}`);
+        }
       }
       onDecision?.({
         ...entry,

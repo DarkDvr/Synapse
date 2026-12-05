@@ -21,6 +21,7 @@ import { commitLabel, commitVcs, ensureVcs, hasCommits } from './project-vcs.js'
 import { createEngineUpdate } from './engine-update.js';
 import { createHarnessGuard } from './harness.js';
 import { createPermissionGate } from './permission-gate.js';
+import { reportRefusal } from './refusal-watch.js';
 import { isHeld } from './hold.js';
 import { createDesk } from './desk.js';
 import { createPermissionMemory } from './permission-memory.js';
@@ -437,6 +438,10 @@ async function main() {
     // A paused page is an operator reading; its cards are not allowed behind their back
     // (src/hold.js).
     isHeld,
+    // A refusal ends the turn it interrupted; the API watches that turn with this. The
+    // note the model gets is one `synthetic` away from being lost, and it was lost twice
+    // on 4–5 Dec without a line in the log — this record does not depend on it.
+    onRefused: (info) => reportRefusal(info),
     onDecision: (entry) => {
       permissionLog.record(entry);
       if (entry.decided) {
