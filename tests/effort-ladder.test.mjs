@@ -9,7 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { fetchProviderModels } from '../src/providers.js';
+import { fetchProviderModels, fetchModelLevels, pickLevel } from '../src/providers.js';
 
 const stub = (body) => async () => ({ ok: true, status: 200, text: async () => body });
 
@@ -46,4 +46,51 @@ test('the button takes the top three, strongest last, and counts from the top', 
   assert.deepEqual(topEfforts(model).map((v) => v.id), ['low', 'high', 'xhigh']);
   const six = { variants: ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => ({ id, label: id })) };
   assert.deepEqual(topEfforts(six).map((v) => v.id), ['d', 'e', 'f'], 'the top three of six');
+});
+
+test('the level to send: the saved one if the model has it, otherwise the strongest', () => {
+  // Measured 6 Dec: three projects had `medium` saved for a Qwen4 whose levels are
+  // xhigh/high/low. The provider passes the word through now, so the engine refused the turn.
+  assert.deepEqual(pickLevel(['xhigh', 'high', 'low'], 'medium'), { word: 'xhigh', replaced: true });
+  assert.deepEqual(pickLevel(['xhigh', 'high', 'low'], 'high'), { word: 'high', replaced: false });
+  // Nothing reported is not a verdict: the level the operator chose is left alone.
+  assert.deepEqual(pickLevel([], 'medium'), { word: 'medium', replaced: false });
+  assert.deepEqual(pickLevel(['xhigh'], ''), { word: '', replaced: false });
+});
+
+test('a local server is asked per model, by the route built to answer it', async () => {
+  const asked = [];
+  const serve = (answers) => async (url) => {
+    asked.push(url);
+    const body = answers(url);
+    return body ? { ok: true, status: 200, text: async () => JSON.stringify(body) } : { ok: false, status: 404, text: async () => '{}' };
+  };
+
+  // The dedicated route wins.
+  const dedicated = await fetchModelLevels(
+    { baseURL: 'http://127.0.0.1:8080/v1' },
+    'qwen4-35b-a3b-512k',
+    { fetchImpl: serve((url) => (url.includes('/api/thinking') ? { rungs: ['xhigh', 'high', 'low'] } : null)) },
+  );
+  assert.deepEqual(dedicated, ['xhigh', 'high', 'low']);
+  assert.match(asked[0], /\/api\/thinking\?model=qwen4-35b-a3b-512k$/, 'asked for this model');
+  assert.match(asked[0], /^http:\/\/127\.0\.0\.1:8080\/api\//, 'the front door, not the /v1 prefix');
+
+  // A server that only lists models is read from the list.
+  const listed = await fetchModelLevels(
+    { baseURL: 'http://127.0.0.1:8080/v1' },
+    'qwen3.8-flash',
+    {
+      fetchImpl: serve((url) =>
+        url.includes('/api/thinking')
+          ? null
+          : { data: [{ id: 'other', thinking: ['xhigh'] }, { id: 'qwen3.8-flash', thinking: ['xhigh', 'medium', 'low'] }] },
+      ),
+    },
+  );
+  assert.deepEqual(listed, ['xhigh', 'medium', 'low']);
+
+  // A server that says nothing gets an empty list — never a guess.
+  const silent = await fetchModelLevels({ baseURL: 'http://127.0.0.1:8080/v1' }, 'x', { fetchImpl: serve(() => null) });
+  assert.deepEqual(silent, []);
 });

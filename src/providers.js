@@ -570,7 +570,64 @@ function normaliseList(body) {
     .sort((a, b) => a.id.localeCompare(b.id));
 }
 
-/** One line, in the operator's language: what was tried and what came back. */
+/**
+ * The thinking levels a local server reports for **one model**, highest first.
+ *
+ * Two shapes are in the wild and the same server can offer either: a dedicated route
+ * (`/api/thinking?model=<id>` answering `rungs`) and a field on the model list row
+ * (`thinking`). Both are read, the dedicated route first because it is the one built to
+ * answer the question. An empty list means the server said nothing — never a guess.
+ */
+export async function fetchModelLevels({ baseURL, apiKey } = {}, modelId, { fetchImpl = fetch, timeoutMs = 4000 } = {}) {
+  const root = String(baseURL || '').trim().replace(/\/+$/, '');
+  const id = String(modelId || '').trim();
+  if (!/^https?:\/\//i.test(root) || !id) return [];
+  const origin = root.replace(/\/v1$/i, '');
+  const read = async (url) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    timer.unref?.();
+    try {
+      const res = await fetchImpl(url, {
+        headers: { accept: 'application/json', ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}) },
+        signal: controller.signal,
+      });
+      if (!res.ok) return null;
+      return JSON.parse(await res.text());
+    } catch {
+      // A server that does not answer this route is not an error: the next shape is tried.
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  const words = (value) => (Array.isArray(value) ? value.map((w) => String(w || '').trim()).filter(Boolean) : []);
+
+  const dedicated = await read(`${origin}/api/thinking?model=${encodeURIComponent(id)}`);
+  const rungs = words(dedicated?.rungs);
+  if (rungs.length) return rungs;
+
+  const list = await read(`${root}/models`);
+  const rows = Array.isArray(list?.data) ? list.data : Array.isArray(list?.models) ? list.models : [];
+  const row = rows.find((m) => String(m?.id || m?.name || m?.model || '') === id);
+  return words(row?.thinking || row?.rungs);
+}
+
+/**
+ * Which level to send: the saved one when the model has it, otherwise the strongest the
+ * server reports. Never a word the model does not have — the provider passes requests
+ * through unchanged, so an invented level is the engine's refusal, not a hint.
+ */
+export function pickLevel(levels, wanted) {
+  const want = String(wanted || '').trim();
+  const list = Array.isArray(levels) ? levels.filter(Boolean) : [];
+  if (!want) return { word: '', replaced: false };
+  if (!list.length) return { word: want, replaced: false }; // nothing reported: leave it alone
+  if (list.includes(want)) return { word: want, replaced: false };
+  return { word: list[0], replaced: true };
+}
+
+
 function sentence(notes) {
   const unique = [...new Set(notes)];
   if (!unique.length) return 'The server did not answer.';

@@ -28,7 +28,7 @@ import { folderBytes, folderLabel } from './folder-size.js';
 // A workspace this big cannot be staged as a revert inside the engine's thirty seconds.
 // Three gigabytes is far above any project here that has not downloaded something huge.
 const REVERT_WORKSPACE_MAX = 3 * 1024 ** 3;
-import { fetchProviderModels } from './providers.js';
+import { fetchProviderModels, fetchModelLevels, pickLevel } from './providers.js';
 import { providerId } from './providers.js';
 import { isLocalProvider, providerUp } from './providers.js';
 import { fetchProviderLive } from './provider-live.js';
@@ -188,6 +188,49 @@ function recycleFolder(dir) {
  * answers at its own default. A catalog that lists nothing for the model is not evidence
  * either way, so the word is left alone.
  */
+/**
+ * The thinking level to send, asked of whoever owns the model.
+ *
+ * A level saved when a provider still translated words can outlive that translation — the
+ * provider then passes it through and the engine refuses the turn (measured 6 Dec: `medium`
+ * saved for a Qwen4 whose levels are `xhigh, high, low`). The catalog is consulted first; when
+ * it says nothing about this model, the *provider* is asked, because a provider is the
+ * authority about its own models (AGENTS.md, rule 2). A level it does not report is replaced
+ * by the strongest one it does, and never invented.
+ */
+const levelCache = new Map(); // ref -> { at, levels }
+async function providerLevelsFor(ref) {
+  const hit = levelCache.get(ref);
+  if (hit && Date.now() - hit.at < 60_000) return hit.levels;
+  const [id, ...rest] = String(ref || '').split('/');
+  const modelId = rest.join('/');
+  const provider = (getConfig()?.engine?.opencode?.providers || []).find((p) => String(p.id) === String(id));
+  let levels = [];
+  if (provider && /^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])/i.test(String(provider.baseURL || ''))) {
+    try {
+      levels = await fetchModelLevels({ baseURL: provider.baseURL, apiKey: provider.apiKey }, modelId);
+    } catch {
+      // A provider that cannot be asked is not a reason to change the level it was given.
+      levels = [];
+    }
+  }
+  levelCache.set(ref, { at: Date.now(), levels });
+  return levels;
+}
+
+async function levelForSend(ref, saved) {
+  const want = String(saved || '').trim();
+  if (!want) return '';
+  // A catalog that knows this model but not this level is the engine's own answer: send no
+  // variant rather than one it will ignore.
+  if (advertisedVariant(ref, want, modelCache) !== want) return '';
+  const levels = await providerLevelsFor(ref);
+  const pick = pickLevel(levels, want);
+  if (pick.replaced) {
+    app.info(`thinking effort "${want}" is not one ${ref} reports (${levels.join(', ')}); using "${pick.word}"`);
+  }
+  return pick.word;
+}
 export function advertisedVariant(ref, variant, cache) {
   const want = String(variant || '').trim();
   if (!want) return '';
@@ -3396,7 +3439,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       let architectRef = sessionModel;
       if (projectArchitect?.ref) {
         // Only a level the model actually has: Glia no longer rewrites the words it is given.
-        const variant = advertisedVariant(projectArchitect.ref, projectArchitect.variant, modelCache);
+        const variant = await levelForSend(projectArchitect.ref, projectArchitect.variant);
         architectRef = projectArchitect.ref;
         if (projectArchitect.ref !== sessionModel || variant !== sessionVariant) {
           try {
@@ -3415,7 +3458,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
         const ref = String(configured.ref || '');
         if (ref) {
           try {
-            const variant = advertisedVariant(ref, configured.variant, modelCache);
+            const variant = await levelForSend(ref, configured.variant);
             await engine.switchModel(sessionId, variant ? { ref, variant } : ref);
             architectRef = ref;
             app.info(`model set for ${sessionId}: ${ref}${variant ? ` (${variant})` : ''}`);
