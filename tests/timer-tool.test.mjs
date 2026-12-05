@@ -71,8 +71,11 @@ test('the timer tool is a receipt for a wake, not a pause', async () => {
     const text = set.result.content[0].text;
     assert.match(text, /Timer set: 10 minute/);
     assert.match(text, /check the download/);
-    // What happens next, where it starts, and that the operator said nothing.
-    assert.match(text, /You will be woken at \d{2}:\d{2}/, 'the receipt does not say when');
+    // What happens next, where it starts, and that the operator said nothing. A wake that
+    // lands tomorrow carries the day too ("Sun 6 Dec 00:00"), so the assertion allows it —
+    // otherwise this test fails for ten minutes every night, which is exactly what it did on
+    // 5 Dec at 23:50.
+    assert.match(text, /You will be woken at (?:\w{3} \d{1,2} \w{3} )?\d{2}:\d{2}/, 'the receipt does not say when');
     assert.match(text, /or as soon as this turn ends if that is later/, 'the receipt hides the end-of-turn rule');
     assert.match(text, /the operator has not said anything/, 'the wake could read as the operator speaking');
     assert.match(text, /Nothing repeats on its own/);

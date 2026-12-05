@@ -178,6 +178,32 @@ function recycleFolder(dir) {
   });
 }
 
+/**
+ * The thinking level to actually ask the engine for, or '' when the model does not have it.
+ *
+ * Glia used to rewrite thinking words for a client that asked for levels the model did not
+ * have (`medium` became `low`). It passes requests through byte for byte since 5 Dec, so a
+ * stale saved level now reaches the engine and is refused — the dev's own warning. The
+ * catalog is the authority: a word it does not list for that model is dropped and the model
+ * answers at its own default. A catalog that lists nothing for the model is not evidence
+ * either way, so the word is left alone.
+ */
+export function advertisedVariant(ref, variant, cache) {
+  const want = String(variant || '').trim();
+  if (!want) return '';
+  let variants = [];
+  try {
+    variants = cache?.get?.(ref)?.variants || [];
+  } catch {
+    // A cache that cannot answer is not a verdict on the level: the word is left alone.
+    variants = [];
+  }
+  if (!variants.length) return want;
+  const ok = variants.some((v) => String(v?.id ?? v ?? '') === want);
+  return ok ? want : '';
+}
+
+
 export function normalizeAttachments(list) {
   if (!Array.isArray(list)) return [];
   const out = [];
@@ -3369,7 +3395,8 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       const projectArchitect = roleModel(readProjectRoles(directory), 'architect');
       let architectRef = sessionModel;
       if (projectArchitect?.ref) {
-        const variant = projectArchitect.variant || '';
+        // Only a level the model actually has: Glia no longer rewrites the words it is given.
+        const variant = advertisedVariant(projectArchitect.ref, projectArchitect.variant, modelCache);
         architectRef = projectArchitect.ref;
         if (projectArchitect.ref !== sessionModel || variant !== sessionVariant) {
           try {
@@ -3388,7 +3415,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
         const ref = String(configured.ref || '');
         if (ref) {
           try {
-            const variant = String(configured.variant || '');
+            const variant = advertisedVariant(ref, configured.variant, modelCache);
             await engine.switchModel(sessionId, variant ? { ref, variant } : ref);
             architectRef = ref;
             app.info(`model set for ${sessionId}: ${ref}${variant ? ` (${variant})` : ''}`);
