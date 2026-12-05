@@ -1170,10 +1170,6 @@ export function briefSession({ dir, role = 'architect', auto = false, single = f
   // delegate QC, and wrote "the delegation was refused" into the plan — a refusal
   // that never happened (27 Oct, t7).
   if (isArchitect) {
-    // How the words land, in one line: the chat draws a blank line as a new paragraph, and
-    // an answer written with one sentence per line reads as a stack of unrelated remarks
-    // (5 Dec — the operator asked whether the model thinks that way or the page broke).
-    lines.push('Write in paragraphs, not one sentence per line.');
     // QC is a delegation allowance, so it belongs to Multi. Single cannot
     // delegate, and telling it a QC task could run invited the exact turn the
     // Single rules forbid.
