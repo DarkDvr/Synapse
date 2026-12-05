@@ -1017,6 +1017,16 @@ function stopsOtherProcesses(segments = [], command = '') {
   const lists = heads.some((head) => LIST_VERBS.has(head));
   const texts = [...all.map((words) => words.join(' ')), String(command || '')].filter(Boolean);
 
+  // Nothing below can be right without a stop verb somewhere in the command. The rules
+  // that follow look for an `-Id (` with no id, a listing beside a stop, a family name —
+  // and a command that only *counts* processes can look like all three: a read-only status
+  // check (`Invoke-RestMethod …/api/health`, `@(Get-Process Glia).Count`) was refused as
+  // "stops every process the list holds" and ended the turn (5 Dec). A stop verdict needs
+  // a stop.
+  const joined = texts.join(' ');
+  const hasStop = /\b(stop-process|taskkill|pkill|killall|kill)\b|\.kill\s*\(|invoke-cimmethod[^;|]*\bterminate\b|wmic[^;|]*\bcall\s+terminate\b/i.test(joined);
+  if (!hasStop) return null;
+
   for (const text of texts) {
     const direct = scanForStop(text);
     if (direct) return direct;

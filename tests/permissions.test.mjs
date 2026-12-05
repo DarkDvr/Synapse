@@ -1098,3 +1098,24 @@ test('a cd into a permitted folder is the same permission, with no path named', 
   // The fence is not a permission: another project stays out of reach.
   assert.notEqual(shell('cd "F:\\dev\\Synapse.Projects\\other"; Remove-Item *.tmp -Force', { protection: PROT }).effect, 'allow');
 });
+
+// A stop verdict needs a stop. The sweep rules look for a listing beside a stop, an `-Id (`
+// with no plain id, a family name — and a command that only *counts* processes can look like
+// all three: a read-only status check was refused as "stops every process the list holds"
+// and ended the turn (5 Dec). A command with no stop verb in it can never be one.
+test('a command that only counts processes is not a sweep', () => {
+  assert.equal(
+    shell('"procs  : glia $(@(Get-Process Glia -ErrorAction SilentlyContinue).Count)"').effect,
+    'allow',
+    'counting a process is not stopping it',
+  );
+  assert.equal(shell('Get-Process Glia | Measure-Object').effect, 'allow', 'a listing alone is a read');
+  assert.equal(
+    shell(`"health : $(try { Invoke-RestMethod 'http://127.0.0.1:8080/api/health' -TimeoutSec 6 } catch { 'ERR' })"`).effect,
+    'allow',
+  );
+  // And the shapes that are stops still are.
+  assert.equal(shell('Stop-Process -Id (Get-Process Glia).Id -Force').effect, 'deny');
+  assert.equal(shell('Get-NetTCPConnection -State Listen | Stop-Process').effect, 'deny');
+  assert.equal(shell('taskkill /PID (Get-Process x).Id /F').effect, 'deny');
+});

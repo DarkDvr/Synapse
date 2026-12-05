@@ -553,6 +553,11 @@ export function createPermissionGate({
         // does not. A missing `synthetic` used to be swallowed by the `?.` on the call (5 Dec:
         // two refusals, no notes, no log line, and the turn stopped with nothing said).
         const send = engine.synthetic;
+        // What the gate actually judged, when it says no: the command the engine handed
+        // us, not the one the model wrote — they are not always the same string, and a
+        // refusal nobody can explain afterwards is worse than the refusal (5 Dec).
+        const judged = String((request.resources || []).join(' | ') || '(no resources)').slice(0, 400);
+        log.info(`refused: ${String(request.action || 'call')} — ${judged}`);
         if (typeof send !== 'function') {
           log.warn(`refusal note not sent to ${request.sessionId}: this engine has no synthetic() — the model will not hear about it`);
         } else {
