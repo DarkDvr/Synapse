@@ -78,7 +78,7 @@ test('an idle marker never becomes a speaker, and the error is said once', () =>
   renderTranscript();
   const html = page.innerHTML;
   assert.doesNotMatch(html, /\bIDLE\b/i, 'the idle marker was drawn as a speaker');
-  assert.equal((html.match(/msg-error/g) || []).length, 1, 'the same failure was drawn twice');
+  assert.equal((html.match(/<div class="msg-error"/g) || []).length, 1, 'the same failure was drawn twice');
 });
 
 test('an error only the idle marker carries is still said, as Synapse', () => {
@@ -93,6 +93,37 @@ test('an error only the idle marker carries is still said, as Synapse', () => {
   assert.doesNotMatch(html, /\bIDLE\b/i);
   assert.match(html, /The provider hung up\./);
   assert.match(html, /msg-role">Synapse</, 'the harness should speak a failure the turn itself did not');
+});
+
+test('a provider failure carries one plain sentence, not one per retry', () => {
+  state.config = {
+    roles: { architect: { ref: 'glia/qwen' } },
+    engine: { opencode: { providers: [{ id: 'glia', name: 'Glia', baseURL: 'http://127.0.0.1:8080/v1' }] } },
+  };
+  try {
+    const at = Date.now();
+    const refused = 'ECONNREFUSED: Unable to connect. Is the computer able to access the url?';
+    const page = reset([
+      { id: 'u1', type: 'user', text: 'draw a truck', created: at },
+      {
+        id: 'a1',
+        type: 'assistant',
+        completed: at,
+        created: at,
+        parts: [
+          { type: 'error', text: refused },
+          { type: 'reasoning', text: 'The user wants a truck.' },
+          { type: 'error', text: refused },
+        ],
+      },
+    ]);
+    renderTranscript();
+    const html = page.innerHTML;
+    assert.match(html, /Glia at 127\.0\.0\.1:8080 is not answering/, 'the server was not named');
+    assert.equal((html.match(/msg-error-note/g) || []).length, 1, 'the same advice was repeated');
+  } finally {
+    state.config = null;
+  }
 });
 
 test('a persona mode note is drawn as a harness line, with its Compact action', () => {

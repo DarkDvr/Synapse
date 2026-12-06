@@ -27,6 +27,38 @@ import { renderTrace, tracesFor, traceSig, renderSessionStream, settleTraces } f
 import { compactRow } from './compact-row.js';
 import { renderRemoveChip, removeButtonHtml } from './remove-exchange.js';
 import { nodeWindow, moreNodes, loadNodesHtml, settleWindow, LEAVE_HOLD_MS, LEAVE_FADE_MS } from './node-window.js';
+import { explainProviderError } from './provider-error.js';
+
+/**
+ * The model the open chat is running, and the server behind it.
+ *
+ * The session's own model is the truth while it is open; the config's Architect is
+ * the fallback for a chat that has not sent yet. Nothing is guessed from the card:
+ * the card is a control, the session is the fact.
+ */
+function openProvider() {
+  const id = state.sessionId;
+  let ref = '';
+  for (const project of state.projects || []) {
+    for (const session of project?.sessions || []) {
+      if (session?.id === id && session.model) { ref = session.model; break; }
+    }
+    if (ref) break;
+  }
+  if (!ref) ref = String(state.config?.roles?.architect?.ref || '');
+  const providerId = String(ref).split('/')[0];
+  const provider = (state.config?.engine?.opencode?.providers || [])
+    .find((p) => String(p?.id || '') === providerId) || null;
+  return { name: provider?.name || provider?.id || '', baseURL: provider?.baseURL || '' };
+}
+
+/** The plain sentence under a red error, once per message. */
+function errorNote(text, shown) {
+  const note = explainProviderError(text, openProvider());
+  if (!note || shown.has(note)) return '';
+  shown.add(note);
+  return `<div class="msg-error-note">${esc(note)}</div>`;
+}
 
 const missing = (name) => () => {
   throw new Error(`transcript.js: ${name} was not wired at boot`);
@@ -1205,6 +1237,10 @@ export function renderMessage(m, tail = '', remove = false, runs = null, notes =
   if (m.type === 'assistant') {
     const body = [`${stamp}<span class="msg-role">Architect</span>`];
     const parts = m.parts || [];
+    // One plain sentence per distinct failure in this post: the engine can repeat
+    // the same error at every step it retried, and a caption under each copy would
+    // be the same advice three times.
+    const shownHints = new Set();
     // The page's own live post is not the only empty post a turn can have: the
     // engine creates its assistant message before it has any parts, and a poll
     // can replace the page's post with it. An unfinished empty message is the
@@ -1317,9 +1353,13 @@ export function renderMessage(m, tail = '', remove = false, runs = null, notes =
       // Stop, a refused call) and the red block only for a step that really failed.
       else if (part.type === 'error') {
         const name = part._k ? ` data-line="part:${esc(part._k)}"` : '';
-        body.push(part.quiet
-          ? `<div class="trace-line is-quiet"${name}>${esc(part.text || 'Step interrupted')}</div>`
-          : `<div class="msg-error"${name}>${esc(part.text || 'The step failed')}</div>`);
+        if (part.quiet) {
+          body.push(`<div class="trace-line is-quiet"${name}>${esc(part.text || 'Step interrupted')}</div>`);
+        } else {
+          body.push(`<div class="msg-error"${name}>${esc(part.text || 'The step failed')}</div>`);
+          const note = errorNote(part.text || '', shownHints);
+          if (note) body.push(note);
+        }
       }
     }
     // A row that arrived after the last step of the turn belongs at the end of it.
@@ -1346,11 +1386,16 @@ export function renderMessage(m, tail = '', remove = false, runs = null, notes =
     // The error is already a part of its own step (see `tagged`): drawing it again here
     // would put a second copy at the end of the turn, under everything the turn did
     // after it. Only a message whose parts never reached this loop keeps it here.
-    if (m.error && !parts.some((p) => p?.type === 'error')) body.push(`<div class="msg-error">${esc(m.error)}</div>`);
+    if (m.error && !parts.some((p) => p?.type === 'error')) {
+      body.push(`<div class="msg-error">${esc(m.error)}</div>`);
+      const note = errorNote(m.error, shownHints);
+      if (note) body.push(note);
+    }
     return `<div class="msg assistant${taken}"${line}${takenAttr} data-msg="assistant"><div class="msg-body">${body.join('')}${tail}</div></div>`;
   }
+  const shownHints = new Set();
   const body = m.error
-    ? `<div class="msg-error">${esc(m.error)}</div>`
+    ? `<div class="msg-error">${esc(m.error)}</div>${errorNote(m.error, shownHints)}`
     : `<span class="msg-text">${esc(m.text)}</span>`;
   // An engine type with nothing of its own is the harness speaking, not a fourth
   // speaker: there is no "idle" or "system" role in this chat.

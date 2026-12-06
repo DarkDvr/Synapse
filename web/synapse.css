@@ -2062,6 +2062,13 @@ body[data-mode="single"] #runAuto { display: none; }
   font-size: calc(var(--chat-fs) * 0.96); white-space: pre-wrap; overflow-wrap: anywhere;
 }
 
+/* The plain sentence under a provider failure. The engine's own words above it are
+   the evidence; this is the part the operator can act on. */
+.msg-error-note {
+  margin: 5px 2px 3px; color: var(--muted);
+  font-size: calc(var(--chat-fs) * 0.92); line-height: 1.45;
+}
+
 .reasoning { margin: 2px 0; }
 .reasoning summary {
   position: relative; padding-left: 16px;

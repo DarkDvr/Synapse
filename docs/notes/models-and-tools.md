@@ -516,3 +516,7 @@ provider is not Synapse's to repair.
   watcher a send does. The Architect's wake has its own bounded wait in the runner.
 - **"Cannot load" is terminal** (`src/provider-errors.js`, `model-load`): retrying
   the same prompt cannot make the weights fit, so the run stops and says why.
+- **The red block keeps the engine's words; a plain sentence goes under it**
+  (`web/provider-error.js`): which server, whether it restarted, what to do. One
+  caption per distinct failure in a post, and nothing invented for a sentence
+  nobody has seen yet. The engine's text stays above it as the evidence.
