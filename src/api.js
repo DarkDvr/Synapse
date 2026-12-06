@@ -28,7 +28,7 @@ import { folderBytes, folderLabel } from './folder-size.js';
 // A workspace this big cannot be staged as a revert inside the engine's thirty seconds.
 // Three gigabytes is far above any project here that has not downloaded something huge.
 const REVERT_WORKSPACE_MAX = 3 * 1024 ** 3;
-import { fetchProviderModels, fetchModelLevels, fetchProviderLevels, pickLevel } from './providers.js';
+import { fetchProviderModels, fetchModelLevels, fetchProviderLevels, pickLevel, providerHealth, waitingSentence } from './providers.js';
 import { providerId } from './providers.js';
 import { isLocalProvider, providerUp } from './providers.js';
 import { fetchProviderLive } from './provider-live.js';
@@ -201,12 +201,12 @@ function recycleFolder(dir) {
 // One call per local provider, not one per model: its model list carries every level.
 const providerLevelsCache = new Map(); // provider id -> { at, map }
 const levelCache = new Map(); // ref -> { at, levels }
-async function providerLevelsFor(ref) {
+async function providerLevelsFor(ref, config) {
   const hit = levelCache.get(ref);
   if (hit && Date.now() - hit.at < 60_000) return hit.levels;
   const [id, ...rest] = String(ref || '').split('/');
   const modelId = rest.join('/');
-  const provider = (getConfig()?.engine?.opencode?.providers || []).find((p) => String(p.id) === String(id));
+  const provider = (config?.engine?.opencode?.providers || []).find((p) => String(p.id) === String(id));
   let levels = [];
   if (provider && /^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])/i.test(String(provider.baseURL || ''))) {
     try {
@@ -220,16 +220,56 @@ async function providerLevelsFor(ref) {
   return levels;
 }
 
-async function levelForSend(ref, saved) {
+/**
+ * The level to send, with everything it needs handed in.
+ *
+ * It first read `modelCache` and `getConfig()` from the enclosing factory, which from this
+ * file's top level is a ReferenceError — measured 6 Dec: "Message not sent: modelCache is not
+ * defined" on the first send with an effort. Everything is a parameter now, so a test can
+ * call it, and a missing dependency is a default rather than a crash mid-turn.
+ */
+/**
+ * Wait for a local provider that is loading its model — once, and not for ever.
+ *
+ * Measured 6 Dec: a send to a local model while its app was still loading it failed with an
+ * error that said nothing about the load. The app can say what it is doing (`/api/health`), so
+ * the honest answer is to wait for it, up to three minutes, saying so once — not to invent a
+ * retry around a transport error. A server with no health route is not waited on.
+ */
+export async function waitForLocalProvider(ref, { config, log = () => {}, waitMs = 180_000, pollMs = 2_000, health = providerHealth } = {}) {
+  const [id] = String(ref || '').split('/');
+  const provider = (config?.engine?.opencode?.providers || []).find((p) => String(p.id) === String(id));
+  if (!provider || !/^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])/i.test(String(provider.baseURL || ''))) {
+    return { ready: true, waitedMs: 0 };
+  }
+  const name = provider.name || provider.id;
+  const started = Date.now();
+  let said = '';
+  for (;;) {
+    const state = await health({ baseURL: provider.baseURL, apiKey: provider.apiKey });
+    if (!state.known || state.ready) return { ready: true, waitedMs: Date.now() - started };
+    const line = waitingSentence(name, state);
+    if (line && line !== said) {
+      said = line;
+      log(line);
+    }
+    if (Date.now() - started >= waitMs) {
+      log(`${name} is still ${state.state} after ${Math.round((Date.now() - started) / 1000)}s — sending the turn anyway`);
+      return { ready: false, state: state.state, waitedMs: Date.now() - started };
+    }
+    await new Promise((r) => setTimeout(r, pollMs));
+  }
+}
+export async function levelForSend(ref, saved, { config, cache, log = () => {}, ask = null } = {}) {
   const want = String(saved || '').trim();
   if (!want) return '';
   // A catalog that knows this model but not this level is the engine's own answer: send no
   // variant rather than one it will ignore.
-  if (advertisedVariant(ref, want, modelCache) !== want) return '';
-  const levels = await providerLevelsFor(ref);
+  if (advertisedVariant(ref, want, cache) !== want) return '';
+  const levels = ask ? await ask(ref, config) : await providerLevelsFor(ref, config);
   const pick = pickLevel(levels, want);
   if (pick.replaced) {
-    app.info(`thinking effort "${want}" is not one ${ref} reports (${levels.join(', ')}); using "${pick.word}"`);
+    log(`thinking effort "${want}" is not one ${ref} reports (${levels.join(', ')}); using "${pick.word}"`);
   }
   return pick.word;
 }
@@ -3513,7 +3553,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       let architectRef = sessionModel;
       if (projectArchitect?.ref) {
         // Only a level the model actually has: Glia no longer rewrites the words it is given.
-        const variant = await levelForSend(projectArchitect.ref, projectArchitect.variant);
+        const variant = await levelForSend(projectArchitect.ref, projectArchitect.variant, { config: getConfig(), cache: modelCache, log: (line) => app.info(line) });
         architectRef = projectArchitect.ref;
         if (projectArchitect.ref !== sessionModel || variant !== sessionVariant) {
           try {
@@ -3532,7 +3572,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
         const ref = String(configured.ref || '');
         if (ref) {
           try {
-            const variant = await levelForSend(ref, configured.variant);
+            const variant = await levelForSend(ref, configured.variant, { config: getConfig(), cache: modelCache, log: (line) => app.info(line) });
             await engine.switchModel(sessionId, variant ? { ref, variant } : ref);
             architectRef = ref;
             app.info(`model set for ${sessionId}: ${ref}${variant ? ` (${variant})` : ''}`);
@@ -3618,6 +3658,13 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
         }
       }
       const turnStartedAt = Date.now();
+      // A local app that is still loading its model cannot answer yet, and asking it to is
+      // what turns "the model is loading" into a transport error nobody can act on. Wait for
+      // it — bounded, and said out loud — the way the operator would wait for it.
+      await waitForLocalProvider(architectRef, {
+        config: getConfig(),
+        log: (line) => app.info(line),
+      });
       try {
         await engine.prompt(sessionId, text, { files: attachments });
       } catch (err) {

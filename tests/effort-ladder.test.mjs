@@ -10,6 +10,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { fetchProviderModels, fetchModelLevels, fetchProviderLevels, pickLevel } from '../src/providers.js';
+import { levelForSend } from '../src/api.js';
 
 const stub = (body) => async () => ({ ok: true, status: 200, text: async () => body });
 
@@ -148,4 +149,73 @@ test('the catalog offers the levels the server reports', async () => {
   assert.match(api, /const said = localLevels\.get\(String\(m\.provider\)\)\?\.get\(String\(m\.id\)\)/, 'the provider list is looked up per model');
   assert.match(api, /\[\.\.\.said\]\.reverse\(\)\.map\(\(word\) => \(\{ id: word, label: word \}\)\)/, 'and becomes the catalog variants, strongest last');
   assert.match(api, /variants,\r?\n\s+context: window\.context/, 'the variants the page receives are those, not the engine’s');
+});
+
+test('the send path hands the level resolver its dependencies', async () => {
+  // Measured 6 Dec: "Message not sent: modelCache is not defined" on the first send with an
+  // effort — the resolver read `modelCache` and `getConfig()` out of a factory it was not
+  // inside. It takes them as parameters now, which is also what makes this test possible.
+  const levels = ['xhigh', 'high', 'low'];
+  const ask = async () => levels;
+  const none = { get: () => ({ variants: [] }) };
+
+  assert.equal(await levelForSend('glia/qwen4', 'high', { cache: none, ask }), 'high', 'a level the model has is sent');
+  assert.equal(await levelForSend('glia/qwen4', 'medium', { cache: none, ask }), 'xhigh', 'one it does not have is replaced');
+  assert.equal(await levelForSend('glia/qwen4', '', { cache: none, ask }), '', 'no level, nothing sent');
+  assert.equal(await levelForSend('glia/qwen4', 'medium', { cache: none, ask: async () => [] }), 'medium', 'an unreadable provider changes nothing');
+
+  // A catalog that lists this model and not this level still wins: the engine would ignore it.
+  const catalog = { get: () => ({ variants: [{ id: 'low' }, { id: 'high' }] }) };
+  assert.equal(await levelForSend('glia/qwen4', 'medium', { cache: catalog, ask }), '', 'a word the catalog lacks is not sent');
+
+  // And the substitution is said out loud.
+  const lines = [];
+  await levelForSend('glia/qwen4', 'medium', { cache: none, ask, log: (line) => lines.push(line) });
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /thinking effort "medium" is not one glia\/qwen4 reports \(xhigh, high, low\); using "xhigh"/);
+});
+
+test('a local model that is still loading is waited for, not failed on', async () => {
+  // Measured 6 Dec: a send to a local model whose app was still loading it failed with an
+  // error that said nothing about the load. The app can say what it is doing, so Synapse
+  // waits — with one plain sentence — instead of inventing a retry around a transport error.
+  const { waitForLocalProvider } = await import('../src/api.js');
+  const { providerHealth, waitingSentence } = await import('../src/providers.js');
+  const config = { engine: { opencode: { providers: [{ id: 'local', name: 'Local', baseURL: 'http://127.0.0.1:9/v1' }] } } };
+
+  let calls = 0;
+  const lines = [];
+  const health = async () => {
+    calls += 1;
+    return calls < 3
+      ? { known: true, state: 'stopped', ready: false, model: '' }
+      : { known: true, state: 'ready', ready: true, model: '' };
+  };
+  const result = await waitForLocalProvider('local/qwen4', { config, log: (l) => lines.push(l), pollMs: 1, health });
+  assert.equal(result.ready, true, 'it waited until the app was ready');
+  assert.equal(calls, 3, 'it asked until ready');
+  assert.deepEqual(lines, ['Local has no model loaded — waiting for it to start'], 'said once, in plain words');
+
+  // A server with nothing to say is not waited on, and a cloud provider never is.
+  const silent = await waitForLocalProvider('local/x', { config, pollMs: 1, health: async () => ({ known: false }) });
+  assert.equal(silent.ready, true);
+  const cloud = await waitForLocalProvider('vendor/x', { config, pollMs: 1, health });
+  assert.deepEqual(cloud, { ready: true, waitedMs: 0 });
+
+  // The wait ends, and says so, rather than hanging on a model that never arrives.
+  const timedOut = await waitForLocalProvider('local/x', {
+    config,
+    waitMs: 5,
+    pollMs: 1,
+    log: (l) => lines.push(l),
+    health: async () => ({ known: true, state: 'starting', ready: false }),
+  });
+  assert.equal(timedOut.ready, false);
+  assert.equal(timedOut.state, 'starting');
+  assert.match(lines[lines.length - 1], /still starting after \d+s — sending the turn anyway/);
+
+  // And the live route is read, not assumed.
+  const live = await providerHealth({ baseURL: 'http://127.0.0.1:8080/v1' });
+  assert.equal(typeof live.known, 'boolean');
+  assert.equal(waitingSentence('Glia', { known: true, state: 'ready', ready: true }), '');
 });
