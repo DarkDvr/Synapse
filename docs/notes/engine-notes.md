@@ -1009,6 +1009,13 @@ is a stall again and the normal resume path runs. A model inside a shell call ca
 the lease is asked for before the command and the question queued. `tests/lease.test.mjs` pins the receipt
 and the settings; the timer needs a live run.
 
+**The nudge that teaches it is five minutes (6 Dec).** A command that ran long without a lease gets one
+sentence in the turn ("That command ran for 5 minutes…"), so the model learns the shape from evidence it
+cannot see itself. The line was one minute, which meant a two-minute command — a suite, an install, a scan —
+earned a lecture about a wait the lease brief does not even ask about, and a note that lands on ordinary work
+teaches a model to skip harness notes. `LONG_COMMAND_MS` in `src/turn-guard.js` is the switch;
+`tests/turn-guard-long.test.mjs` pins the line and the two-minute silence.
+
 ## A worker stops what it started, by id
 
 A coder tidied up with `Stop-Process -Id 26232 -Force; Get-Process python | ForEach-Object { Stop-Process

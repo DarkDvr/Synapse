@@ -33,8 +33,10 @@ import { silentStop, refusedStop, turnClosed } from './silent-turn.js';
 import { noResponseMs } from './model-wait.js';
 
 // A command that took longer than this gets one sentence from the harness: a click or a
-// read is not worth one, and the model cannot see a clock from inside a tool call.
-const LONG_COMMAND_MS = 60_000;
+// read is not worth one, and the model cannot see a clock from inside a tool call. Five
+// minutes is the operator's line (6 Dec): at two it was firing on ordinary work that the
+// lease brief is not even asking about, and a note that lands on ordinary work is noise.
+const LONG_COMMAND_MS = 5 * 60_000;
 
 // A turn that has produced nothing at all for its provider's window is not working:
 // it is waiting on a model that is not answering. The operator's rule (6 Dec): say
