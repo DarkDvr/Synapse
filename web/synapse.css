@@ -4061,16 +4061,23 @@ body.is-offline .run-menu { pointer-events: none; }
 body.is-offline #topology .status-dot { animation: none; }
 /* The rail is closed while the page is disconnected: the project list, its menu, Add,
    Update, Tools, the probe and the LAN switch are all requests. The STATUS block keeps
-   its colour — it is the one thing the operator needs to read. */
+   its colour — it is the one thing the operator needs to read — and the console stays
+   live, because its buttons message the window and Start Server is the way back. */
 body.is-offline .tree-block,
 body.is-offline .side-nav,
 body.is-offline .sidebar-tools,
 body.is-offline #remoteToggle,
-body.is-offline .console-open,
 body.is-offline #emptyNewProject,
-body.is-offline .perm-actions .btn { opacity: 0.45; }
+body.is-offline .perm-actions .btn,
+body.is-offline .timer-chip { opacity: 0.45; }
+/* `inert` is the lock; this is the belt to its braces for a WebView2 too old to know
+   the attribute — a project row that still took a click would switch to a chat that
+   cannot load. */
+body.is-offline .tree-block,
+body.is-offline .side-nav,
+body.is-offline .sidebar-tools,
+body.is-offline #remoteToggle { pointer-events: none; }
 body.is-offline #remoteToggle,
-body.is-offline .console-open,
 body.is-offline #emptyNewProject,
 body.is-offline .perm-actions .btn { cursor: not-allowed; }
 

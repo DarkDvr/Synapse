@@ -58,10 +58,18 @@ function render() {
   const settings = $('settingsBtn');
   if (settings) settings.disabled = down;
 
-  // The rail is one list of requests: a project switch, its ⋯ menu, Add, Update, the
-  // console, the LAN switch, Tools and the probe. So it closes as one thing, and the
-  // STATUS block inside it stays readable while nothing in the rail can be pressed.
-  inert($('sidebar'), down);
+  // The rail is requests: the project list (a switch is a server read), Add, its
+  // ⋯ menu, Settings, Update, Tools and the probe, and the LAN switch. They close
+  // while the STATUS block stays readable.
+  //
+  // The console is *not* one of them. Its three buttons message the window, not the
+  // server (app.js, `webview.postMessage`), and the Start Server one is the page's
+  // own way back when the server was stopped from the tray — the one control a
+  // disconnected page must keep.
+  for (const el of document.querySelectorAll('.tree-block, .side-nav, .sidebar-tools, #remoteToggle')) {
+    inert(el, down);
+  }
+
   // The empty stage's one button is a project being made.
   const newProject = $('emptyNewProject');
   if (newProject) newProject.disabled = down;

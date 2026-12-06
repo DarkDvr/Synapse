@@ -1484,6 +1484,9 @@ async function submitPermReason() {
 async function stopFromPermission(requestId) {
   const permission = (state.permissions || []).find((p) => p.requestId === requestId);
   if (!permission) return;
+  // Both halves of this are requests, and the card is removed from the screen before
+  // either: offline the card must stay, unanswered, for when the link is back.
+  if (!canReach('Stopping the run')) return;
   state.permissions = state.permissions.filter((p) => p.requestId !== requestId);
   renderTranscript();
   try {

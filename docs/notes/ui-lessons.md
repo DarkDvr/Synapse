@@ -1166,13 +1166,22 @@ run — so they get `Allow Screen` / `Allow Sign-In` and **no Always Allow**.
   doing.
 - **What offline closes are the requests, not the reading.** Send/Steer, Stop, Attach,
   the mode switch, the automation cog and Settings are disabled; the role cards, the
-  whole project rail (a switch, its menu, Add, Update, the console, the LAN switch,
-  Tools, the probe) and a question panel are `inert`; New Project is disabled; the
-  compact chip hides itself, because it only appears when it can run. The conversation
-  stays readable, and the actions drawn inside it — answering a permission, removing
-  an exchange, a timer's chips, Open File, older messages — refuse through
-  `canReach()` (`web/link-guard.js`) instead of trying a request that cannot arrive.
-  That is the rule the operator asked for: nothing that needs the server is doable.
+  project list (a switch, its menu, Add, Update, Tools, the probe) and the LAN switch
+  are `inert`; New Project is disabled; the compact chip hides itself, because it only
+  appears when it can run. The conversation stays readable, and the actions drawn
+  inside it — answering a permission, stopping the run, removing an exchange, a timer's
+  chips, Open File, older messages — refuse through `canReach()`
+  (`web/link-guard.js`) instead of trying a request that cannot arrive. That is the
+  rule the operator asked for: nothing that needs the server is doable.
+- **The console is not one of them.** Its three buttons message the window, not the
+  server (`webview.postMessage`), and Start Server is the page's own way back when the
+  server was stopped from the tray — so the one control a disconnected page must keep
+  is the one that looks most like a server action. It is worth checking what a button
+  talks to before closing it with the rest of the rail.
+- **The engine row stops claiming.** While the page is cut off the last reading is a
+  fact from before the drop: the dot goes grey and the row says `unknown`, because a
+  green engine beside DISCONNECTED is the one thing worse than no reading at all.
+  The app's own answer ("stopped", "failed") still wins when the window knows it.
 - **The message box is the one control that stays open.** A minute without a server is
   a minute the operator may want to write in, or copy their sentence out of, and
   disabling it took the words out from under them along with the Send. Nothing can
@@ -1188,6 +1197,13 @@ run — so they get `Allow Screen` / `Allow Sign-In` and **no Always Allow**.
 - **The word outranks a refresh.** A status poll can still run and fail while offline;
   `renderStatus` reads `state.link` first, so the version cannot reappear under a
   DISCONNECTED block. Red is the palette's only colour for this, and it is semantic.
+- **Recovery is the same road back, and it starts at `onopen`.** The socket opening is
+  the earliest proof the server is back, so that is where the lock is released — before
+  the `hello` arrives to re-read the status, the runs and the transcript. A cut and a
+  reconnection can be exercised without stopping anything: capture the page's
+  `EventSource` and fire its own `error` then `open` events, and the handlers, the grace
+  and every DOM change are the real ones (audited that way on 6 Dec: nothing changed at
+  1.2s, DISCONNECTED at 4s, fully restored under half a second after `open`).
 - **The Settings restart still owns its own moment.** That curtain is not this state:
   it covers the page because the operator asked for the restart and it says what it is
   waiting for. The page going offline underneath it changes nothing on screen.

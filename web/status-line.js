@@ -57,14 +57,21 @@ export function renderStatus() {
   // whole point of the red dot.
   const server = state.server?.state;
   const down = server === 'stopped' || server === 'failed';
+  // A page that cannot reach its server cannot ask the engine anything either. The
+  // last answer is a fact from before the cut, so the row says `unknown` rather than
+  // showing a green dot beside DISCONNECTED — the one thing worse than a missing
+  // reading is a stale one printed as if it were current.
+  const cut = state.link === 'offline';
 
-  $('engineDot').className = 'status-dot ' + (down || failed ? 'err' : ready ? 'ok' : 'warn');
+  $('engineDot').className = 'status-dot ' + (down ? 'err' : cut ? 'idle' : failed ? 'err' : ready ? 'ok' : 'warn');
   // `opencode v2.1.0`: the v is the version's own, not a word.
   $('engineState').textContent = down
     ? server
-    : ready
-      ? `${engine.kind} ${versionTag(engine.version)}`.trim()
-      : failed ? 'failed' : 'starting';
+    : cut
+      ? 'unknown'
+      : ready
+        ? `${engine.kind} ${versionTag(engine.version)}`.trim()
+        : failed ? 'failed' : 'starting';
 
   // The version this page is actually talking to. It is set from the server's
   // answer, not from anything the window read at launch, so a restart moves it
@@ -73,22 +80,27 @@ export function renderStatus() {
   const onDisk = String(state.status?.sourceVersion || '').trim();
   const note = $('statusVersion');
   if (note) {
-    // A page that cannot reach its server has no version to report: the number is a
-    // fact from before the drop. The one thing it does know is that it is cut off,
-    // and that is what the line says until the link is back (web/connection.js).
-    const cut = state.link === 'offline';
-    note.classList.toggle('is-offline', cut);
+    let text = '';
+    let title = '';
     if (cut) {
-      note.textContent = 'DISCONNECTED';
-      note.title = 'This page has lost Synapse. It reconnects by itself; the controls wait until it does.';
+      // A page that cannot reach its server has no version to report: the number is a
+      // fact from before the drop. The one thing it does know is that it is cut off,
+      // and that is what the line says until the link is back (web/connection.js).
+      text = 'DISCONNECTED';
+      title = 'This page has lost Synapse. It reconnects by itself; the controls wait until it does.';
     } else {
       // The server reads its version once at boot, so a page reload cannot change it.
       // When the files are newer than the process, say so: otherwise Ctrl+F5 looks
       // like it did nothing (9 Nov).
       const pending = onDisk && version && onDisk !== version;
-      note.textContent = version ? `v${version}${pending ? ` → v${onDisk}` : ''}` : '';
-      note.title = pending ? `A newer build is on disk. Restart Synapse to run v${onDisk}.` : '';
+      text = version ? `v${version}${pending ? ` → v${onDisk}` : ''}` : '';
+      title = pending ? `A newer build is on disk. Restart Synapse to run v${onDisk}.` : '';
     }
+    note.classList.toggle('is-offline', cut);
+    // Written only when it changes: this cell is a polite live region, and rewriting
+    // the same version on every poll would make a screen reader say it on every poll.
+    if (note.textContent !== text) note.textContent = text;
+    if (note.title !== title) note.title = title;
   }
 
   // There is no separate "Event stream" row any more: this dot is the stream's

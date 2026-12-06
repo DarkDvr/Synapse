@@ -25,10 +25,17 @@ composerWiring({
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// One role card, so the inert rule has something to act on.
+// The regions `render()` closes by selector: one role card and the rail's request
+// areas. The console is not among them — its buttons message the window, and Start
+// Server is the page's own way back.
 const card = page.el('roleCardArchitect');
-document.querySelectorAll = (sel) =>
-  String(sel).includes('.role-card') ? [card] : [];
+const rail = [page.el('treeBlock'), page.el('sideNav'), page.el('sidebarTools'), page.el('remoteToggle')];
+document.querySelectorAll = (sel) => {
+  const s = String(sel);
+  if (s.includes('.role-card')) return [card];
+  if (s.includes('.tree-block')) return rail;
+  return [];
+};
 
 const version = () => page.el('statusVersion');
 const box = () => page.el('promptInput');
@@ -71,8 +78,10 @@ test('the controls that would call the server are closed, and the box is not', a
   assert.equal(page.el('runBtn').disabled, true, 'the cog');
   assert.equal(page.el('settingsBtn').disabled, true, 'Settings');
   assert.equal(card.getAttribute('inert'), '', 'the role cards');
-  // The rail is the project list and every control beside it: a switch is a request.
-  assert.equal(page.el('sidebar').getAttribute('inert'), '', 'the rail');
+  // The rail's requests close; the console stays open, because it is the way back.
+  for (const region of rail) assert.equal(region.getAttribute('inert'), '', 'a rail request area');
+  assert.equal(page.el('consoleBtn').hasAttribute('inert'), false, 'the console is not a server request');
+  assert.equal(page.el('sidebar').hasAttribute('inert'), false, 'the rail is not closed wholesale');
   assert.equal(page.el('emptyNewProject').disabled, true, 'New Project');
   assert.equal(page.el('askHost').getAttribute('inert'), '', 'a question panel');
 
@@ -131,7 +140,7 @@ test('a reconnect puts everything back', async () => {
   assert.equal(page.el('modeToggle').disabled, false);
   assert.equal(page.el('settingsBtn').disabled, false);
   assert.equal(card.hasAttribute('inert'), false);
-  assert.equal(page.el('sidebar').hasAttribute('inert'), false, 'the rail is live again');
+  for (const region of rail) assert.equal(region.hasAttribute('inert'), false, 'the rail is live again');
   assert.equal(page.el('emptyNewProject').disabled, false);
   assert.equal(page.el('askHost').hasAttribute('inert'), false);
 });
@@ -146,6 +155,9 @@ test('a status refresh during the outage cannot put the version back', async () 
   renderStatus();
   assert.equal(version().textContent, 'DISCONNECTED');
   assert.equal(version().classList.contains('is-offline'), true);
+  // And the engine row cannot keep claiming a green engine it can no longer ask.
+  assert.equal(page.el('engineState').textContent, 'unknown');
+  assert.equal(page.el('engineDot').className, 'status-dot idle');
 });
 
 test('an action inside the conversation is refused, not tried', async () => {
