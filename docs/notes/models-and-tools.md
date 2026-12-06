@@ -522,3 +522,19 @@ provider is not Synapse's to repair.
   (`web/provider-error.js`): which server, whether it restarted, what to do. One
   caption per distinct failure in a post, and nothing invented for a sentence
   nobody has seen yet. The engine's text stays above it as the evidence.
+
+## The speed in a card's corner
+
+One number, from the best source that has one (6 Dec). The ladder is in
+`web/rate-view.js` and `src/provider-live.js`:
+
+1. the provider's live decode rate, while it is generating (`live.tok_s`);
+2. the last finished request's own rate (`/api/metrics` → `decode_tps`) — survives idle;
+3. the median of the server's recent one-second samples (`history.tok_s`);
+4. the engine's own usage-derived rate (tokens over the step's streaming window);
+5. the last reading the role was measured at (localStorage, per project/role/model).
+
+Null is "no turn", never 0: a local manager reports a null rate when idle, and a zero
+would read as a model that stalled. A poll never clears a reading it has nothing newer
+to say about; only a new model forgets one. The tooltip says which rung the number came
+from — "live, thinking" or "from the last finished request".

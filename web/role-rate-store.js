@@ -63,6 +63,12 @@ export function rememberRoleRate(dir, role, model, tally) {
     tokens: Math.max(0, Number(tally.tokens) || 0),
     ms: Math.max(0, Number(tally.ms) || 0),
     at: Number(tally.at) || Date.now(),
+    // A reading that came from the provider's own counter is kept as a rate, not as
+    // a tally: it may be below the tally's 40-token floor and still be real. The
+    // source is what the card's tooltip says the number is.
+    tps: Math.max(0, Number(tally.tps) || 0),
+    source: String(tally.source || ''),
+    phase: String(tally.phase || ''),
   };
   if (!state.roleRates) state.roleRates = new Map();
   state.roleRates.set(roleRateKey(dir, role), rec);

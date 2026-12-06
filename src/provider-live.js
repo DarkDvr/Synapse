@@ -24,6 +24,62 @@ const READY_STATE = /\b(?:ready|active|idle|connected|serving|running)\b/i;
 
 const cleanState = (text) => String(text || '').replace(/\s+/g, ' ').trim().slice(0, 60);
 
+// The last finished request per provider. A local manager keeps these after the turn,
+// so this is the one speed that survives idle — and the one to show on a card once the
+// model has stopped writing. `since` is the row's own epoch-seconds stamp, so a poll
+// only asks for rows it has not seen.
+const lastRequests = new Map();
+const lastSince = new Map();
+
+const median = (values) => {
+  const list = values.filter((n) => Number.isFinite(n) && n > 0).sort((a, b) => a - b);
+  if (!list.length) return 0;
+  const mid = Math.floor(list.length / 2);
+  return list.length % 2 ? list[mid] : (list[mid - 1] + list[mid]) / 2;
+};
+
+/** The recent speed from the server's one-second samples: median of the non-zero tail. */
+function recentTokOf(history) {
+  const list = Array.isArray(history?.tok_s) ? history.tok_s : [];
+  return median(list.slice(-15).map((n) => Number(n)));
+}
+
+async function lastFinished(root, headers, key) {
+  const since = Number(lastSince.get(key)) || 0;
+  const hit = await getJson(`${root}/api/metrics?since=${encodeURIComponent(since)}`, headers);
+  if (hit.ok) {
+    const rows = Array.isArray(hit.body)
+      ? hit.body
+      : Array.isArray(hit.body?.requests)
+        ? hit.body.requests
+        : Array.isArray(hit.body?.data)
+          ? hit.body.data
+          : [];
+    const row = rows[rows.length - 1];
+    if (row && typeof row === 'object') {
+      lastRequests.set(key, row);
+      const at = Number(row.at);
+      if (Number.isFinite(at)) lastSince.set(key, at);
+    }
+  }
+  return lastRequests.get(key) || null;
+}
+
+/** A finished request's own decode rate, under either spelling in the wild. */
+const requestTok = (row) => Number(row?.decode_tps ?? row?.decode_tok_s ?? row?.tok_s) || 0;
+
+/**
+ * The ladder: the live rate while it is generating, then the last finished request,
+ * then the recent median. Null means "no turn", never zero — a zero would draw a
+ * chart that says the model stopped writing while it is merely idle.
+ */
+function pickTok({ live, recent, last }) {
+  if (Number(live) > 0) return { tokPerSec: Number(live), tokSource: 'live' };
+  if (Number(last) > 0) return { tokPerSec: Number(last), tokSource: 'last' };
+  if (Number(recent) > 0) return { tokPerSec: Number(recent), tokSource: 'recent' };
+  return { tokPerSec: 0, tokSource: '' };
+}
+
 /**
  * The phase one state word names, or `reported` when it is a word we do not know.
  *
@@ -81,6 +137,11 @@ function normalise(body, at) {
   const tokPerSec = num(pick(live, ['tok_s', 'tokens_per_second', 'tokPerSecond']));
 
   const phase = phaseOf(state, { read, total, generated });
+  // The live decode rate is only real while the engine is generating: the manager
+  // reports null when idle, and that is "no turn", not a speed of zero.
+  const liveTok = /generat/i.test(String(live.state || '').trim()) ? num(live.tok_s) : 0;
+  const recentTok = recentTokOf(body.history);
+  const livePhase = String(live.phase || '').trim();
 
   return {
     ok: true,
@@ -89,11 +150,16 @@ function normalise(body, at) {
     // The server's own word, for the line: "cannot be loaded" has to reach the
     // operator, not be replaced by a phase name.
     detail: cleanState(state),
+    // Which half of a turn this is ("thinking" / "answer"), when the server says.
+    livePhase,
     read,
     total,
     generated,
     elapsed,
     tokPerSec,
+    // The ladder's inputs; fetchProviderLive turns them into one reading.
+    liveTok,
+    recentTok,
     at,
   };
 }
@@ -113,11 +179,13 @@ function fromSlot(body, at) {
     reachable: true,
     state: !processing ? 'connected' : read > 0 && total > 0 && read < total ? 'prefill' : 'generating',
     detail: '',
+    livePhase: '',
     read,
     total,
     generated,
     elapsed: num(pick(slot, ['elapsed_s', 'elapsed'])),
     tokPerSec: num(pick(slot, ['tok_s', 'tokens_per_second'])),
+    tokSource: '',
     at,
   };
 }
@@ -141,11 +209,13 @@ async function healthLive(root, headers, at) {
       reachable: true,
       state,
       detail: cleanState([said, model].filter(Boolean).join(' — ')),
+      livePhase: '',
       read: 0,
       total: 0,
       generated: 0,
       elapsed: 0,
       tokPerSec: 0,
+      tokSource: '',
       at,
     };
   }
@@ -203,11 +273,20 @@ export async function fetchProviderLive(provider, { fetchImpl = fetch, timeoutMs
   // being processed. /slots is the llama.cpp-family fallback.
   const metrics = await getJson(`${root}/metrics`, headers);
   attempts.push(metrics);
+  // The last finished request lives on its own route, and it survives an engine that
+  // is between turns — a local manager answers 503 on /metrics then. Ask whenever
+  // anything answered at all; a server with no such route costs one 404.
+  const finished = Number(metrics.status) > 0 ? await lastFinished(root, headers, key) : null;
   if (metrics.ok) {
     const live = normalise(metrics.body, now);
     if (live) {
-      cache.set(key, { at: now, value: live });
-      return live;
+      // The last finished request is what the card should keep once the turn ends:
+      // it survives idle, and it is the server's own measure of the whole request.
+      const pick = pickTok({ live: live.liveTok, recent: live.recentTok, last: requestTok(finished) });
+      const { liveTok, recentTok, ...rest } = live;
+      const answer = { ...rest, ...pick, lastModel: String(finished?.model || '') };
+      cache.set(key, { at: now, value: answer });
+      return answer;
     }
   }
 
@@ -216,10 +295,12 @@ export async function fetchProviderLive(provider, { fetchImpl = fetch, timeoutMs
   if (slots.ok) {
     const live = fromSlot(slots.body, now);
     if (live) {
-      cache.set(key, { at: now, value: live });
-      return live;
+      const pick = pickTok({ live: live.tokPerSec, recent: 0, last: requestTok(finished) });
+      const answer = { ...live, ...pick, lastModel: String(finished?.model || '') };
+      cache.set(key, { at: now, value: answer });
+      return answer;
     }
-    const connected = { ok: true, reachable: true, state: 'connected', detail: '', read: 0, total: 0, generated: 0, elapsed: 0, tokPerSec: 0, at: now };
+    const connected = { ok: true, reachable: true, state: 'connected', detail: '', livePhase: '', read: 0, total: 0, generated: 0, elapsed: 0, tokPerSec: 0, tokSource: '', at: now };
     cache.set(key, { at: now, value: connected });
     return connected;
   }
@@ -229,8 +310,10 @@ export async function fetchProviderLive(provider, { fetchImpl = fetch, timeoutMs
   // not a gate.
   const health = await healthLive(root, headers, now);
   if (health) {
-    cache.set(key, { at: now, value: health });
-    return health;
+    const pick = pickTok({ live: 0, recent: 0, last: requestTok(finished) });
+    const answer = { ...health, ...pick, lastModel: String(finished?.model || '') };
+    cache.set(key, { at: now, value: answer });
+    return answer;
   }
 
   // Did anything answer at all? An HTTP answer means the routes exist but are not

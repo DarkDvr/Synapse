@@ -216,6 +216,14 @@ test('a rate the operator has seen stays, however old the sample is', () => {
   assert.equal(rateText(null), '');
 });
 
+test('a provider’s own rate is shown even below the tally’s floor', () => {
+  // A local model writing 22 tok/s is real; the tally's 40-token floor exists to
+  // reject noise from a step window, not to hide a provider's own counter.
+  assert.equal(rateText({ tps: 21.6, at: Date.now() }), '22 tok/s');
+  // The provider's rate wins over a tally when both are present.
+  assert.equal(rateText({ tps: 97.8, tokens: 900, ms: 3000 }), '98 tok/s');
+});
+
 test('a role card keeps its own rate, not the active worker\'s', async () => {
   wire();
   state.roleRates = new Map();

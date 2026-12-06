@@ -8,6 +8,9 @@
 import { state } from './state.js';
 import { EV } from './events.js';
 import { addSample, rateOf } from './rate.js';
+import { api } from './api.js';
+import { isLocalServer } from './settings-data.js';
+import { isBusy } from './projects.js';
 import { clearRoleRate, getRoleRate, loadRoleRates, rememberRoleRate, roleRateKey } from './role-rate-store.js';
 
 // Five things this file needs from app.js: the folder key, the run on screen, the
@@ -137,13 +140,88 @@ function measureSession(sessionId, ev, { consumeWindow = true } = {}) {
  * tooltip, not removed from the line.
  */
 export function rateText(rec) {
-  const tps = rateOf(rec);
-  return tps ? `${tps} tok/s` : '';
+  // A provider's own counter may be below the tally's floor (a slow local model
+  // still writes a real 20 tok/s), so a stored rate wins over one derived from a tally.
+  const tps = Number(rec?.tps) || rateOf(rec);
+  return tps ? `${Math.round(tps)} tok/s` : '';
 }
 
 /** The last rate this session was measured at, however long ago that was. */
 export function sessionRate(sessionId) {
   return sessionRates.get(sessionId) || null;
+}
+
+/** The provider behind a model ref, from the page's own config. */
+function providerFor(ref) {
+  const id = String(ref || '').split('/')[0];
+  if (!id) return null;
+  return (state.config?.engine?.opencode?.providers || [])
+    .find((p) => String(p?.id || '') === id) || null;
+}
+
+/** Is a person holding this session — a question or a permission card? */
+const waitingOn = (sessionId) => Boolean(sessionId) && (
+  (state.forms || []).some((form) => form.sessionId === sessionId) ||
+  (state.permissions || []).some((perm) => perm.sessionId === sessionId));
+
+/**
+ * The roles a live provider poll is for: whoever is working, on a server this
+ * machine owns. A cloud model has no such endpoint; its rate comes from the stream.
+ */
+function liveTargets() {
+  const out = [];
+  const dir = projectDir();
+  const add = (role, model) => {
+    if (!role || !model || out.some((t) => t.role === role)) return;
+    const provider = providerFor(model);
+    if (!provider || !isLocalServer(provider)) return;
+    out.push({ role, dir, model, provider });
+  };
+  const run = wired.currentRun();
+  if (run) {
+    if (!waitingOn(run.workerId)) add(run.role, run.model || modelFor(run.role));
+  } else if (state.sessionId && !waitingOn(state.sessionId) && (state.busy === true || isBusy(state.sessionId))) {
+    add('architect', modelFor('architect'));
+  }
+  return out;
+}
+
+let lastTarget = null;
+
+/**
+ * Ask a local server for its own speed, and keep it on the card.
+ *
+ * The ladder is the server's (src/provider-live.js): the live rate while it is
+ * generating, then the last finished request, then the recent median. This function
+ * only records the answer; a reading already on the card is never cleared by a poll
+ * that has nothing newer to say.
+ */
+export async function pollLiveRate({ final = false } = {}) {
+  const targets = liveTargets();
+  if (targets.length) lastTarget = targets[0];
+  // The final poll happens as the turn ends, when nothing is "working" any more: it
+  // asks the same provider once more for the request that just finished.
+  const list = final && lastTarget ? [lastTarget] : targets;
+  if (!list.length) return false;
+  let painted = false;
+  for (const target of list) {
+    let out = null;
+    try {
+      out = await api('GET', `/api/providers/live?id=${encodeURIComponent(target.provider.id)}`);
+    } catch { out = null; }
+    if (!out?.ok) continue;
+    const tps = Number(out.tokPerSec) || 0;
+    if (!tps) continue;
+    rememberRoleRate(target.dir, target.role, target.model, {
+      tps,
+      at: Date.now(),
+      source: String(out.tokSource || ''),
+      phase: String(out.livePhase || ''),
+    });
+    painted = true;
+  }
+  if (painted) paintRates();
+  return painted;
 }
 
 export function noteDelta(ev) {
@@ -373,7 +451,20 @@ export function paintRates(now = Date.now()) {
     let own = getRoleRate(dir, role, model);
     if (!own && run && rate && rate.role === role) own = rate;
     const words = rateText(own);
-    if (words) bits.push(words);
+    let rateTip = '';
+    if (words) {
+      bits.push(words);
+      // Where the number came from, in the tooltip: a live reading and a finished
+      // request's average are both true, but they are not the same thing.
+      const how = own?.source === 'live'
+        ? `live${own.phase ? `, ${own.phase}` : ''}`
+        : own?.source === 'last'
+          ? 'from the last finished request'
+          : own?.source === 'recent'
+            ? 'recent average'
+            : 'measured from the stream';
+      rateTip = `Speed: ${words} (${how}).`;
+    }
     // The window, in the corner the operator already looks at: "27k/60k ctx". It
     // is the pair that explains a slowdown (a full window is re-read every turn)
     // and the compaction that follows. Shown even when the rate has gone stale —
@@ -436,6 +527,7 @@ export function paintRates(now = Date.now()) {
     // punctuation of a sentence.
     const text = bits.join('   ');
     if (el.textContent !== text) el.textContent = text;
-    if (el.title !== tip) el.title = tip;
+    const fullTip = [rateTip, tip].filter(Boolean).join(' ');
+    if (el.title !== fullTip) el.title = fullTip;
   }
 }

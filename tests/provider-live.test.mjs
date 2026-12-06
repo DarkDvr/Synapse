@@ -69,7 +69,11 @@ test('a slots answer is understood when metrics is absent', async () => {
   assert.equal(out.state, 'prefill');
   assert.equal(out.read, 10);
   assert.equal(out.total, 100);
-  assert.deepEqual(calls, ['http://127.0.0.1:8080/metrics', 'http://127.0.0.1:8080/slots']);
+  assert.deepEqual(calls, [
+    'http://127.0.0.1:8080/metrics',
+    'http://127.0.0.1:8080/api/metrics?since=0',
+    'http://127.0.0.1:8080/slots',
+  ]);
 });
 
 test('a server without either endpoint is not a claim about the model', async () => {
@@ -138,6 +142,103 @@ test('a definitive answer stops the poll; a timeout is worth retrying', async ()
   assert.equal(timedOut.retry, true);
 });
 
+test('the live decode rate wins while the server is generating', async () => {
+  clearProviderLiveCache();
+  const out = await fetchProviderLive({ ...provider, id: 'local-ladder-live' }, {
+    now: 4000,
+    fetchImpl: async (url) => {
+      if (String(url).includes('/api/metrics')) return response([]);
+      if (String(url).endsWith('/metrics')) {
+        return response({
+          live: { state: 'generating', tok_s: 97.8, phase: 'thinking' },
+          history: { tok_s: [0, 90, 98] },
+        });
+      }
+      return response('nope', { ok: false, status: 404 });
+    },
+  });
+  assert.equal(out.tokPerSec, 97.8);
+  assert.equal(out.tokSource, 'live');
+  assert.equal(out.livePhase, 'thinking');
+});
+
+test('after a turn, the last finished request is the number', async () => {
+  // This is the one that survives idle: the card keeps a real speed after the model
+  // has stopped writing.
+  clearProviderLiveCache();
+  const out = await fetchProviderLive({ ...provider, id: 'local-ladder-last' }, {
+    now: 4100,
+    fetchImpl: async (url) => {
+      if (String(url).includes('/api/metrics')) {
+        return response({ requests: [{ at: 1796502923.94, model: 'Qwen4', decode_tps: 85.8, gen_tokens: 3338 }] });
+      }
+      if (String(url).endsWith('/metrics')) {
+        return response({ live: { state: 'idle', tok_s: null }, history: { tok_s: [0, 80, 90, 100] } });
+      }
+      return response('nope', { ok: false, status: 404 });
+    },
+  });
+  assert.equal(out.tokPerSec, 85.8);
+  assert.equal(out.tokSource, 'last');
+  assert.equal(out.lastModel, 'Qwen4');
+});
+
+test('with no live rate and no finished row, the recent median is the fallback', async () => {
+  clearProviderLiveCache();
+  const out = await fetchProviderLive({ ...provider, id: 'local-ladder-recent' }, {
+    now: 4200,
+    fetchImpl: async (url) => {
+      if (String(url).includes('/api/metrics')) return response([]);
+      if (String(url).endsWith('/metrics')) {
+        return response({ live: { state: 'idle', tok_s: null }, history: { tok_s: [0, 80, 0, 90, 100] } });
+      }
+      return response('nope', { ok: false, status: 404 });
+    },
+  });
+  assert.equal(out.tokPerSec, 90);
+  assert.equal(out.tokSource, 'recent');
+});
+
+test('a null rate is "no turn", never a speed of zero', async () => {
+  clearProviderLiveCache();
+  const out = await fetchProviderLive({ ...provider, id: 'local-ladder-none' }, {
+    now: 4300,
+    fetchImpl: async (url) => {
+      if (String(url).includes('/api/metrics')) return response([]);
+      if (String(url).endsWith('/metrics')) {
+        return response({ live: { state: 'idle', tok_s: null }, history: { tok_s: [] } });
+      }
+      return response('nope', { ok: false, status: 404 });
+    },
+  });
+  assert.equal(out.tokPerSec, 0);
+  assert.equal(out.tokSource, '');
+});
+
+test('an idle manager answers 503 and still gives the last request rate', async () => {
+  // Measured on Glia 6 Dec: with no engine loaded, /metrics is 503 and the finished
+  // request lives at /api/metrics under a `requests` array. That row is the number
+  // the card keeps after the turn.
+  clearProviderLiveCache();
+  const out = await fetchProviderLive({ ...provider, id: 'local-ladder-503' }, {
+    now: 4400,
+    fetchImpl: async (url) => {
+      const u = String(url);
+      if (u.includes('/api/metrics')) {
+        return response({ requests: [{ at: 1796503000.5, model: 'Qwen4', decode_tps: 91.2 }] });
+      }
+      if (u.endsWith('/metrics')) return response('no engine', { ok: false, status: 503 });
+      if (u.endsWith('/slots')) return response('nope', { ok: false, status: 404 });
+      if (u.endsWith('/api/health')) return response({ state: 'stopped' });
+      return response('nope', { ok: false, status: 404 });
+    },
+  });
+  assert.equal(out.ok, true);
+  assert.equal(out.state, 'reported');
+  assert.equal(out.tokPerSec, 91.2);
+  assert.equal(out.tokSource, 'last');
+});
+
 test('the short cache stops two pollers from asking twice', async () => {
   clearProviderLiveCache();
   let calls = 0;
@@ -146,8 +247,10 @@ test('the short cache stops two pollers from asking twice', async () => {
     return response({ live: { state: 'prefill', prompt_read: 1, prompt_total: 2 } });
   };
   await fetchProviderLive(provider, { now: 4000, fetchImpl });
+  const afterFirst = calls;
   await fetchProviderLive(provider, { now: 4300, fetchImpl });
-  assert.equal(calls, 1);
+  assert.equal(calls, afterFirst, 'the cached answer was asked for again');
+  assert.ok(afterFirst >= 1, 'the first poll did nothing');
 });
 
 test('the route exists and the API refuses a remote caller', () => {

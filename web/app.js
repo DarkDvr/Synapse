@@ -68,6 +68,7 @@ import {
   lastPromptOf,
   noteWorkerUsage,
   paintRates,
+  pollLiveRate,
   loadRateMemory,
   rateViewWiring,
 } from './rate-view.js';
@@ -2185,6 +2186,11 @@ function connectStream() {
         }
         else if (turnOver(ev.type)) {
           state.busy = false;
+          // One last ask for the request that just finished: the live sample stops the
+          // moment the model does, and the finished request's own average is the number
+          // the card should keep. A second's wait lets the server write the row and
+          // lets the short live cache expire.
+          setTimeout(() => { pollLiveRate({ final: true }).catch(() => {}); }, 1000);
           // A turn that ended without the engine ever writing its message would
           // leave the page's placeholder as an empty "Architect" post, so it goes
           // with the turn. The reload below puts the real one back when there is one.
@@ -2291,6 +2297,9 @@ function wire() {
     }
   }
   setInterval(tickClocks, 1000);
+// A local model server's own speed, once a second while a role is working. The poll
+// returns without a request when the working model is in the cloud.
+setInterval(() => { pollLiveRate().catch(() => {}); }, 1000);
   // The waiting line's elapsed seconds. This is a text node update, not a render:
   // the pane, the scroll position and every open fold stay exactly where they are.
   setInterval(tickWait, 500);
