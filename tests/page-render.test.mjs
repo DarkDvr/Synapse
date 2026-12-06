@@ -64,6 +64,37 @@ test('an empty chat says so, and a message is drawn', () => {
   assert.match(html, /msg user/, 'the message has no speaker');
 });
 
+test('an idle marker never becomes a speaker, and the error is said once', () => {
+  const at = Date.now();
+  const error = 'This model is not available in your country';
+  // The engine appends an `idle` at the end of every turn, and this one carries the
+  // turn's error too — the chat used to draw an "IDLE" row with the same sentence
+  // under the Architect's own (6 Dec).
+  const page = reset([
+    { id: 'u1', type: 'user', text: 'go', created: at },
+    { id: 'a1', type: 'assistant', completed: at, created: at, parts: [], error },
+    { id: 'i1', type: 'idle', created: at + 10, parts: [], error },
+  ]);
+  renderTranscript();
+  const html = page.innerHTML;
+  assert.doesNotMatch(html, /\bIDLE\b/i, 'the idle marker was drawn as a speaker');
+  assert.equal((html.match(/msg-error/g) || []).length, 1, 'the same failure was drawn twice');
+});
+
+test('an error only the idle marker carries is still said, as Synapse', () => {
+  const at = Date.now();
+  const page = reset([
+    { id: 'u1', type: 'user', text: 'go', created: at },
+    { id: 'a1', type: 'assistant', completed: at, created: at, parts: [{ type: 'text', text: 'Working.' }] },
+    { id: 'i1', type: 'idle', created: at + 10, parts: [], error: 'The provider hung up.' },
+  ]);
+  renderTranscript();
+  const html = page.innerHTML;
+  assert.doesNotMatch(html, /\bIDLE\b/i);
+  assert.match(html, /The provider hung up\./);
+  assert.match(html, /msg-role">Synapse</, 'the harness should speak a failure the turn itself did not');
+});
+
 test('a persona mode note is drawn as a harness line, with its Compact action', () => {
   const page = reset([{ id: 'm0', type: 'user', text: 'work', created: Date.now() }]);
   state.modeNote = { at: Date.now(), kind: 'off', persona: 'Vekra' };

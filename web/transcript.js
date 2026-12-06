@@ -377,6 +377,22 @@ export function renderTranscript() {
         const at = Number(m.created) || 0;
         if (refusals.some((covered) => Math.abs(covered - at) <= 15000)) return false;
       }
+      // The engine closes every turn with an `idle` marker, and it can carry the
+      // turn's error as well as the step that failed. `idle` is a boundary, not a
+      // speaker: the interface has You, Architect and Synapse, so an "IDLE" row was
+      // the same failure said twice under the Architect's own (6 Dec). Never drawn
+      // — unless the error exists nowhere else, and then the harness says it.
+      if (m.type === 'idle') {
+        const at = Number(m.created) || 0;
+        const already = state.messages.some(
+          (other) =>
+            other?.type === 'assistant' &&
+            other.error &&
+            String(other.error) === String(m.error) &&
+            Math.abs((Number(other.created) || 0) - at) <= 5000,
+        );
+        return Boolean(m.error) && !already;
+      }
       return m.error || m.type === 'user' || m.type === 'assistant' || m.type === 'synthetic';
     })
     .map((m) => {
@@ -1336,7 +1352,9 @@ export function renderMessage(m, tail = '', remove = false, runs = null, notes =
   const body = m.error
     ? `<div class="msg-error">${esc(m.error)}</div>`
     : `<span class="msg-text">${esc(m.text)}</span>`;
-  return `<div class="msg${taken}"${line}${takenAttr}><div class="msg-body">${stamp}<span class="msg-role">${esc(m.type)}</span>${body}</div></div>`;
+  // An engine type with nothing of its own is the harness speaking, not a fourth
+  // speaker: there is no "idle" or "system" role in this chat.
+  return `<div class="msg${taken}"${line}${takenAttr}><div class="msg-body">${stamp}<span class="msg-role">Synapse</span>${body}</div></div>`;
 }
 
 let toolSeq = 0;
