@@ -1972,6 +1972,17 @@ body[data-mode="single"] #runAuto { display: none; }
    works. */
 .msg.assistant .msg-body:has(> .msg-work) { border-left: 0; padding-left: 0; }
 .msg.assistant .msg-work { border-left: 2px solid var(--speaker); padding-left: 10px; }
+/* The work ends where the closing statement begins: a horizontal rule caps the vertical
+   line instead of letting it stop in mid-air, so the reply reads as separate from the
+   tool cards above even at a glance (6 Dec). Same speaker colour, faded — it is the
+   same rule turning a corner, not a second kind of divider. */
+.msg.assistant .msg-work:has(+ .msg-answer.is-closing)::after {
+  content: '';
+  display: block;
+  margin: 12px 0 0 -10px;
+  border-top: 1px solid var(--speaker);
+  opacity: 0.38;
+}
 .msg.assistant .msg-answer.is-closing {
   border-left: 2px solid var(--speaker); padding-left: 10px; margin-top: 14px;
 }
