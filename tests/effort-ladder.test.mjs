@@ -9,7 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { fetchProviderModels, fetchModelLevels, pickLevel } from '../src/providers.js';
+import { fetchProviderModels, fetchModelLevels, fetchProviderLevels, pickLevel } from '../src/providers.js';
 
 const stub = (body) => async () => ({ ok: true, status: 200, text: async () => body });
 
@@ -93,4 +93,59 @@ test('a local server is asked per model, by the route built to answer it', async
   // A server that says nothing gets an empty list — never a guess.
   const silent = await fetchModelLevels({ baseURL: 'http://127.0.0.1:8080/v1' }, 'x', { fetchImpl: serve(() => null) });
   assert.deepEqual(silent, []);
+});
+
+test('every model has its levels from the list that carries them', async () => {
+  // A local app answers two lists: /v1/models carries the windows, /api/models carries the
+  // thinking levels. One call asks the dedicated list first, so the whole catalog costs one
+  // request rather than one per model.
+  const urls = [];
+  const serve = (answers) => async (url) => {
+    urls.push(url);
+    const body = answers(url);
+    return body ? { ok: true, status: 200, text: async () => JSON.stringify(body) } : { ok: false, status: 404, text: async () => '{}' };
+  };
+
+  const map = await fetchProviderLevels(
+    { baseURL: 'http://127.0.0.1:8080/v1' },
+    {
+      fetchImpl: serve((url) =>
+        url.includes('/api/models')
+          ? {
+              data: [
+                { id: 'qwen4-35b-a3b-512k', thinking: ['xhigh', 'high', 'low'] },
+                { id: 'qwen3.8-flash', thinking: ['xhigh', 'medium', 'low'] },
+                { id: 'no-levels' },
+              ],
+            }
+          : { data: [{ id: 'qwen4-35b-a3b-512k' }] },
+      ),
+    },
+  );
+  assert.deepEqual(map.get('qwen4-35b-a3b-512k'), ['xhigh', 'high', 'low'], 'highest first, as reported');
+  assert.deepEqual(map.get('qwen3.8-flash'), ['xhigh', 'medium', 'low']);
+  assert.equal(map.has('no-levels'), false, 'a model with no levels is not in the map');
+  assert.match(urls[0], /\/api\/models$/, 'the list that carries the levels is asked first');
+
+  // A server with only the OpenAI list is still read.
+  const fallback = await fetchProviderLevels(
+    { baseURL: 'http://127.0.0.1:8080/v1' },
+    {
+      fetchImpl: serve((url) =>
+        url.includes('/api/models') ? null : { data: [{ id: 'only-list', thinking: ['high', 'low'] }] },
+      ),
+    },
+  );
+  assert.deepEqual(fallback.get('only-list'), ['high', 'low']);
+});
+
+test('the catalog offers the levels the server reports', async () => {
+  // Measured 6 Dec: the engine listed `low, medium, high` for a Qwen4 whose server reports
+  // `xhigh, high, low`, so the card offered a level the model refuses. The provider's list
+  // replaces the catalog's for its models, reversed into the card's ascending order.
+  const fs = await import('node:fs');
+  const api = fs.readFileSync('src/api.js', 'utf8');
+  assert.match(api, /const said = localLevels\.get\(String\(m\.provider\)\)\?\.get\(String\(m\.id\)\)/, 'the provider list is looked up per model');
+  assert.match(api, /\[\.\.\.said\]\.reverse\(\)\.map\(\(word\) => \(\{ id: word, label: word \}\)\)/, 'and becomes the catalog variants, strongest last');
+  assert.match(api, /variants,\r?\n\s+context: window\.context/, 'the variants the page receives are those, not the engine’s');
 });

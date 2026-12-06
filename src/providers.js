@@ -627,6 +627,57 @@ export function pickLevel(levels, wanted) {
   return { word: list[0], replaced: true };
 }
 
+/**
+ * Every model's thinking levels, from one call to a local server's model list.
+ *
+ * One request instead of one per model: the catalog asks about all of them at once, and a
+ * local server answers `thinking` on each row, highest first. Keyed by model id; an empty map
+ * means it said nothing about any of them.
+ */
+export async function fetchProviderLevels({ baseURL, apiKey } = {}, { fetchImpl = fetch, timeoutMs = 4000 } = {}) {
+  const root = String(baseURL || '').trim().replace(/\/+$/, '');
+  if (!/^https?:\/\//i.test(root)) return new Map();
+  // A local app answers two lists: the OpenAI-shaped one at `/v1/models`, which carries the
+  // windows, and its own at `/api/models`, which carries the thinking levels. The dedicated
+  // one is asked first; the other is the fallback for a server that has only one list.
+  const origin = root.replace(/\/v1$/i, '');
+  const urls = [...new Set([`${origin}/api/models`, `${root}/models`])];
+  for (const url of urls) {
+    const map = await readLevels(url, { apiKey, fetchImpl, timeoutMs });
+    if (map.size) return map;
+  }
+  return new Map();
+}
+
+async function readLevels(url, { apiKey, fetchImpl, timeoutMs }) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  timer.unref?.();
+  try {
+    const res = await fetchImpl(url, {
+      headers: { accept: 'application/json', ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}) },
+      signal: controller.signal,
+    });
+    if (!res.ok) return new Map();
+    const body = JSON.parse(await res.text());
+    const rows = Array.isArray(body?.data) ? body.data : Array.isArray(body?.models) ? body.models : [];
+    const out = new Map();
+    for (const row of rows) {
+      const id = String(row?.id || row?.name || row?.model || '').trim();
+      const said = row?.thinking || row?.rungs;
+      if (!id || !Array.isArray(said)) continue;
+      const words = said.map((w) => String(w || '').trim()).filter(Boolean);
+      if (words.length) out.set(id, words);
+    }
+    return out;
+  } catch {
+    // A server that does not answer this list is not a verdict: the next one is tried.
+    return new Map();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 
 function sentence(notes) {
   const unique = [...new Set(notes)];

@@ -28,7 +28,7 @@ import { folderBytes, folderLabel } from './folder-size.js';
 // A workspace this big cannot be staged as a revert inside the engine's thirty seconds.
 // Three gigabytes is far above any project here that has not downloaded something huge.
 const REVERT_WORKSPACE_MAX = 3 * 1024 ** 3;
-import { fetchProviderModels, fetchModelLevels, pickLevel } from './providers.js';
+import { fetchProviderModels, fetchModelLevels, fetchProviderLevels, pickLevel } from './providers.js';
 import { providerId } from './providers.js';
 import { isLocalProvider, providerUp } from './providers.js';
 import { fetchProviderLive } from './provider-live.js';
@@ -198,6 +198,8 @@ function recycleFolder(dir) {
  * authority about its own models (AGENTS.md, rule 2). A level it does not report is replaced
  * by the strongest one it does, and never invented.
  */
+// One call per local provider, not one per model: its model list carries every level.
+const providerLevelsCache = new Map(); // provider id -> { at, map }
 const levelCache = new Map(); // ref -> { at, levels }
 async function providerLevelsFor(ref) {
   const hit = levelCache.get(ref);
@@ -2123,6 +2125,30 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       if (shown.length !== list.length) {
         app.debug(`models: ${list.length - shown.length} not offered — no provider row for them`);
       }
+      // Thinking levels for a model served by a local app come from **that app**, not from the
+      // engine's catalog. Measured 6 Dec: the engine listed `low, medium, high` for a Qwen4
+      // whose own server reports `xhigh, high, low`, so the card offered a level the model
+      // refuses. The provider is the authority (AGENTS.md, rule 2), so its list replaces the
+      // catalog's for those models — the words in the order it reports them, highest first,
+      // reversed here into the ascending order the card counts chevrons in.
+      const localLevels = new Map(); // provider id -> Map(model id -> words, highest first)
+      for (const p of cfg?.engine?.opencode?.providers || []) {
+        if (!/^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])/i.test(String(p.baseURL || ''))) continue;
+        const id = String(p.id || '');
+        if (!id || !shown.some((m) => String(m.provider) === id)) continue;
+        const hit = providerLevelsCache.get(id);
+        if (hit && Date.now() - hit.at < 60_000) {
+          localLevels.set(id, hit.map);
+          continue;
+        }
+        try {
+          const map = await fetchProviderLevels({ baseURL: p.baseURL, apiKey: p.apiKey });
+          providerLevelsCache.set(id, { at: Date.now(), map });
+          if (map.size) localLevels.set(id, map);
+        } catch (err) {
+          app.warn(`could not ask ${p.name || id} for its thinking levels: ${err.message}`);
+        }
+      }
       // The engine's catalog is what it was *told* when it started. The config is
       // what Synapse budgets with — measured at boot, corrected by a run, typed in
       // Settings — and after any of those the two disagree until the engine
@@ -2137,8 +2163,15 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
           // module's order. A stale provider entry is why a 128k local model read
           // 60k on the card (8 Nov).
           const window = windows.knownWindow(cfg, m.ref, { cache: modelCache });
+          // The levels the model's own server reports, highest first, put into the card's
+          // ascending order (strongest last, which is what its three chevrons count from).
+          const said = localLevels.get(String(m.provider))?.get(String(m.id));
+          const variants = Array.isArray(said) && said.length
+            ? [...said].reverse().map((word) => ({ id: word, label: word }))
+            : m.variants;
           return {
             ...m,
+            variants,
             context: window.context || m.context,
             output: window.output || m.output,
             contextSource: window.source,
