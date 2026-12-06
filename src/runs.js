@@ -68,6 +68,7 @@ import { AUTOMATION_DEFAULTS, readAutomation } from './automation.js';
 import { keepBuildingDelayMs } from './auto-answer.js';
 import { wroteIt } from './synapse-writes.js';
 import { orderPlan, taskReady } from '../web/plan-order.js';
+import { stepRateOf } from '../web/rate.js';
 import { sweepProject, sweepScratch, removeTaskScratch, tidyProjectRoot } from './cleanup.js';
 import { classifyFailure, recordProviderError, pruneProviderLog } from './provider-errors.js';
 import { providerType, modelDisplayName } from './providers.js';
@@ -2010,6 +2011,19 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
               // server the operator has to look at. A cloud model keeps the stall
               // and resume below, which is what a flaky provider needs.
               noResponseMs: localServer(getConfig() || {}, modelRef) ? LOCAL_LOAD_MS : 0,
+              // The per-step speed, for the card. The page cannot read this worker's
+              // transcript, so each finished step's rate is sent to it as an event.
+              onRate: (step) => {
+                emit('run.rate', {
+                  dir,
+                  role,
+                  task: request.task,
+                  model: modelRef,
+                  tps: step.tps,
+                  source: 'step',
+                  at: step.at,
+                });
+              },
               // The screen goes back the moment the call that took it ends, not
               // when the whole run does. A worker that clicks one button and carries
               // on has no reason to hold the operator's mouse for another hour, and
@@ -3334,7 +3348,7 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
    * A pending question also pauses the clock: the operator may take hours, and
    * the transcript itself says so.
    */
-  async function waitForIdle(sessionId, before, stallMs, onTool, signal, { window = null, steer = false, onContext = null, onCompact = null, onActivity = null, loopGuard = false, maxSteps = 0, leaseGraceMs = 300_000, onLease = null, onPoll = null, noResponseMs = 0 } = {}) {
+  async function waitForIdle(sessionId, before, stallMs, onTool, signal, { window = null, steer = false, onContext = null, onCompact = null, onActivity = null, loopGuard = false, maxSteps = 0, leaseGraceMs = 300_000, onLease = null, onPoll = null, onRate = null, noResponseMs = 0 } = {}) {
     const startedAt = Date.now();
     let lastActivity = startedAt;
     let lastCtx = 0;
@@ -3409,6 +3423,11 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
         if (message?.type === 'assistant' && message?.raw?.tokens && message.id && !stepSeen.has(message.id)) {
           stepSeen.add(message.id);
           steps += 1;
+          // The engine's own per-step record: tokens over first-token-to-last-token.
+          // This is the only speed a cloud worker can report, and the page never sees
+          // this transcript, so it is sent on as a run event.
+          const step = stepRateOf(message.raw.tokens, message.raw.time);
+          if (step) onRate?.({ ...step, stepId: message.id, at: Date.now() });
         }
         for (const part of message?.parts || []) {
           if (part?.type !== 'tool' || !part?.name) continue;

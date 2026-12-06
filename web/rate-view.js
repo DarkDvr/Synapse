@@ -7,7 +7,7 @@
 // one number.
 import { state } from './state.js';
 import { EV } from './events.js';
-import { addSample, rateOf } from './rate.js';
+import { addSample, rateOf, stepRateOf } from './rate.js';
 import { api } from './api.js';
 import { isLocalServer } from './settings-data.js';
 import { isBusy } from './projects.js';
@@ -222,6 +222,64 @@ export async function pollLiveRate({ final = false } = {}) {
   }
   if (painted) paintRates();
   return painted;
+}
+
+// Steps already measured from the transcript: a load re-reads the whole chat, and the
+// same step must not be added twice.
+const measuredSteps = new Set();
+
+/** Remember one measured step against its role; the last reading is kept. */
+function rememberStep(dir, role, model, step) {
+  const prev = getRoleRate(dir, role, model);
+  // A provider's own reading is a rate, not a tally: a measured step starts its own.
+  const base = prev && !Number(prev.tps)
+    ? { tokens: Number(prev.tokens) || 0, ms: Number(prev.ms) || 0 }
+    : { tokens: 0, ms: 0 };
+  const tally = addSample(base, { written: step.written, ms: step.ms });
+  if (tally.tokens <= base.tokens || tally.ms <= base.ms) return false;
+  rememberRoleRate(dir, role, model, { ...tally, at: Date.now(), source: 'step' });
+  return true;
+}
+
+/**
+ * The speed of every finished step in the chat, from the engine's own record.
+ *
+ * Called after the transcript is loaded. The usage event is not the source here: its
+ * tokens are per step on a cloud provider and it can arrive too rarely to seed a
+ * rate, so the message's own `tokens` and `firstToken`/`streamed` are read instead.
+ * Ids are remembered, because a reload re-reads the whole conversation.
+ */
+export function noteTranscriptRates(messages, { sessionId = '' } = {}) {
+  if (!Array.isArray(messages) || !messages.length) return 0;
+  if (sessionId && state.sessionId && sessionId !== state.sessionId) return 0;
+  const dir = projectDir();
+  const role = 'architect';
+  const model = modelFor(role);
+  let added = 0;
+  for (const m of messages) {
+    if (!m?.id || m.type !== 'assistant' || measuredSteps.has(m.id)) continue;
+    const step = stepRateOf(m.raw?.tokens, m.raw?.time);
+    if (!step) continue;
+    measuredSteps.add(m.id);
+    if (rememberStep(dir, role, model, step)) added += 1;
+  }
+  if (measuredSteps.size > 4000) measuredSteps.clear();
+  if (added) paintRates();
+  return added;
+}
+
+/**
+ * A worker step's rate, sent by the runner (`src/runs.js`).
+ *
+ * The page never loads a worker's own transcript, so the number has to come to it as
+ * an event — the same per-step tokens and window, measured where the transcript is.
+ */
+export function noteRunRate({ dir = '', role = '', model = '', tps = 0, at = 0 } = {}) {
+  const value = Number(tps) || 0;
+  if (!dir || !role || !value) return false;
+  rememberRoleRate(dir, role, model, { tps: value, at: Number(at) || Date.now(), source: 'step' });
+  paintRates();
+  return true;
 }
 
 export function noteDelta(ev) {
@@ -462,7 +520,9 @@ export function paintRates(now = Date.now()) {
           ? 'from the last finished request'
           : own?.source === 'recent'
             ? 'recent average'
-            : 'measured from the stream';
+            : own?.source === 'step'
+              ? 'measured from the step'
+              : 'measured from the stream';
       rateTip = `Speed: ${words} (${how}).`;
     }
     // The window, in the corner the operator already looks at: "27k/60k ctx". It

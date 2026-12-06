@@ -538,3 +538,10 @@ Null is "no turn", never 0: a local manager reports a null rate when idle, and a
 would read as a model that stalled. A poll never clears a reading it has nothing newer
 to say about; only a new model forgets one. The tooltip says which rung the number came
 from — "live, thinking" or "from the last finished request".
+
+**A cloud model has no endpoint, so its rung is the engine's own record** (6 Dec). Each
+assistant step carries `tokens` and `firstToken`/`streamed`; the rate is the step's own
+tokens over that window, read from the transcript for the Architect and sent by the
+runner as `run.rate` for a worker. The old usage-event path believed `tokens.output` was
+a session total — it is per step (measured: 861, then 328, then 270) — so every step
+looked like a new baseline and no cloud rate was ever taken.

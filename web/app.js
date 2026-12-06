@@ -69,6 +69,8 @@ import {
   noteWorkerUsage,
   paintRates,
   pollLiveRate,
+  noteTranscriptRates,
+  noteRunRate,
   loadRateMemory,
   rateViewWiring,
 } from './rate-view.js';
@@ -1319,6 +1321,9 @@ async function loadMessages() {
       ...keptPending,
       ...afterLive,
     ];
+    // The engine's own per-step record is the one speed a cloud provider can give:
+    // exact tokens over first-token-to-last-token, no provider endpoint needed.
+    noteTranscriptRates(state.messages, { sessionId: id });
     // The engine's own `[steer]` message is the read receipt. The /steer request
     // can return while the previous tool is still streaming (26 Nov), so it is not
     // proof; this is. When the echo lands at the end of the transcript, open the
@@ -1997,6 +2002,9 @@ function connectStream() {
         clearAwaitingJudge(ev.dir);
       }
       handleRunEvent(ev);
+      // A worker's own transcript never reaches this page, so its per-step speed is
+      // measured in the runner and arrives here as an event.
+      if (ev.type === 'run.rate') noteRunRate(ev);
       if (ev.type === 'run.finished') {
         // A completed or failed worker report is handed to the Architect to judge.
         // That is the next piece of work, not the end of the workflow.

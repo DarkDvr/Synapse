@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { withinWindow, cacheShare, lastPromptOf, noteArchitectCompaction, noteArchitectUsage, rateViewWiring, noteDelta, noteStepStart, writingWindowMs, noteWorkerUsage, resetRate, forgetUsageSamples, sessionRate, rateText } from '../web/rate-view.js';
+import { withinWindow, cacheShare, lastPromptOf, noteArchitectCompaction, noteArchitectUsage, rateViewWiring, noteDelta, noteStepStart, writingWindowMs, noteWorkerUsage, resetRate, forgetUsageSamples, sessionRate, rateText, noteTranscriptRates, noteRunRate } from '../web/rate-view.js';
 import { getRoleRate } from '../web/role-rate-store.js';
 import { state } from '../web/state.js';
 import { promptParts } from '../src/runs.js';
@@ -222,6 +222,33 @@ test('a provider’s own rate is shown even below the tally’s floor', () => {
   assert.equal(rateText({ tps: 21.6, at: Date.now() }), '22 tok/s');
   // The provider's rate wins over a tally when both are present.
   assert.equal(rateText({ tps: 97.8, tokens: 900, ms: 3000 }), '98 tok/s');
+});
+
+test('a finished cloud step gives its own speed, once', () => {
+  // The engine's per-step tokens and firstToken/streamed, from a real turn:
+  // 1,000 tokens over 10 s = 100 tok/s. A cloud provider has no endpoint to ask.
+  wire();
+  state.sessionId = 'cloud_1';
+  state.roleRates = new Map();
+  const messages = [
+    { id: 'u-cloud', type: 'user', created: 1 },
+    {
+      id: 'a-cloud-1',
+      type: 'assistant',
+      created: 2,
+      raw: { tokens: { output: 500, reasoning: 500 }, time: { firstToken: 1000, streamed: 11000 } },
+    },
+  ];
+  assert.equal(noteTranscriptRates(messages, { sessionId: 'cloud_1' }), 1, 'the step was not measured');
+  assert.equal(rateText(getRoleRate('F:/p', 'architect', '')), '100 tok/s');
+  // A reload re-reads the same transcript: the step must not be added twice.
+  assert.equal(noteTranscriptRates(messages, { sessionId: 'cloud_1' }), 0);
+  assert.equal(rateText(getRoleRate('F:/p', 'architect', '')), '100 tok/s');
+});
+
+test('a worker’s step arrives as a rate of its own', () => {
+  noteRunRate({ dir: 'F:/p', role: 'designer', model: 'm1', tps: 73.4, at: 5 });
+  assert.equal(rateText(getRoleRate('F:/p', 'designer', 'm1')), '73 tok/s');
 });
 
 test('a role card keeps its own rate, not the active worker\'s', async () => {

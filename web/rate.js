@@ -26,3 +26,23 @@ export function rateOf(tally, { minMs = 1000, minTokens = 40 } = {}) {
   if (!tally || tally.ms < minMs || tally.tokens < minTokens) return 0;
   return Math.round((tally.tokens / tally.ms) * 1000);
 }
+
+/**
+ * One completed step's speed, from the engine's own record.
+ *
+ * The engine stamps the assistant step with the tokens it wrote and two moments:
+ * `firstToken` and `streamed`. That pair is the model's writing time without the
+ * request assembly `time.created` carries, and the token counts are **this step's**
+ * (measured 6 Dec: 861, then 328, then 270 across three steps), not a session total.
+ * A cloud turn has no provider endpoint to ask, so this is the one honest source.
+ */
+export function stepRateOf(tokens, time) {
+  if (!tokens || typeof tokens !== 'object') return null;
+  const written = (Number(tokens.output) || 0) + (Number(tokens.reasoning) || 0);
+  const first = Number(time?.firstToken) || 0;
+  const streamed = Number(time?.streamed) || 0;
+  if (!written || !first || !streamed || streamed <= first) return null;
+  const ms = streamed - first;
+  if (ms < 400) return null;
+  return { written, ms, tps: Math.round((written / ms) * 1000) };
+}
