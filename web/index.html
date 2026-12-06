@@ -514,14 +514,16 @@
   </div>
 </div>
 
-<!-- The page was cut off from the server: a laptop whose Remote Access was
-     switched off, or a connection that never came back. Everything behind this
-     is stale, so it is covered and made inert until the tab is closed. There is
-     no Escape, no backdrop click and no close by anything but the button. -->
-<div class="disconnect" id="disconnect" hidden role="alertdialog" aria-modal="true" aria-labelledby="disconnectTitle" aria-describedby="disconnectBody">
+<!-- The page lost its server. It starts as "Restarting Synapse": a restart takes
+     seconds and the page reconnects by itself, so a verdict there would be wrong.
+     Only a server that never comes back gets the last word, its Close, and no way
+     out but the button: no Escape and no backdrop click. Everything behind it is
+     stale, so it is covered and made inert. The face and its wording are set by
+     remote-access.js (paint) — the text here is the waiting face. -->
+<div class="disconnect" id="disconnect" data-face="waiting" hidden role="status" aria-live="polite" aria-labelledby="disconnectTitle" aria-describedby="disconnectBody">
   <div class="disconnect-card">
-    <h2 id="disconnectTitle">Disconnected</h2>
-    <p id="disconnectBody">This page is no longer connected to Synapse. Nothing on it is live any more.</p>
+    <h2 id="disconnectTitle"><span class="disconnect-spin" aria-hidden="true"></span><span id="disconnectTitleText">Restarting Synapse</span></h2>
+    <p id="disconnectBody">The server is restarting. This page reconnects by itself when it is back.</p>
     <button class="btn btn-secondary" id="disconnectClose" type="button">Close</button>
   </div>
 </div>

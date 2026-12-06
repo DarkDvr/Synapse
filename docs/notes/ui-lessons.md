@@ -1150,3 +1150,26 @@ run — so they get `Allow Screen` / `Allow Sign-In` and **no Always Allow**.
   the view (30 Nov). The rule is one line: Single warns about the Architect, Multi warns
   about whichever role it was; a skipped role is not marked as already said, so it still
   speaks up in a view that shows it.
+
+## A dropped stream is not a dead server
+
+- **The page called every lost stream "Disconnected — nothing on it is live any more",
+  four seconds after the drop.** A restart takes the server away for a few seconds and
+  the page reconnects by itself, so on every restart the card delivered a verdict it had
+  no evidence for (6 Dec). The live socket is proof that the server *is* answering; its
+  absence is only proof that it is not answering *yet*.
+- **One card, two faces, one clock.** Two seconds after the drop it says **Restarting
+  Synapse** with the violet spinner and no button; after 45 seconds without a reconnect
+  it becomes the last word — **Disconnected**, its Close, and the tray icon as the way
+  back. The waiting face is the common case and asks nothing of the operator; the final
+  face is the rare one and owns the screen.
+- **Only one panel may claim a restart.** The Settings restart already stands its own
+  curtain in front of the page; painting the card over it was two answers to one event.
+  The card is skipped while that curtain is up (`restartCurtainUp`), because the curtain
+  knows what it is waiting for and says so when it gives up.
+- **A cut Synapse made is not a restart.** A remote page whose Remote Access was
+  switched off is the last word at once: no waiting face for something that is not
+  coming back.
+- **Nothing else changes.** The page is blurred, inert and key-blocked while either face
+  is up, a reconnect clears it, and Close still replaces the document where the browser
+  refuses `window.close()`.

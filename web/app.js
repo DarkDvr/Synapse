@@ -263,6 +263,7 @@ import {
   refreshRemote,
   renderRemote,
   renderClients,
+  showReconnecting,
   showDisconnected,
   clearDisconnected,
   copyRemoteToken,
@@ -1509,12 +1510,14 @@ function connectStream() {
     clearDisconnected();
     renderStatus();
   };
-  // The stream dropped. Give it a few seconds to come back (a listener move and
-  // a server restart both do this), then cover the page: it is a snapshot now.
+  // The stream dropped. A restart is the common cause and the page reconnects by
+  // itself, so the card starts as a restart and only becomes the last word when the
+  // server stays away (remote-access.js). It is not shown at all while the Settings
+  // restart's own curtain is up.
   es.onerror = () => {
     state.streamLive = false;
     renderStatus();
-    showDisconnected();
+    showReconnecting();
   };
   es.onmessage = (e) => {
     let ev;

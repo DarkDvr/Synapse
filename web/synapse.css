@@ -4016,8 +4016,10 @@ body { overflow-anchor: none; }
   border-color: var(--violet-bright);
 }
 
-/* A page that lost its server is a snapshot. It is covered, dimmed, and inert —
-   there is no Escape and no backdrop click, only Close. */
+/* A page that lost its server is a snapshot. It is covered, dimmed and inert
+   whatever the card says. The card has two faces: while a restart is plausible it
+   spins and asks nothing of the operator; only a server that never came back earns
+   Close, and there is no Escape and no backdrop click then. */
 body.is-disconnected .app-shell { filter: blur(2px) brightness(0.45); pointer-events: none; }
 .disconnect {
   position: fixed; inset: 0; z-index: 9999; display: grid; place-items: center;
@@ -4029,8 +4031,19 @@ body.is-disconnected .app-shell { filter: blur(2px) brightness(0.45); pointer-ev
   border: 1px solid #2a2f38; border-radius: 12px; background: #151619;
   box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
 }
-.disconnect-card h2 { margin: 0 0 10px; font-size: 22px; color: #fff; }
+.disconnect-card h2 { display: flex; align-items: center; gap: 11px; margin: 0 0 10px; font-size: 22px; color: #fff; }
 .disconnect-card p { margin: 0 0 20px; color: #9aa2ad; line-height: 1.5; }
+/* The same violet spinner as the restart curtain: a restart is what is being
+   waited for, and it is not a warning. */
+.disconnect-spin {
+  width: 18px; height: 18px; flex: none; border-radius: 50%;
+  border: 2px solid var(--violet-line); border-top-color: var(--violet);
+  animation: restart-spin 0.9s linear infinite;
+}
+/* Nothing is being waited for once the server is gone, and Close is the only way on. */
+.disconnect[data-face="final"] .disconnect-spin { display: none; }
+.disconnect[data-face="waiting"] #disconnectClose { display: none; }
+.disconnect[data-face="waiting"] .disconnect-card p { margin-bottom: 0; }
 
 /* The screen lease: a worker has the operator's mouse, keyboard and focus because
    they allowed it. Violet is the surface, white the text; the dot is the same
