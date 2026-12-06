@@ -30,7 +30,7 @@ project that has never written a role.
 ## The cache share on a card
 
 The card says `120k/262k ctx (92% cache)`. The prompt is `input + cache.read` from the
-step's usage, and the share is `cache.read / (input + cache.read)`:
+**step's own message**, and the share is `cache.read / (input + cache.read)`:
 
 - a cloud model with prompt caching reports both numbers;
 - a local server reports them when it does KV reuse (llama.cpp, LM Studio) and nothing
@@ -39,8 +39,19 @@ step's usage, and the share is `cache.read / (input + cache.read)`:
   reporting `cache.read` as a running session total (a 27B reported five million against
   a 262K window on 12 Nov). A percentage built on that would be fiction.
 
-The Architect's card takes the halves from the streamed event and the transcript; a
-worker's from `promptParts()` through `run.progress`.
+The Architect's card takes that pair from the transcript (`lastPromptOf`: the newest
+assistant message's `raw.tokens`); a worker's from `promptParts()` through `run.progress`.
+
+**The streamed usage event is not a prompt, and is never used as one (6 Dec).** The engine's
+`session.usage.updated` carries the session's *running totals* — its own session record
+keeps `tokens_input`, `tokens_output`, `tokens_cache_read` accumulated over every step — so
+`input + cache.read` there is the tokens ever read, not the tokens in context. Read as a
+prompt it climbs to the window and, worse, alternates with the truth on every transcript
+reload: a 512K chat flickered 53K ↔ 230K because Glia's own `/api/metrics` said 54,576
+prompt tokens while the session total already read 230K. So the rule is one line: **the
+event feeds the speed** (`measureSession` subtracts one total from the next, which is
+exactly what a rate needs) and **the step's message feeds the context**. Anything that
+shows a prompt must read a message.
 
 ## Tools and models
 

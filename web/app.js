@@ -1355,6 +1355,10 @@ async function loadMessages() {
     // opened later never saw. The transcript carries the same number, so seed it
     // here rather than showing an empty corner until the next turn.
     state.archCtx = lastPromptOf(state.messages) || state.archCtx;
+    // The card's context figure is this one — the step's own prompt (6 Dec). The usage
+    // event is a session total and cannot say it, so the card is repainted from the
+    // transcript, not left to the event that used to overwrite this.
+    paintRates();
     if (!current()) return;
     updateBusyFromMessages();
   } catch (err) {

@@ -58,7 +58,7 @@ test('a compaction newer than the last step says so, and prints no size', () => 
   assert.equal(lastPromptOf([step, pack, after]).used, 10121);
 });
 
-test('the card carries the compacting state until a usage event clears it', () => {
+test('the card carries the compacting state until the next step', () => {
   state.sessionId = 'sess_x';
   state.archCtx = { sessionId: 'sess_x', used: 167193, fresh: 167193, cached: 0, at: Date.now() };
   noteArchitectCompaction('sess_x', 'start');
@@ -66,6 +66,11 @@ test('the card carries the compacting state until a usage event clears it', () =
   assert.equal(state.archCtx.used, 0);
   noteArchitectCompaction('sess_x', 'end');
   assert.equal(state.archCtx.pending, 'compacted');
+  // Only a step's own message can put a size back: the usage event is a session total,
+  // so it neither clears the state nor prints a number (6 Dec).
+  noteArchitectUsage({ sessionId: 'sess_x', raw: { data: { tokens: { input: 12, output: 90 } } } });
+  assert.equal(state.archCtx.pending, 'compacted');
+  assert.equal(state.archCtx.used, 0);
   // another chat's compaction must not touch this card
   noteArchitectCompaction('sess_other', 'start');
   assert.equal(state.archCtx.pending, 'compacted');
@@ -82,21 +87,23 @@ test('a worker\'s compaction hides its size too', () => {
   assert.equal(promptParts([step, pack, after]).used, 10121);
 });
 
-// The card flickered between 262K/262K and 198K/262K: a provider reporting cumulative cache
-// tokens produced a sum over the window, and the cap printed it while the transcript printed
-// the truth (13 Nov).
-test('an implausible usage event is ignored, not capped', () => {
+// The card flickered between 53K/524K and a number around 230K: the usage event is the
+// engine's session counter (input, cache.read and output are running totals for the whole
+// session), and the card painted that total as the step's prompt. The provider's own
+// /api/metrics agrees with the transcript — 54,576 prompt tokens where the session total
+// already read 230K — so the context comes from the step's message, and the event is only
+// a speed (6 Dec, a 512K model with 460K of cache read in its session).
+test('the usage event never sets the card’s context', () => {
   state.sessionId = 'sess_x';
-  state.archCtx = { sessionId: 'sess_x', used: 198000, fresh: 1000, cached: 197000, at: 1 };
-  // the model's window is unknown here, so the guard cannot judge: it takes the number
-  noteArchitectUsage({ sessionId: 'sess_x', raw: { data: { tokens: { input: 1000, cache: { read: 197000 } } } } });
-  assert.equal(state.archCtx.used, 198000);
-  // with a window known and the sum over it, nothing is written
-  rateViewWiring({ modelByRef: () => ({ context: 262144 }), selectionFor: () => ({ ref: 'arch' }) });
-  state.archCtx = { sessionId: 'sess_x', used: 198000, fresh: 1000, cached: 197000, at: 1 };
+  state.archCtx = { sessionId: 'sess_x', used: 53_000, fresh: 50, cached: 52_950, at: 1 };
   const before = state.archCtx;
-  noteArchitectUsage({ sessionId: 'sess_x', raw: { data: { tokens: { input: 70000, cache: { read: 202000 } } } } });
-  assert.equal(state.archCtx, before, 'a 262K prompt on a 262K model is not a prompt');
+  rateViewWiring({ modelByRef: () => ({ context: 524288 }), selectionFor: () => ({ ref: 'arch' }) });
+  noteArchitectUsage({ sessionId: 'sess_x', raw: { data: { tokens: { input: 35_399, cache: { read: 460_064 } } } } });
+  assert.equal(state.archCtx, before, 'a session total is not a prompt');
+  // And the number the card uses is the step's own, which is the one the provider's
+  // metrics agree with.
+  const step = { type: 'assistant', created: 2, raw: { tokens: { input: 24, cache: { read: 72_345 } } } };
+  assert.equal(lastPromptOf([step]).used, 72_369);
 });
 
 // The card's second row is 13px and the clock owns its right half. Measured on the

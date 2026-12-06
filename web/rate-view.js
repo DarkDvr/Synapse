@@ -322,13 +322,27 @@ export function forgetUsageSamples() {
 }
 
 /**
- * The open session's own last prompt, for the Architect's card.
+ * The open session's usage event: the Architect's **speed**, never its context.
  *
- * A worker's usage arrives for the worker's session and is read by the runner; the
- * Architect's own never went anywhere, so its card could say how long it had been
- * working and nothing about what it was carrying. The event is the same one, on
- * the same stream, so this is a copy and not a measurement of its own.
+ * A worker's usage is read by the runner from the worker's own transcript; the
+ * Architect's own never went anywhere, so its card had no speed at all until this
+ * (16 Nov). But the event is the engine's *session* counter — `tokens.input`,
+ * `cache.read` and `output` are running totals for the whole session (the engine keeps
+ * them in its session record, `session_v2.tokens_*`) — so the sum is not the size of
+ * the step's prompt. Reading it as one made the card flicker between the truth and a
+ * running total: 53K/524K from the step's own message, 230K from this event, back and
+ * forth on every reload (6 Dec, a 512K model with 460K of cache read in the session).
+ * `measureSession` is right to subtract one total from the next — a rate is a delta —
+ * and the context is taken where a step states it: `lastPromptOf`, from the transcript.
  */
+export function noteArchitectUsage(ev) {
+  const tokens = ev.raw?.data?.tokens;
+  if (!tokens) return;
+  const measured = measureSession(ev.sessionId, ev);
+  if (measured) rememberRoleRate(projectDir(), 'architect', modelFor('architect'), measured);
+  paintRates();
+}
+
 /**
  * A context figure cannot be larger than the window it is a fraction of.
  *
@@ -379,7 +393,7 @@ export function cacheShare(input, cached, limit = 0) {
  * came out at 10,121 on the next step. Showing that number would be the same lie in a new
  * place, and keeping the old one is worse: the operator watched a card read 205K/205K after
  * the conversation had been cut down. So the card says what is true while it waits —
- * "compacting" then "compacted" — and the next usage event puts the real figure back.
+ * "compacting" then "compacted" — and the next step's message puts the real figure back.
  */
 export function noteArchitectCompaction(sessionId, phase) {
   if (!state.sessionId || sessionId !== state.sessionId) return;
@@ -388,37 +402,6 @@ export function noteArchitectCompaction(sessionId, phase) {
   } else if (phase === 'end') {
     state.archCtx = { ...(state.archCtx || {}), sessionId, used: 0, fresh: 0, cached: 0, pending: 'compacted', at: Date.now() };
   }
-  paintRates();
-}
-
-export function noteArchitectUsage(ev) {
-  const tokens = ev.raw?.data?.tokens;
-  if (!tokens) return;
-  const used = (Number(tokens.input) || 0) + (Number(tokens.cache?.read) || 0);
-  // The wiring may not be there (a test process): no wire, no window, and no judgement
-  // to make — the number is taken as given.
-  let limit = 0;
-  try {
-    limit = Number(wired.modelByRef(wired.selectionFor('architect').ref)?.context) || 0;
-  } catch { /* not wired */ }
-  // A prompt cannot be larger than the window it is a prompt for. When the provider
-  // reports `cache.read` as a running session total, the sum comes out over the window
-  // (262K on a 262K model) while the transcript reports the true 198K — and the two
-  // alternate on screen, which reads as a bug because it is one (13 Nov). An implausible
-  // event is dropped, not capped: the transcript's own figure is the honest one.
-  if (limit && used > limit) return;
-  const measured = measureSession(ev.sessionId, ev);
-  if (measured) rememberRoleRate(projectDir(), 'architect', modelFor('architect'), measured);
-  state.archCtx = {
-    sessionId: ev.sessionId,
-    pending: '',
-    used,
-    // The two halves, kept so the card can say how much of the prompt the provider's
-    // cache served (12 Nov).
-    fresh: Number(tokens.input) || 0,
-    cached: Number(tokens.cache?.read) || 0,
-    at: Date.now(),
-  };
   paintRates();
 }
 
