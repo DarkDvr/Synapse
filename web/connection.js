@@ -14,6 +14,10 @@
 // A blip is not a state change either: nothing is disabled until the link has been
 // gone for OFFLINE_GRACE_MS, which is longer than a reconnect takes. The operator
 // keeps typing through the blip, and if it heals they never see the state at all.
+//
+// The message box is the one control that stays open: a minute without a server is a
+// minute the operator may want to write in, or copy out of, and disabling it took the
+// words out from under them along with the Send (6 Dec). Send and the rest wait.
 import { state } from './state.js';
 import { $ } from './dom.js';
 import { renderStatus } from './status-line.js';
@@ -24,10 +28,6 @@ import { closeRunMenu } from './run-menu.js';
 export const OFFLINE_GRACE_MS = 3000;
 
 let grace = null;
-// What the operator was doing in the box when the link went. A disabled field loses
-// focus, so without this a drop that arrives mid-sentence costs them the caret as
-// well as the wait.
-let caret = null;
 
 /** The stream opened, or the server said hello. Both mean the page is live. */
 export function noteConnected() {
@@ -35,7 +35,6 @@ export function noteConnected() {
   if (state.link === 'live') return;
   state.link = 'live';
   render();
-  restoreCaret();
 }
 
 /** The stream dropped. Disable nothing yet: a reconnect is usually seconds away. */
@@ -45,7 +44,6 @@ export function noteDisconnected(waitMs = OFFLINE_GRACE_MS) {
   grace = setTimeout(() => {
     grace = null;
     state.link = 'offline';
-    rememberCaret();
     render();
   }, waitMs);
 }
@@ -75,24 +73,4 @@ function render() {
   if (down) closeRunMenu();
   renderComposer();
   renderStatus();
-}
-
-function rememberCaret() {
-  const box = $('promptInput');
-  if (!box || document.activeElement !== box) { caret = null; return; }
-  caret = { start: box.selectionStart, end: box.selectionEnd };
-}
-
-function restoreCaret() {
-  const memory = caret;
-  caret = null;
-  if (!memory) return;
-  const box = $('promptInput');
-  if (!box || box.disabled) return;
-  box.focus();
-  try {
-    box.setSelectionRange(memory.start, memory.end);
-  } catch {
-    // A box that cannot carry a selection: it still has the operator's words.
-  }
 }

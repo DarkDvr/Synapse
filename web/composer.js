@@ -111,24 +111,26 @@ export function renderComposer() {
   $('stopBtn').disabled = offline || !hasSession || !(state.busy || currentRun() || state.canStop || state.compacting || Boolean(state.lease?.waiting));
   const input = $('promptInput');
   if (input) {
-    input.disabled = offline || blocked;
-    input.placeholder = offline
-      ? 'Disconnected — waiting for the server'
-      : asking
-        ? 'Answer the question to continue'
-        : awaitingPermission
-          ? 'Resolve the permission to continue'
-          : target?.kind === 'worker'
-            ? `Message ${roleLabel(target.role)} — seen at its next step`
-            : target?.kind === 'architect'
-              ? 'Message the Architect — seen mid-turn'
-              : held && currentRun()?.retry
-                ? 'Waiting on the provider — Stop or wait'
-                : held
-                  ? 'Working — Stop to take over'
-                  : queued
-                    ? 'Waiting for the local server — Stop to cancel'
-                    : 'CTRL+Enter to send';
+    // The box stays open while the link is down. A minute without a server is a
+    // minute the operator may want to write in, or copy out of; disabling it took
+    // the words out from under them as well as the Send (6 Dec). Nothing can leave
+    // the box — Send is dead — but composing is theirs.
+    input.disabled = blocked;
+    input.placeholder = asking
+      ? 'Answer the question to continue'
+      : awaitingPermission
+        ? 'Resolve the permission to continue'
+        : target?.kind === 'worker'
+          ? `Message ${roleLabel(target.role)} — seen at its next step`
+          : target?.kind === 'architect'
+            ? 'Message the Architect — seen mid-turn'
+            : held && currentRun()?.retry
+              ? 'Waiting on the provider — Stop or wait'
+              : held
+                ? 'Working — Stop to take over'
+                : queued
+                  ? 'Waiting for the local server — Stop to cancel'
+                  : 'CTRL+Enter to send';
   }
   // A pending question takes the whole composer, not just the text box: Attach, the
   // mode switch and the run menu are all "start something else", and a half-dead
@@ -607,10 +609,13 @@ export function filesFromClipboard(dt) {
   return files;
 }
 
-/** Can this chat take a dropped file right now? The composer is the same door. */
+/** Can this chat take a dropped file right now? The composer is the same door.
+ *  Offline the box is still open to type in, but nothing may be added to a message
+ *  the page cannot send, and the paperclip is closed with it. */
 export function composerAcceptsFiles() {
   const input = $('promptInput');
-  return Boolean(state.sessionId) && Boolean(input) && !input.disabled && !state.compacting;
+  return Boolean(state.sessionId) && Boolean(input) && !input.disabled && !state.compacting
+    && state.link !== 'offline';
 }
 
 /** Show or hide the chat's drop target. */

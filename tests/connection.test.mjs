@@ -59,20 +59,44 @@ test('the version line turns into DISCONNECTED, and the page says nothing more',
   assert.equal(version().classList.contains('is-offline'), true, 'and it is the red, breathing one');
 });
 
-test('the controls that would call the server are closed', async () => {
+test('the controls that would call the server are closed, and the box is not', async () => {
   reset();
   noteDisconnected(0);
   await sleep(10);
 
   assert.equal(page.el('sendBtn').disabled, true, 'Send');
   assert.equal(page.el('stopBtn').disabled, true, 'Stop');
-  assert.equal(box().disabled, true, 'the box');
-  assert.equal(box().placeholder, 'Disconnected — waiting for the server', 'and it says why');
   assert.equal(page.el('attachBtn').disabled, true, 'Attach');
   assert.equal(page.el('modeToggle').disabled, true, 'Single/Multi');
   assert.equal(page.el('runBtn').disabled, true, 'the cog');
   assert.equal(page.el('settingsBtn').disabled, true, 'Settings');
   assert.equal(card.getAttribute('inert'), '', 'the role cards');
+
+  // The message box is the exception: a minute without a server is a minute the
+  // operator may want to write in, or copy out of (6 Dec).
+  assert.equal(box().disabled, false, 'the box stays open');
+  assert.equal(box().placeholder, 'CTRL+Enter to send', 'and says nothing about the link');
+});
+
+test('the words typed offline are still there when the link returns', async () => {
+  reset();
+  box().value = 'my post, half written';
+  noteDisconnected(0);
+  await sleep(10);
+  assert.equal(box().value, 'my post, half written', 'the drop does not eat the draft');
+
+  noteConnected();
+  assert.equal(box().value, 'my post, half written');
+  assert.equal(box().disabled, false);
+});
+
+test('a file cannot be added to a message that cannot be sent', async () => {
+  reset();
+  const { composerAcceptsFiles } = await import('../web/composer.js');
+  assert.equal(composerAcceptsFiles(), true);
+  noteDisconnected(0);
+  await sleep(10);
+  assert.equal(composerAcceptsFiles(), false, 'the paperclip and the drop target are closed');
 });
 
 test('the page does not blink into DISCONNECTED for a blip', async () => {
@@ -115,22 +139,6 @@ test('a status refresh during the outage cannot put the version back', async () 
   renderStatus();
   assert.equal(version().textContent, 'DISCONNECTED');
   assert.equal(version().classList.contains('is-offline'), true);
-});
-
-test('the caret comes back to where the operator left it', async () => {
-  reset();
-  box().value = 'half a sentence';
-  box().selectionStart = 6;
-  box().selectionEnd = 6;
-  document.activeElement = box();
-  let focused = false;
-  box().focus = () => { focused = true; };
-
-  noteDisconnected(0);
-  await sleep(10);
-  noteConnected();
-
-  assert.equal(focused, true, 'the box takes the focus back');
 });
 
 test('a repeated drop does not restart the clock or double the shutdown', async () => {

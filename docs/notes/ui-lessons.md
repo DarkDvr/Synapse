@@ -1164,14 +1164,20 @@ run — so they get `Allow Screen` / `Allow Sign-In` and **no Always Allow**.
   breathing **DISCONNECTED**; the conversation stays readable and scrollable, and
   nothing — no card, no curtain, no blur — comes between the operator and what they were
   doing.
-- **What offline closes are the requests.** Send/Steer, Stop, the box, Attach, the mode
-  switch, the automation cog and Settings are disabled; the role cards are `inert`.
-  `inert` is deliberate for a card: `renderEffort` rewrites its own button's `disabled`
-  flag, so a flag written here would be undone by the next paint. The painter that owns
-  a control is the one that decides it.
+- **What offline closes are the requests, not the writing.** Send/Steer, Stop, Attach,
+  the mode switch, the automation cog and Settings are disabled; the role cards are
+  `inert`. The message box stays open and keeps its placeholder: a minute without a
+  server is a minute the operator may want to write in, or copy their sentence out of,
+  and disabling it took the words out from under them along with the Send. Nothing can
+  leave the box — the send path refuses with a sentence and the draft stays.
+  `composerAcceptsFiles()` reads the link itself, because the box is no longer the
+  signal that the composer is closed.
+- **`inert` is deliberate for a card.** `renderEffort` rewrites its own button's
+  `disabled` flag, so a flag written here would be undone by the next paint. The
+  painter that owns a control is the one that decides it.
 - **A blip is not a state change.** Nothing is disabled until the stream has been gone
-  for three seconds, which is longer than an EventSource reconnect; the caret returns to
-  the box afterwards, so a longer drop costs the wait and not the sentence.
+  for three seconds, which is longer than an EventSource reconnect; the operator keeps
+  typing through it, and a drop that heals costs nothing at all.
 - **The word outranks a refresh.** A status poll can still run and fail while offline;
   `renderStatus` reads `state.link` first, so the version cannot reappear under a
   DISCONNECTED block. Red is the palette's only colour for this, and it is semantic.
