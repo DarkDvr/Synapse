@@ -293,6 +293,11 @@ clock and picker joined into one row.
   live thinking pane: the transcript moves a compaction message that follows the pane's
   post into that post's tail, before the pane, so it does not sit under the final tool
   card until the turn ends. The line stays there when the pane goes away (25 Nov).
+  **Its clock is the event's, not the reload's** (6 Dec): the transcript message can keep
+  `status: "running"` while the model is already working, so `settleCompaction()` on
+  `session.compaction.ended` marks the row complete and banks the duration; a running row
+  carries `data-compact-since` and `tickClocks` moves its seconds in place, because a
+  transcript render is skipped while nothing else changes.
 - **A compact leaves the post and nothing else above it.** The post is a `<details>` from
   the session's metadata (`synapse.compacted`), so a reload shows it, and its open state is
   keyed like a reasoning fold's; `forgetConversation(dir, oldSessionId)` drops the fold lines

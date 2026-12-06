@@ -102,7 +102,10 @@ function compactionLine(m, line = '') {
   // card the page actually watched; a compaction first seen already complete has
   // no honest duration.
   const status = String(m.raw?.status || '');
-  const running = status === 'running';
+  // Once the engine's end event has settled this compaction, a stale transcript
+  // reload must not put the row back to "Compacting": the message can keep saying
+  // "running" after the model has resumed (6 Dec).
+  const running = status === 'running' && !state.compactionDone.has(m.id);
   const startedAt = Number(m.raw?.time?.created) || Number(m.created) || 0;
   if (running && m.id && !state.compactionStarted.has(m.id)) {
     state.compactionStarted.set(m.id, startedAt || Date.now());
@@ -122,6 +125,9 @@ function compactionLine(m, line = '') {
   const afterTokens = later ? (Number(later.raw.tokens.input) || 0) + (Number(later.raw.tokens.cache?.read) || 0) : 0;
   const after = afterTokens && (!limit || afterTokens <= limit) ? afterTokens : 0;
   const key = `compact:${m.id || 'latest'}`;
+  // A running row's seconds are ticked from the moment the page first saw it, so
+  // the line moves every second even when nothing else in the chat changes.
+  const since = running && m.id ? state.compactionStarted.get(m.id) || startedAt || 0 : 0;
   return compactRow({
     id: m.id || '',
     running,
@@ -129,12 +135,39 @@ function compactionLine(m, line = '') {
     size,
     limit,
     after,
+    since,
     durationMs,
     status,
     error: String(m.error || m.raw?.error?.message || ''),
     open: state.open.has(key),
     line,
   });
+}
+
+/**
+ * The engine says a compaction finished: settle its row now.
+ *
+ * The transcript message can keep `status: "running"` for as long as the session
+ * continues, so a row driven only by the message said "Compacting" while the model
+ * was already working — and its clock then counted the wait, not the compaction
+ * (measured 6 Dec: 1m 11s on a row that had finished long before).
+ */
+export function settleCompaction(status = 'completed') {
+  const list = state.messages || [];
+  const m = [...list]
+    .reverse()
+    .find((x) => x?.type === 'compaction' && String(x.raw?.status || '') === 'running');
+  if (!m) return false;
+  m.raw = { ...(m.raw && typeof m.raw === 'object' ? m.raw : {}), status };
+  if (m.id && state.compactionStarted.has(m.id) && !state.compactionDone.has(m.id)) {
+    // The duration is the time the row actually watched: from the page's own start
+    // to the engine's end event, not to whenever a later reload noticed.
+    state.compactionDone.set(m.id, Math.max(0, Date.now() - state.compactionStarted.get(m.id)));
+    state.compactionStarted.delete(m.id);
+  }
+  state.renderSig = '';
+  renderTranscript();
+  return true;
 }
 
 // ── transcript ──────────────────────────────────────────────────

@@ -7,18 +7,19 @@ import { esc } from './format.js';
 const compactK = (n) =>
   !n ? '0' : n >= 1000000 ? `${(n / 1000000).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}K` : String(n);
 
-/**
- * `running` says "Compacting", otherwise "Compacted"; `count` is its place in the
- * chat, `size` the prompt that caused it, `limit` the window. `line` is the optional
- * `data-line` attribute the transcript's arrival animation gives a row.
- */
-const durationText = (ms) => {
+/** `71000` -> `1m 11s`. Shared with the one-second ticker in clocks.js. */
+export const durationText = (ms) => {
   const s = Math.max(0, Math.round(Number(ms) / 1000));
   if (s < 60) return `${s}s`;
   if (s < 3600) return `${Math.floor(s / 60)}m ${s % 60}s`;
   return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
 };
 
+/**
+ * `running` says "Compacting", otherwise "Compacted"; `count` is its place in the
+ * chat, `size` the prompt that caused it, `limit` the window. `line` is the optional
+ * `data-line` attribute the transcript's arrival animation gives a row.
+ */
 export function compactRow({
   id = '',
   running = false,
@@ -26,6 +27,9 @@ export function compactRow({
   size = 0,
   limit = 0,
   after = 0,
+  // When the page first saw this compaction running, in ms. The ticker updates the
+  // seconds from it, so a running row's clock moves without rebuilding the chat.
+  since = 0,
   durationMs = 0,
   status = '',
   error = '',
@@ -38,7 +42,14 @@ export function compactRow({
   const context = Number(size)
     ? `context at ${compactK(Number(size))}${window}${Number(after) ? ` → ${compactK(Number(after))}${window}` : ''}`
     : 'the conversation is being summarised';
-  const where = `${context}${durationMs ? ` · ${durationText(durationMs)}` : ''}`;
+  const sinceMs = Number(since) || 0;
+  const elapsed = running && sinceMs ? Math.max(0, Date.now() - sinceMs) : Math.max(0, Number(durationMs) || 0);
+  const clock = running && sinceMs
+    ? `<span class="compact-for" data-compact-since="${sinceMs}">${durationText(elapsed)}</span>`
+    : elapsed
+      ? `<span class="compact-for">${durationText(elapsed)}</span>`
+      : '';
+  const where = `${context}${elapsed ? ` · ${durationText(elapsed)}` : ''}`;
   const failed = !running && (String(status) === 'failed' || Boolean(error));
   const cls = running ? 'warn' : failed ? 'err' : 'ok';
   const stateLabel = running ? 'running' : failed ? 'failed' : 'completed';
@@ -52,7 +63,7 @@ export function compactRow({
     <div class="tool-head" role="button" tabindex="0" data-tool-toggle="${esc(key)}" aria-expanded="${open ? 'true' : 'false'}" aria-controls="${esc(key)}-detail">
       <span class="status-dot ${cls}" role="img" aria-label="${esc(stateLabel)}"></span>
       <span class="tool-name">${esc(action)} ×${n}</span>
-      <span class="tool-target" title="${esc(where)}">${esc(where)}</span>
+      <span class="tool-target" title="${esc(where)}">${esc(context)}${clock ? ` · ${clock}` : ''}</span>
       <span class="tool-state state-pill ${cls}">${esc(stateLabel)}</span>
       <span class="tool-chev" aria-hidden="true">›</span>
     </div>

@@ -10,7 +10,7 @@ import { mirrorSteer } from '../src/shell-mirror.js';
 
 installPage();
 const { state } = await import('../web/state.js');
-const { renderTranscript, transcriptWiring, renderMessage } = await import('../web/transcript.js');
+const { renderTranscript, transcriptWiring, renderMessage, settleCompaction } = await import('../web/transcript.js');
 const { chatScrollWiring } = await import('../web/chat-scroll.js');
 const { traceKeyOf } = await import('../web/traces.js');
 
@@ -123,6 +123,37 @@ test('a provider failure carries one plain sentence, not one per retry', () => {
     assert.equal((html.match(/msg-error-note/g) || []).length, 1, 'the same advice was repeated');
   } finally {
     state.config = null;
+  }
+});
+
+test('a compaction settles on the engine event, not on the next reload', () => {
+  // The message can keep saying "running" while the model is already working; the
+  // end event is the truth, and the clock stops there (6 Dec: a finished row said
+  // "Compacting · 1s" for over a minute, then jumped to 1m 11s).
+  const at = Date.now();
+  const messages = [{ id: 'c1', type: 'compaction', created: at, raw: { status: 'running' } }];
+  const page = reset(messages);
+  state.compactionStarted.set('c1', at - 7000);
+  state.compactionDone.delete('c1');
+  renderTranscript();
+  assert.match(page.innerHTML, /Compacting/);
+
+  assert.equal(settleCompaction('completed'), true, 'the running row was not settled');
+  assert.match(page.innerHTML, /Compacted/, 'the row still says Compacting after the event');
+  assert.ok(state.compactionDone.get('c1') >= 6000, 'the clock was not stopped at the event');
+  assert.equal(state.compactionStarted.has('c1'), false, 'the running clock was left behind');
+});
+
+test('a stale reload cannot put a settled compaction back to running', () => {
+  const at = Date.now();
+  state.compactionDone.set('c1', 6000);
+  try {
+    const page = reset([{ id: 'c1', type: 'compaction', created: at, raw: { status: 'running' } }]);
+    renderTranscript();
+    assert.match(page.innerHTML, /Compacted/, 'the settled row went back to Compacting');
+    assert.doesNotMatch(page.innerHTML, /Compacting/);
+  } finally {
+    state.compactionDone.delete('c1');
   }
 });
 

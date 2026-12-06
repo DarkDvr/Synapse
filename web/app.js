@@ -134,6 +134,7 @@ import {
   browserLine,
   endsInProseToolCall,
   transcriptWiring,
+  settleCompaction,
 } from './transcript.js';
 import { toast } from './toast.js';
 // The permission card lives in its own module: it is the one piece of the chat that
@@ -2030,9 +2031,15 @@ function connectStream() {
       // The open session's own compaction: its card stops printing a size that is no
       // longer true, and says what is happening instead (13 Nov).
       if (ev.sessionId === state.sessionId) {
-        if (ev.type === EV.compactionStarted) noteArchitectCompaction(ev.sessionId, 'start');
-        else if (ev.type === EV.compactionEnded) noteArchitectCompaction(ev.sessionId, 'end');
-        else if (ev.type === EV.compactionFailed) noteArchitectCompaction(ev.sessionId, 'end');
+        if (ev.type === EV.compactionStarted) {
+          noteArchitectCompaction(ev.sessionId, 'start');
+        } else {
+          noteArchitectCompaction(ev.sessionId, 'end');
+          // The row is settled from the event, not from the transcript message: that
+          // message can keep saying "running" while the model is already working, and
+          // the clock then counted the wait instead of the compaction (6 Dec).
+          settleCompaction(ev.type === EV.compactionFailed ? 'failed' : 'completed');
+        }
       }
     }
     const mine = !ev.sessionId || ev.sessionId === state.sessionId;

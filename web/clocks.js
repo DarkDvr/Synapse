@@ -13,6 +13,7 @@ import { hhmmss } from './format.js';
 import { currentRun } from './run-view.js';
 import { isBusy } from './projects.js';
 import { paintRates } from './rate-view.js';
+import { durationText } from './compact-row.js';
 
 
 const missing = (name) => () => {
@@ -267,6 +268,14 @@ export function tickClocks() {
     const ms = base + (since ? now - since : 0);
     el.classList.toggle('is-zero', ms === 0);
     const text = hhmmss(ms);
+    if (el.textContent !== text) el.textContent = text;
+  }
+  // A running compaction's clock. Its seconds must move every second: the row is
+  // part of the transcript, and that render is skipped while nothing else changes —
+  // so the text is updated here instead, in place.
+  for (const el of document.querySelectorAll('[data-compact-since]')) {
+    const since = Number(el.dataset.compactSince) || 0;
+    const text = durationText(Math.max(0, now - since));
     if (el.textContent !== text) el.textContent = text;
   }
   const c = state.clocks;

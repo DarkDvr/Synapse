@@ -37,6 +37,19 @@ test('the transcript draws a compaction as that tool card', () => {
   assert.match(html, /Compacting ×1/);
 });
 
+test('a running compaction carries a clock the ticker can move', () => {
+  const html = compactRow({
+    id: 'c1',
+    running: true,
+    since: Date.now() - 5000,
+    count: 1,
+    size: 173000,
+    limit: 205000,
+  });
+  assert.match(html, /<span class="compact-for" data-compact-since="\d+">/, 'no clock for the ticker');
+  assert.match(html, / · 5s/, 'the page did not say how long it has been');
+});
+
 test('a completed card reports its duration and the context after it', () => {
   const done = compactRow({
     id: 'c1',
