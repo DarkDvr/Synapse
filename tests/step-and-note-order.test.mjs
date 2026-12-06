@@ -50,7 +50,7 @@ function reset(messages, { live = false } = {}) {
   return page.el('transcript').innerHTML;
 }
 
-test('an aborted step is a quiet line where it happened, not a red block at the end', () => {
+test('an aborted step wears the compaction row in red, where it happened', () => {
   const html = reset([
     { id: 'u1', type: 'user', created: 10, text: 'go on' },
     {
@@ -72,9 +72,36 @@ test('an aborted step is a quiet line where it happened, not a red block at the 
   ]);
   assert.match(html, /Step interrupted/, 'the record is kept');
   assert.doesNotMatch(html, /msg-error/, 'an aborted step is not a failure of the turn');
+  // The same row the compaction wears, in red: it is a thing that happened at a step,
+  // not a note about the turn (6 Dec).
+  assert.match(html, /class="tool-card is-interrupt-card"/, 'not a bare line');
+  assert.match(html, /status-dot err/, 'the dot is red');
+  assert.match(html, /class="tool-name">Step interrupted</);
   const step = html.indexOf('Step interrupted');
   const later = html.indexOf('Carried on after it.');
   assert.ok(step >= 0 && later > step, 'it sits before the work that came after it');
+});
+
+test('the interrupted row says what the record holds: a reason, and how long it ran', () => {
+  // The engine sometimes states the reason in its own message ("aborted by user"); when
+  // it does, the row prints it. The step's running time is always there.
+  const html = reset([
+    { id: 'u1', type: 'user', created: 10, text: 'go on' },
+    {
+      id: 'a1',
+      type: 'assistant',
+      created: 20,
+      completed: 20 + 71_000,
+      error: 'Interrupted by user',
+      raw: {
+        error: { type: 'aborted', message: 'Interrupted by user' },
+        time: { created: 20, completed: 20 + 71_000 },
+      },
+      parts: [],
+    },
+  ]);
+  assert.match(html, /class="tool-name">Step interrupted</, 'the row keeps its name');
+  assert.match(html, /class="tool-target">Interrupted by user · 1m 11s</, 'the reason and how long it ran');
 });
 
 test('a step that really failed keeps the red block, still in its place', () => {

@@ -298,6 +298,16 @@ clock and picker joined into one row.
   `session.compaction.ended` marks the row complete and banks the duration; a running row
   carries `data-compact-since` and `tickClocks` moves its seconds in place, because a
   transcript render is skipped while nothing else changes.
+- **A step the engine cut wears the same row, in red (6 Dec).** "Step interrupted" was grey
+  text, which read as a note about the turn rather than as an ending inside it. It is the
+  same kind of news a compaction is — something happened at this step — so it takes the
+  same shell (`.is-interrupt-card`: the tool card's box, the tool head's row, the 7px dot,
+  the same margins and place), with `--red-soft` behind it and `--red` on the name. The name
+  never changes; what the record says goes beside it: the engine's own reason when its
+  message is more than "Step interrupted", then the step's running time (`time.created` →
+  `time.completed`). An abort usually carries only `{type:"aborted", message:"Step
+  interrupted"}` — then the row says the name and the clock, and the tooltip holds the type.
+  It is not a control: no chevron, no fold, no pointer.
 - **A compact leaves the post and nothing else above it.** The post is a `<details>` from
   the session's metadata (`synapse.compacted`), so a reload shows it, and its open state is
   keyed like a reasoning fold's; `forgetConversation(dir, oldSessionId)` drops the fold lines

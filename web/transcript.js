@@ -24,7 +24,7 @@ import { timerChips, timerFor, timerGone } from './timers-ui.js';
 import { chatAtBottom, chatFollows, scrollChatToBottom, renderChatNav, captureChatSlack, restoreStreamView } from './chat-scroll.js';
 import { currentProject, roleLabel, groupTurns, currentForm } from './run-view.js';
 import { renderTrace, tracesFor, traceSig, renderSessionStream, settleTraces } from './traces.js';
-import { compactRow } from './compact-row.js';
+import { compactRow, durationText } from './compact-row.js';
 import { renderRemoveChip, removeButtonHtml } from './remove-exchange.js';
 import { nodeWindow, moreNodes, loadNodesHtml, settleWindow, LEAVE_HOLD_MS, LEAVE_FADE_MS } from './node-window.js';
 import { explainProviderError } from './provider-error.js';
@@ -75,9 +75,38 @@ export function transcriptWiring(fns) {
   Object.assign(wired, fns);
 }
 
+/**
+ * A step the engine cut: the compaction row's own shell and place, in red.
+ *
+ * The line was grey text, which read as a note rather than as an ending — and a step
+ * ending inside the turn is the same news a compaction carries, so it wears the same
+ * row. The name stays "Step interrupted"; what the record actually says goes beside it
+ * when it says more (the engine's own reason), with the step's running time after it.
+ */
+function interruptRow(part, line = '') {
+  const label = 'Step interrupted';
+  const stated = String(part.detail || part.text || '').trim();
+  // "Step interrupted" in the message adds nothing to the name; anything else is the
+  // engine's own account of why, and is worth the line.
+  const reason = stated && !/^step interrupted$/i.test(stated) ? stated : '';
+  const ran = Number(part.ms) ? durationText(part.ms) : '';
+  // The clock joins the line the way the compaction's does; with no reason it is the
+  // only thing beside the name, so it keeps its own dot rather than running into it.
+  const target = reason ? `${reason}${ran ? ` · ${ran}` : ''}` : ran ? `· ${ran}` : '';
+  const tip = [reason || label, ran ? `the step ran for ${ran}` : '', part.kind && part.kind !== 'aborted' ? `(${part.kind})` : '']
+    .filter(Boolean)
+    .join(' · ');
+  return `<div class="tool-card is-interrupt-card"${line} title="${esc(tip)}">
+    <div class="tool-head">
+      <span class="status-dot err" role="img" aria-label="interrupted"></span>
+      <span class="tool-name">${esc(label)}</span>
+      ${target ? `<span class="tool-target">${esc(target)}</span>` : ''}
+    </div>
+  </div>`;
+}
+
 /** One compaction, in the same tool-shaped row a worker's trace uses. */
-function compactionLine(m, line = '') {
-  const list = state.messages || [];
+function compactionLine(m, line = '') {  const list = state.messages || [];
   // The count is this compaction's place in the chat. The transcript normally holds
   // the message being rendered; a direct call (a test, a preview) does not, and then
   // the message is one past what the list knows.
@@ -471,9 +500,18 @@ export function renderTranscript() {
         const kind = String(m.raw?.error?.type || m.errorKind || '').toLowerCase();
         const quiet = kind === 'aborted' || /step interrupted/i.test(String(m.error));
         const list = Array.isArray(parts) ? parts : [];
+        // Everything the record holds about why: the engine's own type and message, and
+        // how long the step had been running before it was cut. An abort often carries
+        // nothing more than "aborted"; when it does, the row says it (6 Dec).
+        const info = m.raw?.error && typeof m.raw.error === 'object' ? m.raw.error : {};
+        const statedAt = Number(m.raw?.time?.created) || Number(m.created) || 0;
+        const cutAt = Number(m.raw?.time?.completed) || Number(m.completed) || 0;
         list.push({
           type: 'error',
           text: String(m.error),
+          detail: String(info.message || ''),
+          kind: String(info.type || kind || ''),
+          ms: statedAt && cutAt ? Math.max(0, cutAt - statedAt) : 0,
           quiet,
           _k: `${m.id}:error`,
           _at: Number(m.created) || 0,
@@ -1382,12 +1420,12 @@ export function renderMessage(m, tail = '', remove = false, runs = null, notes =
           body.push(withLeaving(group.length > 1 ? renderBrowserGroup(group, group[0]._k) : renderTool(part), leaving));
         } else body.push(withLeaving(renderTool(part), leaving));
       }
-      // The step's own error, at the step: a quiet line for one the engine aborted (a
-      // Stop, a refused call) and the red block only for a step that really failed.
+      // The step's own error, at the step: the compaction row in red for one the engine
+      // aborted (a Stop, a refused call), and the red block only for a step that failed.
       else if (part.type === 'error') {
         const name = part._k ? ` data-line="part:${esc(part._k)}"` : '';
         if (part.quiet) {
-          body.push(`<div class="trace-line is-quiet"${name}>${esc(part.text || 'Step interrupted')}</div>`);
+          body.push(interruptRow(part, name));
         } else {
           body.push(`<div class="msg-error"${name}>${esc(part.text || 'The step failed')}</div>`);
           const note = errorNote(part.text || '', shownHints);

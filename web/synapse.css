@@ -1672,9 +1672,8 @@ body[data-mode="single"] #runAuto { display: none; }
   font-size: calc(var(--chat-fs) * 0.96); line-height: 1.5; color: #8b8f97;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-/* A step the engine cut, drawn where it happened: a record, not an alarm. The red block
-   is kept for a step that really failed (4 Dec). */
-.trace-line.is-quiet { opacity: 0.72; }
+/* A step the engine cut is the compaction row in red (see .is-interrupt-card): it is a
+   record, not an alarm, and the red block is kept for a step that really failed (4 Dec). */
 /* A steer is the operator speaking into the run, not another tool call: it wears
    the operator's violet, because it is the operator's own words. It is a flex row
    so the tag sits on the sentence's centre line rather than a baseline nudge, and
@@ -1705,6 +1704,15 @@ body[data-mode="single"] #runAuto { display: none; }
 .trace-line.is-loop { position: relative; padding-left: 16px; margin: 5px 0; font-weight: 600; color: var(--amber); }
 .tool-card.is-compact-card .tool-name { color: var(--yellow); }
 .tool-card.is-compact-card .tool-target { color: rgba(237, 194, 90, 0.72); }
+/* A step the engine cut wears the compaction row's shell, in red: it happened inside the
+   turn at a step, so it is the same kind of news. Red is semantic here — the step ended
+   by something other than its own work — and the row is not a control: no hover, no fold,
+   no pointer. */
+.tool-card.is-interrupt-card { background: var(--red-soft); border-color: #5d2f27; }
+.tool-card.is-interrupt-card .tool-head { cursor: default; }
+.tool-card.is-interrupt-card .tool-head:hover { background: transparent; }
+.tool-card.is-interrupt-card .tool-name { color: var(--red); }
+.tool-card.is-interrupt-card .tool-target { color: rgba(240, 86, 63, 0.72); }
 /* The turn has started and the model has said nothing yet: one quiet line that
    breathes, so the chat cannot be mistaken for a dead one (11 Nov). */
 .trace-line.is-waiting {
