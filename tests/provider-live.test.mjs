@@ -82,6 +82,62 @@ test('a server without either endpoint is not a claim about the model', async ()
   assert.equal(out.reachable, false);
 });
 
+test('"cannot be loaded" is an error, with the server’s own words', async () => {
+  clearProviderLiveCache();
+  const out = await fetchProviderLive({ ...provider, id: 'local-error' }, {
+    now: 3100,
+    fetchImpl: async (url) => (String(url).endsWith('/metrics')
+      ? response({ live: { state: 'model cannot be loaded' } })
+      : response('nope', { ok: false, status: 404 })),
+  });
+  assert.equal(out.state, 'error');
+  assert.equal(out.detail, 'model cannot be loaded');
+});
+
+test('a state word nobody knows is reported, not read as connected', async () => {
+  clearProviderLiveCache();
+  const out = await fetchProviderLive({ ...provider, id: 'local-odd' }, {
+    now: 3200,
+    fetchImpl: async (url) => (String(url).endsWith('/metrics')
+      ? response({ live: { state: 'warming the experts' } })
+      : response('nope', { ok: false, status: 404 })),
+  });
+  assert.equal(out.state, 'reported');
+  assert.equal(out.detail, 'warming the experts');
+});
+
+test('a readiness route is understood when the counters are absent', async () => {
+  clearProviderLiveCache();
+  const out = await fetchProviderLive({ ...provider, id: 'local-health' }, {
+    now: 3300,
+    fetchImpl: async (url) => {
+      if (String(url).endsWith('/api/health')) return response({ state: 'loading', model: 'qwen-27b' });
+      return response('nope', { ok: false, status: 404 });
+    },
+  });
+  assert.equal(out.ok, true);
+  assert.equal(out.state, 'loading');
+  assert.match(out.detail, /qwen-27b/);
+});
+
+test('a definitive answer stops the poll; a timeout is worth retrying', async () => {
+  clearProviderLiveCache();
+  const answered = await fetchProviderLive({ ...provider, id: 'local-answered' }, {
+    now: 3400,
+    fetchImpl: async () => response('nope', { ok: false, status: 404 }),
+  });
+  assert.equal(answered.permanent, true);
+  assert.equal(answered.retry, false);
+
+  clearProviderLiveCache();
+  const timedOut = await fetchProviderLive({ ...provider, id: 'local-timeout' }, {
+    now: 3500,
+    fetchImpl: async () => { throw new Error('The operation was aborted'); },
+  });
+  assert.equal(timedOut.permanent, false);
+  assert.equal(timedOut.retry, true);
+});
+
 test('the short cache stops two pollers from asking twice', async () => {
   clearProviderLiveCache();
   let calls = 0;

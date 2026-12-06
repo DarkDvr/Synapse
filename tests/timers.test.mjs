@@ -390,3 +390,53 @@ test('the wake names a span in words a person reads', () => {
   assert.equal(isTimerTool('timer'), true);
   assert.equal(isTimerTool('synapse-lease_lease'), false);
 });
+
+test('a timer wake starts the turn watcher, with the window its model deserves', async () => {
+  const file = tmpFile();
+  const sent = [];
+  const engine = {
+    synthetic: async (sessionId, text, opts) => { sent.push({ sessionId, text, opts }); },
+    getMessages: async () => [],
+    getSession: async () => ({ id: 's1', model: 'local/qwen', internal: false }),
+  };
+  const watched = [];
+  const timers = createTimers({
+    engine,
+    file,
+    localServerFor: (ref) => (String(ref).startsWith('local/') ? { id: 'local' } : null),
+    watch: (sessionId, dir, since, opts) => watched.push({ sessionId, dir, since, ...opts }),
+  });
+  try {
+    timers.observe('s1', transcript(Date.now()), { dir: 'F:/p' });
+    assert.equal(await timers.fire('s1'), true);
+    assert.equal(sent.length, 1, 'the wake is sent');
+    assert.equal(watched.length, 1, 'and the turn it starts is watched');
+    assert.equal(watched[0].dir, 'F:/p');
+    assert.equal(watched[0].local, true, 'a local model gets the short load window');
+  } finally {
+    timers.stop();
+  }
+});
+
+test('a worker session’s wake is left to the run that owns it', async () => {
+  const file = tmpFile();
+  const engine = {
+    synthetic: async () => {},
+    getMessages: async () => [],
+    getSession: async () => ({ id: 'w1', model: 'local/qwen', internal: true }),
+  };
+  const watched = [];
+  const timers = createTimers({
+    engine,
+    file,
+    localServerFor: () => ({ id: 'local' }),
+    watch: (...args) => watched.push(args),
+  });
+  try {
+    timers.observe('w1', transcript(Date.now()), { dir: 'F:/p' });
+    assert.equal(await timers.fire('w1'), true);
+    assert.equal(watched.length, 0, 'the runner is already watching that session');
+  } finally {
+    timers.stop();
+  }
+});

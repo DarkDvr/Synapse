@@ -14,6 +14,36 @@
 const CACHE_MS = 700;
 const cache = new Map();
 
+// A server's own word about itself. The order matters: "cannot be loaded" contains
+// "load", and reading it as progress is the one sentence that keeps a broken model
+// on screen looking as if it were starting.
+const ERROR_STATE = /(?:cannot|can't|could not|failed to|unable to)\s+(?:be\s+)?load|\berror\b|refus|denied|out of memory|\boom\b|crash/i;
+const LOAD_STATE = /\bload(?:ing)?\b|\bstart(?:ing)?\b/i;
+const QUEUE_STATE = /queue|wait/i;
+const READY_STATE = /\b(?:ready|active|idle|connected|serving|running)\b/i;
+
+const cleanState = (text) => String(text || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+
+/**
+ * The phase one state word names, or `reported` when it is a word we do not know.
+ *
+ * A word we do not know is still a fact the server chose to say: showing it beats
+ * calling it "connected", which is a claim nobody made.
+ */
+function phaseOf(state, { read = 0, total = 0, generated = 0 } = {}) {
+  const s = String(state || '').toLowerCase().trim();
+  if (s && ERROR_STATE.test(s)) return 'error';
+  if (s && LOAD_STATE.test(s)) return 'loading';
+  if (s && QUEUE_STATE.test(s)) return 'queued';
+  if (read > 0 && total > 0 && read < total) return 'prefill';
+  if (s && /prefill|prompt|read/.test(s) && total > 0) return 'prefill';
+  if ((s && /generat|think|decode/.test(s)) || generated > 0) return 'generating';
+  if (read > 0 && total > 0) return 'prefill';
+  if (!s) return 'connected';
+  if (READY_STATE.test(s)) return 'connected';
+  return 'reported';
+}
+
 const num = (v) => {
   const n = Number(v);
   return Number.isFinite(n) && n >= 0 ? n : 0;
@@ -41,7 +71,7 @@ function normalise(body, at) {
   const live = body.live && typeof body.live === 'object' ? body.live : body;
   if (!live || typeof live !== 'object') return null;
 
-  const state = String(live.state || live.phase || '').toLowerCase();
+  const state = String(live.state || live.phase || '').trim();
   const read = num(pick(live, ['prompt_read', 'prompt_n', 'promptRead', 'prompt_tokens_read']));
   // `prompt_tokens` is the total on the servers that report it beside
   // `prompt_read`; it is never used as the read counter.
@@ -50,19 +80,15 @@ function normalise(body, at) {
   const elapsed = num(pick(live, ['elapsed_s', 'elapsed', 'prompt_seconds', 'seconds']));
   const tokPerSec = num(pick(live, ['tok_s', 'tokens_per_second', 'tokPerSecond']));
 
-  let phase = '';
-  if (/load/.test(state)) phase = 'loading';
-  else if (/queue|wait/.test(state)) phase = 'queued';
-  else if (read > 0 && total > 0 && read < total) phase = 'prefill';
-  else if (/prefill|prompt|read/.test(state) && total > 0) phase = 'prefill';
-  else if (/generat|think|decode/.test(state) || generated > 0) phase = 'generating';
-  else if (read > 0 && total > 0) phase = 'prefill';
-  else phase = 'connected';
+  const phase = phaseOf(state, { read, total, generated });
 
   return {
     ok: true,
     reachable: true,
     state: phase,
+    // The server's own word, for the line: "cannot be loaded" has to reach the
+    // operator, not be replaced by a phase name.
+    detail: cleanState(state),
     read,
     total,
     generated,
@@ -86,6 +112,7 @@ function fromSlot(body, at) {
     ok: true,
     reachable: true,
     state: !processing ? 'connected' : read > 0 && total > 0 && read < total ? 'prefill' : 'generating',
+    detail: '',
     read,
     total,
     generated,
@@ -93,6 +120,36 @@ function fromSlot(body, at) {
     tokPerSec: num(pick(slot, ['tok_s', 'tokens_per_second'])),
     at,
   };
+}
+
+/**
+ * A server that describes itself on its own route — a local manager reports
+ * `{state, model, progress}` at /api/health. It is asked last, only to make the
+ * waiting line better: it is never a gate, and a route that is absent costs one
+ * short request.
+ */
+async function healthLive(root, headers, at) {
+  for (const route of ['/api/health', '/health']) {
+    const hit = await getJson(`${root}${route}`, headers);
+    if (!hit.ok || !hit.body || typeof hit.body !== 'object') continue;
+    const said = String(hit.body.state || hit.body.status || '').trim();
+    const model = String(hit.body.model || hit.body.model_name || '').trim();
+    if (!said && !model) continue;
+    const state = phaseOf(said);
+    return {
+      ok: true,
+      reachable: true,
+      state,
+      detail: cleanState([said, model].filter(Boolean).join(' — ')),
+      read: 0,
+      total: 0,
+      generated: 0,
+      elapsed: 0,
+      tokPerSec: 0,
+      at,
+    };
+  }
+  return null;
 }
 
 async function getJson(url, { apiKey = '', fetchImpl = fetch, timeoutMs = 700 } = {}) {
@@ -130,20 +187,22 @@ async function getJson(url, { apiKey = '', fetchImpl = fetch, timeoutMs = 700 } 
  * `ok: false` means "this server does not speak this dialect" — not that the turn
  * failed. The page then keeps the engine's own line.
  */
-export async function fetchProviderLive(provider, { fetchImpl = fetch, timeoutMs = 700, now = Date.now() } = {}) {
+export async function fetchProviderLive(provider, { fetchImpl = fetch, timeoutMs = 1200, now = Date.now() } = {}) {
   const root = rootOf(provider?.baseURL);
   if (!root || !/^https?:\/\//i.test(root)) {
-    return { ok: false, reachable: false, reason: 'no local address', at: now };
+    return { ok: false, reachable: false, permanent: true, reason: 'no local address', at: now };
   }
   const key = String(provider?.id || root);
   const hit = cache.get(key);
   if (hit && now - hit.at < CACHE_MS) return hit.value;
 
   const headers = { apiKey: String(provider?.apiKey || '').trim(), fetchImpl, timeoutMs };
+  const attempts = [];
 
   // The live shape first: it carries the read/total count while the prompt is
   // being processed. /slots is the llama.cpp-family fallback.
   const metrics = await getJson(`${root}/metrics`, headers);
+  attempts.push(metrics);
   if (metrics.ok) {
     const live = normalise(metrics.body, now);
     if (live) {
@@ -153,18 +212,40 @@ export async function fetchProviderLive(provider, { fetchImpl = fetch, timeoutMs
   }
 
   const slots = await getJson(`${root}/slots`, headers);
+  attempts.push(slots);
   if (slots.ok) {
     const live = fromSlot(slots.body, now);
     if (live) {
       cache.set(key, { at: now, value: live });
       return live;
     }
-    const connected = { ok: true, reachable: true, state: 'connected', read: 0, total: 0, generated: 0, elapsed: 0, tokPerSec: 0, at: now };
+    const connected = { ok: true, reachable: true, state: 'connected', detail: '', read: 0, total: 0, generated: 0, elapsed: 0, tokPerSec: 0, at: now };
     cache.set(key, { at: now, value: connected });
     return connected;
   }
 
-  const failed = { ok: false, reachable: false, reason: 'no live endpoint', at: now };
+  // The app's own readiness route. A local manager that says "loading model X" or
+  // "cannot be loaded" is understood here, and nowhere else — this is the line,
+  // not a gate.
+  const health = await healthLive(root, headers, now);
+  if (health) {
+    cache.set(key, { at: now, value: health });
+    return health;
+  }
+
+  // Did anything answer at all? An HTTP answer means the routes exist but are not
+  // this dialect: asking again will not change it. No answer — a timeout, a shut
+  // port, a server busy loading — is worth retrying, because the line should come
+  // back when the server does.
+  const answered = attempts.some((attempt) => Number(attempt.status) > 0);
+  const failed = {
+    ok: false,
+    reachable: false,
+    permanent: answered,
+    retry: !answered,
+    reason: answered ? 'no live endpoint' : 'no answer',
+    at: now,
+  };
   cache.set(key, { at: now, value: failed });
   return failed;
 }

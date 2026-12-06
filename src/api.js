@@ -406,6 +406,27 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
   // One guard per chat the operator drives: the Architect's own turn has no run, and
   // nothing was watching it (13 Nov).
   const turnGuards = new Map();
+  // The newest engine event per session. The guard cannot tell "the provider is
+  // working" from "nothing happened" by reading the transcript: a retry or a step
+  // beginning writes no message yet. Only events that mean work count — a status
+  // heartbeat is not progress, and the turn's own end is the guard's other signal.
+  const lastEventAt = new Map();
+  const ACTIVITY_EVENTS = new Set([
+    EV.stepStarted,
+    EV.retryScheduled,
+    EV.textDelta,
+    EV.reasoningDelta,
+    EV.textEnded,
+    EV.reasoningEnded,
+    EV.toolCalled,
+    EV.toolInputStarted,
+    EV.toolInputEnded,
+    EV.toolSuccess,
+    EV.toolFailed,
+    EV.usageUpdated,
+    EV.compactionStarted,
+    EV.compactionEnded,
+  ]);
   // A turn that ended with nothing in it is asked to carry on. `src/silent-turn.js`
   // says what that shape is and why it is not a finished turn; the rescue is here
   // because it needs the engine, the local-model lease and the next turn's watcher.
@@ -415,7 +436,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
     notify,
     localServerFor: (ref) => localServer(getConfig() || {}, ref),
     lease: localLease,
-    watch: (sessionId, dir, since) => watchTurn(sessionId, dir, since),
+    watch: (sessionId, dir, since, local) => watchTurn(sessionId, dir, since, { local }),
   });
   // A refused call ends the step it was in, and the engine usually ends the turn with it.
   // The gate reports the refusal as it happens; the transcript is read a moment later and
@@ -452,6 +473,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
   function forgetTurn(sessionId) {
     const guard = turnGuards.get(sessionId);
     turnGuards.delete(sessionId);
+    lastEventAt.delete(sessionId);
     silentTurns.reset(sessionId);
     if (!guard) return false;
     if (typeof guard.discard === 'function') guard.discard();
@@ -459,7 +481,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
     return true;
   }
 
-  function watchTurn(sessionId, dir, since = 0) {
+  function watchTurn(sessionId, dir, since = 0, { local = false } = {}) {
     // The loop guard can be off; the background-output mirror still has to run, so the
     // watcher always starts and `loops` decides only the nudging half.
     const loops = getConfig()?.worker?.loopGuard !== false;
@@ -472,6 +494,10 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       notify,
       since,
       loops,
+      // A local model loads in three minutes or it does not; a cloud provider is a
+      // queue, so its window is counted from whatever the engine last did.
+      local,
+      activityAt: () => lastEventAt.get(sessionId) || 0,
       // The end of the turn: a silent one is asked to carry on, and any other one is
       // proof the chat is healthy again.
       onTurnEnd: ({ silent, refused }) => {
@@ -3592,7 +3618,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
                 .prompt(sessionId, text, { files: attachments })
                 .then(() => {
                   dropQueued(sessionId);
-                  watchTurn(sessionId, String(directory || ''), at);
+                  watchTurn(sessionId, String(directory || ''), at, { local: Boolean(architectServer) });
                 })
                 .catch((err) => {
                   dropQueued(sessionId);
@@ -3635,7 +3661,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       }
       // From here the turn is the engine's: the runner is not waiting on it, so the loop
       // guard has to be a watcher of its own (13 Nov).
-      watchTurn(sessionId, String(directory || ''), turnStartedAt);
+      watchTurn(sessionId, String(directory || ''), turnStartedAt, { local: Boolean(architectServer) });
       return { ok: true, saved };
     },
 
@@ -3947,7 +3973,15 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
 
     /** The stop state for a page that reloaded mid-stop, and the boundary feed. */
     stopState: (directory) => stopper.state(directory),
-    onEngineEvent: (ev) => stopper.handleEvent(ev),
+    onEngineEvent: (ev) => {
+      // The turn guard reads this: a retry the engine scheduled, or a step it
+      // started, is work even when the transcript has not changed yet.
+      if (ev?.sessionId && ACTIVITY_EVENTS.has(ev.type)) lastEventAt.set(ev.sessionId, Date.now());
+      stopper.handleEvent(ev);
+    },
+    // A turn the harness starts itself — a timer's wake — needs the same watcher a
+    // send gets. The timer calls this after the wake lands (src/timers.js).
+    watchTurn: (sessionId, dir, since, opts) => watchTurn(sessionId, dir, since, opts),
 
     // ── the screen ──────────────────────────────────────────
     /** Who has the operator's screen, if anyone. Read by the page on load and
@@ -4435,7 +4469,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
           if (!server || !localLease) {
             // The model is no longer local: nothing to wait for.
             await send();
-            watchTurn(entry.sessionId, dir, Date.now());
+            watchTurn(entry.sessionId, dir, Date.now(), { local: false });
             dropQueued(entry.sessionId);
             resumed += 1;
             continue;
@@ -4458,7 +4492,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
               send()
                 .then(() => {
                   dropQueued(entry.sessionId);
-                  watchTurn(entry.sessionId, dir, at);
+                  watchTurn(entry.sessionId, dir, at, { local: Boolean(server) });
                 })
                 .catch((err) => {
                   dropQueued(entry.sessionId);

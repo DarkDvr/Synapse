@@ -103,7 +103,7 @@ export function wakeText(rec, at = Date.now()) {
  * @param {(ev: object) => void} [deps.notify]  tell the page the armed set changed
  * @param {() => number} [deps.now]  injectable clock, for the tests
  */
-export function createTimers({ engine, log, file, retired = null, notify = null, now = () => Date.now() } = {}) {
+export function createTimers({ engine, log, file, retired = null, notify = null, watch = null, localServerFor = () => null, now = () => Date.now() } = {}) {
   const armed = new Map(); // sessionId -> { sessionId, dir, callId, comment, note, due, at, askedAt, handle }
   // What became of the ones that left the armed set, by call id: `woke` or `cancelled`.
   // The page needs it to tell "cancelled" from "waiting for the turn to end" — a call
@@ -279,9 +279,26 @@ export function createTimers({ engine, log, file, retired = null, notify = null,
     }
     remember(rec.callId, 'woke');
     changed('due');
+    // Which window this wake's turn gets. A local model loads in three minutes;
+    // anything else gets the cloud silence window. Read before the send so the
+    // clock starts when the turn does. A worker's session is already watched by the
+    // run that owns it — a second watcher there would be two voices in one turn.
+    let local = false;
+    let internal = false;
+    try {
+      const session = await engine.getSession(rec.sessionId);
+      local = Boolean(localServerFor(session?.model || ''));
+      internal = session?.internal === true;
+    } catch { /* a session that cannot be read falls back to the cloud window */ }
+    const startedAt = now();
     try {
       await engine.synthetic(rec.sessionId, wakeText(rec, now()), { description: 'timer' });
       log?.info(`timer in ${rec.sessionId} woke it${rec.comment ? `: ${rec.comment}` : ''}`);
+      // A wake starts a turn nobody typed. Without a watcher, a model that never
+      // answers leaves the chat "waiting" for ever (6 Dec).
+      if (!internal) {
+        try { watch?.(rec.sessionId, rec.dir || '', startedAt, { local }); } catch { /* the wake already landed */ }
+      }
       return true;
     } catch (err) {
       log?.warn(`could not wake ${rec.sessionId} for its timer: ${err.message}`);

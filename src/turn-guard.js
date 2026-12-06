@@ -30,15 +30,18 @@ import { toolSignature, loopStrike, LOOP_WINDOW, LOOP_NUDGE } from './loop-detec
 import { toolTarget } from './runs.js';
 import { backgroundShells, mirrorShells, mirrorSteer } from './shell-mirror.js';
 import { silentStop, refusedStop, turnClosed } from './silent-turn.js';
+import { noResponseMs } from './model-wait.js';
 
 // A command that took longer than this gets one sentence from the harness: a click or a
 // read is not worth one, and the model cannot see a clock from inside a tool call.
 const LONG_COMMAND_MS = 60_000;
 
-// A turn that has produced nothing at all for this long is not working: it is waiting on a
-// model that is not answering — still loading, or stuck behind a server that never replies.
-// The operator's rule (6 Dec): say so once, in the chat, and give up.
-const NO_RESPONSE_MS = 180_000;
+// A turn that has produced nothing at all for its provider's window is not working:
+// it is waiting on a model that is not answering. The operator's rule (6 Dec): say
+// so once, in the chat, and give up. The window is the provider's — three minutes
+// for a local model loading its weights, ten for a cloud server — and for a cloud
+// turn it is counted from the last engine event, so a provider that is retrying or
+// starting a step is not called silent. See src/model-wait.js.
 
 /** `95000` -> `2 minutes`: the words the note uses. */
 const longLabel = (ms) => {
@@ -72,6 +75,14 @@ export function createTurnGuard({
   now = () => Date.now(),
   setInterval: setTimer = setInterval,
   clearInterval: clearTimer = clearInterval,
+  // Is the model behind a server on this machine? A local load gets the short
+  // window; a cloud provider gets the long one, counted from its last event.
+  local = false,
+  // The newest engine event for this session, in ms. The engine scheduling a retry
+  // or starting a step is work even when the transcript has nothing yet.
+  activityAt = null,
+  // A test, or a caller with its own number. Zero means "use the provider's".
+  windowMs = 0,
 } = {}) {
   let timer = null;
   let stopped = false;
@@ -91,6 +102,19 @@ export function createTurnGuard({
   // When this guard started watching, and whether the silence has already been reported.
   const startedAt = now();
   let toldNoResponse = false;
+  // A local model either loads inside its window or it does not, so the clock runs
+  // from the send. A cloud provider is a queue: its clock runs from the last thing
+  // the engine did, and is reset by a retry, a step, or a tool.
+  const silenceLimit = Number(windowMs) > 0 ? Number(windowMs) : noResponseMs({ local });
+  const lastEventAt = () => {
+    try {
+      return Number(activityAt?.()) || 0;
+    } catch {
+      /* no clock supplied: count the silence from the send */
+      return 0;
+    }
+  };
+  const silenceFrom = () => (local ? startedAt : Math.max(startedAt, lastEventAt()));
 
   const stop = () => {
     stopped = true;
@@ -156,22 +180,33 @@ export function createTurnGuard({
       // be told "no response" three minutes later.
       const fresh = list.filter((m) => !since || Number(m?.created || 0) >= since);
       const answered = fresh.some((m) => (m?.parts || []).length > 0 || Boolean(m?.error));
-      if (!answered && since && !toldNoResponse && now() - startedAt >= NO_RESPONSE_MS) {
+      const silence = now() - silenceFrom();
+      if (!answered && since && !toldNoResponse && silence >= silenceLimit) {
         toldNoResponse = true;
-        const seconds = Math.round((now() - startedAt) / 1000);
+        const seconds = Math.round(silence / 1000);
+        // Stop first, so the note can say truthfully what happened. A healthy engine
+        // interrupts at once; a wedged one must not hold the note back for its own
+        // thirty-second request timeout.
+        const stopped = await Promise.race([
+          Promise.resolve(engine.interrupt?.(sessionId)).then(() => true).catch(() => false),
+          new Promise((resolve) => {
+            const timer = setTimeout(() => resolve(false), 5000);
+            timer.unref?.();
+          }),
+        ]);
+        const tail = local
+          ? 'the model may still be loading, or its server is not answering'
+          : 'the provider may be overloaded or unreachable';
         const line =
-          `No response from the model within ${seconds} seconds. The turn has been stopped — ` +
-          'the model may still be loading, or its server may not be answering.';
+          `No response from ${local ? 'the model' : 'the provider'} within ${seconds} seconds. ` +
+          `${stopped ? 'The turn has been stopped' : 'Synapse could not stop the turn - press Stop in the composer'} - ${tail}.`;
         log.warn?.(line);
         try {
           await engine.synthetic?.(sessionId, `[harness] ${line}`, { description: 'no response' });
         } catch (err) {
           log.warn?.(`could not post the no-response note: ${err.message}`);
-        }
-        try {
-          await engine.interrupt(sessionId);
-        } catch {
-          // The turn may already be gone: the note is what mattered.
+          // The engine is the thing that is wedged. The page still has to hear it.
+          try { notify?.({ kind: 'note', title: 'No Response', body: line, ts: now() }); } catch { /* ignore */ }
         }
         stop();
         return;

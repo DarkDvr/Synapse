@@ -23,6 +23,8 @@ export const WAIT = {
   prefill: 'prefill',
   thinking: 'thinking',
   retry: 'retry',
+  error: 'error',
+  reported: 'reported',
 };
 
 const num = (v) => {
@@ -124,11 +126,16 @@ export function waitMetrics(wait, metrics, at = Date.now()) {
   }
 
   const state = String(metrics.state || '').toLowerCase();
+  const detail = clean(metrics.detail);
   const read = num(metrics.read);
   const total = num(metrics.total);
   const generated = num(metrics.generated);
   let phase;
-  if (/load/.test(state)) phase = WAIT.loading;
+  // A server that says it cannot load, or says a word we do not know, is not
+  // "connected" and not "loading": it said something, and the line repeats it.
+  if (state === 'error') phase = WAIT.error;
+  else if (state === 'reported') phase = WAIT.reported;
+  else if (/load/.test(state)) phase = WAIT.loading;
   else if (/queue|wait/.test(state)) phase = WAIT.queued;
   else if (read > 0 && total > 0 && read < total) phase = WAIT.prefill;
   else if (/prefill|prompt|read/.test(state) && total > 0) phase = WAIT.prefill;
@@ -140,6 +147,7 @@ export function waitMetrics(wait, metrics, at = Date.now()) {
     ...wait,
     phase,
     at,
+    detail: phase === WAIT.error || phase === WAIT.reported ? detail : '',
     read,
     total,
     elapsed: num(metrics.elapsed),
@@ -183,6 +191,10 @@ export function waitingText(wait, now = Date.now()) {
       const when = left > 0 ? `Retrying in ${left}s` : 'Retrying…';
       return wait.detail ? `${when} — ${clean(wait.detail)}` : when;
     }
+    case WAIT.error:
+      return `Server error${wait.detail ? ` — ${clean(wait.detail, 80)}` : ''}${elapsed}`;
+    case WAIT.reported:
+      return `The server says “${clean(wait.detail, 80) || 'it is busy'}”${elapsed}`;
     case WAIT.thinking:
       return `Thinking…${elapsed}`;
     case WAIT.waiting:

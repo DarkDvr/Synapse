@@ -1,9 +1,10 @@
 // A turn that never gets an answer says so, then stops.
 //
-// The operator's rule (6 Dec): send the request, and see what is going on. If nothing at all
-// comes back for three minutes, say it once in the chat and give up — a model that is still
-// loading, or a server that never answers, is the operator's to look at, not Synapse's to
-// repair. Nothing here names a provider or assumes which app is behind the model.
+// The operator's rule (6 Dec): send the request, and see what is going on. A local
+// model gets three minutes to load; a cloud provider gets ten minutes of silence,
+// counted from the last thing the engine did — a retry or a step is work even when
+// the transcript has nothing yet. Then the chat gets one line and the turn stops.
+// Nothing here names a provider or assumes which app is behind the model.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTurnGuard } from '../src/turn-guard.js';
@@ -11,21 +12,29 @@ import { createTurnGuard } from '../src/turn-guard.js';
 const T0 = 1_796_400_000_000;
 
 /** A guard on a fake clock, with the engine calls it makes recorded. */
-function guardAt(clockRef, { messages = [], active = ['s1'], synthetic = null } = {}) {
-  const seen = { synthetic: [], interrupted: [], warned: [] };
+function guardAt(clockRef, { messages = [], active = ['s1'], local = true, activityAt = null, interruptFails = false, syntheticFails = false } = {}) {
+  const seen = { synthetic: [], interrupted: [], warned: [], noted: [] };
   const guard = createTurnGuard({
     engine: {
       listActiveSessions: async () => active,
       getMessages: async () => messages,
       prompt: async () => {},
-      synthetic: synthetic || (async (sessionId, text, opts) => seen.synthetic.push({ sessionId, text, opts })),
-      interrupt: async (sessionId) => seen.interrupted.push(sessionId),
+      synthetic: syntheticFails
+        ? async () => { throw new Error('engine is not answering'); }
+        : async (sessionId, text, opts) => seen.synthetic.push({ sessionId, text, opts }),
+      interrupt: async (sessionId) => {
+        if (interruptFails) throw new Error('engine is not answering');
+        seen.interrupted.push(sessionId);
+      },
     },
     sessionId: 's1',
     dir: 'F:/dev/Synapse.Projects/demo',
     since: T0,
     loops: false,
+    local,
+    activityAt,
     log: { warn: (line) => seen.warned.push(line), info() {} },
+    notify: (ev) => seen.noted.push(ev),
     now: () => clockRef.at,
     setInterval: () => 0,
     clearInterval: () => {},
@@ -33,7 +42,7 @@ function guardAt(clockRef, { messages = [], active = ['s1'], synthetic = null } 
   return { guard, seen };
 }
 
-test('three minutes of silence is reported in the chat, then the turn stops', async () => {
+test('three minutes of local silence is reported in the chat, then the turn stops', async () => {
   const clock = { at: T0 };
   const { guard, seen } = guardAt(clock);
 
@@ -57,6 +66,39 @@ test('three minutes of silence is reported in the chat, then the turn stops', as
   await guard.poll();
   assert.equal(seen.synthetic.length, 1);
   assert.deepEqual(seen.interrupted, ['s1']);
+});
+
+test('a cloud provider gets ten minutes, and an engine retry resets its clock', async () => {
+  const clock = { at: T0 };
+  // The engine scheduled a retry at T0+5min: that is work, not silence.
+  let lastEvent = 0;
+  const { guard, seen } = guardAt(clock, { local: false, activityAt: () => lastEvent });
+
+  clock.at = T0 + 181_000;
+  await guard.poll();
+  assert.equal(seen.synthetic.length, 0, 'three minutes is normal for a busy cloud provider');
+
+  // Silence is counted from the send until the engine says something.
+  clock.at = T0 + 601_000;
+  await guard.poll();
+  assert.equal(seen.synthetic.length, 1);
+  assert.match(seen.synthetic[0].text, /No response from the provider within 601 seconds/);
+  assert.match(seen.synthetic[0].text, /overloaded or unreachable/);
+  assert.deepEqual(seen.interrupted, ['s1']);
+});
+
+test('a step or a retry is activity: the cloud clock starts again from it', async () => {
+  const clock = { at: T0 };
+  let lastEvent = T0 + 300_000;
+  const { guard, seen } = guardAt(clock, { local: false, activityAt: () => lastEvent });
+
+  clock.at = T0 + 700_000; // 400s since the event, 700s since the send
+  await guard.poll();
+  assert.equal(seen.synthetic.length, 0, 'the provider is working, not silent');
+
+  clock.at = T0 + 901_000; // 601s since the event
+  await guard.poll();
+  assert.equal(seen.synthetic.length, 1, 'the long window is what runs out');
 });
 
 test('a turn that answered, however late, is never blamed', async () => {
@@ -92,4 +134,14 @@ test('an error is an answer, not silence', async () => {
   await guard.poll();
   assert.equal(seen.synthetic.length, 0, 'the error is the message; no second one is invented');
   assert.equal(seen.interrupted.length, 0, 'and nothing is interrupted — the turn already ended');
+});
+
+test('an engine that cannot take the interrupt, or the note, still tells the operator', async () => {
+  const clock = { at: T0 };
+  const { guard, seen } = guardAt(clock, { interruptFails: true, syntheticFails: true });
+  clock.at = T0 + 200_000;
+  await guard.poll();
+  assert.equal(seen.synthetic.length, 0, 'the note could not be posted into the chat');
+  assert.equal(seen.noted.length, 1, 'so the page is told another way');
+  assert.match(seen.noted[0].body, /could not stop the turn/);
 });

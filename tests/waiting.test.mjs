@@ -52,6 +52,30 @@ test('the server’s own load and queue words are kept', () => {
   assert.equal(waitingText(queued, now), 'Queued…');
 });
 
+test('a server that says it cannot load is an error, not progress', () => {
+  const started = waitBegin({ sessionId: 's1', at, local: true });
+  const wait = waitMetrics(started, {
+    ok: true,
+    reachable: true,
+    state: 'error',
+    detail: 'cannot be loaded',
+  }, now);
+  assert.equal(wait.phase, WAIT.error);
+  assert.equal(waitingText(wait, now), 'Server error — cannot be loaded');
+});
+
+test('a word the server chose is repeated, never turned into "connected"', () => {
+  const started = waitBegin({ sessionId: 's1', at, local: true });
+  const wait = waitMetrics(started, {
+    ok: true,
+    reachable: true,
+    state: 'reported',
+    detail: 'warming the experts',
+  }, now);
+  assert.equal(wait.phase, WAIT.reported);
+  assert.equal(waitingText(wait, now), 'The server says “warming the experts”');
+});
+
 test('a generating metric ends the wait even before the next engine step', () => {
   const started = waitBegin({ sessionId: 's1', at, local: true });
   const wait = waitMetrics(started, {

@@ -15,7 +15,7 @@ import { purgePrivateTraces, requestConsolePurge } from './privacy-purge.js';
 import { createToolStats } from './toolstats.js';
 import { readPlan, logPlanState } from './plans.js';
 import { createRunner } from './runs.js';
-import { createLocalLease } from './local-lease.js';
+import { createLocalLease, localServer } from './local-lease.js';
 import { createTimers } from './timers.js';
 import { commitLabel, commitVcs, ensureVcs, hasCommits } from './project-vcs.js';
 import { createEngineUpdate } from './engine-update.js';
@@ -53,6 +53,9 @@ let bootError = null;
 let engine = null;
 let http = null;
 let powerKeeper = null;
+// The API is created after the timer store (a timer's wake needs the turn watcher),
+// and the timer store is created after the runner. This is the one forward reference.
+let apiRef = null;
 
 /**
  * npm, and what its absence means. See src/npm-check.js for the four cases.
@@ -613,6 +616,10 @@ async function main() {
     log: app,
     file: TIMERS_FILE,
     retired: (sessionId) => Boolean(runner.retired?.(sessionId)),
+    // A timer's wake starts a turn nobody typed, so it gets the same watcher a send
+    // does — with the window its own model's provider deserves.
+    watch: (sessionId, dir, since, opts) => apiRef?.watchTurn?.(sessionId, dir, since, opts),
+    localServerFor: (ref) => localServer(getConfig(), ref),
     // The rail's timer glyph and the chips on the call are drawn from this list, so
     // it is sent whenever the armed set changes — armed, cancelled, noted, woken.
     notify: (ev) => http?.broadcast({ ...ev, ts: Date.now() }),
@@ -1077,6 +1084,8 @@ async function main() {
     permissionGate,
     permissionMemory,
   });
+  // The timer store's watcher is a deferred call into this object (see above).
+  apiRef = api;
 
   // Auto-Answer's questions half. Forms have no event Synapse sees, so one sweep
   // every five seconds asks the engine what is waiting; a closed browser cannot

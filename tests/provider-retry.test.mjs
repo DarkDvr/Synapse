@@ -233,6 +233,18 @@ expect('rate limit is transient', classifyFailure(RATE).kind === 'transient');
 expect('rate limit is named', classifyFailure(RATE).reason === 'rate-limit');
 expect('connection is transient', classifyFailure('read ECONNRESET').kind === 'transient');
 expect('deprecated is terminal', classifyFailure(DEPRECATED).kind === 'terminal');
+// A server that cannot load the model has answered the question: the same prompt
+// cannot make the weights fit, so the run must stop and the operator is told.
+expect(
+  'a model that cannot be loaded is terminal',
+  classifyFailure('Error loading model: failed to load /models/qwen.gguf').kind === 'terminal',
+  JSON.stringify(classifyFailure('Error loading model: failed to load /models/qwen.gguf')),
+);
+expect(
+  'and it is named model-load',
+  classifyFailure('model cannot be loaded: out of memory').reason === 'model-load',
+  JSON.stringify(classifyFailure('model cannot be loaded: out of memory')),
+);
 expect('a free usage cap is transient, not a rate limit', classifyFailure(FREE_LIMIT).kind === 'transient', JSON.stringify(classifyFailure(FREE_LIMIT)));
 expect('and it is named', classifyFailure(FREE_LIMIT).reason === 'usage-limit');
 expect(

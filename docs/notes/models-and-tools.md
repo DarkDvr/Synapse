@@ -484,3 +484,35 @@ up and registers the providers from its config afterwards — the boot console p
 - **The page refills once, three seconds after load**, in case a provider registered late.
 - A test that pins a retry's *shape* is pinning the wrong thing: the first version of this
   waited for "non-empty", which the built-in models satisfy. Wait for the expected providers.
+
+## When a turn gets no answer
+
+The operator's rule (6 Dec): send the request, say what is known while waiting, and
+when nothing arrives for long enough, say so once in the chat and stop trying. The
+provider is not Synapse's to repair.
+
+- **Two windows, in `src/model-wait.js`.** A local model gets **180 s** to load; a
+  cloud provider gets **600 s of silence**, counted from the last engine event. A
+  `session.retry.scheduled` or a `session.step.started` is work, so the cloud clock
+  starts again from it — the guard reads it through `lastEventAt` in `src/api.js`,
+  not from the transcript.
+- **The turn guard is the one place** (`src/turn-guard.js`): no words, no reasoning,
+  no tool and no error for the window → the turn is interrupted, one `[harness]`
+  line is posted, and the watcher stops. A turn that answered is never touched,
+  however late; a call in the transcript is an answer, not silence.
+- **The line repeats what the server said** (`src/provider-live.js` →
+  `web/waiting.js`): `Model loading…`, `Server error — cannot be loaded`,
+  `The server says "warming the experts"`, `Queued…`, `Reading prompt N/N…`. An
+  unknown word is `reported`, never `connected`; "cannot be loaded" is an error
+  before it is a `load`. `/metrics` and `/slots` are the dialects; a local manager's
+  own `/api/health` is asked last, for the line only, never as a gate.
+- **A slow probe is not a missing route.** The page keeps polling on a timeout,
+  backing off to 5 s; only a definitive answer (an HTTP response) ends the feed.
+- **A worker gets the same local window** (`src/runs.js`, `waitForIdle`): 180 s with
+  no assistant message is reported as "the model did not load", not nudged and not
+  walked down the coder ladder. Cloud workers keep the stall-and-resume path, which
+  is what a flaky provider needs.
+- **A timer's wake is a turn nobody typed** (`src/timers.js`), so it gets the same
+  watcher a send does. The Architect's wake has its own bounded wait in the runner.
+- **"Cannot load" is terminal** (`src/provider-errors.js`, `model-load`): retrying
+  the same prompt cannot make the weights fit, so the run stops and says why.

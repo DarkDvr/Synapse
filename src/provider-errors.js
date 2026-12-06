@@ -65,6 +65,16 @@ const RULES = [
     re: /deprecat|retired|no longer (available|supported)|not available|no such model|model not found|unknown model|does not exist/i,
   },
   {
+    // A server that says it could not load the model has answered the question.
+    // Retrying the same prompt cannot make the weights fit in the card: the
+    // operator has to fix the server. Measured 6 Dec — the rule the operator asked
+    // for, and the one a local runtime's "cannot be loaded" was silently retried
+    // through, ladder and all.
+    reason: 'model-load',
+    kind: 'terminal',
+    re: /(?:cannot|can't|could not|failed to|unable to)\s+(?:be\s+)?load|\berror loading (?:the )?model\b|\bout of memory\b|\bnot enough (?:vram|memory)\b|\binsufficient (?:vram|memory)\b/i,
+  },
+  {
     reason: 'auth',
     kind: 'terminal',
     re: /unauthori[sz]ed|invalid api key|invalid key|authentication failed|forbidden|\b40[13]\b/i,

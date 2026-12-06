@@ -247,7 +247,9 @@ export function createSilentRescue({
       engine
         .synthetic(sessionId, text, { description: refused ? 'carrying on after a refusal' : 'carrying on' })
         .then(() => {
-          watch(sessionId, dir, startedAt);
+          // The model may be local or in the cloud: its own window applies to the
+          // turn this rescue starts.
+          watch(sessionId, dir, startedAt, Boolean(server));
         })
         .catch((err) => {
           lease?.releaseSession?.(sessionId);

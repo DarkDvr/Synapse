@@ -72,6 +72,7 @@ import { sweepProject, sweepScratch, removeTaskScratch, tidyProjectRoot } from '
 import { classifyFailure, recordProviderError, pruneProviderLog } from './provider-errors.js';
 import { providerType } from './providers.js';
 import { localServer } from './local-lease.js';
+import { LOCAL_LOAD_MS } from './model-wait.js';
 import { knownWindow, declaredWindow, refreshWindow, resolveWindow, splitRef } from './windows.js';
 
 // Which window a model has is `windows.js`'s question now; the runner only turns
@@ -2005,6 +2006,10 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
               loopGuard: settings.loopGuard,
               maxSteps: settings.maxTurns,
               leaseGraceMs: settings.leaseGraceSec * 1000,
+              // A local model that never loads is not a stall to resume: it is a
+              // server the operator has to look at. A cloud model keeps the stall
+              // and resume below, which is what a flaky provider needs.
+              noResponseMs: localServer(getConfig() || {}, modelRef) ? LOCAL_LOAD_MS : 0,
               // The screen goes back the moment the call that took it ends, not
               // when the whole run does. A worker that clicks one button and carries
               // on has no reason to hold the operator's mouse for another hour, and
@@ -2121,6 +2126,29 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
                 `reporting that it needs splitting`,
             );
             alert({ dir, role, message: 'Step limit — task needs splitting', final: true });
+            break;
+          }
+
+          if (finished.noResponse) {
+            // The load window ran out with nothing said or done. Do not nudge it
+            // and do not walk down the ladder: the model never got loaded, so the
+            // next coder on the same server would fail the same way. Report it.
+            try { await engine.interrupt(worker.id); } catch { /* already gone */ }
+            const seconds = Math.round(LOCAL_LOAD_MS / 1000);
+            outcome = 'timeout';
+            turnError =
+              `the model produced nothing in ${seconds} seconds - it may still be loading, or its server is not answering`;
+            log.warn(`worker ${request.task} (${role}) got no response in ${seconds}s; reporting it`);
+            alert({ dir, role, message: `No response in ${seconds}s — the model did not load`, final: true });
+            recordProviderError({
+              message: turnError,
+              classification: { kind: 'terminal', reason: 'no-response' },
+              role,
+              model: modelRef,
+              task: request.task,
+              note: 'no response from the model',
+              dir,
+            });
             break;
           }
 
@@ -3305,8 +3333,9 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
    * A pending question also pauses the clock: the operator may take hours, and
    * the transcript itself says so.
    */
-  async function waitForIdle(sessionId, before, stallMs, onTool, signal, { window = null, steer = false, onContext = null, onCompact = null, onActivity = null, loopGuard = false, maxSteps = 0, leaseGraceMs = 300_000, onLease = null, onPoll = null } = {}) {
-    let lastActivity = Date.now();
+  async function waitForIdle(sessionId, before, stallMs, onTool, signal, { window = null, steer = false, onContext = null, onCompact = null, onActivity = null, loopGuard = false, maxSteps = 0, leaseGraceMs = 300_000, onLease = null, onPoll = null, noResponseMs = 0 } = {}) {
+    const startedAt = Date.now();
+    let lastActivity = startedAt;
     let lastCtx = 0;
     let compactions = 0;
     let sig = '';
@@ -3358,6 +3387,18 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
         // A poll that failed is not silence: the engine may be restarting. The
         // stall clock is left where it is and the next poll decides.
         continue;
+      }
+
+      // A local model that never loaded produces nothing at all: no assistant
+      // message, no tool, no reasoning — just the prompt and the engine's own
+      // retries. The operator's rule (6 Dec): the load window, then say so and
+      // stop. A cloud worker is deliberately not on this clock: its silence is the
+      // stall-and-resume below, which keeps a flaky provider's work.
+      if (noResponseMs && Date.now() - startedAt >= noResponseMs) {
+        const spoke = afterMark(messages, before).some(
+          (message) => message?.type === 'assistant' && (message.parts || []).length > 0,
+        );
+        if (!spoke) return { timedOut: true, noResponse: true };
       }
 
       // Steps, and leases. Both are read from the transcript on this poll: the model
@@ -4042,6 +4083,9 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
         signal,
         { window: contextWindow(archRef),
           leaseGraceMs: settings.leaseGraceSec * 1000,
+          // A local Architect that never loads gets the same three minutes a local
+          // worker does; a cloud model keeps the stall clock.
+          noResponseMs: localServer(configForWake, archRef) ? LOCAL_LOAD_MS : 0,
           // The Architect can take a lease too, and this is the turn where it matters:
           // the report it is reading may make it run a long command, and this watch
           // *does* have a stall clock — without the lease, silence during that command
@@ -4075,15 +4119,21 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
       try {
         messages = await engine.getMessages(architectId);
       } catch { /* checked below as "no error seen" */ }
-      const err = finished.stalled ? `nothing happened for ${Math.round(settings.stallSec / 60)} minutes` : turnErrorOf(messages, before);
+      const err = finished.noResponse
+        ? `the model produced nothing in ${Math.round(LOCAL_LOAD_MS / 1000)} seconds`
+        : finished.stalled
+          ? `nothing happened for ${Math.round(settings.stallSec / 60)} minutes`
+          : turnErrorOf(messages, before);
       if (!err) {
         notify?.({ kind: 'role-error', dir, role: 'architect', clear: true });
         return { ok: true };
       }
 
-      const cls = finished.stalled
-        ? { kind: 'transient', reason: 'stalled' }
-        : classifyFailure(err);
+      const cls = finished.noResponse
+        ? { kind: 'terminal', reason: 'no-response' }
+        : finished.stalled
+          ? { kind: 'transient', reason: 'stalled' }
+          : classifyFailure(err);
       recordProviderError({ message: err, classification: cls, role: 'architect', note: 'the wake turn failed', dir });
 
       if (cls.kind === 'terminal') {
