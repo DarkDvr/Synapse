@@ -35,7 +35,7 @@ import { rulesFor, SINGLE_RULES } from './permissions.js';
 import { chatSkillRules } from './skills.js';
 import { createProbe, discoverToolsetForModel } from './probe.js';
 import { createModelCache, MAX_TOOL_ASKS } from './modelcache.js';
-import { createApi, toClientConfig } from './api.js';
+import { createApi, toClientConfig, configuredProvidersWithModels, missingProviders } from './api.js';
 import { createTraceReasons } from './trace-reasons.js';
 import { createServer } from './server.js';
 import { pruneProviderLog } from './provider-errors.js';
@@ -910,10 +910,17 @@ async function main() {
     // builds its provider registry after it reports ready, and the first read on 2.4.5
     // came back empty while the same call a second later listed 171 models (5 Dec).
     (async () => {
+      // The engine says it is ready before it has registered the providers from its config:
+      // measured 6 Dec, `/api/model` answered with an empty list a second after "engine
+      // ready", and the boot line read "catalog: 0 model(s)". Wait for the providers this
+      // config declares, not merely for a non-empty list — a catalog with the built-in pair
+      // in it is just as unfinished as an empty one.
+      const expected = configuredProvidersWithModels(getConfig());
       let list = await engine.listModels().catch(() => null);
-      for (let attempt = 0; attempt < 3 && !list?.length; attempt += 1) {
-        await new Promise((r) => setTimeout(r, 1500));
-        list = await engine.listModels().catch(() => null);
+      for (let attempt = 0; attempt < 20; attempt += 1) {
+        if (list && !missingProviders(list, expected).length) break;
+        await new Promise((r) => setTimeout(r, 400));
+        list = await engine.listModels().catch(() => list);
       }
       if (!list) {
         app.warn('model cache refresh failed: the engine did not list its models');

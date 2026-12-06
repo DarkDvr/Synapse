@@ -36,6 +36,10 @@ test('opening the picker on an empty list asks again', () => {
 
 test('the boot read waits for a catalog that is being built', () => {
   const boot = read('src/index.js');
-  assert.match(boot, /for \(let attempt = 0; attempt < 3 && !list\?\.length/, 'it asks again while the engine lists nothing');
+  // The engine says it is ready before it has registered the providers from its config, so
+  // the boot read waits for the providers the config declares — not merely for a non-empty
+  // list, which the built-in pair alone already satisfies (measured 6 Dec).
+  assert.match(boot, /for \(let attempt = 0; attempt < 20; attempt \+= 1\) \{/, 'it keeps asking while providers are missing');
+  assert.match(boot, /missingProviders\(list, expected\)/, 'and knows which ones it is waiting for');
   assert.match(boot, /the engine lists no models at all[\s\S]*?Settings → Providers/, 'and says where to look if it stays empty');
 });

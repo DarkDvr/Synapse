@@ -467,3 +467,20 @@ and at worst drops the whole provider ("skipped malformed recognized value" is h
 - **A local engine, the models it serves and their own project are a different chat's
   code.** Not edited, configured, restarted or tuned from here. If a fix belongs there, name
   it and stop — even when the operator's words sound like a request to do it.
+
+## The engine is ready before its catalog is
+
+Measured 6 Dec, after the engine moved to 2.4.5: on three restarts out of five the page
+showed two models instead of 172, every configured provider missing, and role cards said
+their model "is no longer offered". The engine answers `GET /api/model` as soon as its API is
+up and registers the providers from its config afterwards — the boot console printed
+`catalog: 0 model(s) from engine 2.4.5` four times on the day of the update, one second after
+"engine ready".
+
+- **The catalog is not ready until the providers this config declares are in it.** `/api/models`
+  polls for them (400 ms, up to 8 s) and names any that never arrive; the boot read does the
+  same. An empty list is not the only unfinished state — a list with the built-in pair is
+  just as incomplete.
+- **The page refills once, three seconds after load**, in case a provider registered late.
+- A test that pins a retry's *shape* is pinning the wrong thing: the first version of this
+  waited for "non-empty", which the built-in models satisfy. Wait for the expected providers.

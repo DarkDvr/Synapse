@@ -613,6 +613,21 @@ async function loadModels() {
     if (attempt < 3) await new Promise((r) => setTimeout(r, 1200));
   }
   fillRoleModels();
+  // A catalog can arrive incomplete — the server now waits for the providers its config
+  // declares, but a provider that is slow to register still lands late. One quiet refill a
+  // few seconds later covers it, so a role's card is not filled from a list that was still
+  // being built (measured 6 Dec: three restarts out of five showed two models instead of 172).
+  setTimeout(async () => {
+    try {
+      const list = (await api('GET', '/api/models')).models;
+      if (Array.isArray(list) && list.length > state.models.length) {
+        state.models = list;
+        fillRoleModels();
+      }
+    } catch {
+      // A refill that fails changes nothing: the first list is already on screen.
+    }
+  }, 3000);
 }
 
 const modelTitle = (m) => {

@@ -249,6 +249,29 @@ export function advertisedVariant(ref, variant, cache) {
 }
 
 
+/**
+ * The providers this config says should be in the catalog, and which of them are not.
+ *
+ * A provider row with no models is not expected: the operator emptied it, or the server
+ * never listed any. One with models *is* — the engine was told about it at start, so a
+ * catalog without it is a catalog that has not finished loading (measured 6 Dec: the engine
+ * answers before it registers the providers in its config, and three restarts out of five
+ * served two models instead of 172).
+ */
+export function configuredProvidersWithModels(cfg) {
+  const ids = (cfg?.engine?.opencode?.providers || [])
+    .filter((p) => Array.isArray(p.models) && p.models.length)
+    .map((p) => String(p.id || ''))
+    .filter(Boolean);
+  return [...new Set(ids)];
+}
+
+/** Which expected providers the engine's catalog does not carry yet. */
+export function missingProviders(list, expected) {
+  const have = new Set((Array.isArray(list) ? list : []).map((m) => String(m?.provider || '')));
+  return (Array.isArray(expected) ? expected : []).filter((id) => !have.has(id));
+}
+
 export function normalizeAttachments(list) {
   if (!Array.isArray(list)) return [];
   const out = [];
@@ -2106,7 +2129,25 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
 
     models: async () => {
       requireReady();
-      const list = await engine.listModels();
+      // The engine answers its API as soon as it is up, and only then loads the providers
+      // from its config: a page that asks in that gap is served the built-in catalog alone
+      // (measured 6 Dec: two models instead of 172, on three restarts out of five, with
+      // every configured provider missing). A partial catalog is worse than a slow one, so
+      // wait until every provider this config declares is in the list, and say which one is
+      // missing if it never arrives.
+      const expected = configuredProvidersWithModels(getConfig());
+      let list = await engine.listModels();
+      for (let attempt = 0; attempt < 20; attempt += 1) {
+        if (!missingProviders(list, expected).length) break;
+        await new Promise((r) => setTimeout(r, 400));
+        list = await engine.listModels();
+      }
+      const missing = missingProviders(list, expected);
+      if (missing.length) {
+        app.warn(
+          `catalog: ${missing.join(', ')} did not reach the engine's list — its config may not have loaded; check Settings → Providers`,
+        );
+      }
       // The catalog is the live truth; record it so a model that later leaves
       // the list still has its context, variants and tools on file.
       if (modelCache) {
