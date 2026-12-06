@@ -1012,9 +1012,16 @@ and the settings; the timer needs a live run.
 **The nudge that teaches it is five minutes (6 Dec).** A command that ran long without a lease gets one
 sentence in the turn ("That command ran for 5 minutes…"), so the model learns the shape from evidence it
 cannot see itself. The line was one minute, which meant a two-minute command — a suite, an install, a scan —
-earned a lecture about a wait the lease brief does not even ask about, and a note that lands on ordinary work
+earned a lecture about a wait the lease brief did not even ask about, and a note that lands on ordinary work
 teaches a model to skip harness notes. `LONG_COMMAND_MS` in `src/turn-guard.js` is the switch;
 `tests/turn-guard-long.test.mjs` pins the line and the two-minute silence.
+
+**One number, three places (6 Dec).** The line the nudge uses, the worker brief ("longer than about 5
+minutes… call the lease tool") and the lease tool's own description all come from
+`LONG_COMMAND_MINUTES` in `src/long-command.js`. They said ten in the brief and the tool while the nudge
+fired at two — a model told to lease only past ten minutes was nudged at two, which is a harness that
+contradicts itself and teaches a model to distrust both. A threshold that a model is judged by has to be the
+same threshold it was briefed on.
 
 ## A worker stops what it started, by id
 

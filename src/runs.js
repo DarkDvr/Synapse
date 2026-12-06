@@ -74,6 +74,7 @@ import { classifyFailure, recordProviderError, pruneProviderLog } from './provid
 import { providerType, modelDisplayName } from './providers.js';
 import { localServer } from './local-lease.js';
 import { LOCAL_LOAD_MS } from './model-wait.js';
+import { LONG_COMMAND_MINUTES } from './long-command.js';
 import { knownWindow, declaredWindow, refreshWindow, resolveWindow, splitRef } from './windows.js';
 
 // Which window a model has is `windows.js`'s question now; the runner only turns
@@ -3784,7 +3785,7 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
         `and update it instead of re-deriving from the transcript.`,
     );
     lines.push(
-      `Before a command you expect to run longer than about ten minutes (a download, a build, an ` +
+      `Before a command you expect to run longer than about ${LONG_COMMAND_MINUTES} minutes (a download, a build, an ` +
         `install), call the lease tool — its exact name is \`synapse-lease_lease\` — with your estimate ` +
         `in minutes and a one-line reason. It is a warning with a clock, not a command: the harness ` +
         `will not mistake the silence for a stall, and it will ask you if the time is enough.`,

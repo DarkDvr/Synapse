@@ -11,6 +11,8 @@
 // lease, and at its end asks the worker whether it needs more.
 //
 // stdout carries JSON-RPC and nothing else. All logging goes to stderr.
+import { LONG_COMMAND_MINUTES } from '../long-command.js';
+
 const PROTOCOL_VERSION = '2024-11-05';
 
 const MAX_MINUTES = 480;
@@ -20,7 +22,7 @@ const TOOL = {
   description:
     'Tell Synapse that the command you are about to run will take a long time, so it does not ' +
     'mistake silence for a stall. Call it once, immediately BEFORE a download, build, install or ' +
-    'any other command you expect to run longer than about ten minutes. Give your honest estimate ' +
+    `any other command you expect to run longer than about ${LONG_COMMAND_MINUTES} minutes. Give your honest estimate ` +
     'in minutes and a one-line reason. A run that reads the lease holds its stall clock off until ' +
     'it ends; if it ends while you are still working, you are asked, and you may call lease once ' +
     'more for the time you need. This does not start or run anything — it is only a warning with ' +

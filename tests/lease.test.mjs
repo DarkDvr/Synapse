@@ -55,6 +55,11 @@ test('the lease tool is a receipt with a clock, not an action', async () => {
 
     const list = await ask(child, { jsonrpc: '2.0', id: 2, method: 'tools/list' });
     assert.deepEqual(list.result.tools.map((tool) => tool.name), ['lease']);
+    // The brief, the nudge and this description name one line (6 Dec): a model told to
+    // lease past ten minutes while the nudge fires at five is briefed against itself.
+    const { LONG_COMMAND_MINUTES } = await import('../src/long-command.js');
+    assert.match(list.result.tools[0].description, new RegExp(`longer than about ${LONG_COMMAND_MINUTES} minutes`));
+    assert.doesNotMatch(list.result.tools[0].description, /ten minutes/);
 
     const granted = await ask(child, {
       jsonrpc: '2.0',

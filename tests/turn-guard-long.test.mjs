@@ -13,6 +13,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTurnGuard } from '../src/turn-guard.js';
+import { LONG_COMMAND_MS, LONG_COMMAND_MINUTES } from '../src/long-command.js';
 
 const T0 = 1_796_400_000_000;
 
@@ -39,10 +40,10 @@ guardFor.sent = [];
 
 test('a command over five minutes, without a lease, gets one short sentence', async () => {
   guardFor.sent = [];
-  const guard = guardFor({ messages: [step(T0 + 1000, [shell(310_000)])] });
+  const guard = guardFor({ messages: [step(T0 + 1000, [shell(LONG_COMMAND_MS + 10_000)])] });
   await guard.poll();
   assert.equal(guardFor.sent.length, 1, 'one note');
-  assert.match(guardFor.sent[0].text, /ran for 5 minutes/, 'it says how long it took');
+  assert.match(guardFor.sent[0].text, new RegExp(`ran for ${LONG_COMMAND_MINUTES} minutes`), 'it says how long it took');
   assert.match(guardFor.sent[0].text, /call lease/, 'and what to do next time');
   assert.equal(guardFor.sent[0].opts.delivery, 'steer', 'it joins the turn rather than starting one');
   // A second poll of the same turn says nothing more.
@@ -59,13 +60,13 @@ test('two minutes is ordinary work and gets no sentence', async () => {
   assert.equal(guardFor.sent.length, 0, 'two minutes is below the line');
 
   // Just under it, and the line itself.
-  const nearly = guardFor({ messages: [step(T0 + 1000, [shell(299_000, 'call_a')])] });
+  const nearly = guardFor({ messages: [step(T0 + 1000, [shell(LONG_COMMAND_MS - 1000, 'call_a')])] });
   await nearly.poll();
-  assert.equal(guardFor.sent.length, 0, 'four and a half minutes is still under');
+  assert.equal(guardFor.sent.length, 0, 'a second under is still under');
 
-  const five = guardFor({ messages: [step(T0 + 1000, [shell(300_000, 'call_b')])] });
+  const five = guardFor({ messages: [step(T0 + 1000, [shell(LONG_COMMAND_MS, 'call_b')])] });
   await five.poll();
-  assert.equal(guardFor.sent.length, 1, 'five minutes is the line');
+  assert.equal(guardFor.sent.length, 1, 'the line itself is over it');
 });
 
 test('a short command, or one that already leased, is left alone', async () => {
@@ -74,7 +75,7 @@ test('a short command, or one that already leased, is left alone', async () => {
   await short.poll();
   assert.equal(guardFor.sent.length, 0, 'a two-second command is not worth a sentence');
 
-  const leased = guardFor({ messages: [step(T0 + 1000, [lease(), shell(310_000, 'call_2')])] });
+  const leased = guardFor({ messages: [step(T0 + 1000, [lease(), shell(LONG_COMMAND_MS + 10_000, 'call_2')])] });
   await leased.poll();
   assert.equal(guardFor.sent.length, 0, 'it already declared the wait');
 });
