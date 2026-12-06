@@ -303,8 +303,18 @@ async function probeLoadedWindows(root, fetchImpl, timeoutMs) {
   const entries = Array.isArray(list?.data) ? list.data : Array.isArray(list?.models) ? list.models : [];
   for (const m of entries) {
     const id = String(m?.id || m?.model || m?.name || '').trim();
-    const n = contextFrom(m, { loadedOnly: true });
-    if (id && n > 0) windows.set(id, n);
+    if (!id) continue;
+    // A row that says it is the loaded one, and carries the running `context`, is the
+    // exact measurement for that id. A local manager marks it this way and leaves
+    // `context` null until it is loaded (Glia's own rule, 6 Dec); the explicit loaded
+    // keys still win when present. Without this a 700K model was read as the engine's
+    // 200K default, because `/props` named the model by its file alias and not its id.
+    const status = typeof m?.status === 'object' ? m.status?.value : m?.status;
+    const running = /^(loaded|running|active|generating)$/i.test(String(status || '').trim())
+      ? Number.parseInt(m?.context, 10)
+      : 0;
+    const n = Number.isFinite(running) && running > 0 ? running : contextFrom(m, { loadedOnly: true });
+    if (n > 0) windows.set(id, n);
   }
 
   // Then llama.cpp's own endpoint, asked even when the list answered: it names the

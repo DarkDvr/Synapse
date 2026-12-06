@@ -684,6 +684,50 @@ check('a dead server changes nothing', dead.length === 0 && cfg2.engine.opencode
 const both = await providerLoadedWindows({ baseURL: 'http://localhost:1235/v1' }, { fetchImpl: async () => bionicAnswer });
 check('every loaded window comes back in one request', both.get('qwen3.8-27b-ud') === 60160 && !both.has('gemma-4-e4b-it'), JSON.stringify([...both]));
 
+// Glia's own shape (6 Dec): the row it has in memory says so and carries the running
+// `context`; /props names the same model by file alias. The exact id must win alone,
+// or a 700K model is read as the engine's 200K default.
+{
+  const list = {
+    ok: true,
+    status: 200,
+    text: async () =>
+      JSON.stringify({
+        object: 'list',
+        data: [
+          { id: 'qwen4-35b-a3b-700k', status: { value: 'loaded' }, context: 716800, max_context: 716800, profile_context: 716800 },
+          { id: 'qwen4-35b-a3b-512k', status: { value: 'unloaded' }, context: null, max_context: 524288 },
+        ],
+      }),
+  };
+  const props = {
+    ok: true,
+    status: 200,
+    text: async () => JSON.stringify({ default_generation_settings: { n_ctx: 716800 }, model_alias: 'Qwen4-35B-A3B UD-Q4_K_XL' }),
+  };
+  const fetchImpl = async (url) => {
+    if (String(url).endsWith('/props')) return props;
+    if (String(url).endsWith('/models')) return list;
+    return { ok: false, status: 404, text: async () => 'nope' };
+  };
+  const windows = await providerLoadedWindows({ baseURL: 'http://127.0.0.1:8080/v1' }, { fetchImpl });
+  check(
+    'a loaded row’s running context is the model’s window',
+    windows.get('qwen4-35b-a3b-700k') === 716800,
+    String(windows.get('qwen4-35b-a3b-700k')),
+  );
+  const exact = await providerLoadedWindow(
+    { baseURL: 'http://127.0.0.1:8080/v1', model: 'qwen4-35b-a3b-700k', models: 2 },
+    { fetchImpl },
+  );
+  check('and it reaches the model when /props names another alias', exact === 716800, String(exact));
+  const other = await providerLoadedWindow(
+    { baseURL: 'http://127.0.0.1:8080/v1', model: 'qwen4-35b-a3b-512k', models: 2 },
+    { fetchImpl },
+  );
+  check('an unloaded row does not borrow the loaded window', other === 0, String(other));
+}
+
 const failed = checks.filter((c) => !c.ok);
 console.log(`\n${checks.length - failed.length}/${checks.length} passed`);
 process.exit(failed.length ? 1 : 0);

@@ -87,6 +87,14 @@ sets a `reasoningEffort`.
   models here are ~1M or 200k; a local model may be 62k. Even the engine does not compact
   at the model's limit: it auto-compacted at 290k on a model advertising 1M. Compaction
   is not a schedule and not a token number.
+- **A local model's window is what its server has loaded, and the load is a measurement,
+  not a claim.** `probeLoadedWindows` reads LM Studio's `loaded_context_length`, a
+  llama.cpp `/props` `n_ctx`, and — measured on Glia 6 Dec — the `/v1/models` row that
+  says `status: "loaded"`, whose `context` is the running window (716,800 for a 700K
+  model). `/props` names that model by its file alias, so the exact id from the loaded
+  row is what reaches the card and the engine's `limit`. Without it the entry carried no
+  limit, and the engine fell back to its own 200K/32K default — a 700K model shown as
+  200K until someone typed the number in.
 
 ### The window watchdog (`src/runs.js`)
 
