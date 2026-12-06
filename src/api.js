@@ -501,7 +501,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       activityAt: () => lastEventAt.get(sessionId) || 0,
       // The end of the turn: a silent one is asked to carry on, and any other one is
       // proof the chat is healthy again.
-      onTurnEnd: ({ silent, refused }) => {
+      onTurnEnd: ({ silent, refused, prose }) => {
         // A turn that stopped on the harness's own refusal gets the same rescue, with the
         // note that names the policy and offers the operator's hands (5 Dec).
         if (refused && !silent) {
@@ -513,6 +513,21 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
           }
           silentTurns.carryOn({ sessionId, dir, refused }).catch((err) => {
             app.warn(`${name}: could not answer a refused turn: ${err.message}`);
+          });
+          return;
+        }
+        // A turn that ended with a sentence promising the next step and no tool call:
+        // the same rescue, with the note that asks for the call. A live run still owns
+        // the Architect, exactly as it does for a silent turn.
+        if (prose) {
+          const liveRun = (runs?.active?.() || []).some((run) => normDir(run?.dir) === normDir(dir));
+          const name = path.basename(String(dir || '')) || sessionId;
+          if (liveRun) {
+            app.info(`${name}: a run is live, so a promised step is left to it`);
+            return;
+          }
+          silentTurns.carryOn({ sessionId, dir, prose }).catch((err) => {
+            app.warn(`${name}: could not answer a promised step: ${err.message}`);
           });
           return;
         }

@@ -88,12 +88,12 @@ test('the guard reports it and the API rescues it', async () => {
   const fs = await import('node:fs');
   const guard = fs.readFileSync('src/turn-guard.js', 'utf8');
   assert.match(guard, /refusedStop\(list, \{ since \}\)/, 'the guard asks the detector');
-  assert.match(guard, /onTurnEnd\(\{ sessionId, dir, silent, refused, messages: list \}\)/, 'and hands it on');
+  assert.match(guard, /onTurnEnd\(\{ sessionId, dir, silent, refused, prose, messages: list \}\)/, 'and hands it on');
   const api = fs.readFileSync('src/api.js', 'utf8');
-  assert.match(api, /onTurnEnd: \(\{ silent, refused \}\) =>/, 'the API reads both verdicts');
+  assert.match(api, /onTurnEnd: \(\{ silent, refused, prose \}\) =>/, 'the API reads every verdict');
   assert.match(api, /carryOn\(\{ sessionId, dir, refused \}\)/, 'and rescues a refused turn');
   const silent = fs.readFileSync('src/silent-turn.js', 'utf8');
-  assert.match(silent, /const text = refused \? refusedNudge\(\) : silentNudge\(\)/, 'with the right words');
+  assert.match(silent, /const text = refused \? refusedNudge\(\) : prose \? proseNudge\(\) : silentNudge\(\)/, 'with the right words');
 });
 
 test('a refusal the gate reports is enough — the note is not required', () => {

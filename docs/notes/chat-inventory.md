@@ -186,6 +186,14 @@ before the session goes quiet, so the transcript is read first.
 API answers with a `synthetic` message in the harness's voice ("You ended that turn
 without a word …"). Twice in a row, then a note to the operator and no more asking.
 
+**A turn that promised the next step is the same fault in another shape** (6 Dec, twice
+on one archive): the last step said "Let me continue reading the remaining lines…" and
+made no tool call, so `finish: "stop"` left nothing running. It is not silent — it spoke —
+so the silent rescue does not see it. `proseStop()` reads only the last sentence (a
+summary after "Next, I will summarize:" is an answer), and `proseNudge()` asks for the
+call the sentence described. It shares the same two-rescue budget and the same
+`[harness]` voice, so a chat alternating the two shapes is still capped.
+
 ### K. Layout and rhythm
 
 | Id | Invariant |

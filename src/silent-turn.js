@@ -104,6 +104,60 @@ export function silentNudge() {
 }
 
 /**
+ * Did the turn end with a promise to carry on, and nothing that carries it on?
+ *
+ * Measured 6 Dec, twice on the same archive: the model read the file in slices, then
+ * ended the turn with “Let me continue reading the remaining lines…” and no tool call.
+ * `finish: "stop"` is the model stopping; the silent rescue does not see it because the
+ * step spoke. It is the same fault in another shape: a sentence that promises the next
+ * action is not the next action.
+ */
+const PROMISE = /\b(?:let me|i'll|i will|next,? i|now i)\b[^.!?\n]{0,90}\b(?:continue|read|check|review|scan|examine|look|go through|work through|process|finish|proceed|verify|open|search|write|edit|create|build|run|test|fix|apply|update|collect|compile|generate|prepare)\b/i;
+
+export function proseStop(messages, { since = 0 } = {}) {
+  const list = Array.isArray(messages) ? messages : [];
+  const idle = turnClosed(list, since);
+  if (!idle) return null;
+  const outcome = idle?.raw?.outcome;
+  if (outcome && outcome !== 'succeeded') return null;
+  const step = lastStep(list, since);
+  if (!step || !step.completed) return null;
+  const parts = Array.isArray(step.parts) ? step.parts : [];
+  // A tool call means it acted: this is the other shape, not this one.
+  if (parts.some((p) => p?.type === 'tool')) return null;
+  const text = parts
+    .filter((p) => p?.type === 'text')
+    .map((p) => String(p.text || ''))
+    .join('\n')
+    .trim();
+  // No words at all is the silent stop, which has its own rescue.
+  if (!text) return null;
+  if (String(step?.raw?.finish || '') === 'error') return null;
+  // Only the last sentence counts: "Next, I will summarize: …" followed by the summary
+  // is an answer, not a promise.
+  const last = text.split(/(?<=[.!?])\s+/).filter(Boolean).pop() || text;
+  const hit = PROMISE.exec(last);
+  if (!hit) return null;
+  return {
+    at: Number(step.created || 0),
+    stepId: String(step.id || ''),
+    words: text.length,
+    promise: hit[0].trim(),
+  };
+}
+
+/** What the harness says to a model that promised the next step and stopped. */
+export function proseNudge() {
+  return (
+    '[harness] You ended that turn by saying you would continue, but no tool call followed, ' +
+    'so nothing is running.\n' +
+    'Carry on from exactly where you stopped: make the call the sentence described — the next ' +
+    'read, check, edit or command. Do not restate the plan.\n' +
+    'If the work is really finished, say that in one sentence instead of promising more.'
+  );
+}
+
+/**
  * Did this turn stop right after a refusal the harness made itself?
  *
  * The engine ends the model's step when a call is refused ("Step interrupted"), and a
@@ -209,27 +263,30 @@ export function createSilentRescue({
 
   const countOf = (sessionId) => rescued.get(sessionId) || 0;
 
-  async function carryOn({ sessionId, dir = '', silent = null, refused = null }) {
-    if (refused?.stepId) {
-      const key = `${sessionId}:${refused.stepId}`;
+  async function carryOn({ sessionId, dir = '', silent = null, refused = null, prose = null }) {
+    const step = refused?.stepId || prose?.stepId;
+    if (step) {
+      const key = `${sessionId}:${step}`;
       if (rescuedSteps.has(key)) return { rescued: false, reason: 'already answered' };
       rescuedSteps.add(key);
     }
-    // Which of the two rescues this is: a turn that said nothing, or a turn that stopped
-    // on a refusal. The second gets the note that names the policy, the way on and the
-    // operator if there is one.
-    const text = refused ? refusedNudge() : silentNudge();
+    // Three shapes, one rescue each: a turn that said nothing, a turn that stopped on
+    // a refusal, and a turn that promised the next step and stopped. The refusal gets
+    // the note that names the policy; the promise gets the one that asks for the call.
+    const text = refused ? refusedNudge() : prose ? proseNudge() : silentNudge();
     const name = String(dir || '').split(/[\\/]/).filter(Boolean).pop() || sessionId;
     const done = countOf(sessionId);
     if (done >= max) {
       reset(sessionId);
-      log?.warn?.(`${name}: the model stopped ${done + 1} turns in a row without a word; leaving it to the operator`);
+      log?.warn?.(`${name}: the model stopped ${done + 1} turns in a row without finishing; leaving it to the operator`);
       notify?.({
         kind: 'note',
-        title: 'The Model Stopped Without A Word',
-        body:
-          `${name}: it has now ended ${done + 1} turns in a row with nothing said and nothing done. ` +
-          `Synapse has asked it to carry on ${max === 1 ? 'once' : 'twice'}; it needs an instruction from you.`,
+        title: prose ? 'The Model Stopped Mid-Work' : 'The Model Stopped Without A Word',
+        body: prose
+          ? `${name}: it has now ended ${done + 1} turns in a row promising to continue and stopping. ` +
+            `Synapse has asked it to carry on ${max === 1 ? 'once' : 'twice'}; it needs an instruction from you.`
+          : `${name}: it has now ended ${done + 1} turns in a row with nothing said and nothing done. ` +
+            `Synapse has asked it to carry on ${max === 1 ? 'once' : 'twice'}; it needs an instruction from you.`,
         ts: Date.now(),
       });
       return { rescued: false, reason: 'too many in a row', turns: done + 1 };
@@ -238,14 +295,19 @@ export function createSilentRescue({
     // The number is worth keeping: a long thinking block with no words after it is the
     // shape of this fault, and it is the first thing to look for in the log.
     log?.info?.(
-      `${name}: the model ended its turn with nothing said and nothing done ` +
-        `(${silent?.reasoningChars || 0} characters of thinking, finish=${silent?.finish || 'none'}) ` +
-        `— asking it to carry on (${done + 1}/${max})`,
+      prose
+        ? `${name}: the model ended its turn promising to continue ("${prose.promise}") with no tool call ` +
+          `— asking it to carry on (${done + 1}/${max})`
+        : `${name}: the model ended its turn with nothing said and nothing done ` +
+          `(${silent?.reasoningChars || 0} characters of thinking, finish=${silent?.finish || 'none'}) ` +
+          `— asking it to carry on (${done + 1}/${max})`,
     );
     const start = () => {
       const startedAt = Date.now();
       engine
-        .synthetic(sessionId, text, { description: refused ? 'carrying on after a refusal' : 'carrying on' })
+        .synthetic(sessionId, text, {
+          description: refused ? 'carrying on after a refusal' : prose ? 'carrying on after a promise' : 'carrying on',
+        })
         .then(() => {
           // The model may be local or in the cloud: its own window applies to the
           // turn this rescue starts.
@@ -256,8 +318,10 @@ export function createSilentRescue({
           log?.warn?.(`${name}: could not ask the model to carry on: ${err.message}`);
           notify?.({
             kind: 'note',
-            title: 'The Model Stopped Without A Word',
-            body: `${name}: it ended a turn with nothing said, and asking it to carry on failed — ${err.message}`,
+            title: prose ? 'The Model Stopped Mid-Work' : 'The Model Stopped Without A Word',
+            body: prose
+              ? `${name}: it promised to continue and stopped, and asking it to carry on failed — ${err.message}`
+              : `${name}: it ended a turn with nothing said, and asking it to carry on failed — ${err.message}`,
             ts: Date.now(),
           });
         });
