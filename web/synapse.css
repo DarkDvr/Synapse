@@ -4059,6 +4059,20 @@ body.is-offline .run-menu { pointer-events: none; }
    a page that cannot reach the engine is a claim about the engine, and the rail's
    word for that is DISCONNECTED. */
 body.is-offline #topology .status-dot { animation: none; }
+/* The rail is closed while the page is disconnected: the project list, its menu, Add,
+   Update, Tools, the probe and the LAN switch are all requests. The STATUS block keeps
+   its colour — it is the one thing the operator needs to read. */
+body.is-offline .tree-block,
+body.is-offline .side-nav,
+body.is-offline .sidebar-tools,
+body.is-offline #remoteToggle,
+body.is-offline .console-open,
+body.is-offline #emptyNewProject,
+body.is-offline .perm-actions .btn { opacity: 0.45; }
+body.is-offline #remoteToggle,
+body.is-offline .console-open,
+body.is-offline #emptyNewProject,
+body.is-offline .perm-actions .btn { cursor: not-allowed; }
 
 /* The screen lease: a worker has the operator's mouse, keyboard and focus because
    they allowed it. Violet is the surface, white the text; the dot is the same

@@ -71,6 +71,10 @@ test('the controls that would call the server are closed, and the box is not', a
   assert.equal(page.el('runBtn').disabled, true, 'the cog');
   assert.equal(page.el('settingsBtn').disabled, true, 'Settings');
   assert.equal(card.getAttribute('inert'), '', 'the role cards');
+  // The rail is the project list and every control beside it: a switch is a request.
+  assert.equal(page.el('sidebar').getAttribute('inert'), '', 'the rail');
+  assert.equal(page.el('emptyNewProject').disabled, true, 'New Project');
+  assert.equal(page.el('askHost').getAttribute('inert'), '', 'a question panel');
 
   // The message box is the exception: a minute without a server is a minute the
   // operator may want to write in, or copy out of (6 Dec).
@@ -127,6 +131,9 @@ test('a reconnect puts everything back', async () => {
   assert.equal(page.el('modeToggle').disabled, false);
   assert.equal(page.el('settingsBtn').disabled, false);
   assert.equal(card.hasAttribute('inert'), false);
+  assert.equal(page.el('sidebar').hasAttribute('inert'), false, 'the rail is live again');
+  assert.equal(page.el('emptyNewProject').disabled, false);
+  assert.equal(page.el('askHost').hasAttribute('inert'), false);
 });
 
 test('a status refresh during the outage cannot put the version back', async () => {
@@ -139,6 +146,26 @@ test('a status refresh during the outage cannot put the version back', async () 
   renderStatus();
   assert.equal(version().textContent, 'DISCONNECTED');
   assert.equal(version().classList.contains('is-offline'), true);
+});
+
+test('an action inside the conversation is refused, not tried', async () => {
+  reset();
+  const { canReach } = await import('../web/link-guard.js');
+  assert.equal(canReach('Anything'), true, 'live, nothing is refused');
+
+  noteDisconnected(0);
+  await sleep(10);
+  assert.equal(canReach('Anything'), false, 'offline it says no');
+
+  // The permission card keeps its place: answering is a request, and the card is
+  // taken off the screen before that request, so a refused click must not lose it.
+  const { replyPermission } = await import('../web/tool-panels.js');
+  state.permissions = [{ requestId: 'r1', sessionId: 'ses-1', action: 'shell' }];
+  await replyPermission('r1', 'once');
+  assert.equal(state.permissions.length, 1, 'the card is still there to answer later');
+
+  const { removeBlocked } = await import('../web/remove-exchange.js');
+  assert.match(removeBlocked() || '', /disconnected/i, 'the delete chip says what it waits for');
 });
 
 test('a repeated drop does not restart the clock or double the shutdown', async () => {

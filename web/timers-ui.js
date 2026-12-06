@@ -11,6 +11,7 @@
 import { state } from './state.js';
 import { api } from './api.js';
 import { esc, hhmm } from './format.js';
+import { canReach } from './link-guard.js';
 
 const wired = {
   toast: () => {},
@@ -105,6 +106,7 @@ export function timerChips(part) {
 
 /** Cancel, then let the server's answer say what happened. */
 export async function cancelTimer(sessionId, callId) {
+  if (!canReach('Cancelling the timer')) return;
   let out = null;
   try {
     out = await api('POST', '/api/timers/cancel', { sessionId, callId });
@@ -129,6 +131,9 @@ export async function cancelTimer(sessionId, callId) {
 
 /** The note popup: one textbox, OK and Cancel. */
 export async function noteTimer(sessionId, callId) {
+  // Asked before the dialog opens: a note typed into a form that cannot be saved is
+  // a sentence the operator wrote for nothing.
+  if (!canReach('Adding a note to the timer')) return;
   const timer = state.timers.find((t) => String(t.sessionId || '') === String(sessionId) && String(t.callId || '') === String(callId));
   const answer = await wired.openDialog({
     title: 'Add A Note To The Wake',

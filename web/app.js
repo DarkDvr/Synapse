@@ -267,6 +267,7 @@ import {
   toggleRemote,
 } from './remote-access.js';
 import { noteConnected, noteDisconnected } from './connection.js';
+import { canReach } from './link-guard.js';
 import { renderDesk, takeBackScreen } from './desk.js';
 import { renderStatus, renderLastEventAge, renderLlmStatus, refreshStatus } from './status-line.js';
 import {
@@ -1388,6 +1389,9 @@ async function loadEarlier() {
   const id = state.sessionId;
   const cursor = state.earlierCursor;
   if (!id || !cursor || earlierBusy) return;
+  // Older messages are on the server; offline the button is a promise that cannot
+  // be kept, and the page says so instead of failing a request.
+  if (!canReach('Loading older messages')) return;
   earlierBusy = true;
   const scroller = chatScroller();
   const fromHeight = scroller?.scrollHeight || 0;

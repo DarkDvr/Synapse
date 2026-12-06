@@ -1164,11 +1164,18 @@ run — so they get `Allow Screen` / `Allow Sign-In` and **no Always Allow**.
   breathing **DISCONNECTED**; the conversation stays readable and scrollable, and
   nothing — no card, no curtain, no blur — comes between the operator and what they were
   doing.
-- **What offline closes are the requests, not the writing.** Send/Steer, Stop, Attach,
-  the mode switch, the automation cog and Settings are disabled; the role cards are
-  `inert`. The message box stays open and keeps its placeholder: a minute without a
-  server is a minute the operator may want to write in, or copy their sentence out of,
-  and disabling it took the words out from under them along with the Send. Nothing can
+- **What offline closes are the requests, not the reading.** Send/Steer, Stop, Attach,
+  the mode switch, the automation cog and Settings are disabled; the role cards, the
+  whole project rail (a switch, its menu, Add, Update, the console, the LAN switch,
+  Tools, the probe) and a question panel are `inert`; New Project is disabled; the
+  compact chip hides itself, because it only appears when it can run. The conversation
+  stays readable, and the actions drawn inside it — answering a permission, removing
+  an exchange, a timer's chips, Open File, older messages — refuse through
+  `canReach()` (`web/link-guard.js`) instead of trying a request that cannot arrive.
+  That is the rule the operator asked for: nothing that needs the server is doable.
+- **The message box is the one control that stays open.** A minute without a server is
+  a minute the operator may want to write in, or copy their sentence out of, and
+  disabling it took the words out from under them along with the Send. Nothing can
   leave the box — the send path refuses with a sentence and the draft stays.
   `composerAcceptsFiles()` reads the link itself, because the box is no longer the
   signal that the composer is closed.

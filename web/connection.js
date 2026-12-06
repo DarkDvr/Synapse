@@ -58,13 +58,23 @@ function render() {
   const settings = $('settingsBtn');
   if (settings) settings.disabled = down;
 
+  // The rail is one list of requests: a project switch, its ⋯ menu, Add, Update, the
+  // console, the LAN switch, Tools and the probe. So it closes as one thing, and the
+  // STATUS block inside it stays readable while nothing in the rail can be pressed.
+  inert($('sidebar'), down);
+  // The empty stage's one button is a project being made.
+  const newProject = $('emptyNewProject');
+  if (newProject) newProject.disabled = down;
+  // A question panel is an answer on its way to the server: its buttons and its box
+  // wait with the rest. It lives in the transcript, so it is closed on its own.
+  inert($('askHost'), down);
+
   // The role cards are static markup: renderRoleActivity rewrites their classes and
   // renderEffort rewrites its own button's disabled flag, so a `disabled` written
   // here would be undone by the next paint. `inert` belongs to nobody else, and it
   // closes the picker, the effort button and the role's settings together.
   for (const card of document.querySelectorAll('#topology .role-card')) {
-    if (down) card.setAttribute('inert', '');
-    else card.removeAttribute('inert');
+    inert(card, down);
   }
 
   // Composer, status block: their own renderers know how to say it. An open
@@ -73,4 +83,11 @@ function render() {
   if (down) closeRunMenu();
   renderComposer();
   renderStatus();
+}
+
+/** Close or reopen one region without touching its own flags. */
+function inert(el, on) {
+  if (!el) return;
+  if (on) el.setAttribute('inert', '');
+  else el.removeAttribute('inert');
 }

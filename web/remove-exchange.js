@@ -60,6 +60,8 @@ function removeRefused() {
  */
 export function removeBlocked() {
   if (busy) return 'The last exchange is being removed.';
+  // Removing is a request to the server; the chip says so instead of failing it.
+  if (state.link === 'offline') return 'The page is disconnected.';
   const messages = state.messages || [];
   if (!messages.length || !messages.some((m) => m.id === state.removeInfo?.messageID)) return 'The chat is still loading.';
   if (state.streaming || state.compacting) return 'Wait for the answer to finish.';

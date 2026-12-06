@@ -14,6 +14,7 @@ import { api } from './api.js';
 import { toast } from './toast.js';
 import { findSession } from './projects.js';
 import { renderComposer } from './composer.js';
+import { canReach } from './link-guard.js';
 
 const missing = (name) => () => {
   throw new Error(`compact.js: ${name} was not wired at boot`);
@@ -70,6 +71,9 @@ export function renderCompactChip() {
   const ready =
     state.view === 'session' &&
     Boolean(state.sessionId) &&
+    // A compact is a request. The chip is hidden rather than greyed out while the
+    // page cannot reach Synapse: it only appears when it can actually run.
+    state.link !== 'offline' &&
     !state.busyInfo?.busy &&
     chatMessageCount() > 0;
   if (!ready) {
@@ -108,6 +112,7 @@ export function compactClick() {
 export async function runCompact() {
   const sessionId = state.sessionId;
   if (!sessionId) return;
+  if (!canReach('Compacting the context')) return;
   state.compactUntil = 0;
   clearTimeout(compactTimer);
   state.compacting = true;

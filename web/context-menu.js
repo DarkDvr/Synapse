@@ -23,6 +23,7 @@ import { toast } from './toast.js';
 import { api } from './api.js';
 import { state } from './state.js';
 import { currentProject } from './run-view.js';
+import { canReach } from './link-guard.js';
 
 /**
  * What the menu offers, for a right-click at this spot.
@@ -152,6 +153,7 @@ export function copyIntoChat(text) {
 
 /** Ask the server to open a project file, or reveal it in Explorer. */
 async function openFile(relPath, reveal) {
+  if (!canReach(reveal ? 'Opening the folder' : 'Opening the file')) return;
   const project = currentProject();
   if (!project) {
     toast('No Project Open', 'Open a project chat before opening one of its files.');

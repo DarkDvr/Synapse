@@ -12,6 +12,7 @@ import { $ } from './dom.js';
 import { api } from './api.js';
 import { toast } from './toast.js';
 import { renderTranscript } from './transcript.js';
+import { canReach } from './link-guard.js';
 
 /**
  * Show one of the rail panels, and let its caller refresh what is inside it.
@@ -165,6 +166,9 @@ export async function renderProbe() {
 
 export async function replyPermission(requestId, decision, reasonText = '') {  // The card can belong to a hidden worker session, not the open one. Answering
   // it on the open session would fail with a request id the engine never saw.
+  // Offline the answer cannot be delivered, and the card is deliberately taken off
+  // the screen before the request: that would lose it until the next poll.
+  if (!canReach('Answering the request')) return;
   const permission = (state.permissions || []).find((p) => p.requestId === requestId);
   const sessionId = permission?.sessionId || state.sessionId;
   // A refusal may carry the operator's own sentence, typed in the dialog that
