@@ -28,7 +28,7 @@ import { folderBytes, folderLabel } from './folder-size.js';
 // A workspace this big cannot be staged as a revert inside the engine's thirty seconds.
 // Three gigabytes is far above any project here that has not downloaded something huge.
 const REVERT_WORKSPACE_MAX = 3 * 1024 ** 3;
-import { fetchProviderModels, fetchModelLevels, fetchProviderLevels, pickLevel, providerHealth, waitingSentence } from './providers.js';
+import { fetchProviderModels, fetchModelLevels, fetchProviderLevels, pickLevel } from './providers.js';
 import { providerId } from './providers.js';
 import { isLocalProvider, providerUp } from './providers.js';
 import { fetchProviderLive } from './provider-live.js';
@@ -228,38 +228,6 @@ async function providerLevelsFor(ref, config) {
  * defined" on the first send with an effort. Everything is a parameter now, so a test can
  * call it, and a missing dependency is a default rather than a crash mid-turn.
  */
-/**
- * Wait for a local provider that is loading its model — once, and not for ever.
- *
- * Measured 6 Dec: a send to a local model while its app was still loading it failed with an
- * error that said nothing about the load. The app can say what it is doing (`/api/health`), so
- * the honest answer is to wait for it, up to three minutes, saying so once — not to invent a
- * retry around a transport error. A server with no health route is not waited on.
- */
-export async function waitForLocalProvider(ref, { config, log = () => {}, waitMs = 180_000, pollMs = 2_000, health = providerHealth } = {}) {
-  const [id] = String(ref || '').split('/');
-  const provider = (config?.engine?.opencode?.providers || []).find((p) => String(p.id) === String(id));
-  if (!provider || !/^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])/i.test(String(provider.baseURL || ''))) {
-    return { ready: true, waitedMs: 0 };
-  }
-  const name = provider.name || provider.id;
-  const started = Date.now();
-  let said = '';
-  for (;;) {
-    const state = await health({ baseURL: provider.baseURL, apiKey: provider.apiKey });
-    if (!state.known || state.ready) return { ready: true, waitedMs: Date.now() - started };
-    const line = waitingSentence(name, state);
-    if (line && line !== said) {
-      said = line;
-      log(line);
-    }
-    if (Date.now() - started >= waitMs) {
-      log(`${name} is still ${state.state} after ${Math.round((Date.now() - started) / 1000)}s — sending the turn anyway`);
-      return { ready: false, state: state.state, waitedMs: Date.now() - started };
-    }
-    await new Promise((r) => setTimeout(r, pollMs));
-  }
-}
 export async function levelForSend(ref, saved, { config, cache, log = () => {}, ask = null } = {}) {
   const want = String(saved || '').trim();
   if (!want) return '';
@@ -3658,13 +3626,6 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
         }
       }
       const turnStartedAt = Date.now();
-      // A local app that is still loading its model cannot answer yet, and asking it to is
-      // what turns "the model is loading" into a transport error nobody can act on. Wait for
-      // it — bounded, and said out loud — the way the operator would wait for it.
-      await waitForLocalProvider(architectRef, {
-        config: getConfig(),
-        log: (line) => app.info(line),
-      });
       try {
         await engine.prompt(sessionId, text, { files: attachments });
       } catch (err) {

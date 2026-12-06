@@ -35,6 +35,11 @@ import { silentStop, refusedStop, turnClosed } from './silent-turn.js';
 // read is not worth one, and the model cannot see a clock from inside a tool call.
 const LONG_COMMAND_MS = 60_000;
 
+// A turn that has produced nothing at all for this long is not working: it is waiting on a
+// model that is not answering — still loading, or stuck behind a server that never replies.
+// The operator's rule (6 Dec): say so once, in the chat, and give up.
+const NO_RESPONSE_MS = 180_000;
+
 /** `95000` -> `2 minutes`: the words the note uses. */
 const longLabel = (ms) => {
   const seconds = Math.round(Number(ms) / 1000);
@@ -83,6 +88,9 @@ export function createTurnGuard({
   let toldLong = false;
   // Ticks spent waiting for the `idle` that closes a turn the engine says is over.
   let closingTicks = 0;
+  // When this guard started watching, and whether the silence has already been reported.
+  const startedAt = now();
+  let toldNoResponse = false;
 
   const stop = () => {
     stopped = true;
@@ -137,6 +145,34 @@ export function createTurnGuard({
       }
       closingTicks = 0;
       if (!messages) return;
+
+      // Nothing has arrived since the send. A model that is still loading its weights and a
+      // server that never answers look exactly alike from here, and a turn that waits for
+      // ever is how a chat sits "working" on nothing. The operator's rule (6 Dec): say it
+      // once, in the chat, then give up — the model not answering is not ours to fix.
+      const fresh = list
+        .filter((m) => !since || Number(m?.created || 0) >= since)
+        .flatMap((m) => m?.parts || []);
+      if (!fresh.length && since && !toldNoResponse && now() - startedAt >= NO_RESPONSE_MS) {
+        toldNoResponse = true;
+        const seconds = Math.round((now() - startedAt) / 1000);
+        const line =
+          `No response from the model within ${seconds} seconds. The turn has been stopped — ` +
+          'the model may still be loading, or its server may not be answering.';
+        log.warn?.(line);
+        try {
+          await engine.synthetic?.(sessionId, `[harness] ${line}`, { description: 'no response' });
+        } catch (err) {
+          log.warn?.(`could not post the no-response note: ${err.message}`);
+        }
+        try {
+          await engine.interrupt(sessionId);
+        } catch {
+          // The turn may already be gone: the note is what mattered.
+        }
+        stop();
+        return;
+      }
 
       // A backgrounded command writes its output under the harness, where the model may
       // not read it. Copy it into the project and tell this turn where — once per shell.

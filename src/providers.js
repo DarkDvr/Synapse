@@ -679,57 +679,6 @@ async function readLevels(url, { apiKey, fetchImpl, timeoutMs }) {
 }
 
 
-/**
- * What a local app says about itself, from the health route only it has.
- *
- * A local app that has not loaded its model is not ready to answer, and asking it to is what
- * makes a turn fail with a transport error that explains nothing. `{ known:false }` means the
- * server has no such route — a cloud provider, or a runtime that does not describe itself —
- * and the caller must not wait on it.
- */
-export async function providerHealth({ baseURL } = {}, { fetchImpl = fetch, timeoutMs = 3000 } = {}) {
-  const root = String(baseURL || '').trim().replace(/\/+$/, '');
-  if (!/^https?:\/\//i.test(root)) return { known: false };
-  const origin = root.replace(/\/v1$/i, '');
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  timer.unref?.();
-  try {
-    const res = await fetchImpl(`${origin}/api/health`, { headers: { accept: 'application/json' }, signal: controller.signal });
-    if (!res.ok) return { known: false };
-    const body = JSON.parse(await res.text());
-    const state = String(body?.state || '').trim();
-    if (!state) return { known: false };
-    return {
-      known: true,
-      state,
-      ready: state.toLowerCase() === 'ready',
-      model: body?.model ? String(body.model) : '',
-      progress: body?.progress === null || body?.progress === undefined ? null : Number(body.progress),
-    };
-  } catch {
-    // No health route, or nothing listening: not something to wait on.
-    return { known: false };
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-/**
- * The line a wait says, in the operator's words, or '' when there is nothing to wait for.
- *
- * Pure, so it can be tested: the state the app reports becomes a sentence, not a status code.
- */
-export function waitingSentence(providerName, health) {
-  if (!health?.known || health.ready) return '';
-  const name = providerName || 'The model server';
-  const state = String(health.state || '').toLowerCase();
-  const model = health.model ? ` ${health.model}` : '';
-  if (state === 'stopped') return `${name} has no model loaded — waiting for it to start${model}`;
-  if (state === 'starting' || state === 'loading') return `${name} is starting${model} — waiting for it to answer`;
-  return `${name} reports "${health.state}" — waiting for it to answer`;
-}
-
 function sentence(notes) {
   const unique = [...new Set(notes)];
   if (!unique.length) return 'The server did not answer.';
