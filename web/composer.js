@@ -95,7 +95,11 @@ export function renderComposer() {
   // it took a line off the chat to say what the rail's dot and the role cards
   // already say. A dead Send with no explanation was accepted in exchange.
   const sendBtn = $('sendBtn');
-  sendBtn.disabled = (state.busy && !hasSession) || blocked || state.compacting || (held && !target);
+  // A page that cannot reach its server cannot send, steer or stop: every one of
+  // those is a request. The same state closes the box and the four controls around
+  // it, and it is one predicate, not six guesses (web/connection.js).
+  const offline = state.link === 'offline';
+  sendBtn.disabled = offline || (state.busy && !hasSession) || blocked || state.compacting || (held && !target);
   // The same click, a different promise: while work is running the button says
   // Steer and wears the live path's yellow border. Anyone may press it.
   sendBtn.textContent = target ? 'Steer' : 'Send';
@@ -104,25 +108,27 @@ export function renderComposer() {
   // open session is idle — that is exactly when it is the only way out. `canStop`
   // is the engine's answer for this project, so a hidden worker enables it even
   // when no run record is left.
-  $('stopBtn').disabled = !hasSession || !(state.busy || currentRun() || state.canStop || state.compacting || Boolean(state.lease?.waiting));
+  $('stopBtn').disabled = offline || !hasSession || !(state.busy || currentRun() || state.canStop || state.compacting || Boolean(state.lease?.waiting));
   const input = $('promptInput');
   if (input) {
-    input.disabled = blocked;
-    input.placeholder = asking
-      ? 'Answer the question to continue'
-      : awaitingPermission
-        ? 'Resolve the permission to continue'
-        : target?.kind === 'worker'
-          ? `Message ${roleLabel(target.role)} — seen at its next step`
-          : target?.kind === 'architect'
-            ? 'Message the Architect — seen mid-turn'
-            : held && currentRun()?.retry
-              ? 'Waiting on the provider — Stop or wait'
-              : held
-                ? 'Working — Stop to take over'
-                : queued
-                  ? 'Waiting for the local server — Stop to cancel'
-                  : 'CTRL+Enter to send';
+    input.disabled = offline || blocked;
+    input.placeholder = offline
+      ? 'Disconnected — waiting for the server'
+      : asking
+        ? 'Answer the question to continue'
+        : awaitingPermission
+          ? 'Resolve the permission to continue'
+          : target?.kind === 'worker'
+            ? `Message ${roleLabel(target.role)} — seen at its next step`
+            : target?.kind === 'architect'
+              ? 'Message the Architect — seen mid-turn'
+              : held && currentRun()?.retry
+                ? 'Waiting on the provider — Stop or wait'
+                : held
+                  ? 'Working — Stop to take over'
+                  : queued
+                    ? 'Waiting for the local server — Stop to cancel'
+                    : 'CTRL+Enter to send';
   }
   // A pending question takes the whole composer, not just the text box: Attach, the
   // mode switch and the run menu are all "start something else", and a half-dead
@@ -130,7 +136,7 @@ export function renderComposer() {
   // of a question nobody can answer, and the engine treats it as the immediate stop.
   for (const id of ['attachBtn', 'modeToggle', 'runBtn']) {
     const el = $(id);
-    if (el) el.disabled = blocked;
+    if (el) el.disabled = offline || blocked;
   }
   // A drop target is only honest while the box can take a file. A question or a
   // permission card closes the composer, so it also closes the chat's drop target.
@@ -145,6 +151,14 @@ export async function send() {
   const text = input.value.trim();
   const files = state.attachments.slice();
   if (!text && !files.length) return;
+
+  // The box and the Send button are already closed while the link is down; this is
+  // the same rule where the request would leave, so a click that somehow arrives
+  // cannot lose the operator's words to a server that is not there.
+  if (state.link === 'offline') {
+    toast('Disconnected', 'Synapse is not answering. The message stays in the box.');
+    return;
+  }
 
   // A role without a model cannot run a turn: the engine would refuse the prompt, or
   // a worker would be briefed and never start. Say it before the message leaves the
@@ -659,10 +673,12 @@ export function installChatDrop() {
     hideDropHint();
     if (!composerAcceptsFiles()) {
       toast(
-        'Chat Is Not Taking Files',
-        state.sessionId
-          ? 'Answer the question or permission on screen first.'
-          : 'Open a project chat first.',
+        state.link === 'offline' ? 'Disconnected' : 'Chat Is Not Taking Files',
+        state.link === 'offline'
+          ? 'Synapse is not answering, so the file was not attached.'
+          : state.sessionId
+            ? 'Answer the question or permission on screen first.'
+            : 'Open a project chat first.',
       );
       return;
     }

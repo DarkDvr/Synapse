@@ -447,7 +447,8 @@ contract('Updates is a Settings page above About, and About is just the facts', 
 contract('every textual Close is the grey secondary button', () => {
   const html = read('web/index.html');
   const classes = [...html.matchAll(/<button class="([^"]+)"[^>]*>Close<\/button>/g)].map((m) => m[1]);
-  assert.ok(classes.length >= 6, `expected the six Close buttons, found ${classes.length}`);
+  // 6 Dec: the disconnected card that covered the page is gone, and its Close with it.
+  assert.ok(classes.length >= 5, `expected the five Close buttons, found ${classes.length}`);
   for (const cls of classes) assert.match(cls, /\bbtn-secondary\b/, `Close is not secondary: ${cls}`);
   const js = read('web/settings-panes.js');
   assert.match(js, /data-close-about>Close<\/button>/);
@@ -561,8 +562,9 @@ contract('a pending question takes the composer, and leaves Stop as the way out'
   const block = /for \(const id of \['attachBtn', 'modeToggle', 'runBtn'\]\) \{([\s\S]*?)\}/.exec(js);
   assert.ok(block, 'the composer controls are switched off together');
   // `blocked` is a question *or* a pending permission: both mean the turn cannot
-  // read a message until the operator answers (3 Nov).
-  assert.match(block[1], /disabled = blocked/);
+  // read a message until the operator answers (3 Nov). `offline` joins it: a page
+  // that cannot reach its server cannot send either (web/connection.js, 6 Dec).
+  assert.match(block[1], /disabled = offline \|\| blocked/);
   assert.match(js, /const blocked = asking \|\| awaitingPermission;/);
   assert.doesNotMatch(block[1], /stopBtn/, 'Stop stays live: it is the way out of a question nobody can answer');
 });

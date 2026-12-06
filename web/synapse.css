@@ -4016,34 +4016,49 @@ body { overflow-anchor: none; }
   border-color: var(--violet-bright);
 }
 
-/* A page that lost its server is a snapshot. It is covered, dimmed and inert
-   whatever the card says. The card has two faces: while a restart is plausible it
-   spins and asks nothing of the operator; only a server that never came back earns
-   Close, and there is no Escape and no backdrop click then. */
-body.is-disconnected .app-shell { filter: blur(2px) brightness(0.45); pointer-events: none; }
-.disconnect {
-  position: fixed; inset: 0; z-index: 9999; display: grid; place-items: center;
-  background: rgba(8, 10, 14, 0.82);
+/* A page that cannot reach its server says so where the version sits, and the
+   controls that would make a request go quiet. There is no card over the page: a
+   Wi-Fi blip must not take the operator's screen or their caret (6 Dec). Red is the
+   one colour here because the page is out of touch, and it breathes so a glance at
+   the corner is enough. */
+.status-version.is-offline {
+  color: var(--red); font-weight: 700; letter-spacing: 0.08em;
+  animation: link-lost 1.6s ease-in-out infinite;
 }
-.disconnect[hidden] { display: none; }
-.disconnect-card {
-  width: min(460px, calc(100vw - 60px)); padding: 26px 28px;
-  border: 1px solid #2a2f38; border-radius: 12px; background: #151619;
-  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
+@keyframes link-lost {
+  0%, 100% { opacity: 1; text-shadow: 0 0 4px rgba(240, 86, 63, 0.95), 0 0 11px rgba(240, 86, 63, 0.6); }
+  50% { opacity: 0.7; text-shadow: 0 0 2px rgba(240, 86, 63, 0.45); }
 }
-.disconnect-card h2 { display: flex; align-items: center; gap: 11px; margin: 0 0 10px; font-size: 22px; color: #fff; }
-.disconnect-card p { margin: 0 0 20px; color: #9aa2ad; line-height: 1.5; }
-/* The same violet spinner as the restart curtain: a restart is what is being
-   waited for, and it is not a warning. */
-.disconnect-spin {
-  width: 18px; height: 18px; flex: none; border-radius: 50%;
-  border: 2px solid var(--violet-line); border-top-color: var(--violet);
-  animation: restart-spin 0.9s linear infinite;
+@media (prefers-reduced-motion: reduce) {
+  .status-version.is-offline { animation: none; text-shadow: 0 0 4px rgba(240, 86, 63, 0.9), 0 0 10px rgba(240, 86, 63, 0.5); }
 }
-/* Nothing is being waited for once the server is gone, and Close is the only way on. */
-.disconnect[data-face="final"] .disconnect-spin { display: none; }
-.disconnect[data-face="waiting"] #disconnectClose { display: none; }
-.disconnect[data-face="waiting"] .disconnect-card p { margin-bottom: 0; }
+/* The primary button is the one control that must stop looking pressable. A violet
+   fill at 45% opacity still reads as the lit thing in the dock, so offline it turns
+   into the same grey as a dead icon. */
+body.is-offline #sendBtn {
+  background: #23262c; border-color: #2c2f35; color: #6a6f78;
+  box-shadow: none; opacity: 1;
+}
+/* What DISCONNECTED closes: the composer's own disabled styles carry the box, Send
+   and Stop, so these are the controls that have none of their own. The role cards
+   are inert rather than disabled — renderEffort rewrites its own button's flag — and
+   the dimming is what says they are out of reach. */
+body.is-offline .composer .attach-btn,
+body.is-offline .composer .mode-toggle,
+body.is-offline .composer .run-btn,
+body.is-offline #settingsBtn,
+body.is-offline #topology { opacity: 0.45; }
+body.is-offline .composer .attach-btn,
+body.is-offline .composer .mode-toggle,
+body.is-offline .composer .run-btn,
+body.is-offline #settingsBtn { cursor: not-allowed; }
+/* An automation menu left open belongs to a server that is gone; it cannot be used
+   and must not invite a click. */
+body.is-offline .run-menu { pointer-events: none; }
+/* The cards' work is not running any more either: a live dot that keeps pulsing in
+   a page that cannot reach the engine is a claim about the engine, and the rail's
+   word for that is DISCONNECTED. */
+body.is-offline #topology .status-dot { animation: none; }
 
 /* The screen lease: a worker has the operator's mouse, keyboard and focus because
    they allowed it. Violet is the surface, white the text; the dot is the same

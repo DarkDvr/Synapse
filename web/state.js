@@ -162,6 +162,10 @@ export const state = {
   compactUntil: 0,
   streaming: false,
   streamLive: false,
+  // Can this page reach Synapse? 'connecting' until the first hello, 'live' while
+  // the stream is open, 'offline' once it has been gone for longer than a reconnect
+  // (web/connection.js). Every control that would make a request consults it.
+  link: 'connecting',
   // The one-line answer to "what is it doing right now": the resumable state built
   // by web/waiting.js. It lives here, not on a message, because the line must
   // survive a transcript redraw and must clear when the chat changes.

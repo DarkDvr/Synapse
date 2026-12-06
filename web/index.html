@@ -514,20 +514,6 @@
   </div>
 </div>
 
-<!-- The page lost its server. It starts as "Restarting Synapse": a restart takes
-     seconds and the page reconnects by itself, so a verdict there would be wrong.
-     Only a server that never comes back gets the last word, its Close, and no way
-     out but the button: no Escape and no backdrop click. Everything behind it is
-     stale, so it is covered and made inert. The face and its wording are set by
-     remote-access.js (paint) — the text here is the waiting face. -->
-<div class="disconnect" id="disconnect" data-face="waiting" hidden role="status" aria-live="polite" aria-labelledby="disconnectTitle" aria-describedby="disconnectBody">
-  <div class="disconnect-card">
-    <h2 id="disconnectTitle"><span class="disconnect-spin" aria-hidden="true"></span><span id="disconnectTitleText">Restarting Synapse</span></h2>
-    <p id="disconnectBody">The server is restarting. This page reconnects by itself when it is back.</p>
-    <button class="btn btn-secondary" id="disconnectClose" type="button">Close</button>
-  </div>
-</div>
-
 <!-- The project menu: one menu for the ⋯ button, right-click and Shift+F10. -->
 <div class="project-menu" id="projectMenu" hidden role="menu" aria-label="Project menu"></div>
 

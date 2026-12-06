@@ -1151,25 +1151,30 @@ run — so they get `Allow Screen` / `Allow Sign-In` and **no Always Allow**.
   about whichever role it was; a skipped role is not marked as already said, so it still
   speaks up in a view that shows it.
 
-## A dropped stream is not a dead server
+## A page that cannot reach its server is a state, not a popup
 
-- **The page called every lost stream "Disconnected — nothing on it is live any more",
-  four seconds after the drop.** A restart takes the server away for a few seconds and
-  the page reconnects by itself, so on every restart the card delivered a verdict it had
-  no evidence for (6 Dec). The live socket is proof that the server *is* answering; its
-  absence is only proof that it is not answering *yet*.
-- **One card, two faces, one clock.** Two seconds after the drop it says **Restarting
-  Synapse** with the violet spinner and no button; after 45 seconds without a reconnect
-  it becomes the last word — **Disconnected**, its Close, and the tray icon as the way
-  back. The waiting face is the common case and asks nothing of the operator; the final
-  face is the rare one and owns the screen.
-- **Only one panel may claim a restart.** The Settings restart already stands its own
-  curtain in front of the page; painting the card over it was two answers to one event.
-  The card is skipped while that curtain is up (`restartCurtainUp`), because the curtain
-  knows what it is waiting for and says so when it gives up.
-- **A cut Synapse made is not a restart.** A remote page whose Remote Access was
-  switched off is the last word at once: no waiting face for something that is not
-  coming back.
-- **Nothing else changes.** The page is blurred, inert and key-blocked while either face
-  is up, a reconnect clears it, and Close still replaces the document where the browser
-  refuses `window.close()`.
+- **Two cards in one day, both wrong.** The first said "Disconnected — nothing on it is
+  live any more" four seconds after *any* lost stream, so a restart — the most common
+  cause by far — was announced as a death. The second softened that to "Restarting
+  Synapse" and only gave the verdict after 45 seconds, which was truer and still a popup
+  over a live chat. The operator's report was the one both missed: a Wi-Fi blip that
+  heals in two seconds took their screen and their cursor mid-sentence (6 Dec).
+- **The state is in the page, not over it.** `state.link` is `connecting | live |
+  offline` (`web/connection.js`). The STATUS block swaps the version for a red,
+  breathing **DISCONNECTED**; the conversation stays readable and scrollable, and
+  nothing — no card, no curtain, no blur — comes between the operator and what they were
+  doing.
+- **What offline closes are the requests.** Send/Steer, Stop, the box, Attach, the mode
+  switch, the automation cog and Settings are disabled; the role cards are `inert`.
+  `inert` is deliberate for a card: `renderEffort` rewrites its own button's `disabled`
+  flag, so a flag written here would be undone by the next paint. The painter that owns
+  a control is the one that decides it.
+- **A blip is not a state change.** Nothing is disabled until the stream has been gone
+  for three seconds, which is longer than an EventSource reconnect; the caret returns to
+  the box afterwards, so a longer drop costs the wait and not the sentence.
+- **The word outranks a refresh.** A status poll can still run and fail while offline;
+  `renderStatus` reads `state.link` first, so the version cannot reappear under a
+  DISCONNECTED block. Red is the palette's only colour for this, and it is semantic.
+- **The Settings restart still owns its own moment.** That curtain is not this state:
+  it covers the page because the operator asked for the restart and it says what it is
+  waiting for. The page going offline underneath it changes nothing on screen.

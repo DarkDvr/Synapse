@@ -263,12 +263,10 @@ import {
   refreshRemote,
   renderRemote,
   renderClients,
-  showReconnecting,
-  showDisconnected,
-  clearDisconnected,
   copyRemoteToken,
   toggleRemote,
 } from './remote-access.js';
+import { noteConnected, noteDisconnected } from './connection.js';
 import { renderDesk, takeBackScreen } from './desk.js';
 import { renderStatus, renderLastEventAge, renderLlmStatus, refreshStatus } from './status-line.js';
 import {
@@ -1507,17 +1505,16 @@ function connectStream() {
   const es = new EventSource('/api/stream');
   es.onopen = () => {
     state.streamLive = true;
-    clearDisconnected();
+    noteConnected();
     renderStatus();
   };
-  // The stream dropped. A restart is the common cause and the page reconnects by
-  // itself, so the card starts as a restart and only becomes the last word when the
-  // server stays away (remote-access.js). It is not shown at all while the Settings
-  // restart's own curtain is up.
+  // The stream dropped. Nothing is disabled yet: a reconnect is usually seconds
+  // away, and a Wi-Fi blip must not take the box out of the operator's hands. If it
+  // stays gone, the page falls into DISCONNECTED (connection.js).
   es.onerror = () => {
     state.streamLive = false;
     renderStatus();
-    showReconnecting();
+    noteDisconnected();
   };
   es.onmessage = (e) => {
     let ev;
@@ -1532,7 +1529,7 @@ function connectStream() {
         state.views = ev.presence.views || [];
         state.settingsLock = ev.presence.lock || null;
       }
-      clearDisconnected();
+      noteConnected();
       renderClients();
       renderStatus();
       // The events that keep the speed's baseline current died with the old stream: the
@@ -1608,10 +1605,10 @@ function connectStream() {
     if (ev.kind === 'remote') {
       state.remote = ev.remote || state.remote;
       renderRemote();
-      // A remote page whose access was just switched off is about to be cut off.
-      // Say so before the socket dies, not after a failed reconnect.
-      if (state.you?.local === false && ev.remote?.enabled === false) showDisconnected(0);
-      else if (ev.byId !== state.clientId) toast(
+      // A remote page whose access was just switched off loses its socket moments
+      // later, and that is all: the page says DISCONNECTED in the status block and
+      // keeps the screen readable, instead of covering it with a card (6 Dec).
+      if (ev.byId !== state.clientId) toast(
         ev.remote?.enabled ? 'Remote Access On' : 'Remote Access Off',
         ev.by ? `Changed on ${ev.by}.` : 'Changed on another computer.',
       );
@@ -2416,23 +2413,6 @@ setInterval(() => { pollLiveRate().catch(() => {}); }, 1000);
   );
   $('remoteToggle').addEventListener('click', toggleRemote);
 
-// The disconnected panel: Close ends the page. A browser refuses window.close()
-// for a tab the operator opened, so the fallback replaces the document — the
-// point is that nothing of the stale app stays clickable.
-$('disconnectClose').addEventListener('click', () => {
-  try { window.close(); } catch { /* refused for a tab we did not open */ }
-  setTimeout(() => {
-    try { location.replace('about:blank'); } catch { /* last resort */ }
-  }, 250);
-});
-// No Escape, no shortcuts while the page is a snapshot. Tab and Enter still work,
-// so the one button can be reached and pressed from the keyboard.
-document.addEventListener('keydown', (e) => {
-  if (!document.body.classList.contains('is-disconnected')) return;
-  if (e.key === 'Tab' || e.key === 'Enter') return;
-  e.preventDefault();
-  e.stopPropagation();
-}, true);
   $('remoteToken').addEventListener('click', copyRemoteToken);
   $('runBtn').addEventListener('click', (e) => {
     e.stopPropagation();
