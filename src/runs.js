@@ -70,7 +70,7 @@ import { wroteIt } from './synapse-writes.js';
 import { orderPlan, taskReady } from '../web/plan-order.js';
 import { sweepProject, sweepScratch, removeTaskScratch, tidyProjectRoot } from './cleanup.js';
 import { classifyFailure, recordProviderError, pruneProviderLog } from './provider-errors.js';
-import { providerType } from './providers.js';
+import { providerType, modelDisplayName } from './providers.js';
 import { localServer } from './local-lease.js';
 import { LOCAL_LOAD_MS } from './model-wait.js';
 import { knownWindow, declaredWindow, refreshWindow, resolveWindow, splitRef } from './windows.js';
@@ -2135,11 +2135,12 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
             // next coder on the same server would fail the same way. Report it.
             try { await engine.interrupt(worker.id); } catch { /* already gone */ }
             const seconds = Math.round(LOCAL_LOAD_MS / 1000);
+            const name = modelDisplayName(getConfig() || {}, modelRef) || modelRef || 'the model';
             outcome = 'timeout';
             turnError =
-              `the model produced nothing in ${seconds} seconds - it may still be loading, or its server is not answering`;
+              `${name} produced nothing in ${seconds} seconds - it may still be loading, or its server is not answering`;
             log.warn(`worker ${request.task} (${role}) got no response in ${seconds}s; reporting it`);
-            alert({ dir, role, message: `No response in ${seconds}s — the model did not load`, final: true });
+            alert({ dir, role, message: `${name} did not load — no response in ${seconds}s`, final: true });
             recordProviderError({
               message: turnError,
               classification: { kind: 'terminal', reason: 'no-response' },
@@ -4120,7 +4121,7 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
         messages = await engine.getMessages(architectId);
       } catch { /* checked below as "no error seen" */ }
       const err = finished.noResponse
-        ? `the model produced nothing in ${Math.round(LOCAL_LOAD_MS / 1000)} seconds`
+        ? `${modelDisplayName(configForWake, archRef) || 'the model'} produced nothing in ${Math.round(LOCAL_LOAD_MS / 1000)} seconds`
         : finished.stalled
           ? `nothing happened for ${Math.round(settings.stallSec / 60)} minutes`
           : turnErrorOf(messages, before);

@@ -30,7 +30,7 @@ import { folderBytes, folderLabel } from './folder-size.js';
 const REVERT_WORKSPACE_MAX = 3 * 1024 ** 3;
 import { fetchProviderModels, fetchModelLevels, fetchProviderLevels, pickLevel } from './providers.js';
 import { providerId } from './providers.js';
-import { isLocalProvider, providerUp } from './providers.js';
+import { isLocalProvider, providerUp, modelDisplayName } from './providers.js';
 import { fetchProviderLive } from './provider-live.js';
 import { localServer } from './local-lease.js';
 import { loadQueued, putQueued, dropQueued, renameQueuedDir } from './queued-sends.js';
@@ -481,7 +481,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
     return true;
   }
 
-  function watchTurn(sessionId, dir, since = 0, { local = false } = {}) {
+  function watchTurn(sessionId, dir, since = 0, { local = false, modelName = '' } = {}) {
     // The loop guard can be off; the background-output mirror still has to run, so the
     // watcher always starts and `loops` decides only the nudging half.
     const loops = getConfig()?.worker?.loopGuard !== false;
@@ -497,6 +497,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       // A local model loads in three minutes or it does not; a cloud provider is a
       // queue, so its window is counted from whatever the engine last did.
       local,
+      modelName,
       activityAt: () => lastEventAt.get(sessionId) || 0,
       // The end of the turn: a silent one is asked to carry on, and any other one is
       // proof the chat is healthy again.
@@ -3618,7 +3619,10 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
                 .prompt(sessionId, text, { files: attachments })
                 .then(() => {
                   dropQueued(sessionId);
-                  watchTurn(sessionId, String(directory || ''), at, { local: Boolean(architectServer) });
+                  watchTurn(sessionId, String(directory || ''), at, {
+                    local: Boolean(architectServer),
+                    modelName: modelDisplayName(getConfig(), architectRef),
+                  });
                 })
                 .catch((err) => {
                   dropQueued(sessionId);
@@ -3661,7 +3665,10 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       }
       // From here the turn is the engine's: the runner is not waiting on it, so the loop
       // guard has to be a watcher of its own (13 Nov).
-      watchTurn(sessionId, String(directory || ''), turnStartedAt, { local: Boolean(architectServer) });
+      watchTurn(sessionId, String(directory || ''), turnStartedAt, {
+        local: Boolean(architectServer),
+        modelName: modelDisplayName(getConfig(), architectRef),
+      });
       return { ok: true, saved };
     },
 
@@ -4469,7 +4476,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
           if (!server || !localLease) {
             // The model is no longer local: nothing to wait for.
             await send();
-            watchTurn(entry.sessionId, dir, Date.now(), { local: false });
+            watchTurn(entry.sessionId, dir, Date.now(), { local: false, modelName: modelDisplayName(getConfig(), ref) });
             dropQueued(entry.sessionId);
             resumed += 1;
             continue;
@@ -4492,7 +4499,10 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
               send()
                 .then(() => {
                   dropQueued(entry.sessionId);
-                  watchTurn(entry.sessionId, dir, at, { local: Boolean(server) });
+                  watchTurn(entry.sessionId, dir, at, {
+                    local: Boolean(server),
+                    modelName: modelDisplayName(getConfig(), ref),
+                  });
                 })
                 .catch((err) => {
                   dropQueued(entry.sessionId);

@@ -76,6 +76,38 @@ test('a word the server chose is repeated, never turned into "connected"', () =>
   assert.equal(waitingText(wait, now), 'The server says “warming the experts”');
 });
 
+test('the line names the model when the page knows it', () => {
+  const cloud = waitBegin({ sessionId: 's1', at, local: false, model: 'Qwen4-35B' });
+  assert.equal(waitingText(cloud, now), 'Waiting for Qwen4-35B…');
+
+  const local = waitBegin({ sessionId: 's1', at, local: true, model: 'Qwen4-35B' });
+  assert.equal(waitingText(local, now), 'Connecting to Qwen4-35B…');
+  const loading = waitMetrics(local, { ok: true, reachable: true, state: 'loading' }, now);
+  assert.equal(waitingText(loading, now), 'Waiting for Qwen4-35B to load…');
+});
+
+test('an unknown model name falls back to the generic words, never a blank', () => {
+  for (const model of ['', '   ', undefined, null]) {
+    const cloud = waitingText(waitBegin({ sessionId: 's1', at, local: false, model }), now);
+    assert.equal(cloud, 'Waiting for the model…', `model=${JSON.stringify(model)}`);
+    assert.doesNotMatch(cloud, /undefined|null/, 'a missing name leaked into the line');
+    const local = waitingText(waitBegin({ sessionId: 's1', at, local: true, model }), now);
+    assert.equal(local, 'Connecting…', `model=${JSON.stringify(model)}`);
+    assert.doesNotMatch(local, /undefined|null/);
+  }
+});
+
+test('a server with no model loaded names the model it is waiting for', () => {
+  const started = waitBegin({ sessionId: 's1', at, local: true, model: 'Qwen4' });
+  const wait = waitMetrics(started, {
+    ok: true,
+    reachable: true,
+    state: 'reported',
+    detail: 'stopped — Qwen4',
+  }, now);
+  assert.equal(waitingText(wait, now), 'No model loaded (Qwen4) — waiting for it to start…');
+});
+
 test('a generating metric ends the wait even before the next engine step', () => {
   const started = waitBegin({ sessionId: 's1', at, local: true });
   const wait = waitMetrics(started, {

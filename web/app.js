@@ -1081,11 +1081,19 @@ function architectProvider() {
   return (state.config?.engine?.opencode?.providers || []).find((p) => String(p?.id || '') === id) || null;
 }
 
+/** The model's own name, for the waiting line: "Waiting for Qwen4…", not "the model". */
+function currentModelName() {
+  const ref = architectSelection()?.ref || '';
+  if (!ref) return '';
+  const model = modelByRef(ref);
+  return String(model?.name || ref.split('/').pop() || '');
+}
+
 /** Start a turn's waiting state and, for a local server, its live feed. */
 function beginWait(sessionId) {
   const provider = architectProvider();
   const local = Boolean(provider && isLocalServer(provider));
-  state.wait = waitBegin({ sessionId, at: serverNow(), local });
+  state.wait = waitBegin({ sessionId, at: serverNow(), local, model: currentModelName() });
   if (local && provider?.id) {
     startWaitMetrics(provider.id, (metrics) => {
       state.wait = waitMetrics(state.wait, metrics, serverNow());

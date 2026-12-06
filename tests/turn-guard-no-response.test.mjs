@@ -12,7 +12,7 @@ import { createTurnGuard } from '../src/turn-guard.js';
 const T0 = 1_796_400_000_000;
 
 /** A guard on a fake clock, with the engine calls it makes recorded. */
-function guardAt(clockRef, { messages = [], active = ['s1'], local = true, activityAt = null, interruptFails = false, syntheticFails = false } = {}) {
+function guardAt(clockRef, { messages = [], active = ['s1'], local = true, activityAt = null, interruptFails = false, syntheticFails = false, modelName = '' } = {}) {
   const seen = { synthetic: [], interrupted: [], warned: [], noted: [] };
   const guard = createTurnGuard({
     engine: {
@@ -32,6 +32,7 @@ function guardAt(clockRef, { messages = [], active = ['s1'], local = true, activ
     since: T0,
     loops: false,
     local,
+    modelName,
     activityAt,
     log: { warn: (line) => seen.warned.push(line), info() {} },
     notify: (ev) => seen.noted.push(ev),
@@ -56,6 +57,7 @@ test('three minutes of local silence is reported in the chat, then the turn stop
   assert.equal(seen.synthetic.length, 1, 'it says so once');
   const note = seen.synthetic[0];
   assert.match(note.text, /No response from the model within 181 seconds/);
+  assert.doesNotMatch(note.text, /undefined|null/, 'a missing name leaked into the note');
   assert.match(note.text, /may still be loading/, 'it offers the likely reason without naming an app');
   assert.equal(note.opts.description, 'no response', 'and the chat draws it as a harness note');
   assert.deepEqual(seen.interrupted, ['s1'], 'the turn is stopped, not left spinning');
@@ -120,6 +122,17 @@ test('the note is posted without a provider name in it', async () => {
   await guard.poll();
   assert.equal(seen.synthetic.length, 1);
   assert.doesNotMatch(seen.synthetic[0].text, /Glia|Basalt|Strata|PolyStrata|opencode/i);
+});
+
+test('the note names the model when the caller knows it', async () => {
+  // "No response from Qwen4 within 181 seconds" is a diagnosis; "from the model" is
+  // a shrug. The name comes from the config, never invented here.
+  const clock = { at: T0 };
+  const { guard, seen } = guardAt(clock, { modelName: 'Qwen4-35B-A3B' });
+  clock.at = T0 + 181_000;
+  await guard.poll();
+  assert.match(seen.synthetic[0].text, /No response from Qwen4-35B-A3B within 181 seconds/);
+  assert.doesNotMatch(seen.synthetic[0].text, /from the model/);
 });
 
 test('an error is an answer, not silence', async () => {

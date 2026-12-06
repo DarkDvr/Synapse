@@ -500,12 +500,14 @@ provider is not Synapse's to repair.
   no tool and no error for the window → the turn is interrupted, one `[harness]`
   line is posted, and the watcher stops. A turn that answered is never touched,
   however late; a call in the transcript is an answer, not silence.
-- **The line repeats what the server said** (`src/provider-live.js` →
-  `web/waiting.js`): `Model loading…`, `Server error — cannot be loaded`,
-  `The server says "warming the experts"`, `Queued…`, `Reading prompt N/N…`. An
-  unknown word is `reported`, never `connected`; "cannot be loaded" is an error
-  before it is a `load`. `/metrics` and `/slots` are the dialects; a local manager's
-  own `/api/health` is asked last, for the line only, never as a gate.
+- **The line repeats what the server said, and names the model** (`src/provider-live.js`
+  → `web/waiting.js`): `Waiting for Qwen4-35B to load…`, `No model loaded (Qwen4) —
+  waiting for it to start…`, `Qwen4 — server error: cannot be loaded`, `Queued…`,
+  `Reading prompt N/N…`. The name is the config's own entry for the model, with its id
+  as the fallback — never invented. An unknown word is `reported`, never `connected`;
+  "cannot be loaded" is an error before it is a `load`. `/metrics` and `/slots` are the
+  dialects; a local manager's own `/api/health` is asked last, for the line only, never
+  as a gate.
 - **A slow probe is not a missing route.** The page keeps polling on a timeout,
   backing off to 5 s; only a definitive answer (an HTTP response) ends the feed.
 - **A worker gets the same local window** (`src/runs.js`, `waitForIdle`): 180 s with

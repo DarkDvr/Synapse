@@ -49,12 +49,16 @@ const seconds = (n) => {
  * real connection being attempted. A cloud model gets `waiting`, because no
  * source can tell us more than "the request is with the provider".
  */
-export function waitBegin({ sessionId = '', at = Date.now(), local = false } = {}) {
+export function waitBegin({ sessionId = '', at = Date.now(), local = false, model = '' } = {}) {
   return {
     phase: local ? WAIT.connecting : WAIT.waiting,
     at,
     since: at,
     sessionId: String(sessionId || ''),
+    // The model's own name, when the page knows it. The line says "Waiting for
+    // Qwen4…", not "the model", and falls back to the generic words when the
+    // catalog has not answered yet.
+    model: clean(model, 34),
     detail: '',
     attempt: 0,
     retryAt: 0,
@@ -169,16 +173,17 @@ export function waitingText(wait, now = Date.now()) {
   if (!wait || wait.phase === WAIT.idle) return '';
   const age = Math.max(0, Math.floor((Number(now) - (Number(wait.at) || Number(now))) / 1000));
   const elapsed = seconds(age);
+  const model = clean(wait.model, 34);
 
   switch (wait.phase) {
     case WAIT.connecting:
-      return `Connecting…${elapsed}`;
+      return model ? `Connecting to ${model}…${elapsed}` : `Connecting…${elapsed}`;
     case WAIT.connected:
       return `Connected — waiting for the prompt…${elapsed}`;
     case WAIT.loading:
-      return `Model loading…${elapsed}`;
+      return model ? `Waiting for ${model} to load…${elapsed}` : `Model loading…${elapsed}`;
     case WAIT.queued:
-      return `Queued…${elapsed}`;
+      return model ? `${model} is queued…${elapsed}` : `Queued…${elapsed}`;
     case WAIT.prefill: {
       const read = num(wait.read);
       const total = num(wait.total);
@@ -192,13 +197,21 @@ export function waitingText(wait, now = Date.now()) {
       return wait.detail ? `${when} — ${clean(wait.detail)}` : when;
     }
     case WAIT.error:
-      return `Server error${wait.detail ? ` — ${clean(wait.detail, 80)}` : ''}${elapsed}`;
-    case WAIT.reported:
+      return model
+        ? `${model} — server error${wait.detail ? `: ${clean(wait.detail, 70)}` : ''}${elapsed}`
+        : `Server error${wait.detail ? ` — ${clean(wait.detail, 80)}` : ''}${elapsed}`;
+    case WAIT.reported: {
+      // "stopped"/"unloaded" is the server saying it has no model in memory. That is
+      // not an error and not a connection: it is the wait for the model to start.
+      if (/^(stopped|unloaded|no model|idle)\b/i.test(String(wait.detail || ''))) {
+        return `No model loaded${model ? ` (${model})` : ''} — waiting for it to start…${elapsed}`;
+      }
       return `The server says “${clean(wait.detail, 80) || 'it is busy'}”${elapsed}`;
+    }
     case WAIT.thinking:
       return `Thinking…${elapsed}`;
     case WAIT.waiting:
     default:
-      return `Waiting for the model…${elapsed}`;
+      return model ? `Waiting for ${model}…${elapsed}` : `Waiting for the model…${elapsed}`;
   }
 }

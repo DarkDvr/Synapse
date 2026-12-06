@@ -50,6 +50,26 @@ export function declaredProviderType(provider) {
   return providerType(provider);
 }
 
+/**
+ * A model's own display name, for the places that say "the model".
+ *
+ * The name is the operator's own entry on the provider row (or the provider's
+ * label); the id is the fallback, because a name nobody can read is worse than the
+ * id the catalog uses. Never invented: an unknown ref answers with its own last
+ * segment, which is still the model's name in every catalog that exists.
+ */
+export function modelDisplayName(config, ref) {
+  const text = String(ref || '').trim();
+  if (!text) return '';
+  const slash = text.indexOf('/');
+  const providerId = slash > 0 ? text.slice(0, slash) : '';
+  const modelId = slash > 0 ? text.slice(slash + 1) : text;
+  const providers = config?.engine?.opencode?.providers || [];
+  const provider = providers.find((p) => String(p?.id || '') === providerId);
+  const model = (provider?.models || []).find((m) => String(m?.id || '') === modelId);
+  return String(model?.name || modelId || '').trim();
+}
+
 /** A stable id from a display name: `DeepSeek (official)` -> `deepseek-official`.
  *  It is what a model ref is built from (`deepseek/deepseek-flash`), so it is
  *  chosen once, when the provider is created, and never derived again. */

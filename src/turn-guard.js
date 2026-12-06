@@ -81,6 +81,9 @@ export function createTurnGuard({
   // The newest engine event for this session, in ms. The engine scheduling a retry
   // or starting a step is work even when the transcript has nothing yet.
   activityAt = null,
+  // The model's own name, for the sentence the operator reads. Empty means the
+  // generic "the model"/"the provider": a name nobody supplied is not invented.
+  modelName = '',
   // A test, or a caller with its own number. Zero means "use the provider's".
   windowMs = 0,
 } = {}) {
@@ -195,10 +198,12 @@ export function createTurnGuard({
           }),
         ]);
         const tail = local
-          ? 'the model may still be loading, or its server is not answering'
-          : 'the provider may be overloaded or unreachable';
+          ? 'it may still be loading, or its server is not answering'
+          : 'it may be overloaded or unreachable';
+        const named = String(modelName || '').replace(/\s+/g, ' ').trim();
+        const who = named || (local ? 'the model' : 'the provider');
         const line =
-          `No response from ${local ? 'the model' : 'the provider'} within ${seconds} seconds. ` +
+          `No response from ${who} within ${seconds} seconds. ` +
           `${stopped ? 'The turn has been stopped' : 'Synapse could not stop the turn - press Stop in the composer'} - ${tail}.`;
         log.warn?.(line);
         try {
