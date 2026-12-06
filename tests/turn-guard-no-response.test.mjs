@@ -79,3 +79,17 @@ test('the note is posted without a provider name in it', async () => {
   assert.equal(seen.synthetic.length, 1);
   assert.doesNotMatch(seen.synthetic[0].text, /Glia|Basalt|Strata|PolyStrata|opencode/i);
 });
+
+test('an error is an answer, not silence', async () => {
+  // The engine's own refusal or failure is drawn in the chat the moment it arrives (a red
+  // block, or a quiet line for an aborted step). A turn that already said what went wrong
+  // must not be told "no response" three minutes later — that is waiting for a timeout the
+  // operator never asked for.
+  const clock = { at: T0 };
+  const messages = [{ id: 'e1', type: 'assistant', created: T0 + 2_000, parts: [], error: 'Unexpected reasoning effort medium. Supported efforts are xhigh, high, low and off.' }];
+  const { guard, seen } = guardAt(clock, { messages });
+  clock.at = T0 + 200_000;
+  await guard.poll();
+  assert.equal(seen.synthetic.length, 0, 'the error is the message; no second one is invented');
+  assert.equal(seen.interrupted.length, 0, 'and nothing is interrupted — the turn already ended');
+});

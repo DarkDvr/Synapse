@@ -150,10 +150,13 @@ export function createTurnGuard({
       // server that never answers look exactly alike from here, and a turn that waits for
       // ever is how a chat sits "working" on nothing. The operator's rule (6 Dec): say it
       // once, in the chat, then give up — the model not answering is not ours to fix.
-      const fresh = list
-        .filter((m) => !since || Number(m?.created || 0) >= since)
-        .flatMap((m) => m?.parts || []);
-      if (!fresh.length && since && !toldNoResponse && now() - startedAt >= NO_RESPONSE_MS) {
+      //
+      // An **error** is not silence: the engine's refusal or failure is drawn in the chat as
+      // it arrives, and a turn that already told the operator what went wrong must not also
+      // be told "no response" three minutes later.
+      const fresh = list.filter((m) => !since || Number(m?.created || 0) >= since);
+      const answered = fresh.some((m) => (m?.parts || []).length > 0 || Boolean(m?.error));
+      if (!answered && since && !toldNoResponse && now() - startedAt >= NO_RESPONSE_MS) {
         toldNoResponse = true;
         const seconds = Math.round((now() - startedAt) / 1000);
         const line =
