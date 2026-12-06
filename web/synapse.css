@@ -1972,19 +1972,22 @@ body[data-mode="single"] #runAuto { display: none; }
    works. */
 .msg.assistant .msg-body:has(> .msg-work) { border-left: 0; padding-left: 0; }
 .msg.assistant .msg-work { border-left: 2px solid var(--speaker); padding-left: 10px; }
-/* The work ends where the closing statement begins: a horizontal rule caps the vertical
-   line instead of letting it stop in mid-air, so the reply reads as separate from the
-   tool cards above even at a glance (6 Dec). Same speaker colour, faded — it is the
-   same rule turning a corner, not a second kind of divider. */
-.msg.assistant .msg-work:has(+ .msg-answer.is-closing)::after {
-  content: '';
-  display: block;
-  margin: 12px 0 0 -10px;
-  border-top: 1px solid var(--speaker);
-  opacity: 0.38;
-}
+/* The work ends where the closing statement begins: the break in the speaker's vertical
+   line is capped by a thin grey rule at the answer's first line, so the reply reads as its
+   own block even at a glance (6 Dec). Grey, not the speaker colour — the rule is a
+   boundary, not more of the answer. The gap is 30% wider than the old 20px, and the text
+   sits below the line. */
 .msg.assistant .msg-answer.is-closing {
-  border-left: 2px solid var(--speaker); padding-left: 10px; margin-top: 14px;
+  border-left: 2px solid var(--speaker); padding-left: 10px; padding-top: 8px;
+  margin-top: 26px; position: relative;
+}
+.msg.assistant .msg-answer.is-closing.is-answer { margin-top: 26px; }
+.msg.assistant .msg-answer.is-closing::before {
+  content: '';
+  position: absolute;
+  top: 0; left: -2px; right: 0;
+  border-top: 1px solid #4a4e57;
+  pointer-events: none;
 }
 /* The answer, not the work: a wider gap separates the reply from the reasoning and tool
    cards above it. The speaker's rule is NOT broken for it — a break in the rule reads as
