@@ -7,7 +7,7 @@
 // a stopped turn as a finished one. These are the shapes it has to tell apart.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { silentStop, proseStop, proseNudge, turnClosed, silentNudge, SILENT_RESCUES_MAX, createSilentRescue } from '../src/silent-turn.js';
+import { silentStop, turnClosed, silentNudge, SILENT_RESCUES_MAX, createSilentRescue } from '../src/silent-turn.js';
 
 const T0 = 1_796_205_000_000;
 
@@ -107,51 +107,6 @@ test('the idle that closes the turn is found, and dated', () => {
   assert.equal(turnClosed([user(T0)], T0), null);
 });
 
-// ── a promise is not the next step ─────────────────────────────────────
-
-test('a turn that ends with "Let me continue reading…" and no tool call is a prose stop', () => {
-  // The incident (6 Dec, twice): the archive was read in slices, then the turn ended on
-  // a sentence that promised the next read and made no call.
-  const messages = [
-    user(T0),
-    step(T0 + 1000, [toolPart('read')], 'tool-calls'),
-    step(T0 + 60_000, [
-      textPart(
-        "I've reviewed the archive and found release records and one erratum. " +
-          'Let me continue reading the remaining lines to ensure I capture everything.',
-      ),
-    ]),
-    idleAt(T0 + 120_000),
-  ];
-  const verdict = proseStop(messages, { since: T0 });
-  assert.ok(verdict, 'the promise was not recognised');
-  assert.equal(verdict.stepId, `msg_${T0 + 60_000}`);
-  assert.match(verdict.promise, /Let me continue/i);
-});
-
-test('a finished answer that offers help is not a promise', () => {
-  const messages = [
-    user(T0),
-    step(T0 + 1000, [textPart('The archive is processed. Let me know if you want the full table.')]),
-    idleAt(T0 + 60_000),
-  ];
-  assert.equal(proseStop(messages, { since: T0 }), null);
-});
-
-test('a step that made a tool call is work, not a promise', () => {
-  const messages = [
-    user(T0),
-    step(T0 + 1000, [textPart('Let me read the next slice.'), toolPart('read')]),
-    idleAt(T0 + 60_000),
-  ];
-  assert.equal(proseStop(messages, { since: T0 }), null);
-});
-
-test('silence keeps its own rescue', () => {
-  const messages = [user(T0), step(T0 + 1000, [reasoning()]), idleAt(T0 + 60_000)];
-  assert.equal(proseStop(messages, { since: T0 }), null);
-});
-
 test('the nudge says whose words these are, and gives the model a way to finish properly', () => {
   const text = silentNudge();
   assert.match(text, /^\[harness\]/, 'the harness speaks in its own voice, not the operator\'s');
@@ -197,20 +152,6 @@ test('a silent stop is answered with one harness message, and the new turn is wa
   assert.equal(sent[0].opts.description, 'carrying on');
   assert.equal(watched.length, 1, 'the rescued turn is watched like any other');
   assert.equal(watched[0].dir, 'F:/dev/Synapse.Projects/Skyrim_modlist');
-});
-
-test('a promised step gets its own nudge, and shares the same two rescues', async () => {
-  const { rescue, sent } = rescueHarness();
-  const out = await rescue.carryOn({
-    sessionId: 'ses_1',
-    dir: 'p',
-    prose: { stepId: 'step_promise', promise: 'Let me continue reading' },
-  });
-  assert.equal(out.rescued, true);
-  assert.equal(sent[0].opts.description, 'carrying on after a promise');
-  assert.match(sent[0].text, /no tool call followed/);
-  assert.match(sent[0].text, /make the call the sentence described/);
-  assert.equal(proseNudge(), sent[0].text, 'the nudge is the module\'s own words');
 });
 
 test('three silent stops in a row end with the operator being told, not a fourth ask', async () => {

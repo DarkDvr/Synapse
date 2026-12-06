@@ -29,7 +29,7 @@ import { toolSignature, loopStrike, LOOP_WINDOW, LOOP_NUDGE } from './loop-detec
 // One definition of a target: offsets and limits included, so paging a file is not a loop.
 import { toolTarget } from './runs.js';
 import { backgroundShells, mirrorShells, mirrorSteer } from './shell-mirror.js';
-import { silentStop, refusedStop, proseStop, turnClosed } from './silent-turn.js';
+import { silentStop, refusedStop, turnClosed } from './silent-turn.js';
 import { noResponseMs } from './model-wait.js';
 
 // A command that took longer than this gets one sentence from the harness: a click or a
@@ -148,14 +148,10 @@ export function createTurnGuard({
         // and was told no. It gets its own rescue, because the way out is different —
         // carry on, or ask the operator for that one step.
         const refused = onTurnEnd && !discarded && !silent ? refusedStop(list, { since }) : null;
-        // A turn that promised the next step and made no tool call is not silent — it
-        // spoke — but it is not finished either. Measured 6 Dec, twice: “Let me continue
-        // reading…” and `finish: "stop"`, with nothing running after it.
-        const prose = onTurnEnd && !discarded && !silent && !refused ? proseStop(list, { since }) : null;
         stop();
         if (onTurnEnd && !discarded) {
           try {
-            onTurnEnd({ sessionId, dir, silent, refused, prose, messages: list });
+            onTurnEnd({ sessionId, dir, silent, refused, messages: list });
           } catch (err) {
             log.warn?.(`the end of the turn in ${sessionId} could not be read: ${err.message}`);
           }
