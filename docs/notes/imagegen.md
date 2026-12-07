@@ -110,6 +110,14 @@ hollow. The tolerance is the balance: lower misses an off-white background (a re
 For anything better than this, the background remover has to be a model — which is the
 same ~2.6 GB headroom question as upscaling, and not wired.
 
+**The capability has to be advertised or it is not there.** Measured: asked for border art
+with a transparent background, the model wrote "transparent background" into the prompt and
+never passed the flag, and the render came back with a background like every other picture.
+An optional property that nothing mentions is an optional property a model will not use. So
+`transparent` is named in the tool's description, in the Architect's brief, and in the
+skill — and if a prompt asks for a cut-out in words while the flag was off, the reply says
+so, because the word is the evidence and the cheapest place to catch it.
+
 ## Permission, and starting the renderer
 
 **Every render is asked for**, whether or not the renderer is up. The card is the standard

@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { markerAllows, cardVerdict, fitSize, buildGraph, jobPrefix, findSaved, promptNeedsCoach, PROMPT_COACH } from '../src/imagegen.js';
+import { markerAllows, cardVerdict, fitSize, buildGraph, jobPrefix, findSaved, promptNeedsCoach, PROMPT_COACH, askedForTransparency, TRANSPARENCY_NOTE } from '../src/imagegen.js';
 
 /** A small API-format graph with the same shape as a real export. */
 const template = () => ({
@@ -116,6 +116,17 @@ test('transparency keys the background out and nothing else moves', () => {
   assert.equal(cut.synapse_key.inputs.green, 255);
   assert.equal(cut.synapse_key.inputs.blue, 255);
   assert.ok(cut.synapse_key.inputs.threshold > 0 && cut.synapse_key.inputs.threshold < 64);
+});
+
+test('a prompt that says "transparent" without the flag is noticed', () => {
+  // Measured: border art was asked for with a transparent background, the model wrote the
+  // words into the prompt and never passed the flag, so it rendered another picture with a
+  // background. The word is the evidence.
+  assert.equal(askedForTransparency('a decorative border, transparent background'), true);
+  assert.equal(askedForTransparency('a sticker of a lantern, cut-out'), true);
+  assert.equal(askedForTransparency('a bus on a street at night'), false);
+  assert.equal(askedForTransparency(''), false);
+  assert.match(TRANSPARENCY_NOTE, /transparent: true/, 'the note names the flag to pass');
 });
 
 test('the server is registered from the root config, where imagegen lives', () => {

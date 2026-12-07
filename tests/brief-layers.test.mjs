@@ -191,6 +191,9 @@ test('the image tool is described only to a model that can use it', () => {
   assert.match(can, /`imagegen` tool/);
   assert.match(can, /`image-prompting` skill/, 'it is told to read the craft before the first prompt');
   assert.match(can, /\.project\/art\//, 'and where the file lands');
+  // Measured: a transparent border was asked for in words and rendered with a background,
+  // because nothing the model reads mentioned that the tool can cut one out (8 Dec).
+  assert.match(can, /transparent: true/, 'the cut-out is offered, not left to be guessed');
 
   // No marker, no line: a model that would be refused is never handed the invitation.
   for (const brief of [

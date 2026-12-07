@@ -17,7 +17,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { PROJECTS_ROOT, CONFIG_FILE, IMAGE_WORKFLOW_FILE } from '../paths.js';
-import { cardVerdict, renderImage, promptNeedsCoach, PROMPT_COACH } from '../imagegen.js';
+import { cardVerdict, renderImage, promptNeedsCoach, PROMPT_COACH, askedForTransparency, TRANSPARENCY_NOTE } from '../imagegen.js';
 import { waitForComfy } from '../imagegen/launch.js';
 
 const PROTOCOL_VERSION = '2024-11-05';
@@ -28,12 +28,16 @@ const TOOL = {
   name: 'imagegen',
   description:
     'Render one image from a written prompt with the local image model, and save it into this ' +
-    "project's .project/art/ folder. One call is one attempt: it returns the file path, and you " +
+    "project's .project/art/ folder. Set `transparent: true` when the picture needs no background " +
+    '— a cut-out, an icon, a border, anything that goes over other material — and ask for a plain ' +
+    'light background in the same breath, because that is what gets cut. One call is one attempt: it returns the file path, and you ' +
     'open that file and look at the picture before deciding anything. A picture that is not right ' +
     'is usually the prompt, not the model — change what the prompt says, call again, and look ' +
     'again. Do not describe an image you have not opened, and do not assume two attempts with the ' +
     'same seed differ: pass a new seed, or leave it out, to get a different picture. Rendering ' +
-    'takes about half a minute per attempt, so decide what you want before you spend one. The ' +
+    'takes about half a minute per attempt, so decide what you want before you spend one. It makes ' +
+    'a new picture from a prompt: it cannot upscale, edit, or re-cut an image that already exists, ' +
+    'so do not promise that. The ' +
     '`image-prompting` skill carries the craft of writing these prompts; a thin prompt also gets ' +
     'the short version back in the reply.',
   inputSchema: {
@@ -212,11 +216,14 @@ async function handle(msg) {
       const rel = path.relative(PROJECT_ROOT, out.file).replace(/\\/g, '/');
       process.stderr.write(`imagegen ${rel} ${out.bytes} bytes ${seconds(out.elapsedMs)} seed=${out.seed}\n`);
       const coach = promptNeedsCoach(prompt) ? `\n\n${PROMPT_COACH}` : '';
+      const missed = askedForTransparency(prompt) && args.transparent !== true;
+      const transparentNote = missed ? `\n\n${TRANSPARENCY_NOTE}` : '';
       return toolText(
         id,
         `Rendered in ${seconds(out.elapsedMs)} and saved to ${rel} (seed ${out.seed}).\n` +
           'Open that file and look at it now. If it is not what you wanted, change the prompt — ' +
           'the parts you would change, not the whole thing — and call again.' +
+          transparentNote +
           coach,
       );
     }

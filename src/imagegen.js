@@ -33,6 +33,24 @@ const KEY_COLOUR = { red: 255, green: 255, blue: 255 };
 const KEY_THRESHOLD = 16;
 
 /**
+ * Did the prompt ask for a cut-out in words while the flag stayed off?
+ *
+ * Measured on a real run: the operator asked for border art with a transparent background,
+ * the model wrote "transparent background" into the prompt and never passed the flag, so it
+ * rendered another picture with a background. The word is in the prose either way, which makes
+ * this the cheapest place to notice it.
+ */
+export function askedForTransparency(text) {
+  return /\b(transparent|cut[\s-]?out|alpha|no background|without (a )?background)\b/i.test(String(text || ''));
+}
+
+export const TRANSPARENCY_NOTE =
+  'That prompt asked for a background that is not there, but the render ran with `transparent` off, ' +
+  'so the picture has one. Call again with `transparent: true` — keeping the plain light background ' +
+  'in the prompt, because that is the colour it cuts — if the picture is meant to sit over other ' +
+  'material.';
+
+/**
  * A prompt thinner than this renderer likes. Krea 2 treats a vague prompt as an
  * invitation to explore — its own guide says so — and the web app's Creativity slider
  * is the dial; ComfyUI has no slider, so the count of words is the dial. Thirty is
