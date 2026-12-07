@@ -55,16 +55,18 @@ The template carries three placeholders, filled on a copy, never in place:
 
 ## What Synapse does to the copy
 
-- **Size.** A requested width and height bypass the template's own aspect logic: the
-  sampler's `latent_image` is repointed at one `EmptyLatentImage` of ours. A graph that
-  picks a shape through twenty boolean nodes still takes a size from a caller. If the
-  template has more than one sampler, nothing is repointed and the template decides.
-- **Shape, without inventing one.** `portrait: true` sets the graph's **own** switch — the
-  `PrimitiveBoolean` primitives in the latent's subgraph — and changes nothing else, so the
-  operator's aspect chain stays the authority: both primitives false is the wide shape, both
-  true the tall one, and the mixed corners are the 3:2 and 2:3 variants. Booleans outside
-  that subgraph are left alone. A requested width/height replaces the latent outright, so
-  the two never argue: size wins and the switch is untouched.
+- **Size, and the shape that follows.** Resolution is the single authority. A requested
+  width and height repoint the sampler's `latent_image` at one `EmptyLatentImage` of ours,
+  which drops the template's own aspect chain — its Portrait, High Resolution and Special
+  Size switches included — out of the executed graph. ComfyUI runs only what the output
+  needs, so the chain is *pruned*, not fought with: nothing is mis-routed, the switches are
+  simply never consulted. That is why they are not exposed; setting both would be two
+  answers to one question. If the template has more than one sampler, nothing is repointed
+  and the template decides.
+- **How large is too large.** Sides are clamped to 256–2048, and the area to the workflow's
+  own High Resolution branch — 1440×960, 1,382,400 pixels. A bigger request is scaled down
+  keeping its shape, because that is a resolution ComfyUI was never asked for here, and its
+  failure is an allocation error that reads like a bug rather than a request that was too big.
 - **A job prefix.** Every save node's `filename_prefix` becomes `Synapse/job-<id>_`.
   Job-unique because ComfyUI's counters are shared across runs, and because the prefix is
   how the file is found.

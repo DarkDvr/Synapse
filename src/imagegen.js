@@ -166,13 +166,40 @@ export function cardVerdict(loaded, marker = 'imagegen') {
   return { ok: true, why: '' };
 }
 
-/** The size the sampler is asked for, or null when the template's own choice stands. */
+/**
+ * The size the sampler is asked for, or null when the template's own choice stands.
+ *
+ * Bounded by area as well as by side, and the area is the workflow's own ceiling: the High
+ * Resolution branch of this graph produces 1440×960 (and 960×1440), which is 1,382,400
+ * pixels. Anything larger is a resolution ComfyUI was never asked for here, and its failure
+ * is an allocation error that reads like a bug rather than a request that was too big. So an
+ * oversized request is scaled down to the aspect the caller asked for: the shape survives,
+ * the failure does not.
+ */
+export const MAX_SIDE = 2048;
+export const MAX_AREA = 1440 * 960;
+
 export function fitSize(width, height) {
-  const w = Math.round(Number(width));
-  const h = Math.round(Number(height));
-  if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return null;
-  const snap = (n) => Math.min(2048, Math.max(256, Math.round(n / 8) * 8));
-  return { width: snap(w), height: snap(h) };
+  const asked = Number(width);
+  const askedHeight = Number(height);
+  if (!Number.isFinite(asked) || !Number.isFinite(askedHeight) || asked <= 0 || askedHeight <= 0) return null;
+  const snap = (n) => Math.min(MAX_SIDE, Math.max(256, Math.round(n / 8) * 8));
+  let w = snap(asked);
+  let h = snap(askedHeight);
+  const area = w * h;
+  if (area > MAX_AREA) {
+    // Rounded down, not to nearest: rounding up from the scale lands back over the limit,
+    // which is the whole point of having one. The loop is the last few pixels of that.
+    const down = (n) => Math.min(MAX_SIDE, Math.max(256, Math.floor(n / 8) * 8));
+    const scale = Math.sqrt(MAX_AREA / area);
+    w = down(w * scale);
+    h = down(h * scale);
+    while (w * h > MAX_AREA && w > 256 && h > 256) {
+      if (w >= h) w -= 8;
+      else h -= 8;
+    }
+  }
+  return { width: w, height: h };
 }
 
 /**
@@ -192,7 +219,6 @@ export function buildGraph(template, opts = {}) {
     prefix,
     keepWarm = true,
     transparent = false,
-    portrait,
   } = opts;
   const graph = clone(template);
   const taken = Number.isFinite(seed) ? seed : Math.floor(Math.random() * 2 ** 48);
@@ -227,27 +253,10 @@ export function buildGraph(template, opts = {}) {
     };
   }
 
-  // The template's own portrait switch, not a new one.
-  //
-  // The graph already chooses a shape: `PrimitiveBoolean` primitives feed a chain of
-  // And/Not/Or and switches that end at one of four EmptyLatentImage nodes — two set one
-  // way is landscape, the other way is portrait. Exposing it means setting those
-  // primitives and nothing else, so the operator's own aspect logic stays the authority.
-  //
-  // A requested width/height wins, because that path replaces the latent outright and the
-  // switch would have nothing left to choose.
-  if (typeof portrait === 'boolean' && !size) {
-    const latent = samplers.length === 1 ? samplers[0][1].inputs?.latent_image : null;
-    // Booleans in the same subgraph as the latent: `215:287` means the ones under `215:`.
-    const scope = Array.isArray(latent) && String(latent[0]).includes(':')
-      ? `${String(latent[0]).split(':')[0]}:`
-      : '';
-    const scoped = Object.entries(patched).filter(
-      ([id, n]) => n?.class_type === 'PrimitiveBoolean' && (!scope || id.startsWith(scope)),
-    );
-    const targets = scoped.length ? scoped : Object.entries(patched).filter(([, n]) => n?.class_type === 'PrimitiveBoolean');
-    for (const [, node] of targets) node.inputs = { ...node.inputs, value: portrait };
-  }
+  // The template's own shape switches are deliberately not exposed: a requested size
+  // replaces the sampler's latent outright, so the chain that reads them is pruned and
+  // setting them would be a second answer to a question already answered. Resolution is
+  // the one authority; the workflow keeps its switches for the operator's own use.
 
   if (prefix) {
     for (const node of Object.values(patched)) {
@@ -350,7 +359,6 @@ export async function renderImage(cfg, call, { projectDir, templateFile }) {
     prefix,
     keepWarm: cfg.keepWarm !== false,
     transparent: call.transparent === true,
-    portrait: typeof call.portrait === 'boolean' ? call.portrait : undefined,
   });
 
   const res = await fetch(`${base}/prompt`, {

@@ -61,17 +61,15 @@ const TOOL = {
       },
       width: {
         type: 'integer',
-        description: 'Pixels wide, 256-2048, rounded to a multiple of 8. Leave it out to use the workflow default.',
+        description:
+          'Pixels wide, 256-2048, rounded to a multiple of 8. Leave it out to use the workflow default. ' +
+          'Width and height together decide the shape — a tall picture is a height bigger than the width.',
       },
       height: {
         type: 'integer',
-        description: 'Pixels high, 256-2048, rounded to a multiple of 8. Leave it out to use the workflow default.',
-      },
-      portrait: {
-        type: 'boolean',
         description:
-          'Ask for the tall shape instead of the wide one, using the workflow\'s own switch. Leave it out ' +
-          'for landscape. Width and height, if you give them, decide the shape instead.',
+          'Pixels high, 256-2048, rounded to a multiple of 8. Leave it out to use the workflow default. ' +
+          'A very large rectangle is scaled down to keep its shape and stay inside what this renderer can do.',
       },
       seed: {
         type: 'integer',

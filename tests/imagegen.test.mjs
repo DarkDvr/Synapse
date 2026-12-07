@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { markerAllows, cardVerdict, fitSize, buildGraph, jobPrefix, findSaved, promptNeedsCoach, PROMPT_COACH, askedForTransparency, TRANSPARENCY_NOTE, mayRender } from '../src/imagegen.js';
+import { markerAllows, cardVerdict, fitSize, buildGraph, jobPrefix, findSaved, promptNeedsCoach, PROMPT_COACH, askedForTransparency, TRANSPARENCY_NOTE, mayRender, MAX_AREA } from '../src/imagegen.js';
 import { launchComfy, writeLauncher } from '../src/imagegen/launch.js';
 
 /** A small API-format graph with the same shape as a real export. */
@@ -57,6 +57,15 @@ test('a size is snapped to the grid and bounded', () => {
   assert.deepEqual(fitSize(100, 4000), { width: 256, height: 2048 }, 'clamped to what a renderer can do');
   assert.equal(fitSize(0, 0), null);
   assert.equal(fitSize(undefined, undefined), null);
+
+  // Area is the real limit: 2048 × 2048 is five times what was measured, and it fails as an
+  // allocation error that reads like a bug. The shape survives, scaled down.
+  const big = fitSize(2048, 2048);
+  assert.ok(big.width * big.height <= MAX_AREA, `${big.width}x${big.height} must fit the area`);
+  assert.equal(big.width, big.height, 'and stay square');
+  const tall = fitSize(1200, 2400);
+  assert.ok(tall.width * tall.height <= MAX_AREA);
+  assert.ok(tall.height > tall.width, 'a tall request stays tall');
 });
 
 test('the placeholders are filled and nothing else is touched', () => {
@@ -75,11 +84,13 @@ test('a seed is a number, and one always exists', () => {
 });
 
 test('a requested size replaces the template aspect chain with one node', () => {
-  const g = buildGraph(template(), { prompt: 'x', width: 1024, height: 1536 });
+  // The workflow's own High Resolution plate: the largest size the graph itself produces,
+  // and so the ceiling fitSize enforces (1440 × 960 = 1,382,400 pixels).
+  const g = buildGraph(template(), { prompt: 'x', width: 960, height: 1440 });
   const latent = g.synapse_latent;
   assert.ok(latent, 'the injected latent exists');
   assert.equal(latent.class_type, 'EmptyLatentImage');
-  assert.deepEqual(latent.inputs, { width: 1024, height: 1536, batch_size: 1 });
+  assert.deepEqual(latent.inputs, { width: 960, height: 1440, batch_size: 1 });
   assert.deepEqual(g['6'].inputs.latent_image, ['synapse_latent', 0], 'the sampler points at it');
   assert.ok(g['5'], 'the template node is left alone, so the graph stays valid');
 });
@@ -251,31 +262,6 @@ test('a thin prompt gets the craft back; a written one is left alone', () => {
   // The two things a model cannot infer from the tool alone, so the coach must carry them.
   assert.match(PROMPT_COACH, /negative prompt/);
   assert.match(PROMPT_COACH, /white background/);
-});
-
-test("the workflow's own portrait switch is set, not rebuilt", () => {
-  const t = template();
-  // The real graph: a subgraph instance `215:` holding the aspect chain, whose primitives
-  // end at one of four EmptyLatentImage nodes.
-  t['6'].inputs.latent_image = ['215:287', 0];
-  t['215:282'] = { class_type: 'PrimitiveBoolean', inputs: { value: false } };
-  t['215:283'] = { class_type: 'PrimitiveBoolean', inputs: { value: false } };
-  t['282'] = { class_type: 'PrimitiveBoolean', inputs: { value: false } }; // elsewhere in the graph
-
-  const portrait = buildGraph(t, { prompt: 'x', portrait: true });
-  assert.equal(portrait['215:282'].inputs.value, true);
-  assert.equal(portrait['215:283'].inputs.value, true);
-  assert.equal(portrait['282'].inputs.value, false, 'a boolean outside the aspect chain is left alone');
-  assert.equal(portrait.synapse_latent, undefined, 'no latent is built for a shape the graph already chooses');
-  assert.deepEqual(portrait['6'].inputs.latent_image, ['215:287', 0], 'the chain is still what decides');
-
-  assert.equal(buildGraph(t, { prompt: 'x', portrait: false })['215:282'].inputs.value, false);
-  assert.equal(buildGraph(t, { prompt: 'x' })['215:282'].inputs.value, false, 'unset leaves the template alone');
-
-  // A size replaces the latent outright, so the switch has nothing left to choose.
-  const sized = buildGraph(t, { prompt: 'x', portrait: true, width: 800, height: 1200 });
-  assert.equal(sized['215:282'].inputs.value, false);
-  assert.ok(sized.synapse_latent);
 });
 
 test('the template is never edited in place', () => {
