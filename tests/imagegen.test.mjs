@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { markerAllows, cardVerdict, fitSize, buildGraph, jobPrefix, findSaved } from '../src/imagegen.js';
+import { markerAllows, cardVerdict, fitSize, buildGraph, jobPrefix, findSaved, promptNeedsCoach, PROMPT_COACH } from '../src/imagegen.js';
 
 /** A small API-format graph with the same shape as a real export. */
 const template = () => ({
@@ -116,6 +116,19 @@ test('transparency keys the background out and nothing else moves', () => {
   assert.equal(cut.synapse_key.inputs.green, 255);
   assert.equal(cut.synapse_key.inputs.blue, 255);
   assert.ok(cut.synapse_key.inputs.threshold > 0 && cut.synapse_key.inputs.threshold < 64);
+});
+
+test('a thin prompt gets the craft back; a written one is left alone', () => {
+  assert.equal(promptNeedsCoach('a lantern'), true);
+  assert.equal(promptNeedsCoach(''), false, 'an empty prompt is refused before this is reached');
+  const written =
+    'A dark pencil drawing of a brass oil lantern hanging from an iron hook, loose lazy black ' +
+    'outlines, unshaded line art, zero shading, muted sepia on ivory paper, centred, generous ' +
+    'empty margin, soft flat light, bold and decorative like a Victorian field guide plate';
+  assert.equal(promptNeedsCoach(written), false);
+  // The two things a model cannot infer from the tool alone, so the coach must carry them.
+  assert.match(PROMPT_COACH, /negative prompt/);
+  assert.match(PROMPT_COACH, /white background/);
 });
 
 test('the template is never edited in place', () => {

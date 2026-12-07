@@ -32,6 +32,39 @@ const UNLOAD_SWITCHES = ['unload_all_models', 'offload_model', 'offload_cache'];
 const KEY_COLOUR = { red: 255, green: 255, blue: 255 };
 const KEY_THRESHOLD = 16;
 
+/**
+ * A prompt thinner than this renderer likes. Krea 2 treats a vague prompt as an
+ * invitation to explore — its own guide says so — and the web app's Creativity slider
+ * is the dial; ComfyUI has no slider, so the count of words is the dial. Thirty is
+ * where a prompt stops being a subject and starts being a look.
+ */
+export const COACH_WORDS = 30;
+
+export function promptNeedsCoach(text) {
+  const words = String(text || '').trim().split(/\s+/).filter(Boolean).length;
+  return words > 0 && words < COACH_WORDS;
+}
+
+/**
+ * The craft, short enough to ride in a tool result.
+ *
+ * It is here rather than only in the `image-prompting` skill because a skill has to be
+ * asked for, and the model that is about to spend thirty seconds rendering has already
+ * decided what it wants to say. This arrives after the first picture, which is exactly
+ * when a model will believe it. Only callers see it — a session that cannot render
+ * never pays for it.
+ */
+export const PROMPT_COACH =
+  'That prompt was shorter than this renderer likes. Krea 2 treats a vague prompt as an ' +
+  'invitation to explore — a bare subject can come back as photography, because that is one ' +
+  'of the readings it tries. To pin it down, name the medium in the same sentence as the ' +
+  'subject, then background, composition, light, and two or three style words: "A dark ' +
+  'pencil drawing of a coil of rope on a plain white background, centred, soft flat light, ' +
+  'bold and minimal." There is no negative prompt — describe the empty scene instead of what ' +
+  'to leave out. Keep one style sentence identical across a set of images. Ask for a plain ' +
+  'white background only when you also asked for a subject that is not white, or the ' +
+  'transparent cut will eat it.';
+
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
 /**

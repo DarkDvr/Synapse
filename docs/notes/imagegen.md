@@ -110,6 +110,27 @@ hollow. The tolerance is the balance: lower misses an off-white background (a re
 For anything better than this, the background remover has to be a model — which is the
 same ~2.6 GB headroom question as upscaling, and not wired.
 
+## Telling the model how to prompt
+
+Krea's own guide says a vague prompt is "an invitation to explore" — the web app puts a
+Creativity slider on that, ComfyUI has none, so specificity is the dial. Measured here:
+`a pocket watch with a chain, ink drawing` came back a photograph, which is the documented
+behaviour, not a fault.
+
+Two deliveries for two readers:
+
+- `skills/image-prompting/SKILL.md` — the craft, for a model that asks for it and for a
+  person reading the repository.
+- **The reply itself.** A prompt under 30 words comes back with a compact version appended
+  (`PROMPT_COACH`, `src/imagegen.js`), so the model that is actually rendering is taught at
+  the moment it has a picture to judge. Callers pay for it; a session that cannot render
+  never sees it.
+
+The scoping limit worth knowing: the engine's MCP servers and skill paths are written
+engine-wide (`ensureEngineConfig`), so there is no per-model tool or skill list to hide
+behind. What keeps a designer out is the call-time gate, not the catalog — the `imagegen`
+tool is visible to every session, and only the marker models can use it.
+
 ## Config
 
 ```json
