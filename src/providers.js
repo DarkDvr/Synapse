@@ -656,14 +656,34 @@ export async function fetchModelLevels(options, modelId, opts) {
 }
 
 /**
+ * The card's variants, from the levels a server reported (highest first).
+ *
+ * `off` is the switch, never a rung (Glia's own words, 5 Dec): a model that declares one
+ * level is an on/off thinking model, so the card offers off beside that level and the
+ * operator can turn it off. A model that declares several keeps its ladder, and one that
+ * declares none gets no control at all (7 Dec).
+ */
+export function thinkingVariants(levels) {
+  const list = Array.isArray(levels) ? levels.map((w) => String(w || '').trim()).filter(Boolean) : [];
+  if (!list.length) return [];
+  const ascending = [...list].reverse().map((word) => ({ id: word, label: word }));
+  return ascending.length === 1 ? [{ id: 'off', label: 'off' }, ...ascending] : ascending;
+}
+
+/**
  * Which level to send: the saved one when the model has it, otherwise the strongest the
  * server reports. Never a word the model does not have — the provider passes requests
  * through unchanged, so an invented level is the engine's refusal, not a hint.
+ *
+ * `off` is not a level and is never listed: it is the switch that turns thinking off, and a
+ * thinking-capable model takes it however short its ladder is. It used to be replaced by the
+ * strongest rung, which is why "off" could never be chosen.
  */
 export function pickLevel(levels, wanted) {
   const want = String(wanted || '').trim();
   const list = Array.isArray(levels) ? levels.filter(Boolean) : [];
   if (!want) return { word: '', replaced: false };
+  if (want === 'off') return { word: 'off', replaced: false };
   if (!list.length) return { word: want, replaced: false }; // nothing reported: leave it alone
   if (list.includes(want)) return { word: want, replaced: false };
   return { word: list[0], replaced: true };

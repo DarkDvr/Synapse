@@ -9,7 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { fetchProviderModels, fetchModelThinking, fetchModelLevels, fetchProviderLevels, pickLevel } from '../src/providers.js';
+import { fetchProviderModels, fetchModelThinking, fetchModelLevels, fetchProviderLevels, pickLevel, thinkingVariants } from '../src/providers.js';
 import { levelForSend } from '../src/api.js';
 
 const stub = (body) => async () => ({ ok: true, status: 200, text: async () => body });
@@ -174,13 +174,28 @@ test('every model has its levels from the list that carries them', async () => {
 test('the catalog offers the levels the server reports', async () => {
   // Measured 6 Dec: the engine listed `low, medium, high` for a Qwen4 whose server reports
   // `xhigh, high, low`, so the card offered a level the model refuses. The provider's list
-  // replaces the catalog's for its models, reversed into the card's ascending order.
+  // replaces the catalog's for its models, through one rule that also knows the shapes
+  // (7 Dec): a ladder, a one-level on/off switch, or no control at all.
   const fs = await import('node:fs');
   const api = fs.readFileSync('src/api.js', 'utf8');
   assert.match(api, /const said = localLevels\.get\(String\(m\.provider\)\)\?\.get\(String\(m\.id\)\)/, 'the provider list is looked up per model');
-  assert.match(api, /\[\.\.\.said\]\.reverse\(\)\.map\(\(word\) => \(\{ id: word, label: word \}\)\)/, 'and becomes the catalog variants, strongest last');
+  assert.match(api, /Array\.isArray\(said\) \? thinkingVariants\(said\) : m\.variants/, 'and becomes the catalog variants through that rule');
   assert.match(api, /const thinking = Array\.isArray\(said\) \? \(said\.length \? 'levels' : 'none'\) : undefined;/, 'with what the server said about thinking, for the dot');
   assert.match(api, /variants,\r?\n\s+\.\.\.\(thinking \? \{ thinking \} : \{\}\)/, 'the variants the page receives are those, not the engine’s');
+});
+
+test('one level is an on/off switch, several are a ladder, none is no control', () => {
+  assert.deepEqual(thinkingVariants([]), [], 'no levels: no control');
+  assert.deepEqual(thinkingVariants(['high']), [{ id: 'off', label: 'off' }, { id: 'high', label: 'high' }], 'one level: off beside it');
+  assert.deepEqual(
+    thinkingVariants(['xhigh', 'high', 'low']),
+    [
+      { id: 'low', label: 'low' },
+      { id: 'high', label: 'high' },
+      { id: 'xhigh', label: 'xhigh' },
+    ],
+    'a ladder stays a ladder, strongest last',
+  );
 });
 
 test('the send path hands the level resolver its dependencies', async () => {
@@ -201,6 +216,9 @@ test('the send path hands the level resolver its dependencies', async () => {
   const says = (levels, known = true) => async () => ({ levels, known });
   assert.equal(await levelForSend('glia/gemma', 'high', { cache: none, ask: says([], true) }), '', 'no levels: nothing is sent');
   assert.equal(await levelForSend('glia/4b', 'high', { cache: none, ask: says(['high']) }), 'high', 'a one-level model keeps its level');
+  // The switch is not a rung: it is sent for a model whose ladder does not list it.
+  assert.equal(await levelForSend('glia/4b', 'off', { cache: none, ask: says(['high']) }), 'off', 'off reaches a one-level model');
+  assert.equal(await levelForSend('glia/qwen4', 'off', { cache: none, ask: says(['xhigh', 'high', 'low']) }), 'off', 'and a ladder model');
   assert.equal(await levelForSend('glia/qwen4', 'medium', { cache: none, ask: says([], false) }), 'medium', 'silence is not a verdict');
 
   // A catalog that lists this model and not this level still wins: the engine would ignore it.

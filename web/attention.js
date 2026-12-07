@@ -44,6 +44,9 @@ export function chatStates({ projects = [], runs = null, busySessions = null, pe
         judging.has(key) ||
         (project.sessions || []).some((s) => !s.internal && busy.has(s.id)),
       blocked: blocked.has(key),
+      // Which sessions are this chat's, so the open one can be recognised by its session
+      // and not only by a directory the page may momentarily be unable to name (7 Dec).
+      sessions: (project.sessions || []).filter((s) => !s.internal).map((s) => String(s.id)),
     });
   }
   // A run whose project the rail has not loaded yet: the work is still real.
@@ -141,16 +144,23 @@ export function createAttention({
     map.delete(key);
   }
 
-  function note(states, { openDir = '' } = {}) {
+  function note(states, { openDir = '', openSession = '' } = {}) {
     const before = last;
     last = states;
     if (!before) return; // the first look is the baseline, not news
     const open = dirKey(openDir);
+    const session = String(openSession || '');
+    // The chat on screen is left to `noteWorking`, which has its plan and its hold. It is
+    // recognised by its directory *and* by its session: a page that cannot name the open
+    // chat's directory for a moment (a reloaded project list, a session the rail has not
+    // caught up with) would otherwise chime it here as well, and the operator heard two
+    // sounds for one finish (7 Dec).
+    const isOpen = (key, now) => key === open || Boolean(session && (now?.sessions || []).includes(session));
     for (const [key, now] of states) {
       const was = before.get(key);
       if (!was) continue;
       if (was.working && !now.working) {
-        if (key !== open && !quiet.has(key) && !finishing.has(key)) {
+        if (!isOpen(key, now) && !quiet.has(key) && !finishing.has(key)) {
           finishing.set(
             key,
             setTimer(() => {

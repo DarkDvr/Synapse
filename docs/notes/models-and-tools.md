@@ -109,22 +109,25 @@ sets a `reasoningEffort`.
 
 ### No levels, one level, or a ladder
 
-The server reports the levels; Synapse offers exactly what it reported, and a model it
-reports nothing for is one it cannot set (7 Dec). A local server is asked through
-`fetchModelThinking`, which says **whether it answered** (`known`) as well as what it said —
-an empty answer is a fact, silence is not.
+The server reports the levels; Synapse offers what it reported, in one of three shapes
+(7 Dec). A local server is asked through `fetchModelThinking`, which says **whether it
+answered** (`known`) as well as what it said — an empty answer is a fact, silence is not.
 
 | what the model reported | the card | what is sent |
 |---|---|---|
 | no levels (`rungs: []`, `thinking: []`) | a **dot**, tooltip *"Thinking: not supported — this model reports no levels, so Synapse cannot set it"*; not clickable | nothing |
-| one level (`["high"]`) | **three chevrons**, tooltip *"Thinking: on — the only setting this model has"*; not clickable | that level |
+| one level (`["high"]`) | an on/off **switch**: three chevrons = on, a dot = off, a click moves between them | `off`, or that level |
 | two or three levels | the ladder, strongest last, 3/2/1 chevrons | one of those words |
 
-**A dot is not "this model has no thinking".** Synapse does not know that; it knows the
-server reports nothing to set, so it neither offers a control nor sends a level. The model
-does what it wants. The same is true of one level: that is an on/off thinking model whose
-switch Synapse cannot reach — the only setting is on, and it says so rather than drawing a
-ladder that does not exist.
+**`off` is the switch, not a rung** (Glia's own rule): it is never listed, and a
+thinking-capable model takes it whatever its ladder says — llama.cpp maps it to
+`enable_thinking: false`. `pickLevel` used to replace it with the strongest rung, which is
+why off could never be chosen.
+
+**A dot means "nothing to set", not "this model cannot think".** Synapse does not know
+that; the same dot marks a model with no reported levels (permanently) and an on/off model
+in its off position (a click away from on). What separates them is whether the button can be
+clicked, and the tooltip says which it is.
 
 **Silence about a model is not an answer about it.** A server that did not answer (or a
 model its list never mentioned) keeps the level the operator chose; only an answer with no

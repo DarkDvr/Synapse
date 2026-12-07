@@ -83,29 +83,36 @@ export function renderEffort(roleId) {
   const saved = selectionFor(roleId).variant;
   const found = states.findIndex((v) => v.id === saved);
   const idx = states.length ? (found >= 0 ? found : states.length - 1) : -1;
-  const level = idx >= 0 ? 3 - (states.length - 1 - idx) : 0;
+  // A model with one level is an on/off thinking model: three chevrons mean on, a dot means
+  // off, and a click moves between them (7 Dec). It is not a ladder, so the chevron count
+  // cannot say where in a list the model is — there is no list.
+  const toggle = states.some((v) => v.id === 'off');
+  const off = toggle && idx >= 0 && states[idx].id === 'off';
+  const level = idx < 0 ? 0 : toggle ? (off ? 0 : 3) : 3 - (states.length - 1 - idx);
   const label = idx >= 0 ? states[idx].label || states[idx].id : '';
   // The server lists this model and declares no levels: it is not that the model has none —
   // Synapse does not know — only that there is nothing to set. A dot says "no control", and
-  // a dot cannot be clicked (7 Dec).
+  // this one cannot be clicked (7 Dec).
   const none = !states.length && model?.thinking === 'none';
+  const dot =
+    '<span class="effort-glyph"><svg class="effort-dot" viewBox="0 0 10 10" width="10" height="10" aria-hidden="true">' +
+    '<circle cx="5" cy="5" r="2.6" fill="currentColor"/></svg></span>';
 
   btn.disabled = states.length <= 1;
   btn.dataset.level = String(level);
   btn.dataset.none = none ? '1' : '';
-  btn.innerHTML = none
-    ? '<span class="effort-glyph"><svg class="effort-dot" viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><circle cx="5" cy="5" r="2.6" fill="currentColor"/></svg></span>'
-    : level
-      ? `<span class="effort-glyph">${effortChevrons(level)}</span>`
-      : '';
+  btn.dataset.off = off ? '1' : '';
+  btn.innerHTML = none || off ? dot : level ? `<span class="effort-glyph">${effortChevrons(level)}</span>` : '';
   const tools = Array.isArray(model?.tools) && model.tools.length ? ` · ${model.tools.length} tools` : '';
   if (none) {
     btn.title = `Thinking: not supported — this model reports no levels, so Synapse cannot set it${tools}`;
+  } else if (toggle) {
+    btn.title = off ? `Thinking: off — click to turn it on${tools}` : `Thinking: on — click to turn it off${tools}`;
   } else if (!states.length) {
     btn.title = `No thinking-effort control for ${model?.name || 'this model'}${tools}`;
   } else if (states.length === 1) {
-    // One level is an on/off model: the only setting it has is on, and there is no second
-    // position to click to (7 Dec — the level's own name is not the setting the operator has).
+    // One level with no switch in the ladder: the only setting it has is on, and there is
+    // nothing to click to (7 Dec).
     btn.title = `Thinking: on — the only setting this model has${tools}`;
   } else {
     btn.title = `Thinking effort: ${label} — ${level} of ${Math.min(states.length, 3)} levels${tools}`;

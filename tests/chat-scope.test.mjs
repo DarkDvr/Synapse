@@ -169,8 +169,8 @@ test('states are per chat, and a finished chat is reported once', () => {
     { directory: B, sessions: [{ id: 'ses_b' }] },
   ];
   const before = chatStates({ projects, runs: new Map([[dirKey(B), { dir: B }]]), permissions: [], forms: [] });
-  assert.deepEqual(before.get(dirKey(A)), { working: false, blocked: false });
-  assert.deepEqual(before.get(dirKey(B)), { working: true, blocked: false });
+  assert.deepEqual(before.get(dirKey(A)), { working: false, blocked: false, sessions: ['ses_a'] });
+  assert.deepEqual(before.get(dirKey(B)), { working: true, blocked: false, sessions: ['ses_b'] });
 
   // Beta's worker reported; Alpha's Architect turn is live.
   const during = chatStates({
@@ -291,13 +291,33 @@ test('a stopped chat does not chime, and the open chat is left to noteWorking', 
   const a = dirKey(A);
   const map = (bWorking, aWorking) =>
     new Map([
-      [a, { working: aWorking, blocked: false }],
-      [b, { working: bWorking, blocked: false }],
+      [a, { working: aWorking, blocked: false, sessions: ['ses_a'] }],
+      [b, { working: bWorking, blocked: false, sessions: ['ses_b'] }],
     ]);
   attention.note(map(true, true));
   attention.quietUntil(B);
   attention.note(map(false, false), { openDir: A });
   assert.deepEqual(events, [], 'a stopped chat, or the open chat, chimed');
+});
+
+test('the open chat is recognised by its session when the page cannot name its folder', () => {
+  // Reported 7 Dec: two finished-work chimes at once. The open chat's directory was empty
+  // for a moment (the project list reloads on every event), so the watcher stopped treating
+  // it as the open chat and chimed it too — while noteWorking chimed it as well.
+  const events = [];
+  const attention = createAttention({
+    onFinished: (key) => events.push(key),
+    setTimer: (fn) => {
+      fn();
+      return 0;
+    },
+    clearTimer: () => {},
+  });
+  const a = dirKey(A);
+  const map = (working) => new Map([[a, { working, blocked: false, sessions: ['ses_a'] }]]);
+  attention.note(map(true));
+  attention.note(map(false), { openDir: '', openSession: 'ses_a' });
+  assert.deepEqual(events, [], 'the open chat chimed through the watcher as well');
 });
 
 test('a report waiting for the Architect is work, and the grace is short', () => {

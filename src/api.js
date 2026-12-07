@@ -28,7 +28,7 @@ import { folderBytes, folderLabel } from './folder-size.js';
 // A workspace this big cannot be staged as a revert inside the engine's thirty seconds.
 // Three gigabytes is far above any project here that has not downloaded something huge.
 const REVERT_WORKSPACE_MAX = 3 * 1024 ** 3;
-import { fetchProviderModels, fetchModelThinking, fetchProviderLevels, pickLevel } from './providers.js';
+import { fetchProviderModels, fetchModelThinking, fetchProviderLevels, pickLevel, thinkingVariants } from './providers.js';
 import { providerId } from './providers.js';
 import { isLocalProvider, providerUp, modelDisplayName } from './providers.js';
 import { fetchProviderLive } from './provider-live.js';
@@ -244,6 +244,8 @@ export async function levelForSend(ref, saved, { config, cache, log = () => {}, 
     log(`thinking effort "${want}" is not sent: ${ref} reports no thinking levels`);
     return '';
   }
+  // The switch is not a rung: a thinking-capable model takes it however short its ladder is.
+  if (want === 'off') return 'off';
   // A catalog that knows this model but not this level is the engine's own answer: send no
   // variant rather than one it will ignore.
   if (advertisedVariant(ref, want, cache) !== want) return '';
@@ -2253,13 +2255,12 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
           const window = windows.knownWindow(cfg, m.ref, { cache: modelCache });
           // The levels the model's own server reports, highest first, put into the card's
           // ascending order (strongest last, which is what its three chevrons count from).
-          // An array — even an empty one — is what the server said: no levels means Synapse
-          // has no control over this model's thinking, which the card shows as a dot rather
-          // than a control (7 Dec). A model the list never mentioned keeps the catalog's.
+          // An array — even an empty one — is what the server said: one level is an on/off
+          // model, so the card offers off beside it and the operator can switch; no levels
+          // means Synapse has no control, and the card shows a dot (7 Dec). A model the list
+          // never mentioned keeps the catalog's variants.
           const said = localLevels.get(String(m.provider))?.get(String(m.id));
-          const variants = Array.isArray(said) && said.length
-            ? [...said].reverse().map((word) => ({ id: word, label: word }))
-            : m.variants;
+          const variants = Array.isArray(said) ? thinkingVariants(said) : m.variants;
           const thinking = Array.isArray(said) ? (said.length ? 'levels' : 'none') : undefined;
           return {
             ...m,

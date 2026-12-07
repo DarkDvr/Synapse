@@ -1262,3 +1262,18 @@ rule now lives in `endedOnCut()` (`web/turn-live.js`): the last word of the turn
 an assistant step carrying an error, or the refusal note as the last thing said, means the
 turn did not finish, and the chime stays quiet. Work that follows the refusal, or the
 operator's next ask, makes it an ordinary end again.
+
+## One finish, one sound
+
+Two finished-work chimes played at the same instant when a workflow ended (7 Dec). There are
+two sound paths — `noteWorking`'s held finish for the chat on screen, and the attention
+watcher for every *other* chat — and the watcher only knew the open chat by its directory:
+`chatDir()` is empty whenever the page cannot find the open session in the project list, and
+the list is replaced on every event. With no directory to compare, the watcher heard the open
+chat as another chat and chimed it too, while `noteWorking` chimed it as its own.
+
+The open chat is now recognised by its **session** as well as its directory (`chatStates`
+carries each chat's session ids, `note()` takes `openSession`). And the two finish paths
+share one gate, `playFinishChime()`: a second finish sound within 800 ms of the first is the
+same finish heard twice, so it is not played. A sound the operator picks in Settings still
+goes straight to `playDoneSound` — there they are asking to hear it.

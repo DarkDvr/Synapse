@@ -356,6 +356,23 @@ function playDoneSound(value = state.config?.notify?.doneSound) {
 }
 
 /**
+ * The finish sound, and only one of it.
+ *
+ * Two roads lead to the same moment: the open chat's held finish (`noteWorking`) and the
+ * attention watcher for every other chat. When both fire — a project key and a run key for
+ * the same finish, a chat the watcher could not tell apart from the open one — the operator
+ * heard two chimes over each other (7 Dec). One finish is one sound; a sound the operator
+ * asked to hear in Settings goes through `playDoneSound` directly and is never swallowed.
+ */
+let lastFinishChimeAt = 0;
+function playFinishChime() {
+  const now = Date.now();
+  if (now - lastFinishChimeAt < 800) return;
+  lastFinishChimeAt = now;
+  playDoneSound();
+}
+
+/**
  * The other chats' two sounds.
  *
  * The finished-work chime used to listen only to the chat on screen, so a project
@@ -368,7 +385,7 @@ function playDoneSound(value = state.config?.notify?.doneSound) {
  */
 const attention = createAttention({
   onFinished: (dir) => {
-    playDoneSound();
+    playFinishChime();
     blinkTaskbar('work finished');
   },
   onBlocked: (dir) => {
@@ -429,7 +446,7 @@ function noteAttention() {
       forms: state.forms,
       awaiting: awaitingJudge,
     }),
-    { openDir: chatDir() },
+    { openDir: chatDir(), openSession: state.sessionId },
   );
 }
 
@@ -527,7 +544,7 @@ function noteWorking() {
     // The sound and the taskbar blink are the same news: the work ended while the
     // operator was looking elsewhere (12 Nov).
     blinkTaskbar('work finished');
-    playDoneSound();
+    playFinishChime();
   });
 }
 
