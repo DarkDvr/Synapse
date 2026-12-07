@@ -183,7 +183,17 @@ export function fitSize(width, height) {
  * shape through twenty boolean nodes still takes a size from us.
  */
 export function buildGraph(template, opts = {}) {
-  const { prompt = '', negative = '', seed, width, height, prefix, keepWarm = true, transparent = false } = opts;
+  const {
+    prompt = '',
+    negative = '',
+    seed,
+    width,
+    height,
+    prefix,
+    keepWarm = true,
+    transparent = false,
+    portrait,
+  } = opts;
   const graph = clone(template);
   const taken = Number.isFinite(seed) ? seed : Math.floor(Math.random() * 2 ** 48);
 
@@ -215,6 +225,28 @@ export function buildGraph(template, opts = {}) {
       class_type: 'EmptyLatentImage',
       inputs: { width: size.width, height: size.height, batch_size: 1 },
     };
+  }
+
+  // The template's own portrait switch, not a new one.
+  //
+  // The graph already chooses a shape: `PrimitiveBoolean` primitives feed a chain of
+  // And/Not/Or and switches that end at one of four EmptyLatentImage nodes — two set one
+  // way is landscape, the other way is portrait. Exposing it means setting those
+  // primitives and nothing else, so the operator's own aspect logic stays the authority.
+  //
+  // A requested width/height wins, because that path replaces the latent outright and the
+  // switch would have nothing left to choose.
+  if (typeof portrait === 'boolean' && !size) {
+    const latent = samplers.length === 1 ? samplers[0][1].inputs?.latent_image : null;
+    // Booleans in the same subgraph as the latent: `215:287` means the ones under `215:`.
+    const scope = Array.isArray(latent) && String(latent[0]).includes(':')
+      ? `${String(latent[0]).split(':')[0]}:`
+      : '';
+    const scoped = Object.entries(patched).filter(
+      ([id, n]) => n?.class_type === 'PrimitiveBoolean' && (!scope || id.startsWith(scope)),
+    );
+    const targets = scoped.length ? scoped : Object.entries(patched).filter(([, n]) => n?.class_type === 'PrimitiveBoolean');
+    for (const [, node] of targets) node.inputs = { ...node.inputs, value: portrait };
   }
 
   if (prefix) {
@@ -318,6 +350,7 @@ export async function renderImage(cfg, call, { projectDir, templateFile }) {
     prefix,
     keepWarm: cfg.keepWarm !== false,
     transparent: call.transparent === true,
+    portrait: typeof call.portrait === 'boolean' ? call.portrait : undefined,
   });
 
   const res = await fetch(`${base}/prompt`, {

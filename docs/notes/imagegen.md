@@ -59,6 +59,12 @@ The template carries three placeholders, filled on a copy, never in place:
   sampler's `latent_image` is repointed at one `EmptyLatentImage` of ours. A graph that
   picks a shape through twenty boolean nodes still takes a size from a caller. If the
   template has more than one sampler, nothing is repointed and the template decides.
+- **Shape, without inventing one.** `portrait: true` sets the graph's **own** switch — the
+  `PrimitiveBoolean` primitives in the latent's subgraph — and changes nothing else, so the
+  operator's aspect chain stays the authority: both primitives false is the wide shape, both
+  true the tall one, and the mixed corners are the 3:2 and 2:3 variants. Booleans outside
+  that subgraph are left alone. A requested width/height replaces the latent outright, so
+  the two never argue: size wins and the switch is untouched.
 - **A job prefix.** Every save node's `filename_prefix` becomes `Synapse/job-<id>_`.
   Job-unique because ComfyUI's counters are shared across runs, and because the prefix is
   how the file is found.

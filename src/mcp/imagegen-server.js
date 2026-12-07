@@ -67,6 +67,12 @@ const TOOL = {
         type: 'integer',
         description: 'Pixels high, 256-2048, rounded to a multiple of 8. Leave it out to use the workflow default.',
       },
+      portrait: {
+        type: 'boolean',
+        description:
+          'Ask for the tall shape instead of the wide one, using the workflow\'s own switch. Leave it out ' +
+          'for landscape. Width and height, if you give them, decide the shape instead.',
+      },
       seed: {
         type: 'integer',
         description:

@@ -253,6 +253,31 @@ test('a thin prompt gets the craft back; a written one is left alone', () => {
   assert.match(PROMPT_COACH, /white background/);
 });
 
+test("the workflow's own portrait switch is set, not rebuilt", () => {
+  const t = template();
+  // The real graph: a subgraph instance `215:` holding the aspect chain, whose primitives
+  // end at one of four EmptyLatentImage nodes.
+  t['6'].inputs.latent_image = ['215:287', 0];
+  t['215:282'] = { class_type: 'PrimitiveBoolean', inputs: { value: false } };
+  t['215:283'] = { class_type: 'PrimitiveBoolean', inputs: { value: false } };
+  t['282'] = { class_type: 'PrimitiveBoolean', inputs: { value: false } }; // elsewhere in the graph
+
+  const portrait = buildGraph(t, { prompt: 'x', portrait: true });
+  assert.equal(portrait['215:282'].inputs.value, true);
+  assert.equal(portrait['215:283'].inputs.value, true);
+  assert.equal(portrait['282'].inputs.value, false, 'a boolean outside the aspect chain is left alone');
+  assert.equal(portrait.synapse_latent, undefined, 'no latent is built for a shape the graph already chooses');
+  assert.deepEqual(portrait['6'].inputs.latent_image, ['215:287', 0], 'the chain is still what decides');
+
+  assert.equal(buildGraph(t, { prompt: 'x', portrait: false })['215:282'].inputs.value, false);
+  assert.equal(buildGraph(t, { prompt: 'x' })['215:282'].inputs.value, false, 'unset leaves the template alone');
+
+  // A size replaces the latent outright, so the switch has nothing left to choose.
+  const sized = buildGraph(t, { prompt: 'x', portrait: true, width: 800, height: 1200 });
+  assert.equal(sized['215:282'].inputs.value, false);
+  assert.ok(sized.synapse_latent);
+});
+
 test('the template is never edited in place', () => {
   const t = template();
   buildGraph(t, { prompt: 'x', width: 512, height: 512, prefix: 'Synapse/job-1_', keepWarm: true });
