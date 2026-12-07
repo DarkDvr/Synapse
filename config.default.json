@@ -373,6 +373,8 @@
     "output": "",
     "marker": "imagegen",
     "timeoutSec": 300,
+    "launch": "",
+    "readySec": 120,
     "keepWarm": true
   }
 }

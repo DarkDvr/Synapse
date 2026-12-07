@@ -17,6 +17,8 @@ import { rulesFor, decide, resolvePath, refusalNote, SINGLE_RULES } from './perm
 import { stopTargets, createStopper } from './stop.js';
 import { PROJECTS_ROOT, SKILLS_DIR, ROOT, scratchDir, normDir, WEB_DIR } from './paths.js';
 import { markerAllows } from './imagegen.js';
+import { configureImagegenAsks } from './imagegen/ask.js';
+import { launchComfy, comfyUp } from './imagegen/launch.js';
 import { EV } from '../web/events.js';
 import { fail, refuseBusy } from './errors.js';
 import { createTurnGuard } from './turn-guard.js';
@@ -558,6 +560,16 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
   // A sign-in is a permission: the card is the ask, and only an Allow opens a window.
   // The registry is shared with the runner, which pauses the stall clock while it waits.
   const browserAsks = configureBrowserAsks({ notify, log: app });
+
+  // Starting the renderer is a permission as well: the card is the ask, and only an Allow
+  // opens a window. It is armed on the same terms as any other card when Auto-Permissions
+  // is on for the project — a launch is not the operator's mouse and keyboard, so unlike
+  // the screen it may be allowed on their behalf after the countdown.
+  const imageAsks = configureImagegenAsks({
+    notify,
+    log: app,
+    autoTerms: (dir) => permissionGate?.autoTermsFor?.(dir) ?? null,
+  });
 
   // Stop lives in one place now. Every route that stops anything — the gentle
   // press, the immediate one, a stop from a permission card — goes through this,
@@ -4040,6 +4052,54 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       if (out.released) app.info(`the screen was taken back by the operator (${out.held?.dir || 'unknown'})`);
       return out;
     },
+    // Using the image tool is a permission, asked every time: a render is the operator's
+    // GPU for half a minute, and starting ComfyUI opens a window on their desktop. The
+    // card comes first either way; the renderer is started only when it is not already
+    // answering, so a normal render costs one click and no window.
+    imagegenUse: async (body) => {
+      const box = (getConfig() || {}).imagegen || {};
+      if (box.enabled !== true) {
+        return { ok: false, allowed: false, reason: 'the image tool is switched off' };
+      }
+      const script = String(box.launch || '').trim();
+      const up = await comfyUp(box.url);
+      if (!up && !script) {
+        return {
+          ok: false,
+          allowed: false,
+          reason:
+            'ComfyUI is not running and no launcher is configured for it. Set imagegen.launch to the ' +
+            'script that starts it, or start it yourself and call again.',
+        };
+      }
+      // A card must never be attributed to a path that is not a project, or it is drawn in
+      // no chat at all (20 Nov).
+      const askedIn = String(body?.directory || '').trim();
+      const underRoot = askedIn
+        ? path.resolve(askedIn).toLowerCase().startsWith(`${path.resolve(PROJECTS_ROOT).toLowerCase()}${path.sep}`)
+        : false;
+      const answer = await imageAsks.ask({
+        why: String(body?.why || ''),
+        directory: underRoot ? askedIn : '',
+        launch: up ? '' : script,
+        running: up,
+      });
+      if (!answer.allow) {
+        return {
+          ok: false,
+          allowed: false,
+          reason: answer.message
+            ? `The operator did not allow an image render: ${answer.message}`
+            : 'The operator did not allow an image render.',
+        };
+      }
+      if (up) return { ok: true, allowed: true, started: false };
+      const started = launchComfy(script, { log: app });
+      if (!started.ok) {
+        return { ok: false, allowed: true, started: false, reason: `ComfyUI could not be started: ${started.why}` };
+      }
+      return { ok: true, allowed: true, started: true, file: started.file };
+    },
     permission: async (sessionId, body, actor = null) => {
       // A sign-in ask is the harness's own card, not the engine's: its id is answered here,
       // and nothing is sent to the engine for it (12 Nov).
@@ -4048,6 +4108,15 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
         message: String(body?.reason || '').trim(),
       });
       if (browserAnswer.ok) return { ok: true, browser: true };
+
+      // The image tool's launch card is the harness's own too: the tool is holding the
+      // line waiting for this answer, so it is answered here and nothing goes to the engine.
+      const imageAnswer = imageAsks.answer(body?.requestId, {
+        allow: ['once', 'always', 'allow'].includes(String(body?.decision || '')),
+        always: String(body?.decision || '') === 'always',
+        message: String(body?.reason || '').trim(),
+      });
+      if (imageAnswer.ok) return { ok: true, imagegen: true };
 
       // A screen ask is the harness's own card too (7 Dec): the model's tool is waiting on
       // the answer, so the id is answered here and nothing goes to the engine.
@@ -4353,9 +4422,8 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       const visiblePermissions = remote
         ? enginePermissions.filter((p) => !privateSessions.has(p.sessionId) && !isPrivateDir(p.directory))
         : enginePermissions;
-      const visibleAsks = remote
-        ? browserAsks.list().filter((a) => !isPrivateDir(a.directory))
-        : browserAsks.list();
+      const asksHere = (list) => (remote ? list.filter((a) => !isPrivateDir(a.directory)) : list);
+      const visibleAsks = [...asksHere(browserAsks.list()), ...asksHere(imageAsks.list())];
       const visibleForms = remote ? open.filter((f) => !privateSessions.has(f.sessionID)) : open;
       const visibleActive = remote
         ? active.filter((id) => !privateSessions.has(typeof id === 'string' ? id : id?.id))

@@ -18,6 +18,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PROJECTS_ROOT, CONFIG_FILE, IMAGE_WORKFLOW_FILE } from '../paths.js';
 import { cardVerdict, renderImage, promptNeedsCoach, PROMPT_COACH } from '../imagegen.js';
+import { waitForComfy } from '../imagegen/launch.js';
 
 const PROTOCOL_VERSION = '2024-11-05';
 const PROJECT_ROOT = path.resolve(process.cwd());
@@ -163,6 +164,39 @@ async function handle(msg) {
       if (loaded) {
         const verdict = cardVerdict(loaded, cfg.marker || 'imagegen');
         if (!verdict.ok) return toolText(id, verdict.why, true);
+      }
+
+      // Every render is asked for: the card is the permission, and the launch — when it is
+      // needed at all — is what the harness does after the answer. The harness knows
+      // whether the renderer is already up, so the card says the true sentence either way.
+      let allowed = null;
+      try {
+        const res = await fetch('http://127.0.0.1:8700/api/imagegen/use', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ why: prompt.slice(0, 120), directory: PROJECT_ROOT }),
+        });
+        allowed = await res.json();
+      } catch (err) {
+        return toolText(id, `The harness could not be asked for permission: ${err.message}`, true);
+      }
+      if (!allowed?.allowed) {
+        return toolText(
+          id,
+          `${allowed?.reason || 'The operator did not allow an image render.'} Carry on without the picture.`,
+          true,
+        );
+      }
+      if (allowed.started) {
+        const ready = await waitForComfy(cfg.url, cfg.readySec);
+        if (!ready.ok) {
+          return toolText(
+            id,
+            `ComfyUI was started but did not answer within ${Math.round(ready.waitedMs / 1000)}s. ` +
+              'It may still be loading — give it a minute and call again.',
+            true,
+          );
+        }
       }
 
       const out = await renderImage(cfg, { ...args, prompt }, {

@@ -666,5 +666,19 @@ export function createPermissionGate({
     });
   }
 
-  return { handle, observe, requestOf, remember, setFullAuto, setAutoPermissions, setAutomation, answered, retime, answering: (id) => answering.has(id), autoAllowAt: (id) => pendingAsks.get(id)?.autoAt ?? null };
+  /**
+   * Would a card in this project be allowed on its own, and after how long?
+   *
+   * `null` when Auto-Permissions is off for it, so a caller can tell "the operator's
+   * decision" from "no wait at all". The image tool's launch card asks this, which is how
+   * a harness-owned ask is armed by exactly the rule that arms the engine's.
+   */
+  function autoTermsFor(directory) {
+    const dir = String(directory || '');
+    if (!dir) return null;
+    const enabled = autoPermissionsEnabled(null, { directory: dir, autoPermissions: false });
+    return enabled ? waitMs() : null;
+  }
+
+  return { handle, observe, requestOf, remember, setFullAuto, setAutoPermissions, setAutomation, answered, retime, answering: (id) => answering.has(id), autoAllowAt: (id) => pendingAsks.get(id)?.autoAt ?? null, autoTermsFor };
 }

@@ -22,7 +22,7 @@ import { permissionNote } from './ask-note.js';
 export function permissionLead(p) {
   // A screen ask comes from a tool call, which does not carry the session that made it;
   // naming the Architect for a worker's click would be a lie (7 Dec).
-  const actor = p.role ? roleLabel(p.role) : p.screenAsk ? 'A model' : 'The Architect';
+  const actor = p.role ? roleLabel(p.role) : p.screenAsk || p.imagegenAsk ? 'A model' : 'The Architect';
   // The screen is not a file, and the sentence has to say so: this card is the
   // "may I use your PC" question, and it is the only one that takes the mouse.
   if (p.scope === 'desk') return `${actor} wants to use your screen.`;
@@ -35,6 +35,14 @@ export function permissionLead(p) {
   if (p.scope === 'browser') {
     const site = String(p.browserHost || p.browserUrl || '').replace(/^https?:\/\//i, '').split('/')[0];
     return `${actor} wants to open a browser window so you can sign in${site ? ` to ${site}` : ''}.`;
+  }
+  // A render is the operator's GPU for half a minute, and sometimes a window on their
+  // desktop as well. The sentence says which, because "a permission" tells them nothing
+  // about what it costs them.
+  if (p.scope === 'imagegen') {
+    return p.imagegenLaunch
+      ? `${actor} wants to start ComfyUI and make a picture.`
+      : `${actor} wants to make a picture.`;
   }
   const action = String(p.action || '').toLowerCase();
   const verb =

@@ -384,6 +384,11 @@ export function createServer({ api, engine, logger, config, remote, onRemote }) 
     // POST /api/browser/signin — Settings > Browser > Sign In…: open the harness's own
     // browser on a site and put it on the second monitor so a person can log in. The
     // session stays in that profile; nothing is copied and no cookie is read here.
+    // POST /api/imagegen/use — may this render happen? The card is the question, asked
+    // every time; the renderer is started only when it is not already answering.
+    if (seg[0] === 'imagegen' && seg[1] === 'use' && method === 'POST') {
+      return sendJson(res, 200, await api.imagegenUse(await readBody(req)));
+    }
     if (seg[0] === 'browser' && seg[1] === 'signin' && method === 'POST') {
       return sendJson(res, 200, await api.browserSignin((await readBody(req))?.url));
     }

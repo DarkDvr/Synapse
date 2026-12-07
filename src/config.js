@@ -152,6 +152,11 @@ export const DEFAULTS = {
     // renderer can carry it.
     marker: 'imagegen',
     timeoutSec: 300,
+    // The script that starts the renderer. Empty means Synapse will not start it: a
+    // render with the renderer down is refused instead of opening a window.
+    launch: '',
+    // How long to wait for it to answer once started — a big model on a cold disk.
+    readySec: 120,
     // Leave the renderer loaded between attempts. In a loop the load is most of the
     // wall clock, and the graph's own cleanup nodes are what drop it.
     keepWarm: true,
@@ -410,6 +415,8 @@ export function normalize(raw) {
   cfg.imagegen.output = String(cfg.imagegen.output || '').trim();
   cfg.imagegen.marker = String(cfg.imagegen.marker || 'imagegen').trim().toLowerCase() || 'imagegen';
   cfg.imagegen.timeoutSec = clampInt(cfg.imagegen.timeoutSec, 10, 900, DEFAULTS.imagegen.timeoutSec);
+  cfg.imagegen.launch = String(cfg.imagegen.launch || '').trim();
+  cfg.imagegen.readySec = clampInt(cfg.imagegen.readySec, 10, 600, DEFAULTS.imagegen.readySec);
   cfg.imagegen.keepWarm = cfg.imagegen.keepWarm !== false;
   // Full auto's wait. 0 is accepted and means "answer at once, no card"; a
   // negative or unreadable value falls back to the 20-second default.

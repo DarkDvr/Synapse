@@ -110,6 +110,35 @@ hollow. The tolerance is the balance: lower misses an off-white background (a re
 For anything better than this, the background remover has to be a model — which is the
 same ~2.6 GB headroom question as upscaling, and not wired.
 
+## Permission, and starting the renderer
+
+**Every render is asked for**, whether or not the renderer is up. The card is the standard
+permission card — Allow, Reject, Reject With Reason, Stop Run — with scope `imagegen`, drawn
+in the chat that asked:
+
+- renderer already running: *"wants to make a picture"* — half a minute of GPU, nothing opens;
+- renderer down: *"wants to start ComfyUI and make a picture"* — a console window on the
+  desktop, ~20 s of loading before the render starts.
+
+Whether it is up is asked of ComfyUI itself (`/system_stats`), never inferred from a port
+being open.
+
+`Always Allow` grants **that project until Synapse restarts**. A render loop is eight
+pictures, and eight cards would teach the operator to click without reading, which is the
+opposite of what a permission is for.
+
+Auto-Permissions arms this card on the same terms as the engine's own (`autoTermsFor` on the
+gate), so it counts down and answers itself when the switch is on for the project. The screen
+card is still never armed: the mouse is not the GPU.
+
+`imagegen.launch` is the script it starts — a `.bat` in its own console window
+(`cmd /c start "" <bat>`), never a hidden process. Empty means Synapse will not start it, and
+a render with the renderer down is refused with that sentence.
+
+The whole flow, for anyone reading the logs: the tool posts to `/api/imagegen/use` and the
+request stays open while the card is up; an allow starts the renderer if needed; the tool
+waits up to `imagegen.readySec` for it to answer; then the render.
+
 ## Telling the model how to prompt
 
 Krea's own guide says a vague prompt is "an invitation to explore" — the web app puts a
