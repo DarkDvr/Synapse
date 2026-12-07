@@ -263,7 +263,14 @@ export function createServer({ api, engine, logger, config, remote, onRemote }) 
         connection: 'keep-alive',
         'x-accel-buffering': 'no',
       });
-      const view = presence.join({ id: crypto.randomUUID(), address: addressOf(req) });
+      // `?app=1` is the shell's own window saying so: a page in a browser (or a second app
+      // on the LAN) is a view too, and the finish sound plays in the app window only while
+      // it is connected (7 Dec — two views, two chimes).
+      const view = presence.join({
+        id: crypto.randomUUID(),
+        address: addressOf(req),
+        app: String(query?.get('app') || '') === '1',
+      });
       res.write(': connected\n\n');
       res.write(`data: ${JSON.stringify({
         kind: 'hello',

@@ -92,3 +92,12 @@ test('a lookup that fails is retried, and a name that never comes is left as the
   await new Promise((resolve) => setTimeout(resolve, 30));
   assert.equal(never.byId('view-b').name, '192.168.1.10', 'the address is the honest fallback');
 });
+
+test('a view says whether it is the app window', () => {
+  const p = presence();
+  p.join({ id: 'app', address: '127.0.0.1', app: true });
+  p.join({ id: 'tab', address: '127.0.0.1' });
+  const views = p.list();
+  assert.equal(views.find((v) => v.id === 'app').app, true, 'the shell window says so');
+  assert.equal(views.find((v) => v.id === 'tab').app, false, 'a browser page is a view, not the app');
+});

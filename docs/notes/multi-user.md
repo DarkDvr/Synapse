@@ -72,3 +72,15 @@ Where it lives: `src/presence.js` (who is connected, the name, the settings lock
 `src/busy.js` (is this project busy, and why), `src/server.js` (the routes that refuse
 and the events that broadcast), `web/app.js` (the disabled Send, the greyed mode
 switch, the Settings lock, the close-on-decision handler).
+
+## Sounds belong to one view
+
+Every view plays its own sounds, and two views playing one finish is two chimes over each
+other (7 Dec: the second view was another program's window on this PC, not a browser tab, and
+the operator heard a double every time the workflow ended).
+
+So a view says whether it is **the app's own window** when it opens the stream
+(`/api/stream?app=1`, from `window.chrome?.webview`), presence carries that flag, and the
+finish and blocked sounds play in the app window only while one is connected. A browser
+view still hears them when no app window is connected — the laptop's case — and every other
+sound (a click, the screen lease, the Settings preview) stays with the view that caused it.

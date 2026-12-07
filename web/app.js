@@ -356,14 +356,28 @@ function playDoneSound(value = state.config?.notify?.doneSound) {
 }
 
 /**
+ * Is this the view that says the work finished?
+ *
+ * Every page that shows Synapse is a view, and each one plays its own sounds: two views
+ * meant two chimes over each other for one finish (7 Dec — the second one was in another
+ * program's window, not a browser tab). The app's own window is the voice; a browser view
+ * hears the finish only when no app window is connected, which is the remote viewer's case.
+ */
+function soundsHere() {
+  const views = state.views || [];
+  if (!views.some((v) => v.app)) return true;
+  return Boolean(window.chrome?.webview);
+}
+
+/**
  * The finish sound, and only one of it.
  *
  * Two roads lead to the same moment: the open chat's held finish (`noteWorking`) and the
  * attention watcher for every other chat. Both have a one-second grace, so two reports of one
  * finish arrive up to a couple of seconds apart — far enough that a short guard let both
- * through, and the operator heard two chimes over each other twice (7 Dec). A chat that has
- * chimed its finish is not chimed again for a while; two different chats finishing within
- * two and a half seconds share one sound, which is the same news anyway.
+ * through. A chat that has chimed its finish is not chimed again for a while; two different
+ * chats finishing within two and a half seconds share one sound, which is the same news
+ * anyway.
  *
  * A sound the operator picks in Settings goes through `playDoneSound` and is never swallowed.
  */
@@ -372,6 +386,7 @@ const FINISH_CHIME_APART_MS = 2500;
 const finishChimeAt = new Map(); // chat key -> when it last chimed
 let lastFinishChimeAt = 0;
 function playFinishChime(key = '') {
+  if (!soundsHere()) return;
   const now = Date.now();
   const chat = String(key || '');
   if (chat && now - (finishChimeAt.get(chat) || 0) < FINISH_CHIME_PER_CHAT_MS) return;
@@ -404,6 +419,7 @@ const attention = createAttention({
     blinkTaskbar('work finished');
   },
   onBlocked: (dir) => {
+    if (!soundsHere()) return;
     playSound('hollow');
     blinkTaskbar('a chat needs you');
   },
@@ -1545,7 +1561,11 @@ const reloadMessages = debounce(() => loadMessages(), 250);
 const reloadProjects = debounce(() => loadProjects(), 600);
 
 function connectStream() {
-  const es = new EventSource('/api/stream');
+  // The shell's own window says so. A page in a browser — or a second app on the LAN — is a
+  // view too, but the finish sound belongs to the app window while it is connected: two
+  // views playing it is two chimes for one finish (7 Dec).
+  const inApp = Boolean(window.chrome?.webview);
+  const es = new EventSource(inApp ? '/api/stream?app=1' : '/api/stream');
   es.onopen = () => {
     state.streamLive = true;
     noteConnected();

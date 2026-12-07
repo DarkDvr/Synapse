@@ -75,9 +75,9 @@ export function createPresence({
       });
   }
 
-  function join({ id, address }) {
+  function join({ id, address, app = false }) {
     const at = clean(address);
-    const view = { id, address: at, name: labelOf(at), local: local(at), since: now() };
+    const view = { id, address: at, name: labelOf(at), local: local(at), app: app === true, since: now() };
     views.set(id, view);
     resolveLater(view.address);
     return view;
@@ -101,7 +101,7 @@ export function createPresence({
 
   const list = () =>
     [...views.values()]
-      .map((v) => ({ id: v.id, name: v.name, local: v.local, since: v.since }))
+      .map((v) => ({ id: v.id, name: v.name, local: v.local, app: v.app, since: v.since }))
       .sort((a, b) => a.since - b.since);
 
   /** The lock, with the view that holds it.
