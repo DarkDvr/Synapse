@@ -31,3 +31,34 @@ export function turnLive() {
 export function busyNow(sessionId, active = state.busySessions) {
   return Boolean(sessionId) && Boolean(active && typeof active.has === 'function' && active.has(sessionId));
 }
+
+/**
+ * Did this turn end on something the policy cut?
+ *
+ * A refused call ends the turn with "Step interrupted" on its last message, and the
+ * harness then says why in a note of its own. Neither is work finishing, and the chime
+ * means the Architect is done — a turn that was refused is not. It played over exactly
+ * that kind of end (7 Dec), so the turn's last word decides it.
+ *
+ * A step that failed for another reason counts too: the chime already stays quiet for
+ * `execution.failed`, and this catches the end that arrives as a plain `idle`.
+ */
+export function endedOnCut(messages = []) {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const m = messages[i];
+    if (!m) continue;
+    if (m.type === 'assistant') return Boolean(m.error);
+    if (m.type === 'user') {
+      // The harness speaks as the user too — a background note, a steer it made. A note
+      // is not a verdict, so the scan keeps going past it; the operator's own words stop it.
+      if (String(m.text || '').startsWith('[harness]')) continue;
+      return false;
+    }
+    if (m.type === 'synthetic') {
+      if (/refus/i.test(String(m.description || '')) || /^PROHIBITED:/.test(String(m.text || ''))) return true;
+      continue;
+    }
+    // `idle`, a compaction, a note: they carry no verdict either way.
+  }
+  return false;
+}

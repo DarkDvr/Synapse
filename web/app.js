@@ -10,7 +10,7 @@
 
 import { renderMarkdown } from './md.js';
 import { EV, turnEnded, turnOver, shortEvent } from './events.js';
-import { busyNow } from './turn-live.js';
+import { busyNow, endedOnCut } from './turn-live.js';
 import { state } from './state.js';
 import { stashDraft, readDraft } from './drafts.js';
 import { waitBegin, waitStep, waitToken, waitRetry, waitMetrics, waitEnd, waitingText } from './waiting.js';
@@ -2208,6 +2208,10 @@ function connectStream() {
         }
         else if (turnOver(ev.type)) {
           state.busy = false;
+          // A turn that ended on a cut step — a refused call above all — is not "job
+          // complete", and the chime said it was (7 Dec). The transcript is the record
+          // the page already has; the last word of the turn decides.
+          if (endedOnCut(state.messages || [])) state.workEndQuiet = true;
           // One last ask for the request that just finished: the live sample stops the
           // moment the model does, and the finished request's own average is the number
           // the card should keep. A second's wait lets the server write the row and

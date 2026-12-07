@@ -1245,3 +1245,20 @@ monitors on one card), not cross-adapter, not MPO/fullscreen planes (a small win
 too) and not GPU clocks (a video on the other screen changes nothing). One earlier
 observation — a browser open on the same screen "fixing" it — did not reproduce: the same
 browser on that screen lagged in the measurement above.
+
+## A refusal is not an interruption
+
+A call the policy refuses ends its step with `error: "Step interrupted"` and the harness
+then posts the reason as a synthetic note. Both are the same news, and the chat drew both:
+the red refusal row *and* a red "Step interrupted" under it, which reads as two faults for
+one call. The step's own row is dropped when a PROHIBITED alarm sits within 15 seconds of
+the step — the refusal names the call and says why, and it sits exactly where the step
+does. A step cut by a Stop, or one that failed for its own reason, keeps its row.
+
+The chime went with it. A refused turn ends as a plain `idle`, and the page's "the work
+stopped" reading is what plays it — so "job complete" sounded for a turn the policy had
+cut, and the operator noticed it the moment the refusal stopped being a grey line. The
+rule now lives in `endedOnCut()` (`web/turn-live.js`): the last word of the turn decides —
+an assistant step carrying an error, or the refusal note as the last thing said, means the
+turn did not finish, and the chime stays quiet. Work that follows the refusal, or the
+operator's next ask, makes it an ordinary end again.

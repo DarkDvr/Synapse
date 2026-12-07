@@ -457,6 +457,15 @@ export function renderTranscript() {
   const refusals = alarmsHere()
     .filter((a) => a.prohibited)
     .map((a) => Number(a.at) || 0);
+  // The note the harness posts after a refusal is the same news, and it is in the
+  // transcript even when the page missed the alarm (a reload, another tab). Both are
+  // "a refusal happened at this moment", so a step it cut is explained by either.
+  const refusedAt = [
+    ...refusals,
+    ...state.messages
+      .filter((m) => m.type === 'synthetic' && /refus|prohibited/i.test(String(m.description || '')))
+      .map((m) => Number(m.created) || 0),
+  ];
   const tagged = state.messages
     .filter((m) => {
       // A compaction the operator stopped is not a failure to read: the chip and
@@ -491,6 +500,12 @@ export function renderTranscript() {
     })
     .map((m) => {
       const parts = m.parts ? m.parts.map((p, i) => ({ ...p, _k: `${m.id}:${i}`, _at: Number(m.created) || 0 })) : m.parts;
+      // A step the policy cut is already explained: the refusal row names the call and
+      // says why, so "Step interrupted" beside it reads as a second fault for one call
+      // (7 Dec). A step cut by a Stop, or one that failed on its own, keeps its row.
+      if (m.type === 'assistant' && m.error && refusedAt.some((at) => Math.abs(at - (Number(m.created) || 0)) <= 15000)) {
+        return { ...m, parts, refusalExplained: true };
+      }
       // A step the engine cut ends its message with an error, and one turn is one post:
       // carried on the message, it was a red "Step interrupted" under the *whole* turn,
       // long after the step it happened in, reading as a verdict on work it never saw
@@ -1456,8 +1471,9 @@ export function renderMessage(m, tail = '', remove = false, runs = null, notes =
     }
     // The error is already a part of its own step (see `tagged`): drawing it again here
     // would put a second copy at the end of the turn, under everything the turn did
-    // after it. Only a message whose parts never reached this loop keeps it here.
-    if (m.error && !parts.some((p) => p?.type === 'error')) {
+    // after it. Only a message whose parts never reached this loop keeps it here — and
+    // not one a refusal already explains (7 Dec).
+    if (m.error && !m.refusalExplained && !parts.some((p) => p?.type === 'error')) {
       body.push(`<div class="msg-error">${esc(m.error)}</div>`);
       const note = errorNote(m.error, shownHints);
       if (note) body.push(note);

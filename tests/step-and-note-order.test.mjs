@@ -26,7 +26,7 @@ const backgroundNote = (id, created) => ({
     'do not end the turn waiting.',
 });
 
-function reset(messages, { live = false } = {}) {
+function reset(messages, { live = false, alarms = [] } = {}) {
   state.messages = messages;
   state.sessionId = 'ses_test';
   state.busy = live;
@@ -40,7 +40,7 @@ function reset(messages, { live = false } = {}) {
   state.runs = new Map();
   state.open = new Set();
   state.errors = [];
-  state.alarms = [];
+  state.alarms = alarms;
   state.timers = [];
   state.leases = new Map();
   state.compactPost = null;
@@ -102,6 +102,60 @@ test('the interrupted row says what the record holds: a reason, and how long it 
   ]);
   assert.match(html, /class="tool-name">Step interrupted</, 'the row keeps its name');
   assert.match(html, /class="tool-target">Interrupted by user · 1m 11s</, 'the reason and how long it ran');
+});
+
+test('a step a refusal cut has no "Step interrupted" row: the refusal is the explanation', () => {
+  // The refusal row names the call and says why; a second red row saying "Step interrupted"
+  // read as two faults for one call (7 Dec). The refusal's own row stays.
+  const html = reset(
+    [
+      { id: 'u1', type: 'user', created: 10, text: 'go on' },
+      {
+        id: 'a1',
+        type: 'assistant',
+        created: 20,
+        completed: 21,
+        error: 'Step interrupted',
+        raw: { error: { type: 'aborted', message: 'Step interrupted' } },
+        parts: [{ type: 'tool', id: 'call_1', name: 'shell', status: 'error', output: '' }],
+      },
+    ],
+    {
+      alarms: [
+        {
+          at: 25,
+          sessionId: 'ses_test',
+          prohibited: true,
+          action: 'shell',
+          paths: ['[IO.File]::OpenRead($path)'],
+          note: '',
+        },
+      ],
+    },
+  );
+  assert.doesNotMatch(html, /Step interrupted/, 'the row is not drawn for a refused call');
+  assert.match(html, /PROHIBITED/, 'the refusal itself is still said');
+});
+
+test('the refusal note alone is enough: no alarm needed to explain the cut step', () => {
+  // A page reloaded after the refusal has the note in the transcript and no alarm of its
+  // own; the step is still explained, and still not called an interruption.
+  const html = reset([
+    { id: 'u1', type: 'user', created: 10, text: 'go on' },
+    {
+      id: 'a1',
+      type: 'assistant',
+      created: 20,
+      completed: 21,
+      error: 'Step interrupted',
+      raw: { error: { type: 'aborted', message: 'Step interrupted' } },
+      parts: [],
+    },
+    { id: 'i1', type: 'idle', created: 30 },
+    { id: 's1', type: 'synthetic', created: 35, description: 'PROHIBITED', text: 'PROHIBITED: this path is not yours.' },
+  ]);
+  assert.doesNotMatch(html, /Step interrupted/, 'the note explains it as well as the alarm does');
+  assert.match(html, /PROHIBITED/);
 });
 
 test('a step that really failed keeps the red block, still in its place', () => {
