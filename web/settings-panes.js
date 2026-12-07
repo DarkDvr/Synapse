@@ -302,6 +302,15 @@ function settingsImagegen(c) {
       }) +
       setCheck(
         c,
+        'Allow non-local models to use ImageGen',
+        'imagegen.remote',
+        'Let a model that does not run on this machine ask for a picture too — a cloud model costs your card ' +
+          'nothing but the render itself, so the name check above is waived for it. It is told the tool exists ' +
+          'in the same short brief a local marked model gets. A local model without the word in its name is ' +
+          'still refused, by name.',
+      ) +
+      setCheck(
+        c,
         'Keep the image model loaded between renders',
         'imagegen.keepWarm',
         'Leave the renderer in memory after each picture. Faster for a run of edits; slower for the chat, ' +

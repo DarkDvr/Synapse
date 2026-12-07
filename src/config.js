@@ -151,6 +151,9 @@ export const DEFAULTS = {
     // docs/notes/imagegen.md). Not a model name: any model built to fit beside the
     // renderer can carry it.
     marker: 'imagegen',
+    // Let a model that is not on this machine render too — a cloud model costs the card
+    // nothing but the render itself. Off, only the marked local models are told.
+    remote: false,
     timeoutSec: 300,
     // The script that starts the renderer. Empty means Synapse will not start it: a
     // render with the renderer down is refused instead of opening a window.
@@ -421,6 +424,7 @@ export function normalize(raw) {
   cfg.imagegen.workflow = String(cfg.imagegen.workflow || '').trim();
   cfg.imagegen.output = String(cfg.imagegen.output || '').trim();
   cfg.imagegen.marker = String(cfg.imagegen.marker || 'imagegen').trim().toLowerCase() || 'imagegen';
+  cfg.imagegen.remote = cfg.imagegen.remote === true;
   cfg.imagegen.timeoutSec = clampInt(cfg.imagegen.timeoutSec, 10, 900, DEFAULTS.imagegen.timeoutSec);
   cfg.imagegen.launch = String(cfg.imagegen.launch || '').trim();
   cfg.imagegen.readySec = clampInt(cfg.imagegen.readySec, 10, 600, DEFAULTS.imagegen.readySec);

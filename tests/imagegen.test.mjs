@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { markerAllows, cardVerdict, fitSize, buildGraph, jobPrefix, findSaved, promptNeedsCoach, PROMPT_COACH, askedForTransparency, TRANSPARENCY_NOTE } from '../src/imagegen.js';
+import { markerAllows, cardVerdict, fitSize, buildGraph, jobPrefix, findSaved, promptNeedsCoach, PROMPT_COACH, askedForTransparency, TRANSPARENCY_NOTE, mayRender } from '../src/imagegen.js';
 import { launchComfy } from '../src/imagegen/launch.js';
 
 /** A small API-format graph with the same shape as a real export. */
@@ -157,6 +157,43 @@ test('an injected node never lands on an id the template already uses', () => {
   assert.equal(g.synapse_key.class_type, 'Note');
   const alpha = Object.values(g).find((n) => n.class_type === 'JoinImageWithAlpha');
   assert.ok(alpha.inputs.alpha[0] !== 'synapse_key', 'the mask is ours, not the template of that name');
+});
+
+test('a cloud model may render only when the operator says so', () => {
+  const config = (over = {}) => ({
+    imagegen: { enabled: true, marker: 'imagegen', remote: false, ...over },
+    engine: {
+      opencode: {
+        providers: [
+          { id: 'cloud', type: 'openai', baseURL: 'https://api.example.com/v1' },
+          { id: 'home', type: 'llamacpp', baseURL: 'http://127.0.0.1:8080/v1' },
+          { id: 'lan', type: 'openai', baseURL: 'http://192.168.1.9:8080/v1' },
+        ],
+      },
+    },
+  });
+
+  // The marker works either way: it is a fact about the model, not a permission.
+  assert.equal(mayRender({ model: 'home/qwen-imagegen-9b', config: config() }), true);
+  assert.equal(mayRender({ model: 'home/qwen-imagegen-9b', config: config({ remote: true }) }), true);
+
+  // A local model without the word stays out, even with cloud models allowed: it is on
+  // the card, so it has to be one that fits beside the renderer.
+  assert.equal(mayRender({ model: 'home/qwen4-35b', config: config() }), false);
+  assert.equal(mayRender({ model: 'home/qwen4-35b', config: config({ remote: true }) }), false);
+
+  // A model that is not on this machine costs the card only the render, so the operator
+  // may open the door for it — and it is shut until they do.
+  assert.equal(mayRender({ model: 'cloud/some-cloud-model', config: config() }), false);
+  assert.equal(mayRender({ model: 'cloud/some-cloud-model', config: config({ remote: true }) }), true);
+  // Another machine on the network is not this machine either.
+  assert.equal(mayRender({ model: 'lan/qwen4', config: config({ remote: true }) }), true);
+  // A provider nobody recognises is treated as off-machine: the worst case is a clean
+  // refusal at the call, never a surprise.
+  assert.equal(mayRender({ model: 'stranger/model', config: config({ remote: true }) }), true);
+
+  // And the switch itself still has to be on.
+  assert.equal(mayRender({ model: 'cloud/x', config: config({ enabled: false, remote: true }) }), false);
 });
 
 test('the server is registered from the root config, where imagegen lives', () => {

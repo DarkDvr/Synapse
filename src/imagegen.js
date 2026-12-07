@@ -33,6 +33,43 @@ const KEY_COLOUR = { red: 255, green: 255, blue: 255 };
 const KEY_THRESHOLD = 16;
 
 /**
+ * Is this model one of ours? A provider is local when its own type says so, or when its
+ * address is this machine. Everything else is somebody else's GPU, so a render costs this
+ * machine nothing but the render itself.
+ *
+ * An unknown provider counts as not local: the answer only decides whether a model is
+ * *told* about the tool, and a wrong "yes" there produces a clean refusal at the call
+ * (the card is held by a local model, and the tool says so by name), never a surprise.
+ */
+export function isLocalModelRef(ref, config) {
+  const providerId = String(ref || '').split('/')[0];
+  if (!providerId) return true;
+  const providers = config?.engine?.opencode?.providers || [];
+  const provider = providers.find((p) => p?.id === providerId || p?.name === providerId);
+  if (!provider) return false;
+  const type = String(provider.type || '').toLowerCase();
+  if (type === 'local' || type === 'llamacpp' || type === 'ollama' || type === 'lmstudio') return true;
+  const url = String(provider.baseURL || '').trim();
+  if (!url) return true;
+  if (!/^https?:\/\//i.test(url)) return true;
+  return /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\]|0\.0\.0\.0)(:|\/|$)/i.test(url);
+}
+
+/**
+ * May this session's model use the image tool?
+ *
+ * Two ways in, and the operator owns both: the name marker (a model built to fit beside
+ * the renderer) or — when they have said so — a model that is not on this machine at all,
+ * because rendering for a cloud model costs the card nothing but the render.
+ */
+export function mayRender({ model, config } = {}) {
+  const box = config?.imagegen || {};
+  if (box.enabled !== true) return false;
+  if (markerAllows(model, box.marker || 'imagegen')) return true;
+  return box.remote === true && !isLocalModelRef(model, config);
+}
+
+/**
  * Did the prompt ask for a cut-out in words while the flag stayed off?
  *
  * Measured on a real run: the operator asked for border art with a transparent background,

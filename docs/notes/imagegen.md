@@ -26,6 +26,13 @@ a quiet card is the normal state before the first request.
 
 Neither gate is a VRAM guess. Synapse does not estimate free memory.
 
+**Off-machine models.** `imagegen.remote` waives the marker for a model that does not run
+here: a cloud model costs the card nothing but the render itself, so the operator may let it
+ask. The answer is a fact rather than a guess — `isLocalModelRef` reads the provider's own
+type and address — and a *local* model without the marker is refused whatever the switch
+says, because it is the one that has to fit beside the renderer. An unrecognised provider
+counts as off-machine: the worst case is a clean refusal at the call, never a surprise.
+
 ## The graph is the operator's
 
 `data\comfy\synapse_imagegen_api.json` is their graph, not Synapse's: it names their

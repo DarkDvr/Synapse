@@ -372,6 +372,7 @@
     "workflow": "",
     "output": "",
     "marker": "imagegen",
+    "remote": false,
     "timeoutSec": 300,
     "launch": "",
     "readySec": 120,

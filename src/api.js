@@ -16,7 +16,7 @@ import { lastExchange } from './session-remove.js';
 import { rulesFor, decide, resolvePath, refusalNote, SINGLE_RULES } from './permissions.js';
 import { stopTargets, createStopper } from './stop.js';
 import { PROJECTS_ROOT, SKILLS_DIR, ROOT, scratchDir, normDir, WEB_DIR } from './paths.js';
-import { markerAllows } from './imagegen.js';
+import { mayRender } from './imagegen.js';
 import { configureImagegenAsks } from './imagegen/ask.js';
 import { launchComfy, comfyUp } from './imagegen/launch.js';
 import { EV } from '../web/events.js';
@@ -949,7 +949,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       }
       const single = forcedSingle === null ? record?.single === true : forcedSingle === true;
       const cfg = getConfig();
-      const canRender = cfg?.imagegen?.enabled === true && markerAllows(record?.model, cfg.imagegen.marker);
+      const canRender = mayRender({ model: record?.model, config: cfg });
       // A persona belongs to one project and one mode. Multi must never see its
       // text, even when the file exists; it only needs to know a Single-mode
       // persona is on file so the next turn does not keep using it by habit. A
