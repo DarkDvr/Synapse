@@ -1108,7 +1108,7 @@ export function handoverDigest(text, max = 700) {
  * skimmed. Facts first (what the plan currently says), then the one rule that
  * cannot be guessed (the Architect owns the file; nobody else writes it).
  */
-export function briefSession({ dir, role = 'architect', auto = false, single = false, skills = '', focus = '', instructions = '', persona = null } = {}) {
+export function briefSession({ dir, role = 'architect', auto = false, single = false, skills = '', focus = '', instructions = '', persona = null, imagegen = false } = {}) {
   const state = readPlan(dir);
   // The project's own document: what was asked, what was decided, the operator's
   // standing notes and the last compact's handover. This is what makes a long
@@ -1194,6 +1194,19 @@ export function briefSession({ dir, role = 'architect', auto = false, single = f
     lines.push(
       `To show a picture, keep it in .project/shots and write it as markdown: ` +
         `![what it shows](.project/shots/shot.png); it becomes a chip and opens on hover. Never paste image data.`,
+    );
+  }
+  // The image tool, told only to a session whose model can actually use it. The marker
+  // is a naming convention, so a model without it never reads a line about a tool that
+  // would refuse it (see docs/notes/imagegen.md).
+  if (imagegen) {
+    lines.push(
+      `You can make pictures: the \`imagegen\` tool takes a written prompt and saves a PNG in ` +
+        `.project/art/. A render takes about half a minute, so write the whole prompt before calling ` +
+        `it, then open the file and look at it — the picture is the only feedback that counts. Change ` +
+        `one thing and call again. Read the \`image-prompting\` skill before your first prompt: this ` +
+        `renderer explores whatever you leave open, so a bare subject comes back as whatever it felt ` +
+        `like drawing.`,
     );
   }
   // Where evidence lives while a worker works. Said to every role, because every role

@@ -16,6 +16,7 @@ import { lastExchange } from './session-remove.js';
 import { rulesFor, decide, resolvePath, refusalNote, SINGLE_RULES } from './permissions.js';
 import { stopTargets, createStopper } from './stop.js';
 import { PROJECTS_ROOT, SKILLS_DIR, ROOT, scratchDir, normDir, WEB_DIR } from './paths.js';
+import { markerAllows } from './imagegen.js';
 import { EV } from '../web/events.js';
 import { fail, refuseBusy } from './errors.js';
 import { createTurnGuard } from './turn-guard.js';
@@ -925,16 +926,18 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       // Which mode the session is in decides what the brief says: Single is a chat
       // with tools, Multi is the harness. A send passes the mode it is about to
       // apply, because the engine's own record may be a moment behind it.
-      let single;
-      if (forcedSingle === null) {
-        try {
-          single = (await engine.getSession(sessionId))?.single === true;
-        } catch {
-          single = false; /* the brief still works without it */
-        }
-      } else {
-        single = forcedSingle === true;
+      // One read of the session answers two questions: which mode the brief is for, and
+      // which model is running — the second decides whether the image tool is of any use
+      // to this session, so a model that cannot render is never told about it.
+      let record = null;
+      try {
+        record = await engine.getSession(sessionId);
+      } catch {
+        record = null; // the brief still works without it
       }
+      const single = forcedSingle === null ? record?.single === true : forcedSingle === true;
+      const cfg = getConfig();
+      const canRender = cfg?.imagegen?.enabled === true && markerAllows(record?.model, cfg.imagegen.marker);
       // A persona belongs to one project and one mode. Multi must never see its
       // text, even when the file exists; it only needs to know a Single-mode
       // persona is on file so the next turn does not keep using it by habit. A
@@ -963,6 +966,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
         // global block here is how it used to become a fallback voice.
         instructions: single ? '' : getConfig()?.roles?.[role]?.instructions,
         persona,
+        imagegen: canRender,
       });
       // The core carries the harness roots and — when the browser is on — the browser
       // and search tool names. It is the same block for every role, so it is set once

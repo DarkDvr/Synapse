@@ -183,3 +183,21 @@ test('the Architect’s brief is the expensive one, and the layers are in it', (
   // the worker's brief ever approached the Architect's, the roles have drifted.
   assert.ok(worker.length < architect.length / 2, `worker ${worker.length} vs architect ${architect.length}`);
 });
+
+test('the image tool is described only to a model that can use it', () => {
+  const dir = 'F:/dev/Synapse.Projects/__no_such_project__';
+  // Single mode is where the Architect renders: it is the only agent in the chat.
+  const can = briefSession({ dir, role: 'architect', single: true, imagegen: true });
+  assert.match(can, /`imagegen` tool/);
+  assert.match(can, /`image-prompting` skill/, 'it is told to read the craft before the first prompt');
+  assert.match(can, /\.project\/art\//, 'and where the file lands');
+
+  // No marker, no line: a model that would be refused is never handed the invitation.
+  for (const brief of [
+    briefSession({ dir, role: 'architect', single: true }),
+    briefSession({ dir, role: 'architect' }),
+    briefSession({ dir, role: 'coder-1' }),
+  ]) {
+    assert.doesNotMatch(brief, /imagegen|image-prompting/);
+  }
+});
