@@ -527,6 +527,18 @@ provider is not Synapse's to repair.
   "cannot be loaded" is an error before it is a `load`. `/metrics` and `/slots` are the
   dialects; a local manager's own `/api/health` is asked last, for the line only, never
   as a gate.
+- **The manager's own vocabulary, as its manual states it (7 Dec).** Glia answers
+  `service: "glia"` and a `state` on `/api/health`: `idle` (Glia up, **no engine at all** —
+  the old word `stopped` is gone), `unloaded` (engine up, no model), `loading`, `ready`
+  (model loaded), `working` (generating), `error`. Its `/v1/models` rows say
+  `status.value: loaded | loading | unloaded` and carry the running `context` only on the
+  loaded row. **Only `ready` is liveness**: `idle` and `unloaded` both answer on the port
+  and both load on the next request, so neither is drawn as a connected engine — they are
+  `reported`, which the page shows as `No model loaded (X) — waiting for it to start…`.
+  `working` is generating, and a health row that says `idle` *while naming a model* is a
+  loaded server between turns, so it stays connected. `service` is what makes those words
+  mean what the manager's manual says; without it, a state of `idle`/`unloaded` with no
+  model named reads the same way (nothing loaded is nothing loaded).
 - **A slow probe is not a missing route.** The page keeps polling on a timeout,
   backing off to 5 s; only a definitive answer (an HTTP response) ends the feed.
 - **A worker gets the same local window** (`src/runs.js`, `waitForIdle`): 180 s with

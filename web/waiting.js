@@ -201,8 +201,11 @@ export function waitingText(wait, now = Date.now()) {
         ? `${model} — server error${wait.detail ? `: ${clean(wait.detail, 70)}` : ''}${elapsed}`
         : `Server error${wait.detail ? ` — ${clean(wait.detail, 80)}` : ''}${elapsed}`;
     case WAIT.reported: {
-      // "stopped"/"unloaded" is the server saying it has no model in memory. That is
-      // not an error and not a connection: it is the wait for the model to start.
+      // The manager's own word for "nothing in memory": Glia says `idle` (it is up with
+      // no engine at all) and `unloaded` (an engine with no model); `stopped` was its
+      // old word for the first, kept for an install that still sends it (7 Dec). None
+      // of them is an error and none is a connection: the next request starts the
+      // engine and loads the model, which is what this line is waiting for.
       if (/^(stopped|unloaded|no model|idle)\b/i.test(String(wait.detail || ''))) {
         return `No model loaded${model ? ` (${model})` : ''} — waiting for it to start…${elapsed}`;
       }

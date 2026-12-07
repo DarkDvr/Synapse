@@ -218,7 +218,8 @@ test('a null rate is "no turn", never a speed of zero', async () => {
 test('an idle manager answers 503 and still gives the last request rate', async () => {
   // Measured on Glia 6 Dec: with no engine loaded, /metrics is 503 and the finished
   // request lives at /api/metrics under a `requests` array. That row is the number
-  // the card keeps after the turn.
+  // the card keeps after the turn. 7 Dec: the manager's word for "no engine" is
+  // `idle` now (it used to say `stopped`), with `service: "glia"` naming who answers.
   clearProviderLiveCache();
   const out = await fetchProviderLive({ ...provider, id: 'local-ladder-503' }, {
     now: 4400,
@@ -229,14 +230,57 @@ test('an idle manager answers 503 and still gives the last request rate', async 
       }
       if (u.endsWith('/metrics')) return response('no engine', { ok: false, status: 503 });
       if (u.endsWith('/slots')) return response('nope', { ok: false, status: 404 });
-      if (u.endsWith('/api/health')) return response({ state: 'stopped' });
+      if (u.endsWith('/api/health')) return response({ service: 'glia', state: 'idle', model: null });
       return response('nope', { ok: false, status: 404 });
     },
   });
   assert.equal(out.ok, true);
-  assert.equal(out.state, 'reported');
+  assert.equal(out.state, 'reported', 'idle is not a live engine');
+  assert.equal(out.detail, 'idle');
   assert.equal(out.tokPerSec, 91.2);
   assert.equal(out.tokSource, 'last');
+});
+
+test('the manager\'s state words read as their manual says', async () => {
+  // Glia's /api/health (docs/glia.md §2, docs/api.md): idle = up with no engine,
+  // unloaded = engine up with no model, loading, ready = model loaded, working =
+  // generating, error. Only `ready` is liveness; the first two load on the next
+  // request, so neither may be drawn as a connected engine.
+  const cases = [
+    ['idle', null, 'reported'],
+    ['idle', 'qwen4-35b-a3b-1m', 'reported'],
+    ['unloaded', null, 'reported'],
+    ['loading', null, 'loading'],
+    ['ready', 'qwen4-35b-a3b-1m', 'connected'],
+    ['working', 'qwen4-35b-a3b-1m', 'generating'],
+    ['error', null, 'error'],
+  ];
+  for (const [state, model, want] of cases) {
+    clearProviderLiveCache();
+    const out = await fetchProviderLive({ ...provider, id: `local-vocab-${state}-${model || 'none'}` }, {
+      now: 4500,
+      fetchImpl: async (url) => (String(url).endsWith('/api/health')
+        ? response({ service: 'glia', state, model })
+        : response('nope', { ok: false, status: 404 })),
+    });
+    assert.equal(out.state, want, `${state} with model ${JSON.stringify(model)}`);
+  }
+});
+
+test('a plain health route that says ok is a loaded server', async () => {
+  // llama.cpp answers /health with {"status":"ok"} while it is serving. That is a
+  // connected server, not a word to repeat back at the operator (7 Dec).
+  clearProviderLiveCache();
+  const out = await fetchProviderLive({ ...provider, id: 'local-health-ok' }, {
+    now: 4600,
+    fetchImpl: async (url) => {
+      const u = String(url);
+      if (u.endsWith('/api/health')) return response('nope', { ok: false, status: 404 });
+      if (u.endsWith('/health')) return response({ status: 'ok' });
+      return response('nope', { ok: false, status: 404 });
+    },
+  });
+  assert.equal(out.state, 'connected');
 });
 
 test('the short cache stops two pollers from asking twice', async () => {

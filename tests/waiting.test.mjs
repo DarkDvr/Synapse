@@ -99,13 +99,17 @@ test('an unknown model name falls back to the generic words, never a blank', () 
 
 test('a server with no model loaded names the model it is waiting for', () => {
   const started = waitBegin({ sessionId: 's1', at, local: true, model: 'Qwen4' });
-  const wait = waitMetrics(started, {
-    ok: true,
-    reachable: true,
-    state: 'reported',
-    detail: 'stopped — Qwen4',
-  }, now);
-  assert.equal(waitingText(wait, now), 'No model loaded (Qwen4) — waiting for it to start…');
+  // Glia's vocabulary (7 Dec): `idle` is it answering with no engine at all, and the
+  // old word for that was `stopped`. `unloaded` is an engine up with no model. All
+  // three mean the same thing to the line: nothing is loaded, it loads on this request.
+  for (const detail of ['idle — Qwen4', 'unloaded — Qwen4', 'stopped — Qwen4']) {
+    const wait = waitMetrics(started, { ok: true, reachable: true, state: 'reported', detail }, now);
+    assert.equal(
+      waitingText(wait, now),
+      'No model loaded (Qwen4) — waiting for it to start…',
+      `detail ${JSON.stringify(detail)}`,
+    );
+  }
 });
 
 test('a generating metric ends the wait even before the next engine step', () => {

@@ -20,7 +20,7 @@ const cache = new Map();
 const ERROR_STATE = /(?:cannot|can't|could not|failed to|unable to)\s+(?:be\s+)?load|\berror\b|refus|denied|out of memory|\boom\b|crash/i;
 const LOAD_STATE = /\bload(?:ing)?\b|\bstart(?:ing)?\b/i;
 const QUEUE_STATE = /queue|wait/i;
-const READY_STATE = /\b(?:ready|active|idle|connected|serving|running)\b/i;
+const READY_STATE = /\b(?:ready|active|idle|connected|serving|running|ok)\b/i;
 
 const cleanState = (text) => String(text || '').replace(/\s+/g, ' ').trim().slice(0, 60);
 
@@ -93,7 +93,9 @@ function phaseOf(state, { read = 0, total = 0, generated = 0 } = {}) {
   if (s && QUEUE_STATE.test(s)) return 'queued';
   if (read > 0 && total > 0 && read < total) return 'prefill';
   if (s && /prefill|prompt|read/.test(s) && total > 0) return 'prefill';
-  if ((s && /generat|think|decode/.test(s)) || generated > 0) return 'generating';
+  // `working` is Glia's word for generating (its /api/health), beside the engines'
+  // own "generating" and "decode".
+  if ((s && /generat|think|decode|working/.test(s)) || generated > 0) return 'generating';
   if (read > 0 && total > 0) return 'prefill';
   if (!s) return 'connected';
   if (READY_STATE.test(s)) return 'connected';
@@ -192,9 +194,18 @@ function fromSlot(body, at) {
 
 /**
  * A server that describes itself on its own route — a local manager reports
- * `{state, model, progress}` at /api/health. It is asked last, only to make the
- * waiting line better: it is never a gate, and a route that is absent costs one
+ * `{service, state, model, progress}` at /api/health. It is asked last, only to make
+ * the waiting line better: it is never a gate, and a route that is absent costs one
  * short request.
+ *
+ * **The manager's vocabulary is not the engine's** (Glia's docs, 7 Dec). Glia answers
+ * `state: "idle"` when it is up with **no engine at all** — the old word for that was
+ * `stopped`, which it no longer sends — and `unloaded` when an engine is up with no
+ * model. Both load on the next request, so both are "nothing in memory", never
+ * "connected": a client that read idle as a live engine would sit on "Connected —
+ * waiting for the prompt" through the 20–40 s load it is actually waiting for. A
+ * health row that says `idle` *and* names a model is a loaded engine between turns,
+ * and that one is connected.
  */
 async function healthLive(root, headers, at) {
   for (const route of ['/api/health', '/health']) {
@@ -203,7 +214,12 @@ async function healthLive(root, headers, at) {
     const said = String(hit.body.state || hit.body.status || '').trim();
     const model = String(hit.body.model || hit.body.model_name || '').trim();
     if (!said && !model) continue;
-    const state = phaseOf(said);
+    // `service: "glia"` is who is answering, and with it the state words mean what the
+    // manager's manual says. Without the name, the same reading is still taken when
+    // the row names no model at all: nothing loaded is nothing loaded.
+    const service = String(hit.body.service || '').trim().toLowerCase();
+    const noModel = /^(?:idle|unloaded)$/i.test(said) && (service === 'glia' || !model);
+    const state = noModel ? 'reported' : phaseOf(said);
     return {
       ok: true,
       reachable: true,
