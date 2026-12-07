@@ -83,15 +83,32 @@ export function renderEffort(roleId) {
   const saved = selectionFor(roleId).variant;
   const found = states.findIndex((v) => v.id === saved);
   const idx = states.length ? (found >= 0 ? found : states.length - 1) : -1;
-  const level = idx >= 0 ? 3 - (states.length - 1 - idx) : 0;
+  // A model with one level is an on/off switch, not a ladder: off and that one level, one
+  // chevron for on and a dash for off. It is not a level the server lists — `off` is the
+  // switch — so the count of chevrons cannot express it.
+  const toggle = states.some((v) => v.id === 'off');
+  const off = toggle && idx >= 0 && states[idx].id === 'off';
+  const level = idx < 0 ? 0 : toggle ? (off ? 0 : 1) : 3 - (states.length - 1 - idx);
   const label = idx >= 0 ? states[idx].label || states[idx].id : '';
 
   btn.disabled = states.length <= 1;
   btn.dataset.level = String(level);
-  btn.innerHTML = level ? `<span class="effort-glyph">${effortChevrons(level)}</span>` : '';
+  btn.dataset.off = off ? '1' : '';
+  btn.innerHTML = off
+    ? '<span class="effort-glyph"><svg class="effort-chev is-off" viewBox="0 0 10 5" width="10" height="5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M1 3 L9 3"/></svg></span>'
+    : level
+      ? `<span class="effort-glyph">${effortChevrons(level)}</span>`
+      : '';
   const tools = Array.isArray(model?.tools) && model.tools.length ? ` · ${model.tools.length} tools` : '';
   if (!states.length) {
-    btn.title = `No thinking-effort control for ${model?.name || 'this model'}${tools}`;
+    btn.title =
+      model?.thinking === 'none'
+        ? `${model?.name || 'This model'} has no thinking — it answers directly${tools}`
+        : `No thinking-effort control for ${model?.name || 'this model'}${tools}`;
+  } else if (toggle) {
+    btn.title = off
+      ? `Thinking: off — click to turn it on${tools}`
+      : `Thinking: on (${label}) — click to turn it off${tools}`;
   } else if (states.length === 1) {
     btn.title = `Thinking effort: ${label} — the only level this model has${tools}`;
   } else {
