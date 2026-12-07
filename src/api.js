@@ -28,7 +28,7 @@ import { folderBytes, folderLabel } from './folder-size.js';
 // A workspace this big cannot be staged as a revert inside the engine's thirty seconds.
 // Three gigabytes is far above any project here that has not downloaded something huge.
 const REVERT_WORKSPACE_MAX = 3 * 1024 ** 3;
-import { fetchProviderModels, fetchModelLevels, fetchProviderLevels, pickLevel } from './providers.js';
+import { fetchProviderModels, fetchModelThinking, fetchProviderLevels, pickLevel } from './providers.js';
 import { providerId } from './providers.js';
 import { isLocalProvider, providerUp, modelDisplayName } from './providers.js';
 import { fetchProviderLive } from './provider-live.js';
@@ -200,24 +200,25 @@ function recycleFolder(dir) {
  */
 // One call per local provider, not one per model: its model list carries every level.
 const providerLevelsCache = new Map(); // provider id -> { at, map }
-const levelCache = new Map(); // ref -> { at, levels }
+const levelCache = new Map(); // ref -> { at, levels, known }
 async function providerLevelsFor(ref, config) {
   const hit = levelCache.get(ref);
-  if (hit && Date.now() - hit.at < 60_000) return hit.levels;
+  if (hit && Date.now() - hit.at < 60_000) return hit;
   const [id, ...rest] = String(ref || '').split('/');
   const modelId = rest.join('/');
   const provider = (config?.engine?.opencode?.providers || []).find((p) => String(p.id) === String(id));
-  let levels = [];
+  let answer = { levels: [], known: false };
   if (provider && /^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])/i.test(String(provider.baseURL || ''))) {
     try {
-      levels = await fetchModelLevels({ baseURL: provider.baseURL, apiKey: provider.apiKey }, modelId);
+      answer = await fetchModelThinking({ baseURL: provider.baseURL, apiKey: provider.apiKey }, modelId);
     } catch {
       // A provider that cannot be asked is not a reason to change the level it was given.
-      levels = [];
+      answer = { levels: [], known: false };
     }
   }
-  levelCache.set(ref, { at: Date.now(), levels });
-  return levels;
+  const out = { at: Date.now(), levels: answer.levels, known: answer.known };
+  levelCache.set(ref, out);
+  return out;
 }
 
 /**
@@ -231,10 +232,21 @@ async function providerLevelsFor(ref, config) {
 export async function levelForSend(ref, saved, { config, cache, log = () => {}, ask = null } = {}) {
   const want = String(saved || '').trim();
   if (!want) return '';
+  // What the model's own server says: the levels, and whether it answered at all. `ask` is
+  // the injected form (a test, or another caller); an array is the older shape and says
+  // nothing about whether the server was heard.
+  const answer = ask ? await ask(ref, config) : await providerLevelsFor(ref, config);
+  const levels = Array.isArray(answer) ? answer : Array.isArray(answer?.levels) ? answer.levels : [];
+  const known = Array.isArray(answer) ? false : Boolean(answer?.known);
+  // The server lists this model and declares no levels: Synapse has no lever on its
+  // thinking. Sending a level would be a guess dressed as a setting (7 Dec).
+  if (known && !levels.length) {
+    log(`thinking effort "${want}" is not sent: ${ref} reports no thinking levels`);
+    return '';
+  }
   // A catalog that knows this model but not this level is the engine's own answer: send no
   // variant rather than one it will ignore.
   if (advertisedVariant(ref, want, cache) !== want) return '';
-  const levels = ask ? await ask(ref, config) : await providerLevelsFor(ref, config);
   const pick = pickLevel(levels, want);
   if (pick.replaced) {
     log(`thinking effort "${want}" is not one ${ref} reports (${levels.join(', ')}); using "${pick.word}"`);
@@ -2241,13 +2253,18 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
           const window = windows.knownWindow(cfg, m.ref, { cache: modelCache });
           // The levels the model's own server reports, highest first, put into the card's
           // ascending order (strongest last, which is what its three chevrons count from).
+          // An array — even an empty one — is what the server said: no levels means Synapse
+          // has no control over this model's thinking, which the card shows as a dot rather
+          // than a control (7 Dec). A model the list never mentioned keeps the catalog's.
           const said = localLevels.get(String(m.provider))?.get(String(m.id));
           const variants = Array.isArray(said) && said.length
             ? [...said].reverse().map((word) => ({ id: word, label: word }))
             : m.variants;
+          const thinking = Array.isArray(said) ? (said.length ? 'levels' : 'none') : undefined;
           return {
             ...m,
             variants,
+            ...(thinking ? { thinking } : {}),
             context: window.context || m.context,
             output: window.output || m.output,
             contextSource: window.source,

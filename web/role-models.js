@@ -85,15 +85,28 @@ export function renderEffort(roleId) {
   const idx = states.length ? (found >= 0 ? found : states.length - 1) : -1;
   const level = idx >= 0 ? 3 - (states.length - 1 - idx) : 0;
   const label = idx >= 0 ? states[idx].label || states[idx].id : '';
+  // The server lists this model and declares no levels: it is not that the model has none —
+  // Synapse does not know — only that there is nothing to set. A dot says "no control", and
+  // a dot cannot be clicked (7 Dec).
+  const none = !states.length && model?.thinking === 'none';
 
   btn.disabled = states.length <= 1;
   btn.dataset.level = String(level);
-  btn.innerHTML = level ? `<span class="effort-glyph">${effortChevrons(level)}</span>` : '';
+  btn.dataset.none = none ? '1' : '';
+  btn.innerHTML = none
+    ? '<span class="effort-glyph"><svg class="effort-dot" viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><circle cx="5" cy="5" r="2.6" fill="currentColor"/></svg></span>'
+    : level
+      ? `<span class="effort-glyph">${effortChevrons(level)}</span>`
+      : '';
   const tools = Array.isArray(model?.tools) && model.tools.length ? ` · ${model.tools.length} tools` : '';
-  if (!states.length) {
+  if (none) {
+    btn.title = `Thinking: not supported — this model reports no levels, so Synapse cannot set it${tools}`;
+  } else if (!states.length) {
     btn.title = `No thinking-effort control for ${model?.name || 'this model'}${tools}`;
   } else if (states.length === 1) {
-    btn.title = `Thinking effort: ${label} — the only level this model has${tools}`;
+    // One level is an on/off model: the only setting it has is on, and there is no second
+    // position to click to (7 Dec — the level's own name is not the setting the operator has).
+    btn.title = `Thinking: on — the only setting this model has${tools}`;
   } else {
     btn.title = `Thinking effort: ${label} — ${level} of ${Math.min(states.length, 3)} levels${tools}`;
   }

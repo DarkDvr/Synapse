@@ -9,7 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { fetchProviderModels, fetchModelLevels, fetchProviderLevels, pickLevel } from '../src/providers.js';
+import { fetchProviderModels, fetchModelThinking, fetchModelLevels, fetchProviderLevels, pickLevel } from '../src/providers.js';
 import { levelForSend } from '../src/api.js';
 
 const stub = (body) => async () => ({ ok: true, status: 200, text: async () => body });
@@ -57,6 +57,37 @@ test('the level to send: the saved one if the model has it, otherwise the strong
   // Nothing reported is not a verdict: the level the operator chose is left alone.
   assert.deepEqual(pickLevel([], 'medium'), { word: 'medium', replaced: false });
   assert.deepEqual(pickLevel(['xhigh'], ''), { word: '', replaced: false });
+});
+
+test('a server that answers "no levels" has answered, and that is not silence', async () => {
+  const serve = (answers) => async (url) => {
+    const body = answers(url);
+    return body ? { ok: true, status: 200, text: async () => JSON.stringify(body) } : { ok: false, status: 404, text: async () => '{}' };
+  };
+  const none = await fetchModelThinking(
+    { baseURL: 'http://127.0.0.1:8080/v1' },
+    'gemma-2-9b-ataraxy-WoW',
+    { fetchImpl: serve((url) => (url.includes('/api/thinking') ? { model: 'gemma-2-9b-ataraxy-WoW', rungs: [], count: 0 } : null)) },
+  );
+  assert.deepEqual(none, { levels: [], known: true }, 'an empty rungs array is an answer, not silence');
+
+  const one = await fetchModelThinking(
+    { baseURL: 'http://127.0.0.1:8080/v1' },
+    'Qwen3.8-4B-Heretic-Abliterated',
+    { fetchImpl: serve((url) => (url.includes('/api/thinking') ? { model: 'Qwen3.8-4B-Heretic-Abliterated', rungs: ['high'] } : null)) },
+  );
+  assert.deepEqual(one, { levels: ['high'], known: true });
+
+  // A route that answers about somebody else is not this model's ladder.
+  const other = await fetchModelThinking(
+    { baseURL: 'http://127.0.0.1:8080/v1' },
+    'x',
+    { fetchImpl: serve((url) => (url.includes('/api/thinking') ? { model: 'somebody-else', rungs: ['high'] } : null)) },
+  );
+  assert.deepEqual(other, { levels: [], known: false });
+
+  const silent = await fetchModelThinking({ baseURL: 'http://127.0.0.1:8080/v1' }, 'x', { fetchImpl: serve(() => null) });
+  assert.deepEqual(silent, { levels: [], known: false }, 'a server that does not answer has said nothing');
 });
 
 test('a local server is asked per model, by the route built to answer it', async () => {
@@ -116,7 +147,7 @@ test('every model has its levels from the list that carries them', async () => {
               data: [
                 { id: 'qwen4-35b-a3b-512k', thinking: ['xhigh', 'high', 'low'] },
                 { id: 'qwen3.8-flash', thinking: ['xhigh', 'medium', 'low'] },
-                { id: 'no-levels' },
+                { id: 'no-levels', thinking: [] },
               ],
             }
           : { data: [{ id: 'qwen4-35b-a3b-512k' }] },
@@ -125,7 +156,7 @@ test('every model has its levels from the list that carries them', async () => {
   );
   assert.deepEqual(map.get('qwen4-35b-a3b-512k'), ['xhigh', 'high', 'low'], 'highest first, as reported');
   assert.deepEqual(map.get('qwen3.8-flash'), ['xhigh', 'medium', 'low']);
-  assert.equal(map.has('no-levels'), false, 'a model with no levels is not in the map');
+  assert.deepEqual(map.get('no-levels'), [], 'a model with no levels is in the map with nothing: that is its answer');
   assert.match(urls[0], /\/api\/models$/, 'the list that carries the levels is asked first');
 
   // A server with only the OpenAI list is still read.
@@ -148,7 +179,8 @@ test('the catalog offers the levels the server reports', async () => {
   const api = fs.readFileSync('src/api.js', 'utf8');
   assert.match(api, /const said = localLevels\.get\(String\(m\.provider\)\)\?\.get\(String\(m\.id\)\)/, 'the provider list is looked up per model');
   assert.match(api, /\[\.\.\.said\]\.reverse\(\)\.map\(\(word\) => \(\{ id: word, label: word \}\)\)/, 'and becomes the catalog variants, strongest last');
-  assert.match(api, /variants,\r?\n\s+context: window\.context/, 'the variants the page receives are those, not the engine’s');
+  assert.match(api, /const thinking = Array\.isArray\(said\) \? \(said\.length \? 'levels' : 'none'\) : undefined;/, 'with what the server said about thinking, for the dot');
+  assert.match(api, /variants,\r?\n\s+\.\.\.\(thinking \? \{ thinking \} : \{\}\)/, 'the variants the page receives are those, not the engine’s');
 });
 
 test('the send path hands the level resolver its dependencies', async () => {
@@ -163,6 +195,13 @@ test('the send path hands the level resolver its dependencies', async () => {
   assert.equal(await levelForSend('glia/qwen4', 'medium', { cache: none, ask }), 'xhigh', 'one it does not have is replaced');
   assert.equal(await levelForSend('glia/qwen4', '', { cache: none, ask }), '', 'no level, nothing sent');
   assert.equal(await levelForSend('glia/qwen4', 'medium', { cache: none, ask: async () => [] }), 'medium', 'an unreadable provider changes nothing');
+
+  // What the server answered about the model, and whether it answered at all. A model it
+  // lists with no levels is one Synapse has no control over: a saved word is not sent.
+  const says = (levels, known = true) => async () => ({ levels, known });
+  assert.equal(await levelForSend('glia/gemma', 'high', { cache: none, ask: says([], true) }), '', 'no levels: nothing is sent');
+  assert.equal(await levelForSend('glia/4b', 'high', { cache: none, ask: says(['high']) }), 'high', 'a one-level model keeps its level');
+  assert.equal(await levelForSend('glia/qwen4', 'medium', { cache: none, ask: says([], false) }), 'medium', 'silence is not a verdict');
 
   // A catalog that lists this model and not this level still wins: the engine would ignore it.
   const catalog = { get: () => ({ variants: [{ id: 'low' }, { id: 'high' }] }) };

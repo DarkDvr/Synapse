@@ -25,8 +25,17 @@ test('the button is drawn from the state, not from a default', () => {
   assert.match(source, /const level = idx >= 0 \? 3 - \(states\.length - 1 - idx\) : 0;/, 'levels counted from the top');
   assert.match(source, /btn\.disabled = states\.length <= 1;/, 'one level cannot be switched');
   assert.doesNotMatch(source, /effort-auto/, 'the default dot is gone');
-  assert.match(source, /states\.length === 1[\s\S]{0,120}the only level this model has/, 'and says so');
+  assert.match(source, /Thinking: on — the only setting this model has/, 'one level is an on/off model, and it says on');
   assert.match(source, /Thinking effort: \$\{label\} — \$\{level\} of \$\{Math\.min\(states\.length, 3\)\} levels/, 'the tooltip carries the reported title');
+});
+
+test('a model with no levels gets a dot that says it cannot be set', () => {
+  // Not "no thinking": Synapse does not know whether the model thinks — only that the
+  // server reports nothing to set, so the control is a dot and it cannot be clicked (7 Dec).
+  assert.match(source, /const none = !states\.length && model\?\.thinking === 'none';/, 'the dot is for a server that answered with nothing');
+  assert.match(source, /class="effort-dot"/, 'the mark is a dot, not a chevron');
+  assert.match(source, /btn\.dataset\.none = none \? '1' : '';/, 'and it is marked on the button');
+  assert.match(source, /Thinking: not supported — this model reports no levels, so Synapse cannot set it/, 'it says not supported');
 });
 
 test('a click walks down the ladder and wraps at the top', () => {

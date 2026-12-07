@@ -606,12 +606,14 @@ function normaliseList(body) {
  * Two shapes are in the wild and the same server can offer either: a dedicated route
  * (`/api/thinking?model=<id>` answering `rungs`) and a field on the model list row
  * (`thinking`). Both are read, the dedicated route first because it is the one built to
- * answer the question. An empty list means the server said nothing — never a guess.
+ * answer the question. `known` says whether the server *answered*: a model it lists with no
+ * levels is one Synapse has no control over — not the same as a server that said nothing,
+ * and not a claim that the model cannot think (7 Dec).
  */
-export async function fetchModelLevels({ baseURL, apiKey } = {}, modelId, { fetchImpl = fetch, timeoutMs = 4000 } = {}) {
+export async function fetchModelThinking({ baseURL, apiKey } = {}, modelId, { fetchImpl = fetch, timeoutMs = 4000 } = {}) {
   const root = String(baseURL || '').trim().replace(/\/+$/, '');
   const id = String(modelId || '').trim();
-  if (!/^https?:\/\//i.test(root) || !id) return [];
+  if (!/^https?:\/\//i.test(root) || !id) return { levels: [], known: false };
   const origin = root.replace(/\/v1$/i, '');
   const read = async (url) => {
     const controller = new AbortController();
@@ -634,13 +636,23 @@ export async function fetchModelLevels({ baseURL, apiKey } = {}, modelId, { fetc
   const words = (value) => (Array.isArray(value) ? value.map((w) => String(w || '').trim()).filter(Boolean) : []);
 
   const dedicated = await read(`${origin}/api/thinking?model=${encodeURIComponent(id)}`);
-  const rungs = words(dedicated?.rungs);
-  if (rungs.length) return rungs;
+  // The route names the model it answered about; an answer for another model is not this
+  // one's ladder. Its `rungs` array is the answer even when it is empty.
+  if (dedicated && Array.isArray(dedicated.rungs) && String(dedicated.model || id) === id) {
+    return { levels: words(dedicated.rungs), known: true };
+  }
 
   const list = await read(`${root}/models`);
   const rows = Array.isArray(list?.data) ? list.data : Array.isArray(list?.models) ? list.models : [];
   const row = rows.find((m) => String(m?.id || m?.name || m?.model || '') === id);
-  return words(row?.thinking || row?.rungs);
+  const said = Array.isArray(row?.thinking) ? row.thinking : Array.isArray(row?.rungs) ? row.rungs : null;
+  if (said) return { levels: words(said), known: true };
+  return { levels: [], known: false };
+}
+
+/** The levels alone, for a caller that does not care whether the server answered. */
+export async function fetchModelLevels(options, modelId, opts) {
+  return (await fetchModelThinking(options, modelId, opts)).levels;
 }
 
 /**
@@ -696,8 +708,10 @@ async function readLevels(url, { apiKey, fetchImpl, timeoutMs }) {
       const id = String(row?.id || row?.name || row?.model || '').trim();
       const said = row?.thinking || row?.rungs;
       if (!id || !Array.isArray(said)) continue;
-      const words = said.map((w) => String(w || '').trim()).filter(Boolean);
-      if (words.length) out.set(id, words);
+      // An empty array is an answer: the server lists the model and declares no levels, so
+      // Synapse has no control over its thinking. Keeping it in the map (with no words) is
+      // what tells that apart from a model this list never mentioned.
+      out.set(id, said.map((w) => String(w || '').trim()).filter(Boolean));
     }
     return out;
   } catch {

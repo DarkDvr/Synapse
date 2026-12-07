@@ -107,6 +107,31 @@ sets a `reasoningEffort`.
   limit, and the engine fell back to its own 200K/32K default — a 700K model shown as
   200K until someone typed the number in.
 
+### No levels, one level, or a ladder
+
+The server reports the levels; Synapse offers exactly what it reported, and a model it
+reports nothing for is one it cannot set (7 Dec). A local server is asked through
+`fetchModelThinking`, which says **whether it answered** (`known`) as well as what it said —
+an empty answer is a fact, silence is not.
+
+| what the model reported | the card | what is sent |
+|---|---|---|
+| no levels (`rungs: []`, `thinking: []`) | a **dot**, tooltip *"Thinking: not supported — this model reports no levels, so Synapse cannot set it"*; not clickable | nothing |
+| one level (`["high"]`) | **three chevrons**, tooltip *"Thinking: on — the only setting this model has"*; not clickable | that level |
+| two or three levels | the ladder, strongest last, 3/2/1 chevrons | one of those words |
+
+**A dot is not "this model has no thinking".** Synapse does not know that; it knows the
+server reports nothing to set, so it neither offers a control nor sends a level. The model
+does what it wants. The same is true of one level: that is an on/off thinking model whose
+switch Synapse cannot reach — the only setting is on, and it says so rather than drawing a
+ladder that does not exist.
+
+**Silence about a model is not an answer about it.** A server that did not answer (or a
+model its list never mentioned) keeps the level the operator chose; only an answer with no
+levels drops it. The catalog reads the provider's list per model first (`/api/models` on
+Glia, which carries `thinking`), and the engine's `variants` for models that list never
+mentioned.
+
 ### The window watchdog (`src/runs.js`)
 
 `windowRoom({context, output})` = `context - output - max(8k, 5% of context)` — the room
