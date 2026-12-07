@@ -95,12 +95,33 @@ test('no project reads or changes another project', () => {
   assert.equal(call('read', `${own}/probe.ps1`).effect, 'allow');
 });
 
-test('refusals about folders use one wording: the folder, its constant, and where you may work', () => {
+// A worker building into "bin\lab" wrote `..\bin\lab` from its project folder, read the
+// refusal as "the protected list", and moved the output to `..\.project\scratch` — one
+// level up again. The sentence names the path it refused so the missing folder shows (7 Dec).
+test('a leading .. is the projects root, and the refusal says which path it refused', () => {
+  const out = shell(
+    "cd 'F:\\dev\\Synapse.Projects\\demo'; powershell -NoProfile -File 'src\\build.ps1' -Out '..\\bin\\lab'",
+  );
+  assert.equal(out.effect, 'deny');
+  assert.match(out.reason, /^PROHIBITED: F:\\dev\\Synapse\.Projects\\bin\\lab is outside your project folder, F:\\dev\\Synapse\.Projects\\demo\./);
+  const scratch = shell(
+    "cd 'F:\\dev\\Synapse.Projects\\demo'; powershell -NoProfile -File 'src\\build.ps1' -Out '..\\.project\\scratch\\lab-build'",
+  );
+  assert.equal(scratch.effect, 'deny');
+  assert.match(scratch.reason, /F:\\dev\\Synapse\.Projects\\\.project\\scratch\\lab-build is outside your project folder/);
+  // The same output written inside the project is allowed — the refusal is about the `..`, not the folder name.
+  assert.equal(shell("powershell -NoProfile -File 'src\\build.ps1' -Out 'bin\\lab'").effect, 'allow');
+});
+
+test('refusals about folders name the path, the project, the constant, and where you may work', () => {
   const build = shell('powershell -File app/build.ps1 -Portable -Out ../bin');
   assert.equal(build.effect, 'deny');
+  // The refused path and the project folder, both spelled as Windows does: a model can
+  // see the missing folder name without reasoning about `..` (7 Dec).
+  assert.match(build.reason, /F:\\dev\\Synapse\.Projects\\bin is outside your project folder, F:\\dev\\Synapse\.Projects\\demo\./);
   // No "projects root", no other projects, no working-directory lecture: the folder and
   // its constant, that neither may be browsed, and the two places it may work (17 Nov).
-  assert.match(build.reason, /are outside your project folder and are not permitted for you to browse/);
+  assert.match(build.reason, /\(SYNAPSE_PROJECTS_ROOT\) is not permitted for you to browse/);
   assert.doesNotMatch(build.reason, /the projects root/i);
   assert.doesNotMatch(build.reason, /another project/i);
   assert.match(build.reason, /\$PWD/);

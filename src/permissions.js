@@ -462,16 +462,28 @@ const foldersText = () =>
  * projects root" read as "this project's root folder" to a model with no reason to know
  * other projects exist (17 Nov, a worker asked which path was protected), and explaining
  * other projects to it explained something it does not need.
+ *
+ * It also names **the path it refused** and the project folder it was judged against.
+ * Without both, "outside your project folder" read as "this project's folder" and a
+ * worker that wrote `..\bin\lab` from its own folder believed it had written `bin\lab`
+ * inside the project: it moved the target and kept the `..`, and was refused twice (7 Dec).
+ * The path in the sentence shows the missing folder name at a glance.
  */
-function fenceDeny(entry) {
-  const at = String(entry?.path || '').trim();
-  const projects = process.env.SYNAPSE_PROJECTS_ROOT || PROJECTS_ROOT;
-  return deny(
-    `PROHIBITED: ${at || projects} and SYNAPSE_PROJECTS_ROOT are outside your project folder and are ` +
-      `not permitted for you to browse. ${foldersText()}`,
-    true,
-    'prohibited',
-  );
+function fenceDeny(entry, at, ctx) {
+  const root = String(entry?.path || process.env.SYNAPSE_PROJECTS_ROOT || PROJECTS_ROOT).trim();
+  const project = String(ctx?.projectRoot || '').trim();
+  const target = String(at || '').trim() || root;
+  // Windows spelling in a sentence a model reads: forward slashes are for the code.
+  const shown = (value) => String(value || '').replace(/\//g, '\\');
+  const opening = !project
+    ? ''
+    : key(target) === key(root)
+      ? `${shown(project)} is your project folder. `
+      : `${shown(target)} is outside your project folder, ${shown(project)}. `;
+  const browse = project
+    ? `${shown(root)} (SYNAPSE_PROJECTS_ROOT) is not permitted for you to browse. `
+    : `${shown(root)} and SYNAPSE_PROJECTS_ROOT are outside your project folder and are not permitted for you to browse. `;
+  return deny(`PROHIBITED: ${opening}${browse}${foldersText()}`, true, 'prohibited');
 }
 
 /** A read inside the harness: the same shape, with the harness's own constant. */
@@ -604,7 +616,7 @@ function decideWrite(resources, ctx) {
     if (isOwnTemp(target.path)) return deny(TEMP_REASON, true, 'temp');
     // PROHIBITED beats every other rule: no card, no remembered grant, no answer.
     const guarded = prohibitedWrite(target.path, ctx);
-    if (guarded) return guarded.id === 'projects' ? fenceDeny(guarded) : deny(`PROHIBITED: ${guarded.label} is on the protected list.`, true, 'prohibited');
+    if (guarded) return guarded.id === 'projects' ? fenceDeny(guarded, target.path, ctx) : deny(`PROHIBITED: ${guarded.label} is on the protected list.`, true, 'prohibited');
     if (isSecret(target.path, ctx)) return deny('The harness never opens saved-password folders.', true, 'secret');
     paths.push(target.path);
     const zone = zoneOf(target.path, ctx);
@@ -1356,7 +1368,7 @@ function decideShell(resources, ctx) {
   if (guardedWrite) {
     const entry = prohibitedWrite(guardedWrite, ctx);
     return entry.id === 'projects'
-      ? fenceDeny(entry)
+      ? fenceDeny(entry, guardedWrite, ctx)
       : deny(`PROHIBITED: ${entry.label} is on the protected list.`, true, 'prohibited');
   }
   // A write with no path of its own runs in the statement's directory: `cd
@@ -1366,7 +1378,7 @@ function decideShell(resources, ctx) {
   if (guardedDir) {
     const entry = prohibitedWrite(guardedDir.dir, ctx);
     return entry.id === 'projects'
-      ? fenceDeny(entry)
+      ? fenceDeny(entry, guardedDir.dir, ctx)
       : deny(`PROHIBITED: ${entry.label} is on the protected list.`, true, 'prohibited');
   }
   // The screen: the one thing on this machine that is the operator's while they are
@@ -1398,18 +1410,19 @@ function decideShell(resources, ctx) {
     );
   }
   if (info.readsOnly) {
-    const sealed = segments
+    const sealedAt = segments
       .flatMap((part) => [...part.paths, ...part.redirects])
-      .map((p) => prohibitedRead(p, ctx))
-      .find(Boolean);
-    if (sealed) return sealed.id === 'projects' ? fenceDeny(sealed) : deny(`PROHIBITED: ${sealed.label} is not read either.`, true, 'prohibited');
+      .find((p) => prohibitedRead(p, ctx));
+    const sealed = sealedAt ? prohibitedRead(sealedAt, ctx) : null;
+    if (sealed) return sealed.id === 'projects' ? fenceDeny(sealed, sealedAt, ctx) : deny(`PROHIBITED: ${sealed.label} is not read either.`, true, 'prohibited');
   }
   // A copy's source is a read, and it is judged like one: an entry whose Read is
   // unticked still refuses it, and so does a source the harness would not let a
   // model read at all.
   const copySources = [...copies.values()].flatMap((copy) => copy.sources);
-  const sealedCopy = copySources.map((p) => prohibitedRead(p, ctx)).find(Boolean);
-  if (sealedCopy) return sealedCopy.id === 'projects' ? fenceDeny(sealedCopy) : deny(`PROHIBITED: ${sealedCopy.label} is not read either.`, true, 'prohibited');
+  const sealedCopyAt = copySources.find((p) => prohibitedRead(p, ctx));
+  const sealedCopy = sealedCopyAt ? prohibitedRead(sealedCopyAt, ctx) : null;
+  if (sealedCopy) return sealedCopy.id === 'projects' ? fenceDeny(sealedCopy, sealedCopyAt, ctx) : deny(`PROHIBITED: ${sealedCopy.label} is not read either.`, true, 'prohibited');
   const unreadableCopy = copySources.find((p) => !harnessReadable(p, ctx));
   if (unreadableCopy) return harnessDeny();
   // A harness path named by a statement that only reads is a read, whatever a
@@ -1540,7 +1553,7 @@ function decideRead(resources, ctx) {
     // treats a read as a touch. Every other protected path is readable — that is
     // the point of the tier, so OS logs and drivers can be inspected.
     const guarded = prohibitedRead(target.path, ctx);
-    if (guarded) return guarded.id === 'projects' ? fenceDeny(guarded) : deny(`PROHIBITED: ${guarded.label} is not read either.`, outside, 'prohibited');
+    if (guarded) return guarded.id === 'projects' ? fenceDeny(guarded, target.path, ctx) : deny(`PROHIBITED: ${guarded.label} is not read either.`, outside, 'prohibited');
     // A .env holds live keys. The model may read .env.example; the real file is
     // the operator's to hand over, because the values are the point of it.
     if (isEnvFile(target.path)) return ask('This file holds keys or passwords.', outside, zone);

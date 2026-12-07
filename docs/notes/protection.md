@@ -253,20 +253,26 @@ A worker wrote `..\p3-browser-output.txt`, was refused, and then asked the opera
 path was protected?" Three wordings failed: "the projects root" read as *this project's*
 root; "the shared folder that holds every project" explained a concept it does not need.
 
-What it says now, and the whole of it:
+On 7 Dec a worker wrote `..\bin\lab` from its project folder and read the refusal as "the
+protected list" — it believed the path was `glia\bin\lab`, inside the project. It moved the
+output to `..\.project\scratch` and was refused again, because `..` from a project is the
+projects folder. The sentence named the projects folder and the constant, but neither the
+path it refused nor the project folder it judged it against. It names both now:
 
-> PROHIBITED: `F:\dev\Synapse.Projects` and `SYNAPSE_PROJECTS_ROOT` are outside your
-> project folder and are not permitted for you to browse. You should work only inside your
-> project folder (`$PWD`, or `%CD%` in cmd); scratch is `.project/scratch` inside it, and
-> there is nowhere else to write.
+> PROHIBITED: `F:\dev\Synapse.Projects\bin\lab` is outside your project folder,
+> `F:\dev\Synapse.Projects\glia`. `F:\dev\Synapse.Projects` (`SYNAPSE_PROJECTS_ROOT`) is not
+> permitted for you to browse. You should work only inside your project folder (`$PWD`, or
+> `%CD%` in cmd); scratch is `.project/scratch` inside it, and there is nowhere else to
+> write.
 
-The harness uses the same shape for its own folder:
+The refused path is printed the way Windows prints it, so the folder name the model left out
+is visible without resolving `..`. The harness uses the same shape for its own folder:
 
 > PROHIBITED: that path is inside `SYNAPSE_HARNESS` (`F:\dev\Synapse`), Synapse's own
 > folder, and is not permitted for you to read. You should work only inside your project
 > folder (`$PWD`, or `%CD%` in cmd); scratch is `.project/scratch` inside it.
 
-Four facts, no concept: the folder and its constant, that it is not for browsing, the
-project folder's own name (`$PWD`), and where scratch is. The constants are the ones the
-core instruction gives every role, so the sentence and the instructions share one
-vocabulary, and the brief's coder line says the same thing in the same words.
+Five facts, no concept: what was refused, the project it was judged against, the projects
+folder and its constant, that neither is for browsing, and where scratch is. The constants
+are the ones the core instruction gives every role, so the sentence and the instructions
+share one vocabulary, and the brief's coder line says the same thing in the same words.
