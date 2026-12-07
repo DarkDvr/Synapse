@@ -22,6 +22,16 @@ const SAMPLERS = ['KSamplerAdvanced', 'KSampler'];
 const SAVERS = ['SaveImage', 'SaveImageKJ'];
 const UNLOAD_SWITCHES = ['unload_all_models', 'offload_model', 'offload_cache'];
 
+/**
+ * The colour a transparent render keys out: white, with a little tolerance, because a
+ * picture's "white" is never quite 255 — and a subject with white highlights loses
+ * them anyway. `MaskFromColor+` marks the matched pixels, and `JoinImageWithAlpha`
+ * inverts what it is given, so the two meet with no node between them (measured
+ * against comfyui_essentials/mask.py and comfy_extras/nodes_compositing.py).
+ */
+const KEY_COLOUR = { red: 255, green: 255, blue: 255 };
+const KEY_THRESHOLD = 16;
+
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
 /**
@@ -76,7 +86,7 @@ export function fitSize(width, height) {
  * shape through twenty boolean nodes still takes a size from us.
  */
 export function buildGraph(template, opts = {}) {
-  const { prompt = '', negative = '', seed, width, height, prefix, keepWarm = true } = opts;
+  const { prompt = '', negative = '', seed, width, height, prefix, keepWarm = true, transparent = false } = opts;
   const graph = clone(template);
   const taken = Number.isFinite(seed) ? seed : Math.floor(Math.random() * 2 ** 48);
 
@@ -114,6 +124,25 @@ export function buildGraph(template, opts = {}) {
       if (!SAVERS.includes(node?.class_type) || !node.inputs) continue;
       const key = Object.keys(node.inputs).find((k) => /prefix/i.test(k));
       if (key) node.inputs[key] = prefix;
+    }
+  }
+
+  // Transparency, when asked for: the picture's background is keyed out by colour and
+  // the save node writes RGBA instead of RGB. It is a colour key, not a model — free
+  // and instant, and wrong for any background that is not plain.
+  if (transparent) {
+    for (const node of Object.values(patched)) {
+      if (!SAVERS.includes(node?.class_type) || !node.inputs?.images) continue;
+      const source = node.inputs.images;
+      patched.synapse_key = {
+        class_type: 'MaskFromColor+',
+        inputs: { image: source, ...KEY_COLOUR, threshold: KEY_THRESHOLD },
+      };
+      patched.synapse_alpha = {
+        class_type: 'JoinImageWithAlpha',
+        inputs: { image: source, alpha: ['synapse_key', 0] },
+      };
+      node.inputs.images = ['synapse_alpha', 0];
     }
   }
 
@@ -188,6 +217,7 @@ export async function renderImage(cfg, call, { projectDir, templateFile }) {
     height: size?.height,
     prefix,
     keepWarm: cfg.keepWarm !== false,
+    transparent: call.transparent === true,
   });
 
   const res = await fetch(`${base}/prompt`, {

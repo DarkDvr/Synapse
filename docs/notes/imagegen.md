@@ -43,7 +43,7 @@ The template carries three placeholders, filled on a copy, never in place:
 | Placeholder | Becomes |
 |---|---|
 | `__PROMPT__` | the text the model wrote |
-| `__NEG__` | the negative prompt, usually empty |
+| `__NEG__` | a negative prompt — **the tool does not offer one.** The renderer in use ignores it (cfg 1, no negative pass), so a field nobody reads is a field a model wastes tokens filling. Kept in the template so a graph that needs one still works |
 | `__SEED__` | a number, recorded in the reply so a good attempt can be repeated |
 
 ## What Synapse does to the copy
@@ -81,15 +81,34 @@ makes a loop of a few attempts per picture practical.
 
 ## Not there yet
 
-- **Upscaling and background removal** are not in the API export (their groups were
-  bypassed). The measured headroom is ~2.6 GB at peak, so an x2 upscale is plausible — but
-  it runs before the unet is released, so it eats its own budget. Measure; do not assume.
-- The **background removal** in the full workflow is `MaskFromColor+` → `JoinImageWithAlpha`:
-  a colour key, not a model. Cheap and instant, and it silently fails on a dark scene. Any
-  prompt written for that path has to ask for a plain background.
+- **Upscaling** is not in the API export (its group was bypassed). The measured headroom
+  is ~2.6 GB at peak, so an x2 upscale is plausible — but it runs before the unet is
+  released, so it eats its own budget. Measure; do not assume.
 
 `scripts\comfy-smoke.mjs` is the bench: it posts a graph, waits, and reports the time, the
 peak the driver saw, and the file — with `--keep-warm` to measure the loop's steady state.
+
+## Transparency
+
+`transparent: true` adds a colour key to the copy: `MaskFromColor+` (255, 255, 255,
+tolerance 16) marks the matched pixels, and `JoinImageWithAlpha` becomes the save node's
+source. No invert node is needed — `MaskFromColor+` returns 1 where the colour matches and
+`JoinImageWithAlpha` inverts what it is handed (`comfyui_essentials/mask.py`,
+`comfy_extras/nodes_compositing.py`).
+
+Measured: the saved PNG is `Format32bppArgb`, the corners are alpha 0, and ~80% of a
+white-background render keys out.
+
+**It is a colour key, not a segmenter, and that is the whole caveat.** Nothing is
+understood about the picture: every pixel near white goes, including white *inside* the
+subject. A test render of a pocket watch on white came back with the watch's dial
+transparent along with the background — correct behaviour, wrong picture. So a transparent
+render has to be asked for a subject that is not white, or a light one will come out
+hollow. The tolerance is the balance: lower misses an off-white background (a render's
+"white" is rarely 255), higher eats more of the subject.
+
+For anything better than this, the background remover has to be a model — which is the
+same ~2.6 GB headroom question as upscaling, and not wired.
 
 ## Config
 

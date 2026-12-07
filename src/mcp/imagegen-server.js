@@ -43,9 +43,13 @@ const TOOL = {
           'lighting and background. It is sent to the image model as written, so be specific ' +
           'about the parts that matter and leave out anything you do not care about.',
       },
-      negative: {
-        type: 'string',
-        description: 'What should not appear. Optional; an empty one is normal.',
+      transparent: {
+        type: 'boolean',
+        description:
+          'Cut the background out and save a PNG with transparency. The background is removed by ' +
+          'colour, so the prompt must ask for a plain, even, light background — white is best. A ' +
+          'scene, a gradient or a dark background comes out with ragged edges, and a subject with ' +
+          'white highlights loses them.',
       },
       width: {
         type: 'integer',

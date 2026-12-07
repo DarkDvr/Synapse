@@ -98,6 +98,26 @@ test('warm keeps the renderer loaded, and says so by turning the switches off', 
   assert.equal(cold['9'].inputs.unload_all_models, true, 'the template is obeyed when asked');
 });
 
+test('transparency keys the background out and nothing else moves', () => {
+  const plain = buildGraph(template(), { prompt: 'x' });
+  assert.equal(plain.synapse_key, undefined, 'no key node unless asked for');
+  assert.deepEqual(plain['8'].inputs.images, ['6', 0], 'the save node keeps its own source');
+
+  const cut = buildGraph(template(), { prompt: 'x', transparent: true });
+  assert.equal(cut.synapse_key.class_type, 'MaskFromColor+');
+  assert.equal(cut.synapse_alpha.class_type, 'JoinImageWithAlpha');
+  // Both read the picture the save node used to take, and the save takes the joined one.
+  assert.deepEqual(cut.synapse_key.inputs.image, ['6', 0]);
+  assert.deepEqual(cut.synapse_alpha.inputs.image, ['6', 0]);
+  assert.deepEqual(cut.synapse_alpha.inputs.alpha, ['synapse_key', 0]);
+  assert.deepEqual(cut['8'].inputs.images, ['synapse_alpha', 0]);
+  // White, with tolerance: a rendered background is never exactly 255.
+  assert.equal(cut.synapse_key.inputs.red, 255);
+  assert.equal(cut.synapse_key.inputs.green, 255);
+  assert.equal(cut.synapse_key.inputs.blue, 255);
+  assert.ok(cut.synapse_key.inputs.threshold > 0 && cut.synapse_key.inputs.threshold < 64);
+});
+
 test('the template is never edited in place', () => {
   const t = template();
   buildGraph(t, { prompt: 'x', width: 512, height: 512, prefix: 'Synapse/job-1_', keepWarm: true });
