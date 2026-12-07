@@ -60,4 +60,102 @@ export const TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'take_control',
+    description:
+      'Ask the operator for the mouse and keyboard, for a few seconds: the card names what you will do and ' +
+      'for how long. Answers with the lease. Every input tool below refuses without one, and the lease ' +
+      'ends on its own when the time is up. Ask, act, then call release.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        seconds: { type: 'integer', minimum: 5, maximum: 120, description: 'How long you need. A lease is a loan: ask for the least that works.' },
+        reason: { type: 'string', description: 'One line the operator reads, e.g. "click Install, wait for it, then Close".' },
+        hwnd: { type: 'integer', description: 'The window to work in, from `windows`.' },
+        match: { type: 'string', description: 'Or name the window by part of its title.' },
+      },
+      required: ['seconds', 'reason'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'release',
+    description: 'Give the screen back now. The lease also ends by itself when its time is up.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: 'click',
+    description:
+      'Click once at (x, y) inside the leased window — measured from that window’s top-left corner, not ' +
+      'the screen. Needs take_control.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        x: { type: 'integer', description: 'Pixels from the window’s left edge.' },
+        y: { type: 'integer', description: 'Pixels from the window’s top edge.' },
+      },
+      required: ['x', 'y'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'move',
+    description: 'Move the pointer to (x, y) in the leased window, for a hover. Needs take_control.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        x: { type: 'integer' },
+        y: { type: 'integer' },
+      },
+      required: ['x', 'y'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'drag',
+    description: 'Press at (x, y) and drag to (toX, toY), both inside the leased window. Needs take_control.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        x: { type: 'integer' },
+        y: { type: 'integer' },
+        toX: { type: 'integer' },
+        toY: { type: 'integer' },
+      },
+      required: ['x', 'y', 'toX', 'toY'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'scroll',
+    description: 'Scroll the leased window by `dy` wheel steps (positive down). Needs take_control.',
+    inputSchema: {
+      type: 'object',
+      properties: { dy: { type: 'integer', description: 'Wheel steps: 1 is one notch down, -1 one up.' } },
+      required: ['dy'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'type',
+    description: 'Type `text` into the leased window, at whatever has the caret there. Needs take_control.',
+    inputSchema: {
+      type: 'object',
+      properties: { text: { type: 'string' } },
+      required: ['text'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'key',
+    description:
+      'Press a key or a combination, e.g. "enter", "tab", "ctrl+s", "alt+f4", "ctrl+shift+s". ' +
+      'Needs take_control.',
+    inputSchema: {
+      type: 'object',
+      properties: { keys: { type: 'string' } },
+      required: ['keys'],
+      additionalProperties: false,
+    },
+  },
 ];

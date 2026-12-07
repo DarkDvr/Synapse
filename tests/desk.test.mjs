@@ -97,3 +97,57 @@ test('the lease ends when the call does, whoever asked for it', async () => {
   await new Promise((r) => setTimeout(r, 1400));
   assert.equal(desk.holds(A), false, 'the call finished, so the screen is back');
 });
+// ── a tool asking for the screen for a few seconds (7 Dec) ──────
+// The tools click and type, so the operator has to be warned and the loan has to end.
+// The ask is a permission card, the answer is the lease, and the deadline is the
+// answer's own seconds — never "for the rest of the run".
+test('a tool asks for the screen, and the answer is a timed lease', async () => {
+  const events = [];
+  const desk = createDesk({ notify: (ev) => events.push(ev), now: () => 1_000_000 });
+  const asked = desk.ask({ seconds: 20, reason: 'clicking Install', window: 'Glia (42)' });
+  const card = desk.asks()[0];
+  assert.equal(card.scope, 'desk', 'the card is the screen card');
+  assert.equal(card.screenAsk, true, 'and it says it is a request, not a command');
+  assert.match(card.reason, /20 seconds/, 'the card names the time');
+  assert.match(card.reason, /clicking Install/, 'and what for');
+  const said = events.find((e) => e.type === 'screen.asked');
+  assert.ok(said, 'no ask was announced');
+  assert.equal(said.ask.seconds, 20);
+
+  const answer = desk.answer(card.requestId, true);
+  assert.equal(answer.ok, true);
+  const out = await asked;
+  assert.equal(out.ok, true);
+  assert.equal(out.until, 1_000_000 + 20_000, 'the deadline is the seconds it asked for');
+  assert.equal(desk.holds('<screen>'), true, 'the tool holds the screen');
+  assert.equal(desk.lease().remaining, 20_000);
+  assert.equal(desk.asks().length, 0, 'the card is gone once answered');
+});
+
+test('an ask is refused while the screen is held, and a no is a no', async () => {
+  const desk = createDesk({ now: () => 2_000_000 });
+  desk.take({ dir: A, role: 'coder-1', task: 't1' });
+  const refused = await desk.ask({ seconds: 10, reason: 'x' });
+  assert.equal(refused.ok, false);
+  assert.match(refused.reason, /already has the screen/);
+
+  const held = createDesk();
+  const asked = held.ask({ seconds: 5, reason: 'y' });
+  const id = held.asks()[0].requestId;
+  assert.equal(held.answer(id, false).allowed, false);
+  const out = await asked;
+  assert.equal(out.ok, false, 'a no is not a lease');
+  assert.match(out.reason, /said no/);
+  assert.equal(held.busy(), false);
+  assert.equal(held.answer('scr_nope', true).ok, false, 'an unknown id is not an answer');
+});
+
+test('the seconds are clamped, and the door is short', async () => {
+  const desk = createDesk();
+  const asked = desk.ask({ seconds: 500, reason: 'a long look' });
+  const id = desk.asks()[0].requestId;
+  desk.answer(id, true);
+  const out = await asked;
+  assert.equal(out.ok, true);
+  assert.ok(out.until - Date.now() <= 121_000, 'a request for 500 seconds was not cut to two minutes');
+});

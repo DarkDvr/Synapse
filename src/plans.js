@@ -122,10 +122,10 @@ export function harnessCore() {
     // that believes there must be one searches a catalog instead of working, and tells the
     // operator a tool is missing rather than that the route is UI Automation. Say both — what
     // looks, and that nothing here types — before it has to ask.
-    'Desktop: `synapse-screen_windows` lists open apps; `synapse-screen_capture_window` ' +
-      'photographs one invisibly. Both only look: nothing here clicks or types in an app — ' +
-      'drive it with UI Automation in PowerShell, and Synapse asks for the screen first. A web ' +
-      'page is the exception (`synapse-browser_click`/`_type`/`_press`).',
+    'Desktop: `synapse-screen_windows` lists open apps and `synapse-screen_capture_window` ' +
+      'photographs one; neither clicks or types. To click or type, `synapse-screen_take_control ' +
+      '{seconds, reason, hwnd}` asks the operator for a timed lease, then `click`/`move`/`drag`/`scroll`/' +
+      '`type`/`key` work in that window (window-relative), and `release` gives it back. Never script a click.',
     // A wait that outlives the turn: a download, a deploy, a check every ten minutes.
     // The model cannot sleep inside a call, so the wake is a message into the session
     // later on — and a model that reads it as a repeating alarm waits for one that

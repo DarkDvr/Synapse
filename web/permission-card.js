@@ -20,7 +20,9 @@ import { permissionNote } from './ask-note.js';
 /** What this role is asking to do, in one sentence. Scope comes from the policy,
  *  so the sentence never claims the operator is the one outside their project. */
 export function permissionLead(p) {
-  const actor = p.role ? roleLabel(p.role) : 'The Architect';
+  // A screen ask comes from a tool call, which does not carry the session that made it;
+  // naming the Architect for a worker's click would be a lie (7 Dec).
+  const actor = p.role ? roleLabel(p.role) : p.screenAsk ? 'A model' : 'The Architect';
   // The screen is not a file, and the sentence has to say so: this card is the
   // "may I use your PC" question, and it is the only one that takes the mouse.
   if (p.scope === 'desk') return `${actor} wants to use your screen.`;
@@ -139,11 +141,13 @@ export function renderPermissionCards() {
           <button class="btn btn-allow btn-sm" data-perm="once" data-perm-id="${esc(
             p.requestId,
           )}" title="${
-            screen
-              ? 'Let it use your mouse, keyboard and focus for the rest of this run. You can take the screen back from the badge at any time.'
-              : browserAsk
-                ? 'Open a window on the monitor you are looking at. It waits as long as you need; close it without signing in and this counts as a rejection.'
-                : 'Do it this time only.'
+            p.screenAsk
+              ? 'Let it use your mouse and keyboard for the seconds it asked for. The lease ends by itself, and Take Back on the badge ends it sooner.'
+              : screen
+                ? 'Let it use your mouse, keyboard and focus for the rest of this run. You can take the screen back from the badge at any time.'
+                : browserAsk
+                  ? 'Open a window on the monitor you are looking at. It waits as long as you need; close it without signing in and this counts as a rejection.'
+                  : 'Do it this time only.'
           }">${screen ? 'Allow Screen' : browserAsk ? 'Allow Sign-In' : 'Allow Once'}</button>
           ${
             screen || browserAsk
@@ -162,9 +166,15 @@ export function renderPermissionCards() {
           <button class="btn btn-warn btn-sm" data-perm-reason-open="${esc(
             p.requestId,
           )}" title="Say no, and tell the role why in your own words.">Reject With Reason</button>
-          <button class="btn btn-stop btn-sm" data-perm-stop="${esc(
-            p.requestId,
-          )}" title="Stop the whole task.">Stop Run</button>
+          ${
+            // A screen ask is not an engine request: Stop Run would interrupt a chat that
+            // is not the thing waiting, and the tool is answered by Reject.
+            p.screenAsk
+              ? ''
+              : `<button class="btn btn-stop btn-sm" data-perm-stop="${esc(
+                  p.requestId,
+                )}" title="Stop the whole task.">Stop Run</button>`
+          }
         </div>
       </div>`;
     })

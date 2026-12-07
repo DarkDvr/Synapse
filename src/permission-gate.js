@@ -48,6 +48,25 @@ export function createPermissionGate({
   isHeld = () => false,
 }) {
   const log = logger.channel('app');
+
+  // A script that injects input is the slow way round the screen tools (7 Dec): it asks
+  // for the screen with no lease and no ending, so a click can land in the middle of the
+  // operator typing. One short steer per session, while the card is up — a model told
+  // twice is being lectured.
+  const nudgedScreens = new Map();
+  function nudgeScreenTool(sessionId) {
+    if (!sessionId || !engine?.prompt) return;
+    const at = nudgedScreens.get(sessionId) || 0;
+    if (Date.now() - at < 10 * 60_000) return;
+    nudgedScreens.set(sessionId, Date.now());
+    Promise.resolve(engine.prompt(
+      sessionId,
+      '[harness] To click or type, use `synapse-screen_take_control` (seconds + a one-line reason), then ' +
+        '`click`/`type`/`key`/`drag`/`scroll`, then `release`: the operator gives a timed lease and can take it ' +
+        'back. A script takes the screen with no lease and no end.',
+      { delivery: 'steer' },
+    )).catch(() => { /* the card is still the permission */ });
+  }
   // sessionId -> { directory, role, task, title }. The directory never changes
   // for a session's life; the role and task make the console line readable.
   const sessions = new Map();
@@ -514,6 +533,9 @@ export function createPermissionGate({
       log.info(`permission asked${who ? ` (${who})` : ''}: ${request.action || 'tool call'} ${what} — ${verdict.reason}`);
       const pending = { request, info, entry, timer: null, queued: false, deskAsk };
       pendingAsks.set(request.requestId, pending);
+      // A screen-taking script is the slow way round the screen tools (7 Dec). One
+      // short nudge per session, while the card is up, so the model learns the tool.
+      if (deskAsk) nudgeScreenTool(request.sessionId);
       // A desk card is armed like any other: with Auto-Permissions on for this
       // project it is allowed after the same wait, which is what makes an overnight
       // run possible — the card still shows, with its countdown, so an operator who

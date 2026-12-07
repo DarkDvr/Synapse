@@ -1689,6 +1689,9 @@ function connectStream() {
     if (ev.kind === 'desk') {
       state.desk = ev.desk || null;
       renderDesk();
+      // A tool asking for the screen is a permission card, and it is waiting now: ask for
+      // the pending list at once instead of at the next poll (7 Dec).
+      if (ev.type === 'screen.asked') schedulePendingRefresh();
       // The lease has its own two sounds — rising when the AI takes the mouse and
       // keyboard, falling when it gives them back — so the finished-work chime keeps
       // its one meaning. Off with one checkbox (Settings → General → Screen sounds);

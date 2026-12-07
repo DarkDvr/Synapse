@@ -366,6 +366,13 @@ export function createServer({ api, engine, logger, config, remote, onRemote }) 
         return sendJson(res, 200, await api.releaseDesk(await readBody(req)));
       }
     }
+    // POST /api/screen/ask — a tool asks the operator for the screen for a few seconds
+    // (the model's call waits on the answer). GET /api/screen/lease — what the tools
+    // check before every input: is it still ours, and until when.
+    if (seg[0] === 'screen') {
+      if (seg[1] === 'ask' && method === 'POST') return sendJson(res, 200, await api.screenAsk(await readBody(req)));
+      if (seg[1] === 'lease' && method === 'GET') return sendJson(res, 200, await api.screenLease());
+    }
 
     // POST /api/browser/signin — Settings > Browser > Sign In…: open the harness's own
     // browser on a site and put it on the second monitor so a person can log in. The

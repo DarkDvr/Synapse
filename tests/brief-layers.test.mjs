@@ -113,10 +113,10 @@ test('the harness core is small, and says where the project root is', () => {
   assert.match(core, /\$PWD/);
   assert.match(core, /working directory/);
   assert.doesNotMatch(core, /SYNAPSE_PROJECT=/);
-  // The one route a model must not go looking for a tool to find: the screen tools look
-  // and photograph, and there is no mouse/keyboard tool in this harness (7 Dec).
-  assert.match(core, /nothing here clicks or types/, 'the core does not say there is no input tool');
-  assert.match(core, /UI Automation in PowerShell/, 'the core does not name the way to drive an app');
+  // The screen tools only look; clicking is the lease's job, and the core names both
+  // (7 Dec). A model that believes there must be a clicking tool searches instead of asking.
+  assert.match(core, /neither clicks or types/, 'the core does not say the screen tools only look');
+  assert.match(core, /take_control/, 'the core does not name the way to click');
 });
 
 test('the handover digest keeps the sections that bind and drops the narrative', () => {

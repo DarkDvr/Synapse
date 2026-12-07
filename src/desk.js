@@ -11,9 +11,24 @@
 // second project asking while another holds it is refused, not queued.
 //
 // It ends when the work that asked ends (the run), when the operator takes it back,
-// or when the worker says it is done with the screen. Every ending is announced:
-// the operator needs to know when their PC is theirs again.
+// when the worker says it is done with the screen, or when the time it asked for is
+// over. Every ending is announced: the operator needs to know when their PC is theirs
+// again.
+//
+// Two ways in, one lease. A permission card for a shell command that injects input
+// (src/permissions.js asks with scope `desk`), and — since 7 Dec — `screen.ask`, a
+// timed request a tool makes: the operator sees what it wants and for how long, and
+// gives control for that long. The tools then hold the screen only for as long as
+// they said, and they can be taken back at any moment.
 import { normDir } from './paths.js';
+
+/** What the tools may ask for, in seconds: short enough to be a loan, long enough
+ *  for a click, a wait and another click. */
+export const SCREEN_ASK_MIN_SEC = 5;
+export const SCREEN_ASK_MAX_SEC = 120;
+export const SCREEN_ASK_DEFAULT_SEC = 20;
+/** How long the operator has to answer a request. An unanswered ask is a no. */
+export const SCREEN_ASK_WAIT_MS = 60_000;
 
 /**
  * Has the tool call that took the screen finished?
@@ -30,13 +45,22 @@ export function screenCallOver(messages, callId) {
   return Boolean(part && part.status && part.status !== 'running');
 }
 
-export function createDesk({ log = null, notify = null, getMessages = null } = {}) {
-  let held = null; // { dir, key, role, task, sessionId, callId, at }
+const clampSeconds = (value) => {
+  const n = Math.round(Number(value) || 0);
+  if (!Number.isFinite(n) || n <= 0) return SCREEN_ASK_DEFAULT_SEC;
+  return Math.min(SCREEN_ASK_MAX_SEC, Math.max(SCREEN_ASK_MIN_SEC, n));
+};
+
+export function createDesk({ log = null, notify = null, getMessages = null, now = () => Date.now() } = {}) {
+  let held = null; // { dir, key, role, task, sessionId, callId, at, until, reason, window }
   // The lease is watched, not assumed: whoever asked may be a worker in a run or
   // the Architect's own turn, and only the transcript knows when the call is over.
   // Measured 6 Nov: a launch in a Single-mode chat held the badge for two and a
   // half minutes, because the per-call release only existed in the run loop.
   let watcher = 0;
+  let expiry = 0;
+  let pending = null; // { id, seconds, reason, window, at, resolve, timer }
+  let askCount = 0;
 
   function stopWatching() {
     if (watcher) clearInterval(watcher);
@@ -69,7 +93,7 @@ export function createDesk({ log = null, notify = null, getMessages = null } = {
       type,
       desk: held ? { ...held } : null,
       ...extra,
-      ts: Date.now(),
+      ts: now(),
     });
   };
 
@@ -79,21 +103,34 @@ export function createDesk({ log = null, notify = null, getMessages = null } = {
   /** The project that holds it, or null. */
   const holder = () => (held ? { ...held } : null);
 
+  /** Is the screen held by anyone, whoever asked? The tools care; a project does not. */
+  const busy = () => Boolean(held);
+
   /**
    * Give this project the screen. Refused when another project holds it: the
    * operator can only be using one of them.
+   *
+   * `until` is the deadline a timed request asked for; 0 means "until the work
+   * finishes", which is the shell route's old contract.
    */
-  function take({ dir, role = null, task = null, sessionId = null, callId = null } = {}) {
+  function take({ dir = '', role = null, task = null, sessionId = null, callId = null, seconds = 0, reason = '', window = '' } = {}) {
     const key = normDir(dir);
     if (!key) return { ok: false, reason: 'no directory' };
     if (held && held.key !== key) {
       return { ok: false, reason: `${held.dir} already has the screen`, held: { ...held } };
     }
     const already = Boolean(held);
-    held = { dir, key, role, task, sessionId, callId: callId || held?.callId || null, at: held?.at || Date.now() };
+    const at = held?.at || now();
+    const until = seconds ? at + clampSeconds(seconds) * 1000 : 0;
+    held = { dir, key, role, task, sessionId, callId: callId || held?.callId || null, at, until, reason, window };
     watch(held);
+    if (expiry) clearTimeout(expiry);
+    if (until) {
+      expiry = setTimeout(() => release('the time it asked for is over'), Math.max(0, until - now()));
+      expiry.unref?.();
+    }
     if (!already) {
-      log?.info(`the screen was given to ${task || role || 'a worker'} (${dir})`);
+      log?.info(`the screen was given to ${task || role || (reason ? `a tool (${reason})` : 'a worker')} (${dir})`);
       announce('desk.taken');
     }
     return { ok: true, already, held: { ...held } };
@@ -105,6 +142,8 @@ export function createDesk({ log = null, notify = null, getMessages = null } = {
     if (!held) return { ok: false, released: false };
     if (onlyDir && held.key !== normDir(onlyDir)) return { ok: false, released: false };
     stopWatching();
+    if (expiry) clearTimeout(expiry);
+    expiry = 0;
     const was = held;
     held = null;
     log?.info(`the screen was released${why ? `: ${why}` : ''} (${was.dir})`);
@@ -112,11 +151,113 @@ export function createDesk({ log = null, notify = null, getMessages = null } = {
     return { ok: true, released: true, held: was };
   }
 
+  /**
+   * Ask for the screen for a number of seconds. Resolves with the lease or with the
+   * reason it was not given — never with a guess.
+   *
+   * One ask at a time, machine-wide: two cards for one screen is the same question
+   * twice, and the second answer would be about the first project.
+   */
+  function ask({ seconds = SCREEN_ASK_DEFAULT_SEC, reason = '', window = '' } = {}) {
+    if (held) {
+      return Promise.resolve({ ok: false, reason: `${held.reason || 'a run'} already has the screen (${held.dir})` });
+    }
+    if (pending) return Promise.resolve({ ok: false, reason: 'another request is waiting for the screen' });
+    const secs = clampSeconds(seconds);
+    const id = `scr_${now().toString(36)}_${(askCount += 1).toString(36)}`;
+    return new Promise((resolve) => {
+      const entry = { id, seconds: secs, reason: String(reason || '').replace(/\s+/g, ' ').trim().slice(0, 200), window: String(window || '').slice(0, 160), at: now(), resolve, timer: 0 };
+      entry.timer = setTimeout(() => {
+        pending = null;
+        entry.resolve({ ok: false, reason: 'no answer — the request expired' });
+        announce('screen.denied', { id, why: 'no answer' });
+      }, SCREEN_ASK_WAIT_MS);
+      entry.timer.unref?.();
+      pending = entry;
+      log?.info(`the screen was asked for ${secs}s${entry.reason ? `: ${entry.reason}` : ''}`);
+      announce('screen.asked', { ask: { id, seconds: secs, reason: entry.reason, window: entry.window } });
+    });
+  }
+
+  /** The operator's answer to an ask. `allow` gives the lease for its own seconds. */
+  function answer(id, allow) {
+    if (!pending || pending.id !== id) return { ok: false, reason: 'that request is gone' };
+    const entry = pending;
+    pending = null;
+    clearTimeout(entry.timer);
+    if (!allow) {
+      log?.info('the operator said no to the screen');
+      entry.resolve({ ok: false, reason: 'the operator said no' });
+      announce('screen.denied', { id, why: 'the operator said no' });
+      return { ok: true, allowed: false };
+    }
+    const out = take({
+      dir: '<screen>',
+      role: null,
+      task: '',
+      reason: entry.reason,
+      window: entry.window,
+      seconds: entry.seconds,
+    });
+    if (!out.ok) {
+      entry.resolve({ ok: false, reason: out.reason });
+      announce('screen.denied', { id, why: out.reason });
+      return { ok: false, reason: out.reason };
+    }
+    // The tool is told the absolute deadline, not a count: a countdown it has to keep
+    // is one it can get wrong, and the deadline is what the operator granted.
+    const until = out.held.until;
+    entry.resolve({ ok: true, id, until, seconds: entry.seconds, window: entry.window });
+    announce('screen.granted', { id, until, seconds: entry.seconds, window: entry.window });
+    return { ok: true, allowed: true, until };
+  }
+
+  /** The ask as the permission card needs it: the same shape the gate's cards use. */
+  function asks() {
+    if (!pending) return [];
+    const p = pending;
+    const seconds = p.seconds;
+    return [{
+      requestId: p.id,
+      sessionId: '',
+      scope: 'desk',
+      action: 'screen',
+      // No role: a tool call does not carry the session that made it, and naming the
+      // Architect for a worker's click would be a lie. The card says "A model".
+      role: '',
+      task: '',
+      directory: '',
+      resources: p.window ? [p.window] : [],
+      reason:
+        `Your mouse and keyboard for about ${seconds} second${seconds === 1 ? '' : 's'}` +
+        `${p.reason ? `: ${p.reason}` : '.'}` +
+        (p.window ? ` Window: ${p.window}.` : '') +
+        ' The lease ends on its own when the time is up, and Take Back ends it sooner.',
+      screenAsk: true,
+      at: p.at,
+    }];
+  }
+
+  /** What a tool must know before it acts: is the screen still ours, and until when. */
+  const lease = () => ({
+    held: Boolean(held),
+    until: held?.until || 0,
+    window: held?.window || '',
+    reason: held?.reason || '',
+    remaining: held?.until ? Math.max(0, held.until - now()) : 0,
+    asked: pending ? { id: pending.id, seconds: pending.seconds, reason: pending.reason, window: pending.window } : null,
+  });
+
   return {
     take,
     release,
+    ask,
+    answer,
+    asks,
+    lease,
     holds,
     holder,
-    state: () => ({ desk: held ? { ...held } : null }),
+    busy,
+    state: () => ({ desk: held ? { ...held } : null, ask: pending ? { ...pending, resolve: undefined } : null }),
   };
 }

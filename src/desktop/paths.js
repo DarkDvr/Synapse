@@ -10,3 +10,6 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 
 /** `src/desktop/windows.ps1` — list windows, photograph one, or launch a program unseeable. */
 export const SCRIPT = path.join(HERE, 'windows.ps1');
+
+/** `src/desktop/input.ps1` — the mouse and keyboard, inside a screen lease (7 Dec). */
+export const INPUT_SCRIPT = path.join(HERE, 'input.ps1');

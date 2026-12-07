@@ -3995,6 +3995,21 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
      *  after every reconnect: a lease is not something the stream can lose. */
     deskState: async () => ({ ...(desk?.state?.() || { desk: null }), now: Date.now() }),
 
+    /**
+     * A tool asks the operator for the screen, for a few seconds (7 Dec).
+     *
+     * The ask is drawn as the same permission card a screen-taking command raises, so
+     * there is one question, one answer and one lease — and the model's tool call waits
+     * for it rather than guessing.
+     */
+    screenAsk: async (body = {}) => {
+      if (!desk) return { ok: false, reason: 'this build has no screen lease' };
+      return desk.ask({ seconds: body?.seconds, reason: body?.reason, window: body?.window });
+    },
+
+    /** What the tools check before every input: is the screen still ours, and until when. */
+    screenLease: async () => (desk?.lease?.() || { held: false, until: 0, window: '', reason: '', remaining: 0, asked: null }),
+
     /** Take the screen back. The work that asked keeps running — it just cannot
      *  take the screen again until the operator allows it once more. */
     releaseDesk: async (body = {}) => {
@@ -4011,6 +4026,12 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
         message: String(body?.reason || '').trim(),
       });
       if (browserAnswer.ok) return { ok: true, browser: true };
+
+      // A screen ask is the harness's own card too (7 Dec): the model's tool is waiting on
+      // the answer, so the id is answered here and nothing goes to the engine.
+      const allowScreen = ['once', 'always', 'allow'].includes(String(body?.decision || ''));
+      const screenAnswer = desk?.answer?.(body?.requestId, allowScreen);
+      if (screenAnswer?.ok) return { ok: true, screen: true, allowed: Boolean(screenAnswer.allowed) };
 
       requireReady();
       const wanted = body?.decision || 'once';
@@ -4334,7 +4355,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       );
 
       return {
-        permissions: [...visiblePermissions, ...visibleAsks],
+        permissions: [...visiblePermissions, ...visibleAsks, ...(desk?.asks?.() || [])],
         forms: await Promise.all(
           visibleForms.map(async (f) => {
             // Whether *this chat* answers its own questions (Auto-Answer is on for

@@ -18,7 +18,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { SCRIPT as SCREEN_SCRIPT } from '../desktop/paths.js';
+import { SCRIPT as SCREEN_SCRIPT, INPUT_SCRIPT } from '../desktop/paths.js';
+import { CONFIG_FILE } from '../paths.js';
 import { formatWindows, minimizedNote, pickWindow, matchWindows } from '../desktop/windows-list.js';
 import { shotDir } from '../browser/artifacts.js';
 import { TOOLS } from './screen-tools.js';
@@ -65,6 +66,180 @@ function runHelper(args, { timeoutMs = 30_000 } = {}) {
       resolve({ code: null, json: null, stderr: error.message });
     });
   });
+}
+
+/** The mouse and keyboard helper: one action, one JSON line (src/desktop/input.ps1). */
+function runInput(args, { timeoutMs = 20_000 } = {}) {
+  return new Promise((resolve) => {
+    let out = '';
+    let err = '';
+    const child = spawn('powershell', [
+      '-NoProfile',
+      '-ExecutionPolicy', 'Bypass',
+      '-File', INPUT_SCRIPT,
+      ...args,
+    ], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const timer = setTimeout(() => { try { child.kill(); } catch { /* gone */ } }, timeoutMs);
+    child.stdout.on('data', (d) => { out += d; });
+    child.stderr.on('data', (d) => { err += d; });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      const line = String(out).trim().split(/\r?\n/).filter(Boolean).pop() || '';
+      let parsed = null;
+      try { parsed = JSON.parse(line); } catch {
+        // Not JSON: the helper's own failure, which its stderr explains instead.
+        parsed = null;
+      }
+      resolve({ code, json: parsed, stderr: String(err).trim() });
+    });
+    child.on('error', (error) => {
+      clearTimeout(timer);
+      resolve({ code: null, json: null, stderr: error.message });
+    });
+  });
+}
+
+/**
+ * The Synapse server this engine belongs to, read from the config the harness and the
+ * engine already share. The lease lives there (src/desk.js): the tools ask it, it asks
+ * the operator, and the operator can take the screen back at any moment.
+ */
+function harnessBase() {
+  try {
+    const cfg = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'));
+    const port = Number(cfg?.server?.port) || 8700;
+    return `http://127.0.0.1:${port}`;
+  } catch {
+    // No config to read: the default port, and a call that fails loudly if nothing is there.
+    return 'http://127.0.0.1:8700';
+  }
+}
+
+/** One call to the harness. A null answer is "it did not answer", never a yes. */
+async function harnessJson(pathname, { method = 'GET', body = null, timeoutMs = 5000 } = {}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), Math.max(500, timeoutMs));
+  timer.unref?.();
+  try {
+    const res = await fetch(`${harnessBase()}/api/${pathname}`, {
+      method,
+      headers: body ? { 'content-type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+      signal: controller.signal,
+    });
+    return await res.json();
+  } catch {
+    // The harness is down or busy: a null answer, never a yes.
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * The lease this process is working under.
+ *
+ * The harness holds the truth (who, until when, and whether it was taken back); this is
+ * only what the tools need to act — the window the operator granted, and where the
+ * harness last left the pointer, so a hand on the mouse is noticed before a click.
+ */
+const held = { hwnd: 0, title: '', lastX: 0, lastY: 0 };
+
+/** The window a request names: a handle from `windows`, or a title to find. */
+async function windowFor(args = {}) {
+  let hwnd = Number(args.hwnd) || 0;
+  let chosen = null;
+  if (!hwnd && args.match) {
+    const listed = await listWindows(args.match);
+    if (!listed.ok) return listed;
+    chosen = pickWindow(listed.all || [], args.match);
+    if (!chosen) return { ok: false, text: `No window matches “${String(args.match).trim()}”. Call windows to see what is open.` };
+    hwnd = Number(chosen.hwnd) || 0;
+  }
+  if (!hwnd) return { ok: false, text: 'Name the window: an hwnd from `windows`, or a `match` on its title.' };
+  return { ok: true, hwnd, title: String(chosen?.title || args.title || `window ${hwnd}`).trim() };
+}
+
+/** Is the screen still ours, according to the harness? Null when it did not answer. */
+async function leaseNow() {
+  return harnessJson('screen/lease', { timeoutMs: 2500 });
+}
+
+const secondsLeft = (until) => Math.max(0, Math.round((Number(until) - Date.now()) / 1000));
+
+async function takeControl(args = {}) {
+  const window = await windowFor(args);
+  if (!window.ok) return window;
+  const seconds = Math.min(120, Math.max(5, Math.round(Number(args.seconds) || 20)));
+  const reason = String(args.reason || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+  if (!reason) return { ok: false, text: 'Say in one line what you will do — the operator reads it on the card.' };
+  const answer = await harnessJson('screen/ask', {
+    method: 'POST',
+    body: { seconds, reason, window: `${window.title} (${window.hwnd})` },
+    // The harness waits up to a minute for the operator; the HTTP call must outlast it.
+    timeoutMs: 70_000,
+  });
+  if (!answer) return { ok: false, text: 'Synapse did not answer, so the screen was not asked for. Try again in a moment.' };
+  if (!answer.ok) return { ok: false, text: `The screen was not given: ${answer.reason || 'the operator did not answer'}.` };
+  // The operator granted the window: bring it forward once, inside the lease, and leave
+  // the pointer where it was. A click that lands in the model's own chat is the thing
+  // window-relative coordinates exist to prevent.
+  const focus = await runInput(['-Action', 'focus', '-Hwnd', String(window.hwnd)]);
+  if (!focus.json?.ok) {
+    await harnessJson('desk/release', { method: 'POST', body: { why: 'the window could not be brought forward' } });
+    return { ok: false, text: `The screen was given, but “${window.title}” could not be brought forward: ${focus.json?.error || focus.stderr || 'no answer'}. Nothing was clicked.` };
+  }
+  held.hwnd = window.hwnd;
+  held.title = window.title;
+  held.lastX = 0;
+  held.lastY = 0;
+  return {
+    ok: true,
+    text:
+      `Screen is yours for about ${seconds} s, in “${window.title}”. Coordinates are from that window’s ` +
+      'top-left corner. Work quickly, in as few calls as the job allows, and call release when you are done; ' +
+      'the lease ends by itself when the time is up.',
+  };
+}
+
+/** One input action, inside the lease. `args` are the helper's own. */
+async function act(action, args, say) {
+  const now = await leaseNow();
+  if (!now?.held) {
+    held.hwnd = 0;
+    return { ok: false, text: 'The screen is not yours: call take_control first. An input call without the lease clicks nothing.' };
+  }
+  if (!held.hwnd) {
+    return { ok: false, text: 'No window is held in this process: call take_control again for the window you want.' };
+  }
+  const out = await runInput([
+    '-Action', action,
+    '-Hwnd', String(held.hwnd),
+    ...(held.lastX || held.lastY ? ['-LastX', String(held.lastX), '-LastY', String(held.lastY)] : []),
+    ...args,
+  ]);
+  if (!out.json?.ok) {
+    const why = String(out.json?.error || out.stderr || 'the helper did not answer');
+    if (/operator moved the mouse/i.test(why)) {
+      // A hand on the mouse is the operator taking the screen back. Say it, end the
+      // lease, and let them decide whether to give it again — do not click into it.
+      await harnessJson('desk/release', { method: 'POST', body: { why: 'the operator moved the mouse' } });
+      held.hwnd = 0;
+      return { ok: false, text: `The operator moved the mouse, so the screen was released and nothing was clicked. Ask again with take_control when they are ready.` };
+    }
+    return { ok: false, text: `Nothing was done: ${why}` };
+  }
+  if (Number.isFinite(Number(out.json.x))) held.lastX = Number(out.json.x);
+  if (Number.isFinite(Number(out.json.y))) held.lastY = Number(out.json.y);
+  return { ok: true, text: say(out.json) };
+}
+
+async function releaseScreen() {
+  const out = await harnessJson('desk/release', { method: 'POST', body: { why: 'the model is done with the screen' } });
+  held.hwnd = 0;
+  held.lastX = 0;
+  held.lastY = 0;
+  return { ok: true, text: out?.released ? 'Screen released. The operator has their mouse and keyboard back.' : 'The screen was already free.' };
 }
 
 /** One window per line, in the words the operator uses. */
@@ -232,7 +407,9 @@ async function handle(msg) {
         instructions:
           'Reading the operator’s desktop. Nothing here moves, raises or focuses a window: an open window is ' +
           'photographed where it stands, and a program you launch runs on a hidden desktop. A black rectangle ' +
-          'means the app refuses to draw itself — ask the operator, do not retry.',
+          'means the app refuses to draw itself — ask the operator, do not retry. To click or type, call ' +
+          'take_control first: the operator gives the screen for a few seconds and can take it back; every ' +
+          'input tool refuses without that lease, and release gives it back early.',
       });
     case 'notifications/initialized':
     case 'notifications/cancelled':
@@ -253,6 +430,50 @@ async function handle(msg) {
         if (name === 'capture_window') {
           const out = await captureOne(args);
           process.stderr.write(`capture_window -> ${out.ok ? 'ok' : 'refused'} (${args.launch ? 'launch' : args.hwnd || args.match || '?'})\n`);
+          return toolText(id, out.text, !out.ok);
+        }
+        if (name === 'take_control') {
+          const out = await takeControl(args);
+          process.stderr.write(`take_control -> ${out.ok ? 'granted' : 'refused'} (${args.seconds || '?'}s)\n`);
+          return toolText(id, out.text, !out.ok);
+        }
+        if (name === 'release') {
+          const out = await releaseScreen();
+          process.stderr.write('release -> screen free\n');
+          return toolText(id, out.text, !out.ok);
+        }
+        if (name === 'click') {
+          const out = await act('click', ['-X', String(Number(args.x) || 0), '-Y', String(Number(args.y) || 0)],
+            () => `Clicked (${Number(args.x) || 0}, ${Number(args.y) || 0}) in “${held.title}”.`);
+          return toolText(id, out.text, !out.ok);
+        }
+        if (name === 'move') {
+          const out = await act('move', ['-X', String(Number(args.x) || 0), '-Y', String(Number(args.y) || 0)],
+            () => `Pointer is at (${Number(args.x) || 0}, ${Number(args.y) || 0}) in “${held.title}”.`);
+          return toolText(id, out.text, !out.ok);
+        }
+        if (name === 'drag') {
+          const out = await act('drag', [
+            '-X', String(Number(args.x) || 0), '-Y', String(Number(args.y) || 0),
+            '-X2', String(Number(args.toX) || 0), '-Y2', String(Number(args.toY) || 0),
+          ], () => `Dragged (${Number(args.x) || 0}, ${Number(args.y) || 0}) to (${Number(args.toX) || 0}, ${Number(args.toY) || 0}) in “${held.title}”.`);
+          return toolText(id, out.text, !out.ok);
+        }
+        if (name === 'scroll') {
+          const out = await act('scroll', ['-Dy', String(Number(args.dy) || 0)],
+            () => `Scrolled ${Number(args.dy) || 0} step(s) in “${held.title}”.`);
+          return toolText(id, out.text, !out.ok);
+        }
+        if (name === 'type') {
+          const text = String(args.text ?? '');
+          if (!text) return toolText(id, 'Nothing to type.', true);
+          const out = await act('type', ['-Text', text], () => `Typed ${text.length} character${text.length === 1 ? '' : 's'} into “${held.title}”.`);
+          return toolText(id, out.text, !out.ok);
+        }
+        if (name === 'key') {
+          const keys = String(args.keys || '').trim();
+          if (!keys) return toolText(id, 'No key was named.', true);
+          const out = await act('key', ['-Keys', keys], () => `Pressed ${keys} in “${held.title}”.`);
           return toolText(id, out.text, !out.ok);
         }
         return toolText(id, `Unknown tool: ${name}`, true);

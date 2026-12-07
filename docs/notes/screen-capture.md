@@ -54,16 +54,44 @@ mouse (30 Nov). There are two questions, and they now read as two:
 
 The new capture tools ask for **neither**: they take nothing.
 
+## Input, on a timed lease
+
+Clicking and typing are the screen tools' second half (7 Dec). They are not a permission
+the operator gives once for a run: they are a **loan**, because a hand on the mouse is what
+makes a click land on the wrong thing.
+
+- **`take_control {seconds, reason, hwnd}`** asks, through the same permission card a
+  screen-taking command raises: *"A model wants to use your screen. Your mouse and keyboard
+  for about 20 seconds: clicking Install, then Close. Window: Glia (42)."* Allow Screen is
+  the answer, and it is a **card every time** — a second lease in the same run asks again.
+- **The lease is the seconds it asked for**, clamped to 5–120, and it ends by itself:
+  `src/desk.js` holds the deadline, the badge counts it down (`0:14 left`), and
+  `screen-in`/`screen-out` mark both ends. Take Back ends it early, from the same badge.
+- **The tools that need it**: `click`, `move` (hover), `drag`, `scroll`, `type`, `key` —
+  each refuses without the lease, and each answers with the reason (`the lease ended`,
+  `the screen is not yours`) so a missed click is never mistaken for a broken tool.
+- **Coordinates are the window's, not the screen's**: (12, 40) is twelve pixels into the
+  window the operator granted, and the window is brought forward once when the lease
+  starts. A number taken from a screenshot of another size cannot land in the operator's
+  chat or tray.
+- **A hand on the mouse ends it.** Every action passes where the harness last left the
+  cursor; if it is more than 12 px from there, a person moved it — the action is refused,
+  the lease is released, and the model is told *"the operator moved the mouse"* rather
+  than clicking at coordinates that no longer mean what it was looking at. Twelve pixels
+  is the dust-on-the-sensor line: a jitter is one or two, a hand is tens. **Keyboard
+  input by the operator is not detected** — typing does not move the cursor — so the
+  lease is the warning for that, and Take Back is the way out.
+- **A script that clicks is nudged away from.** When a shell command takes the screen and
+  no lease is held, the gate posts one short `[harness]` steer per session: the tools ask,
+  a script takes the screen with no lease and no end. The card still appears — the nudge
+  is information, not a refusal, because UIA element work is still the only way to some
+  buttons.
+
 ## What is not built yet
 
-- **A click/type tool.** There is no mouse or keyboard tool in Synapse, and the briefs say so
-  in the harness core (7 Dec): two models in one chat were told by the operator to "use the
-  tool that takes my screen/kb/mouse", searched the tool namespace for something that does
-  not exist, and reported a missing tool instead of doing the work. The route that does exist
-  is a model writing UI Automation in PowerShell, which the `desk` card above asks for and
-  the lease covers — and a shipped tool that clicked on the operator's desktop would be a
-  third way to take the screen, with its own card and its own lease rules. Naming the
-  absence is the honest fix until that exists.
+- **Clicking by UI Automation element name.** Pixel clicks are blind: if the app redraws,
+  or the model reads a stale screenshot, a click can land on the wrong control *inside*
+  the window it was given. Element-name clicking is the cure, and the next step.
 - **Whole-screen capture.** It is the operator's screen by definition; it needs its own
   card, and it is the one that can show what they are working on. Not built.
 - **Rung 3 as a card** — "this app will not render off-screen; may I look at your screen?" —

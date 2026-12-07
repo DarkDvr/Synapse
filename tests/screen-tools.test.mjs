@@ -17,7 +17,7 @@ const { TOOLS } = await import('../src/mcp/screen-tools.js');
 const { formatWindows, pickWindow, minimizedNote } = await import('../src/desktop/windows-list.js');
 
 test('there is a tool to see what is open and a tool to look at one window', () => {
-  assert.deepEqual(TOOLS.map((t) => t.name), ['windows', 'capture_window']);
+  assert.deepEqual(TOOLS.map((t) => t.name).slice(0, 2), ['windows', 'capture_window']);
   const capture = TOOLS.find((t) => t.name === 'capture_window').description;
   // The two paths are named, because a model decides with this sentence.
   assert.match(capture, /photographed where it stands/, 'in-place capture is not described');
@@ -89,12 +89,41 @@ test('the server answers, lists its tools and reads the windows', async () => {
   ]);
   const byId = (id) => answers.find((a) => a.id === id);
   assert.equal(byId(1)?.result?.serverInfo?.name, 'synapse-screen');
-  assert.deepEqual(byId(2)?.result?.tools?.map((t) => t.name), ['windows', 'capture_window']);
+  assert.deepEqual(byId(2)?.result?.tools?.map((t) => t.name), [
+    'windows', 'capture_window', 'take_control', 'release', 'click', 'move', 'drag', 'scroll', 'type', 'key',
+  ]);
   const listing = byId(3)?.result?.content?.[0]?.text || '';
   assert.ok(listing.length > 0, 'the window list came back empty');
   // Either windows were found (a table with a handle) or the answer says there are none:
   // both are valid on a machine with no windows, a lie is not.
   assert.ok(/^handle\s+state\s+title/.test(listing) || /No windows are open/.test(listing) || /No window matches/.test(listing), listing.slice(0, 200));
+});
+
+test('the input tools are the operator’s, and they say so', () => {
+  const names = TOOLS.map((t) => t.name);
+  assert.deepEqual(names, ['windows', 'capture_window', 'take_control', 'release', 'click', 'move', 'drag', 'scroll', 'type', 'key']);
+  const take = TOOLS.find((t) => t.name === 'take_control');
+  assert.match(take.description, /ask the operator/i, 'the lease does not say it is asked for');
+  assert.match(take.description, /refuses without one/i, 'the rest of the tools do not point at the lease');
+  assert.deepEqual(take.inputSchema.required, ['seconds', 'reason'], 'a lease with no time or reason is not a lease');
+  assert.equal(take.inputSchema.properties.seconds.minimum, 5, 'a lease shorter than five seconds is a twitch');
+  assert.equal(take.inputSchema.properties.seconds.maximum, 120, 'a lease longer than two minutes is the machine');
+  const click = TOOLS.find((t) => t.name === 'click');
+  assert.match(click.description, /window/i, 'a click does not say it is window-relative');
+  assert.match(click.description, /take_control/, 'a click does not say it needs the lease');
+  assert.match(TOOLS.find((t) => t.name === 'release').description, /ends by itself/, 'release does not say the lease expires');
+});
+
+test('a click without the lease does nothing and says why', async () => {
+  // The server has no lease here: the harness is not running, so the check comes back
+  // empty. The answer must be a refusal, not a click at (0,0).
+  const answers = await askServer([
+    { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'click', arguments: { x: 10, y: 10 } } },
+  ]);
+  const out = answers.find((a) => a.id === 1)?.result;
+  assert.equal(out?.isError, true, 'a click with no lease was not refused');
+  assert.match(out?.content?.[0]?.text || '', /take_control/, 'the refusal does not name the way in');
+  assert.match(out?.content?.[0]?.text || '', /clicks nothing|not yours/i);
 });
 
 test('a launch is photographed on a hidden desktop and the program is closed', { skip: process.platform !== 'win32' && 'Windows only' }, async () => {

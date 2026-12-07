@@ -16,10 +16,26 @@ import { roleLabel } from './run-view.js';
  * Shown from the server's answer, not from an event, so a page opened mid-lease
  * or a stream that dropped still tells the truth. Take Back is the one control:
  * the work keeps running, it just cannot take the screen again without asking.
+ *
+ * A lease a tool asked for carries its deadline (`until`), and the badge counts it
+ * down: "0:14 left" is the difference between a loan and a claim on the machine.
  */
+let ticker = 0;
+
+function clockText(ms) {
+  const left = Math.max(0, Math.ceil(Number(ms) / 1000));
+  return `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} left`;
+}
+
+function stopTicker() {
+  if (ticker) clearInterval(ticker);
+  ticker = 0;
+}
+
 export function renderDesk() {
   const badge = $('deskBadge');
   if (!badge) return;
+  stopTicker();
   const desk = state.desk;
   if (!desk) {
     badge.hidden = true;
@@ -27,9 +43,19 @@ export function renderDesk() {
   }
   const who = [desk.role ? roleLabel(desk.role) : '', desk.task || ''].filter(Boolean).join(' · ');
   const project = String(desk.dir || '').split(/[\\/]/).filter(Boolean).pop() || '';
+  const actor = who || (desk.reason ? 'A model' : 'A worker');
+  const what = desk.window ? ` in ${desk.window}` : '';
   $('deskBadgeTitle').textContent = 'Screen in use';
-  $('deskBadgeWho').textContent = `${who || 'A worker'} may use your mouse and keyboard${project ? ` (${project})` : ''}.`;
+  const paint = () => {
+    const left = desk.until ? clockText(desk.until - Date.now()) : '';
+    $('deskBadgeWho').textContent =
+      `${actor} may use your mouse and keyboard${project ? ` (${project})` : ''}${what}.` +
+      (desk.reason ? ` ${desk.reason}` : '') +
+      (left ? ` · ${left}` : '');
+  };
+  paint();
   badge.hidden = false;
+  if (desk.until) ticker = setInterval(paint, 1000);
 }
 
 export async function takeBackScreen() {
