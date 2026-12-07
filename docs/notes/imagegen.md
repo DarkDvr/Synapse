@@ -182,6 +182,26 @@ engine-wide (`ensureEngineConfig`), so there is no per-model tool or skill list 
 behind. What keeps a designer out is the call-time gate, not the catalog — the `imagegen`
 tool is visible to every session, and only the marker models can use it.
 
+## On a machine that has none of this
+
+Synapse travels; ComfyUI does not. Every piece degrades to a sentence rather than an error
+nobody can act on, and the order matters:
+
+| what is missing | what happens |
+|---|---|
+| the `imagegen` block, or `enabled` false | the server is never registered: no tool, no card, nothing to fail |
+| a model whose name carries the marker | the tool is listed but refused by name: that model cannot render |
+| ComfyUI, and no `launch` configured | the card asks; the answer is "not running and no launcher is configured" |
+| ComfyUI, and a `launch` that does not exist | the card asks; the launch reports the path that is missing |
+| a launcher path with a space or `&` | refused before anything is spawned — a shell command built from a path is a second command waiting to happen |
+| a stranger holding the card | refused before the card, naming the model |
+| the harness not answering | "could not ask for permission", with the reason |
+
+The prompt never reaches `app.log`: the line names the project and whether a window opened,
+because a prompt is the operator's own text and can name people or describe work that has no
+business in a log read for debugging. The card shows it in the chat that asked, which is
+where it belongs.
+
 ## Config
 
 ```json

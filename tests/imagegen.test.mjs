@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { markerAllows, cardVerdict, fitSize, buildGraph, jobPrefix, findSaved, promptNeedsCoach, PROMPT_COACH, askedForTransparency, TRANSPARENCY_NOTE } from '../src/imagegen.js';
+import { launchComfy } from '../src/imagegen/launch.js';
 
 /** A small API-format graph with the same shape as a real export. */
 const template = () => ({
@@ -127,6 +128,35 @@ test('a prompt that says "transparent" without the flag is noticed', () => {
   assert.equal(askedForTransparency('a bus on a street at night'), false);
   assert.equal(askedForTransparency(''), false);
   assert.match(TRANSPARENCY_NOTE, /transparent: true/, 'the note names the flag to pass');
+});
+
+test('a launcher that is not a plain script path is refused, not run', () => {
+  // This spawns a shell command on somebody's desktop. A path with a space or a `&` in it
+  // is a broken launch at best and a second command at worst, so it is checked, not trusted.
+  assert.match(launchComfy('').why, /no launcher/);
+  assert.match(launchComfy('C:\\Comfy\\run.bat').why, /does not exist/);
+  assert.match(launchComfy('C:\\My Tools\\run.bat').why, /cannot be started/);
+  assert.match(launchComfy('C:\\Tools\\run.bat & calc.exe').why, /cannot be started/);
+  assert.match(launchComfy('C:\\Tools\\run.ps1').why, /cannot be started/);
+});
+
+test('an injected node never lands on an id the template already uses', () => {
+  const t = template();
+  // A template is a file a person can edit; our names are ordinary words.
+  t.synapse_latent = { class_type: 'Note', inputs: {} };
+  t.synapse_key = { class_type: 'Note', inputs: {} };
+  const g = buildGraph(t, { prompt: 'x', width: 512, height: 512, transparent: true });
+
+  assert.equal(g.synapse_latent.class_type, 'Note', 'the template keeps its own node');
+  const latents = Object.keys(g).filter((k) => k.startsWith('synapse_latent'));
+  assert.equal(latents.length, 2, 'ours was placed beside it');
+  const ours = latents.find((k) => g[k].class_type === 'EmptyLatentImage');
+  assert.ok(ours && ours !== 'synapse_latent');
+  assert.deepEqual(g['6'].inputs.latent_image, [ours, 0], 'and the sampler points at ours');
+
+  assert.equal(g.synapse_key.class_type, 'Note');
+  const alpha = Object.values(g).find((n) => n.class_type === 'JoinImageWithAlpha');
+  assert.ok(alpha.inputs.alpha[0] !== 'synapse_key', 'the mask is ours, not the template of that name');
 });
 
 test('the server is registered from the root config, where imagegen lives', () => {

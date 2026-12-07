@@ -410,7 +410,14 @@ export function normalize(raw) {
   cfg.imagegen = isPlainObject(cfg.imagegen) ? cfg.imagegen : {};
   cfg.imagegen.enabled = cfg.imagegen.enabled === true;
   cfg.imagegen.url = String(cfg.imagegen.url || DEFAULTS.imagegen.url).trim();
+  // A hand-typed address usually arrives without a scheme, and "127.0.0.1:8188" is not a
+  // URL to fetch — it would read as "the renderer is down" and open a card for a machine
+  // that was answering all along.
+  if (cfg.imagegen.url && !/^https?:\/\//i.test(cfg.imagegen.url)) cfg.imagegen.url = `http://${cfg.imagegen.url}`;
   cfg.imagegen.engine = String(cfg.imagegen.engine || DEFAULTS.imagegen.engine).trim();
+  if (cfg.imagegen.engine && !/^https?:\/\//i.test(cfg.imagegen.engine)) {
+    cfg.imagegen.engine = `http://${cfg.imagegen.engine}`;
+  }
   cfg.imagegen.workflow = String(cfg.imagegen.workflow || '').trim();
   cfg.imagegen.output = String(cfg.imagegen.output || '').trim();
   cfg.imagegen.marker = String(cfg.imagegen.marker || 'imagegen').trim().toLowerCase() || 'imagegen';

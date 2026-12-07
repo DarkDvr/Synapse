@@ -60,7 +60,11 @@ export function createImagegenAsks({ notify = null, log = null, autoTerms = null
       }
     }
 
-    log?.info?.(`image tool: asking for a render${entry.running ? '' : ' (renderer is down)'} — ${entry.why}`);
+    // The project, never the prompt. A prompt is the operator's own text, it can name
+    // people or describe work they would not put in a shared log, and this log is read by
+    // anyone debugging the machine.
+    const where = String(entry.directory || '').split(/[\\/]/).filter(Boolean).pop() || 'no project';
+    log?.info?.(`image tool: asking for a render${entry.running ? '' : ' (renderer is down)'} in ${where}`);
     notify?.({ kind: 'imagegen-ask', type: 'imagegen.ask', id, why: entry.why, at });
     return promise;
   }
@@ -85,7 +89,9 @@ export function createImagegenAsks({ notify = null, log = null, autoTerms = null
     return [...pending.values()].map(({ resolve, timer, ...entry }) => ({
       requestId: entry.id,
       scope: 'imagegen',
-      action: 'launch',
+      // Not "launch": most renders never start anything, and the toast says
+      // "<who> is waiting on <action>".
+      action: 'image',
       role: null,
       task: null,
       // Which chat the card belongs to. A card that cannot name its chat is drawn in

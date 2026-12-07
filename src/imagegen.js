@@ -86,6 +86,15 @@ export const PROMPT_COACH =
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
 /**
+ * An id for a node we inject, that the template does not already use.
+ *
+ * Our injected names are ordinary words, and a template is a file a person can edit. Two
+ * nodes with one id is a graph that renders something nobody asked for, so a collision is
+ * avoided rather than trusted.
+ */
+const freeId = (graph, wanted) => (graph[wanted] ? `${wanted}_${Math.random().toString(36).slice(2, 7)}` : wanted);
+
+/**
  * May this model use the image tool? The marker is a naming convention, not a
  * model: any model that fits beside the renderer can carry it (AGENTS.md, rule 2
  * — the provider names its own models).
@@ -163,8 +172,9 @@ export function buildGraph(template, opts = {}) {
   if (size && samplers.length === 1) {
     const [, sampler] = samplers[0];
     sampler.inputs = sampler.inputs || {};
-    sampler.inputs.latent_image = [LATENT_ID, 0];
-    patched[LATENT_ID] = {
+    const lid = freeId(patched, LATENT_ID);
+    sampler.inputs.latent_image = [lid, 0];
+    patched[lid] = {
       class_type: 'EmptyLatentImage',
       inputs: { width: size.width, height: size.height, batch_size: 1 },
     };
@@ -185,15 +195,17 @@ export function buildGraph(template, opts = {}) {
     for (const node of Object.values(patched)) {
       if (!SAVERS.includes(node?.class_type) || !node.inputs?.images) continue;
       const source = node.inputs.images;
-      patched.synapse_key = {
+      const keyId = freeId(patched, 'synapse_key');
+      const alphaId = freeId(patched, 'synapse_alpha');
+      patched[keyId] = {
         class_type: 'MaskFromColor+',
         inputs: { image: source, ...KEY_COLOUR, threshold: KEY_THRESHOLD },
       };
-      patched.synapse_alpha = {
+      patched[alphaId] = {
         class_type: 'JoinImageWithAlpha',
-        inputs: { image: source, alpha: ['synapse_key', 0] },
+        inputs: { image: source, alpha: [keyId, 0] },
       };
-      node.inputs.images = ['synapse_alpha', 0];
+      node.inputs.images = [alphaId, 0];
     }
   }
 
@@ -275,6 +287,9 @@ export async function renderImage(cfg, call, { projectDir, templateFile }) {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ prompt: graph, client_id: 'synapse-imagegen' }),
+    // A renderer that accepts the connection and then says nothing must not hold the
+    // model's turn open until the engine gives up on it.
+    signal: AbortSignal.timeout(30_000),
   }).catch((err) => ({ ok: false, status: 0, json: async () => ({ error: err.message }) }));
 
   const body = await res.json().catch(() => ({}));
@@ -287,7 +302,9 @@ export async function renderImage(cfg, call, { projectDir, templateFile }) {
   let entry = null;
   while (Date.now() - started < timeoutMs) {
     await sleep(1200);
-    const history = await fetch(`${base}/history/${id}`).then((r) => r.json()).catch(() => ({}));
+    const history = await fetch(`${base}/history/${id}`, { signal: AbortSignal.timeout(15_000) })
+      .then((r) => r.json())
+      .catch(() => ({}));
     if (history[id]) { entry = history[id]; break; }
   }
   const elapsedMs = Date.now() - started;

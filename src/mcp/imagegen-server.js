@@ -95,6 +95,22 @@ function readConfig() {
   }
 }
 
+/**
+ * Where the harness answers. Read from the config rather than assumed: the port is a
+ * setting, and a machine that moved it would otherwise have a tool that can never ask for
+ * permission — which reads as "the card never appears".
+ */
+function controlUrl() {
+  try {
+    const cfg = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'));
+    return `http://127.0.0.1:${Number(cfg?.server?.port) || 8700}`;
+  } catch {
+    // No readable config: the default port is the best guess left, and being wrong here
+    // produces a clear "could not ask the harness" instead of a silent hang.
+    return 'http://127.0.0.1:8700';
+  }
+}
+
 /** The engine is the authority on what holds the card. A failure here is not a refusal. */
 async function loadedModels(engineUrl) {
   const base = String(engineUrl || '').replace(/\/+$/, '');
@@ -175,10 +191,13 @@ async function handle(msg) {
       // whether the renderer is already up, so the card says the true sentence either way.
       let allowed = null;
       try {
-        const res = await fetch('http://127.0.0.1:8700/api/imagegen/use', {
+        const res = await fetch(`${controlUrl()}/api/imagegen/use`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ why: prompt.slice(0, 120), directory: PROJECT_ROOT }),
+          // Long, because this request stays open while the operator reads the card — but
+          // not infinite: a card nobody answers must end with a sentence, not a hung turn.
+          signal: AbortSignal.timeout(10 * 60_000),
         });
         allowed = await res.json();
       } catch (err) {

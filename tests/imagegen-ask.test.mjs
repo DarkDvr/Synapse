@@ -18,7 +18,7 @@ test('a render is asked for, and the answer comes back', async () => {
   const open = asks.list();
   assert.equal(open.length, 1);
   assert.equal(open[0].scope, 'imagegen');
-  assert.equal(open[0].action, 'launch');
+  assert.equal(open[0].action, 'image');
   assert.equal(open[0].directory, DIR, 'the card belongs to its chat');
   assert.equal(open[0].imagegenLaunch, false, 'nothing opens: the renderer is already running');
   assert.match(open[0].reason, /GPU/, 'the cost is named');
