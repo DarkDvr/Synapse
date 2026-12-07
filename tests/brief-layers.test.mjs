@@ -102,7 +102,10 @@ test('a bare role brief stays within its regression guard', () => {
 // project's own facts.
 test('the harness core is small, and says where the project root is', () => {
   const core = harnessCore();
-  assert.ok(core.length < 1200, `the core is ${core.length} characters`);
+  // 7 Dec: the desktop line grew by the one rule two models went looking for — there is
+  // no mouse/keyboard tool, so the route is UI Automation. The cap moved with it; the
+  // core is still one glance, not a page.
+  assert.ok(core.length < 1400, `the core is ${core.length} characters`);
   assert.match(core, /SYNAPSE_HARNESS=/);
   assert.match(core, /SYNAPSE_PROJECTS_ROOT=/);
   assert.match(core, /\.project\/scratch/);
@@ -110,6 +113,10 @@ test('the harness core is small, and says where the project root is', () => {
   assert.match(core, /\$PWD/);
   assert.match(core, /working directory/);
   assert.doesNotMatch(core, /SYNAPSE_PROJECT=/);
+  // The one route a model must not go looking for a tool to find: the screen tools look
+  // and photograph, and there is no mouse/keyboard tool in this harness (7 Dec).
+  assert.match(core, /nothing here clicks or types/, 'the core does not say there is no input tool');
+  assert.match(core, /UI Automation in PowerShell/, 'the core does not name the way to drive an app');
 });
 
 test('the handover digest keeps the sections that bind and drops the narrative', () => {
@@ -155,7 +162,7 @@ test('the browser and search tools are named in the core', () => {
   assert.match(core, /`synapse-search_websearch`/, 'the search tool lost its prefix');
   assert.match(core, /bare `websearch` does not exist/, 'the name that is not a tool is not called out');
   assert.doesNotMatch(core, /`open`, `read`/, 'the core names bare tools again');
-  assert.ok(core.length < 1200, `the core is ${core.length} characters`);
+  assert.ok(core.length < 1400, `the core is ${core.length} characters`);
 });
 
 test('the server exports two roots to shells and keeps its own temp out of the projects', () => {

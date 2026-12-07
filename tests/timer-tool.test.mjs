@@ -122,7 +122,9 @@ test('every role is told the timer tool’s exact name', () => {
   const core = harnessCore();
   assert.match(core, /`synapse-timer_timer`/, 'the tool is not named for the models');
   assert.match(core, /Nothing repeats on its own|call it again/, 'the brief does not say a wait is one-shot');
-  assert.ok(core.length < 1200, `the core is ${core.length} characters`);
+  // The cap is the core's "one glance" guard, not a byte budget: it moved by the desktop
+  // line that says there is no mouse/keyboard tool (7 Dec).
+  assert.ok(core.length < 1400, `the core is ${core.length} characters`);
 });
 
 test('a run waits for the wake instead of judging the worker finished', () => {

@@ -8,7 +8,9 @@ export const TOOLS = [
     name: 'windows',
     description:
       'List the windows on the operator’s desktop: the handle, the title, the program and its size. ' +
-      'Read one with capture_window. This only looks: nothing is moved, raised or focused. An app on ' +
+      'Read one with capture_window. This only looks: nothing is moved, raised or focused, and ' +
+      'nothing in this harness clicks, types or presses a key in a desktop app — drive an app with ' +
+      'UI Automation in PowerShell instead, which asks the operator for the screen first. An app on ' +
       'the desktop is not a web page — for a page use `synapse-browser_open`, not this.',
     inputSchema: {
       type: 'object',
@@ -31,7 +33,8 @@ export const TOOLS = [
       'with a black rectangle, and a minimized window is refused before it is even tried ' +
       '(only its title bar would render). The answer says so, and there is no silent way ' +
       'around that. The picture goes in the project’s .project/shots and the answer gives its ' +
-      'relative path, so the chat can show it.',
+      'relative path, so the chat can show it. It only looks: capture never clicks or types in ' +
+      'the window it photographed.',
     inputSchema: {
       type: 'object',
       properties: {

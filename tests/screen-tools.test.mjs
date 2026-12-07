@@ -27,6 +27,11 @@ test('there is a tool to see what is open and a tool to look at one window', () 
   assert.match(capture, /\.project\/shots/, 'the picture is not placed where the chat can show it');
   const list = TOOLS.find((t) => t.name === 'windows').description;
   assert.match(list, /noth(?:ing|ing) is moved|Nothing is moved/i, 'the reader is not promised a look-only tool');
+  // The tool a model searches for when the operator says "use my screen/kb/mouse" (7 Dec):
+  // it has to learn from the description that this is not that tool, and what is.
+  assert.match(list, /nothing in this harness clicks, types or presses a key/, 'the limit is not stated');
+  assert.match(list, /UI Automation in PowerShell/, 'the route to drive an app is not named');
+  assert.match(capture, /capture never clicks or types/, 'the photographed window is not promised to stay untouched');
 });
 
 test('the engine is handed the screen server', () => {

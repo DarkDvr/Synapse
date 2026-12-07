@@ -56,6 +56,14 @@ The new capture tools ask for **neither**: they take nothing.
 
 ## What is not built yet
 
+- **A click/type tool.** There is no mouse or keyboard tool in Synapse, and the briefs say so
+  in the harness core (7 Dec): two models in one chat were told by the operator to "use the
+  tool that takes my screen/kb/mouse", searched the tool namespace for something that does
+  not exist, and reported a missing tool instead of doing the work. The route that does exist
+  is a model writing UI Automation in PowerShell, which the `desk` card above asks for and
+  the lease covers — and a shipped tool that clicked on the operator's desktop would be a
+  third way to take the screen, with its own card and its own lease rules. Naming the
+  absence is the honest fix until that exists.
 - **Whole-screen capture.** It is the operator's screen by definition; it needs its own
   card, and it is the one that can show what they are working on. Not built.
 - **Rung 3 as a card** — "this app will not render off-screen; may I look at your screen?" —

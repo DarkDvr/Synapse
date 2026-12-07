@@ -117,8 +117,15 @@ export function harnessCore() {
     // interchangeable: a model that wants to see what an app looks like has no other route
     // (and no way to guess these names). The wall the old sentence described — a 404 is a
     // guessed path — is said by the fetch error itself now, where it is actionable.
-    'Desktop apps: `synapse-screen_windows` lists the open ones; `synapse-screen_capture_window` ' +
-      'photographs one without it ever appearing on the operator’s screen.',
+    //
+    // And the tool that clicks does not exist (7 Dec, asked for twice in one chat): a model
+    // that believes there must be one searches a catalog instead of working, and tells the
+    // operator a tool is missing rather than that the route is UI Automation. Say both — what
+    // looks, and that nothing here types — before it has to ask.
+    'Desktop: `synapse-screen_windows` lists open apps; `synapse-screen_capture_window` ' +
+      'photographs one invisibly. Both only look: nothing here clicks or types in an app — ' +
+      'drive it with UI Automation in PowerShell, and Synapse asks for the screen first. A web ' +
+      'page is the exception (`synapse-browser_click`/`_type`/`_press`).',
     // A wait that outlives the turn: a download, a deploy, a check every ten minutes.
     // The model cannot sleep inside a call, so the wake is a message into the session
     // later on — and a model that reads it as a repeating alarm waits for one that
