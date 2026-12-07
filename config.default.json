@@ -374,6 +374,8 @@
     "marker": "imagegen",
     "remote": false,
     "timeoutSec": 300,
+    "home": "",
+    "args": "--windows-standalone-build --disable-auto-launch",
     "launch": "",
     "readySec": 120,
     "keepWarm": true

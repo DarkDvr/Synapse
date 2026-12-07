@@ -123,6 +123,11 @@ export const IMAGEGEN_SERVER = path.join(ROOT, 'src', 'mcp', 'imagegen-server.js
 // __NEG__ and __SEED__. It names their models and their nodes, so it lives with
 // this machine's data rather than in the harness (AGENTS.md, rule 2).
 export const IMAGE_WORKFLOW_FILE = path.join(DATA_DIR, 'comfy', 'synapse_imagegen_api.json');
+// The launcher travels with the app; where ComfyUI lives cannot. The template is read and
+// the machine's copy is written into data\comfy, inside Synapse — never into the operator's
+// ComfyUI folder, which is theirs.
+export const COMFY_LAUNCH_TEMPLATE = path.join(ROOT, 'scripts', 'comfy-launch.bat');
+export const COMFY_LAUNCH_FILE = path.join(DATA_DIR, 'comfy', 'synapse-launch.bat');
 
 // SynaBrowse: the tools that drive the harness's own browser. Registered only when the
 // operator has switched it on — a browser that can act as them is not a default.

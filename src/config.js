@@ -155,8 +155,15 @@ export const DEFAULTS = {
     // nothing but the render itself. Off, only the marked local models are told.
     remote: false,
     timeoutSec: 300,
-    // The script that starts the renderer. Empty means Synapse will not start it: a
-    // render with the renderer down is refused instead of opening a window.
+    // The ComfyUI install: the folder holding `python_embeded` and `ComfyUI`. The launcher
+    // itself travels with the app, but this path cannot — Synapse generates its own script
+    // from this. Blank means Synapse will not start ComfyUI.
+    home: '',
+    // What that script passes to ComfyUI. Deliberately plain: the flags that make a render
+    // fit beside a large model are this machine's business, not the harness's.
+    args: '--windows-standalone-build --disable-auto-launch',
+    // A launcher of the operator's own, used instead of the generated one. Blank is the
+    // normal case; this exists for an install that needs a script the app cannot write.
     launch: '',
     // How long to wait for it to answer once started — a big model on a cold disk.
     readySec: 120,
@@ -427,6 +434,8 @@ export function normalize(raw) {
   cfg.imagegen.remote = cfg.imagegen.remote === true;
   cfg.imagegen.timeoutSec = clampInt(cfg.imagegen.timeoutSec, 10, 900, DEFAULTS.imagegen.timeoutSec);
   cfg.imagegen.launch = String(cfg.imagegen.launch || '').trim();
+  cfg.imagegen.home = String(cfg.imagegen.home || '').trim();
+  cfg.imagegen.args = String(cfg.imagegen.args || DEFAULTS.imagegen.args).replace(/[\r\n]/g, ' ').trim();
   cfg.imagegen.readySec = clampInt(cfg.imagegen.readySec, 10, 600, DEFAULTS.imagegen.readySec);
   cfg.imagegen.keepWarm = cfg.imagegen.keepWarm !== false;
   // Full auto's wait. 0 is accepted and means "answer at once, no card"; a

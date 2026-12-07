@@ -286,13 +286,28 @@ function settingsImagegen(c) {
           'Where ComfyUI answers — its API, not its page. http:// is added for you if you leave it off. ' +
           'Whether it is running is asked of ComfyUI itself, never guessed from a port being open.',
       }) +
-      setField(c, 'ComfyUI launcher (blank = never start it)', 'imagegen.launch', {
+      setField(c, 'ComfyUI folder (blank = never start it)', 'imagegen.home', {
         wide: true,
         hint:
-          'The .bat that starts ComfyUI, in a console window you can watch — never hidden. Synapse runs it only ' +
-          'when the address above is not answering, and only after you allow the render. Blank means Synapse ' +
-          'never starts it: a render with ComfyUI down is refused instead. Use a script of Synapse\'s own, not ' +
-          'one you launch yourself — a different script is a different ComfyUI, with different memory flags.',
+          'The ComfyUI install — the folder holding "python_embeded" and "ComfyUI". Synapse writes its own ' +
+          'launcher from this, inside its own data folder, so nothing of yours has to carry Synapse\'s flags. ' +
+          'Blank means Synapse never starts ComfyUI: a render with it down is refused instead.',
+      }) +
+      setField(c, 'Launch arguments', 'imagegen.args', {
+        wide: true,
+        hint:
+          'What Synapse\'s launcher passes to ComfyUI. Plain by default; the flags that make a render fit ' +
+          'beside a large model are this machine\'s business, so they go here — --reserve-vram for the room ' +
+          'to leave another model, --force-fp16 for precision. --disable-auto-launch is added by the shipped ' +
+          'template and is not optional: the portable build opens a browser without it.',
+      }) +
+      setField(c, 'Launcher script (blank = use Synapse\'s own)', 'imagegen.launch', {
+        wide: true,
+        hint:
+          'A script of your own, used instead of the generated one. Blank is the normal case and means the app ' +
+          'writes and runs its own copy. Point this at a script only when the install needs something the ' +
+          'template cannot express — and never at a launcher you start by hand: a different script is a ' +
+          'different ComfyUI, with different memory flags.',
       }) +
       setField(c, 'ComfyUI output folder', 'imagegen.output', {
         wide: true,

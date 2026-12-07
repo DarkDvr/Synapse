@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { markerAllows, cardVerdict, fitSize, buildGraph, jobPrefix, findSaved, promptNeedsCoach, PROMPT_COACH, askedForTransparency, TRANSPARENCY_NOTE, mayRender } from '../src/imagegen.js';
-import { launchComfy } from '../src/imagegen/launch.js';
+import { launchComfy, writeLauncher } from '../src/imagegen/launch.js';
 
 /** A small API-format graph with the same shape as a real export. */
 const template = () => ({
@@ -194,6 +194,41 @@ test('a cloud model may render only when the operator says so', () => {
 
   // And the switch itself still has to be on.
   assert.equal(mayRender({ model: 'cloud/x', config: config({ enabled: false, remote: true }) }), false);
+});
+
+test('the shipped launcher becomes this machine"s copy, inside Synapse', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'synapse-launch-'));
+  try {
+    const tpl = path.join(dir, 'comfy-launch.bat');
+    fs.writeFileSync(
+      tpl,
+      '@echo off\r\n"@COMFY_HOME@\\python_embeded\\python.exe" -s "@COMFY_HOME@\\ComfyUI\\main.py" @COMFY_ARGS@ %*\r\n',
+    );
+    const out = path.join(dir, 'data', 'comfy', 'synapse-launch.bat');
+    const made = writeLauncher({
+      templateFile: tpl,
+      target: out,
+      home: 'F:\\AI\\ComfyUI\\portable',
+      args: '--windows-standalone-build --disable-auto-launch',
+    });
+    assert.equal(made.ok, true, made.why);
+    assert.equal(made.file, out, 'the copy lives in the app, not in the ComfyUI folder');
+    const text = fs.readFileSync(out, 'utf8');
+    assert.match(text, /"F:\\AI\\ComfyUI\\portable\\python_embeded\\python\.exe"/);
+    assert.match(text, /"F:\\AI\\ComfyUI\\portable\\ComfyUI\\main\.py"/);
+    assert.match(text, /--disable-auto-launch/);
+    assert.doesNotMatch(text, /@COMFY_/, 'no placeholder survives into the script');
+
+    // A quote in a path is stripped, not escaped into a script that cannot run.
+    const odd = writeLauncher({ templateFile: tpl, target: out, home: 'F:\\a"b', args: '' });
+    assert.equal(odd.ok, true);
+    assert.match(fs.readFileSync(out, 'utf8'), /"F:\\ab\\python_embeded/);
+
+    assert.equal(writeLauncher({ templateFile: tpl, target: out, home: '' }).ok, false);
+    assert.equal(writeLauncher({ templateFile: path.join(dir, 'nope.bat'), target: out, home: 'C:\\x' }).ok, false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('the server is registered from the root config, where imagegen lives', () => {

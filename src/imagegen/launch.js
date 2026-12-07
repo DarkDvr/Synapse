@@ -88,3 +88,39 @@ export async function waitForComfy(url, seconds = 120) {
   }
   return { ok: false, waitedMs: Date.now() - started };
 }
+
+/**
+ * Write this machine's launcher from the one the app ships.
+ *
+ * The app carries `scripts\comfy-launch.bat`; what it cannot carry is where ComfyUI was
+ * installed. So the two meet here: the template is read, the folder and the arguments are
+ * filled in, and the result is written into data\comfy — inside Synapse, never into
+ * somebody else's install, and never a file the operator has to keep in step with an
+ * upgrade.
+ *
+ * Quotes are stripped from the values rather than escaped: a path with a quote in it is
+ * not a path, and a config file is not a place to discover that.
+ */
+export function writeLauncher({ templateFile, target, home, args = '' } = {}) {
+  const base = String(home || '').trim();
+  if (!base) return { ok: false, why: 'no ComfyUI folder is configured' };
+  let template = '';
+  try {
+    template = fs.readFileSync(templateFile, 'utf8');
+  } catch {
+    // The shipped template is missing: without it there is nothing to generate, and the
+    // caller says so instead of starting nothing.
+    return { ok: false, why: `the launcher template is missing (${templateFile})` };
+  }
+  const clean = (s) => String(s || '').replace(/"/g, '').replace(/[\r\n]/g, ' ').trim();
+  const text = template
+    .replace(/@COMFY_HOME@/g, clean(base))
+    .replace(/@COMFY_ARGS@/g, clean(args));
+  try {
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, text, 'utf8');
+  } catch (err) {
+    return { ok: false, why: `the launcher could not be written: ${err.message}` };
+  }
+  return { ok: true, file: target };
+}

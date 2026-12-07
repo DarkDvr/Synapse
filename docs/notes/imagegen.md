@@ -150,15 +150,18 @@ card is still never armed: the mouse is not the GPU.
 (`cmd /c start "" <bat>`), never a hidden process. Empty means Synapse will not start it, and
 a render with the renderer down is refused with that sentence.
 
-**Synapse gets its own launcher, and the operator's are theirs.** The portable install ships
-several scripts with different flags, and they are the operator's files — not to be edited,
-not to be repointed. The harness gets one of its own
-(`run_nvidia_gpu_Synapse_lowvram.bat` here) and two things belong in it:
+**Self-contained: the launcher travels, the install does not.** `scripts/comfy-launch.bat`
+ships with the app, carrying `@COMFY_HOME@` and `@COMFY_ARGS@`; on the first render that
+needs it, Synapse fills those from `imagegen.home` and `imagegen.args` and writes
+`data\comfy\synapse-launch.bat`. So the flags Synapse needs (including
+`--disable-auto-launch`) live in the repo, an upgrade carries them, and nothing is written
+into the operator's ComfyUI folder — that folder is theirs, and its own launchers stay
+untouched. `imagegen.launch` is the escape hatch: a script of their own, used instead.
 
-- `--disable-auto-launch`, because `--windows-standalone-build` sets `auto_launch = True` in
-  `comfy/cli_args.py` and only that flag, placed *after* it, turns the browser back off. A
-  portable launcher opens a page by design.
-- `--reserve-vram`, which is what lets the renderer and a large model share the card at all.
+The arguments default to `--windows-standalone-build --disable-auto-launch` and nothing
+else. The flags that make a render fit beside a large model — `--reserve-vram`,
+`--force-fp16` — are a fact about one machine's card, and a number like that in the shipped
+default would be wrong on the next machine (`AGENTS.md`: no baked-in numbers).
 
 Which script is actually running is a fact, not a guess: `/system_stats` returns the
 process's `argv`. The shortcut is not evidence — on this machine it named the fp16 script
@@ -222,8 +225,13 @@ where it belongs.
   "engine": "http://127.0.0.1:8080",   // asked what holds the card
   "workflow": "",            // empty = data\comfy\synapse_imagegen_api.json
   "output": "",              // ComfyUI's output root; the prefix picks the subfolder
-  "marker": "imagegen",
+  "marker": "imagegen",      // the word a model's name must contain
+  "remote": false,           // may a model that is not on this machine render too
   "timeoutSec": 300,
+  "home": "",                // the ComfyUI install; blank = Synapse never starts it
+  "args": "--windows-standalone-build --disable-auto-launch",
+  "launch": "",              // a script of your own, instead of the generated one
+  "readySec": 120,
   "keepWarm": true
 }
 ```

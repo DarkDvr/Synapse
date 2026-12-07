@@ -15,10 +15,10 @@ import { skillRules, chatSkillRules, describeSkills } from './skills.js';
 import { lastExchange } from './session-remove.js';
 import { rulesFor, decide, resolvePath, refusalNote, SINGLE_RULES } from './permissions.js';
 import { stopTargets, createStopper } from './stop.js';
-import { PROJECTS_ROOT, SKILLS_DIR, ROOT, scratchDir, normDir, WEB_DIR } from './paths.js';
+import { PROJECTS_ROOT, SKILLS_DIR, ROOT, scratchDir, normDir, WEB_DIR, COMFY_LAUNCH_TEMPLATE, COMFY_LAUNCH_FILE } from './paths.js';
 import { mayRender } from './imagegen.js';
 import { configureImagegenAsks } from './imagegen/ask.js';
-import { launchComfy, comfyUp } from './imagegen/launch.js';
+import { launchComfy, comfyUp, writeLauncher } from './imagegen/launch.js';
 import { EV } from '../web/events.js';
 import { fail, refuseBusy } from './errors.js';
 import { createTurnGuard } from './turn-guard.js';
@@ -4062,14 +4062,15 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
         return { ok: false, allowed: false, reason: 'the image tool is switched off' };
       }
       const script = String(box.launch || '').trim();
+      const home = String(box.home || '').trim();
       const up = await comfyUp(box.url);
-      if (!up && !script) {
+      if (!up && !script && !home) {
         return {
           ok: false,
           allowed: false,
           reason:
-            'ComfyUI is not running and no launcher is configured for it. Set imagegen.launch to the ' +
-            'script that starts it, or start it yourself and call again.',
+            'ComfyUI is not running and no folder is configured for it. Set the ComfyUI folder in ' +
+            'Settings → Tools, or start it yourself and call again.',
         };
       }
       // A card must never be attributed to a path that is not a project, or it is drawn in
@@ -4094,7 +4095,20 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
         };
       }
       if (up) return { ok: true, allowed: true, started: false };
-      const started = launchComfy(script, { log: app });
+      // Synapse's own launcher, generated from the shipped template, unless the operator
+      // pointed at a script of their own.
+      let launchScript = script;
+      if (!launchScript) {
+        const made = writeLauncher({
+          templateFile: COMFY_LAUNCH_TEMPLATE,
+          target: COMFY_LAUNCH_FILE,
+          home,
+          args: box.args,
+        });
+        if (!made.ok) return { ok: false, allowed: true, started: false, reason: made.why };
+        launchScript = made.file;
+      }
+      const started = launchComfy(launchScript, { log: app });
       if (!started.ok) {
         return { ok: false, allowed: true, started: false, reason: `ComfyUI could not be started: ${started.why}` };
       }
