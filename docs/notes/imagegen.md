@@ -135,16 +135,19 @@ card is still never armed: the mouse is not the GPU.
 (`cmd /c start "" <bat>`), never a hidden process. Empty means Synapse will not start it, and
 a render with the renderer down is refused with that sentence.
 
-**Two things about a portable ComfyUI launcher that cost real time.** The portable build
-forces the browser open: `--windows-standalone-build` sets `auto_launch = True` in
-`comfy/cli_args.py`, and only `--disable-auto-launch`, *after* it, turns it back off — so a
-launcher without that flag opens a page nobody asked for every time it starts. And the
-script has to be the one the operator actually uses: the portable install ships four, with
-different precision flags (`--fast`, `--force-fp16`, allocation settings), and a render that
-fits beside a tight model in one of them may not fit in another. And the shortcut is not the
-evidence: on this machine the shortcut named the fp16 launcher while the process that
-actually rendered was the plain `--use-sage-attention --fast` one, started by Synapse. Ask
-ComfyUI what it is running — `/system_stats` returns its `argv` — instead of reading the icon.
+**Synapse gets its own launcher, and the operator's are theirs.** The portable install ships
+several scripts with different flags, and they are the operator's files — not to be edited,
+not to be repointed. The harness gets one of its own
+(`run_nvidia_gpu_Synapse_lowvram.bat` here) and two things belong in it:
+
+- `--disable-auto-launch`, because `--windows-standalone-build` sets `auto_launch = True` in
+  `comfy/cli_args.py` and only that flag, placed *after* it, turns the browser back off. A
+  portable launcher opens a page by design.
+- `--reserve-vram`, which is what lets the renderer and a large model share the card at all.
+
+Which script is actually running is a fact, not a guess: `/system_stats` returns the
+process's `argv`. The shortcut is not evidence — on this machine it named the fp16 script
+while the process that rendered came from a different one.
 
 The whole flow, for anyone reading the logs: the tool posts to `/api/imagegen/use` and the
 request stays open while the card is up; an allow starts the renderer if needed; the tool
