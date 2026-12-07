@@ -199,3 +199,11 @@ tool is visible to every session, and only the marker models can use it.
 
 The server is registered into the engine only while `enabled` is true, and the engine
 config is written at engine start — so switching it on takes a Synapse restart.
+
+**Change these through the app — `PUT /api/config` — never by editing the file under a
+running Synapse.** The app holds its own copy and writes it back, so a file edit reverts
+silently and looks like a setting that did not take. It cost two attempts here: `launch`
+went back to the wrong script, and `keepWarm` went back to true, each with the file saying
+otherwise afterwards. The route is the same one Settings uses: read the config, change the
+field, put it back — and the values apply on the next tool call, because the server reads
+the file for every render.
