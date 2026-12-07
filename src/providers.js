@@ -606,14 +606,12 @@ function normaliseList(body) {
  * Two shapes are in the wild and the same server can offer either: a dedicated route
  * (`/api/thinking?model=<id>` answering `rungs`) and a field on the model list row
  * (`thinking`). Both are read, the dedicated route first because it is the one built to
- * answer the question. `known` says whether the server *answered* — a model it lists with no
- * levels has no thinking at all, and that is a fact, not silence (7 Dec). An empty list with
- * `known: false` means the server said nothing, and nothing is never a guess.
+ * answer the question. An empty list means the server said nothing — never a guess.
  */
-export async function fetchModelThinking({ baseURL, apiKey } = {}, modelId, { fetchImpl = fetch, timeoutMs = 4000 } = {}) {
+export async function fetchModelLevels({ baseURL, apiKey } = {}, modelId, { fetchImpl = fetch, timeoutMs = 4000 } = {}) {
   const root = String(baseURL || '').trim().replace(/\/+$/, '');
   const id = String(modelId || '').trim();
-  if (!/^https?:\/\//i.test(root) || !id) return { levels: [], known: false };
+  if (!/^https?:\/\//i.test(root) || !id) return [];
   const origin = root.replace(/\/v1$/i, '');
   const read = async (url) => {
     const controller = new AbortController();
@@ -636,54 +634,24 @@ export async function fetchModelThinking({ baseURL, apiKey } = {}, modelId, { fe
   const words = (value) => (Array.isArray(value) ? value.map((w) => String(w || '').trim()).filter(Boolean) : []);
 
   const dedicated = await read(`${origin}/api/thinking?model=${encodeURIComponent(id)}`);
-  // The route names the model it answered about; an answer for another model is not this
-  // one's ladder. Its `rungs` array is the answer even when it is empty.
-  if (dedicated && Array.isArray(dedicated.rungs) && String(dedicated.model || id) === id) {
-    return { levels: words(dedicated.rungs), known: true };
-  }
+  const rungs = words(dedicated?.rungs);
+  if (rungs.length) return rungs;
 
   const list = await read(`${root}/models`);
   const rows = Array.isArray(list?.data) ? list.data : Array.isArray(list?.models) ? list.models : [];
   const row = rows.find((m) => String(m?.id || m?.name || m?.model || '') === id);
-  const said = Array.isArray(row?.thinking) ? row.thinking : Array.isArray(row?.rungs) ? row.rungs : null;
-  if (said) return { levels: words(said), known: true };
-  return { levels: [], known: false };
-}
-
-/** The levels alone, for a caller that does not care whether the server answered. */
-export async function fetchModelLevels(options, modelId, opts) {
-  return (await fetchModelThinking(options, modelId, opts)).levels;
-}
-
-/**
- * The card's variants, from the levels a server reported (highest first).
- *
- * `off` is the switch, never a rung (Glia's own words, 5 Dec): a model that declares one
- * level is an on/off thinking model, so the card offers off and that level. A model that
- * declares several keeps its ladder, and one that declares none gets no control at all —
- * the model answers directly.
- */
-export function thinkingVariants(levels) {
-  const list = Array.isArray(levels) ? levels.map((w) => String(w || '').trim()).filter(Boolean) : [];
-  if (!list.length) return [];
-  const ascending = [...list].reverse().map((word) => ({ id: word, label: word }));
-  return ascending.length === 1 ? [{ id: 'off', label: 'off' }, ...ascending] : ascending;
+  return words(row?.thinking || row?.rungs);
 }
 
 /**
  * Which level to send: the saved one when the model has it, otherwise the strongest the
  * server reports. Never a word the model does not have — the provider passes requests
  * through unchanged, so an invented level is the engine's refusal, not a hint.
- *
- * `off` is not a level and is never listed: it is the switch that turns thinking off, and
- * every thinking-capable model takes it (Glia translates it to `enable_thinking: false`).
- * It used to be replaced by the strongest rung, which is why "off" could never be chosen.
  */
 export function pickLevel(levels, wanted) {
   const want = String(wanted || '').trim();
   const list = Array.isArray(levels) ? levels.filter(Boolean) : [];
   if (!want) return { word: '', replaced: false };
-  if (want === 'off') return { word: 'off', replaced: false };
   if (!list.length) return { word: want, replaced: false }; // nothing reported: leave it alone
   if (list.includes(want)) return { word: want, replaced: false };
   return { word: list[0], replaced: true };
@@ -728,10 +696,8 @@ async function readLevels(url, { apiKey, fetchImpl, timeoutMs }) {
       const id = String(row?.id || row?.name || row?.model || '').trim();
       const said = row?.thinking || row?.rungs;
       if (!id || !Array.isArray(said)) continue;
-      // An empty array is an answer: the server lists the model and declares no levels, so
-      // the model has no thinking. It is kept in the map (with no words) to tell that apart
-      // from a model this list never mentioned.
-      out.set(id, said.map((w) => String(w || '').trim()).filter(Boolean));
+      const words = said.map((w) => String(w || '').trim()).filter(Boolean);
+      if (words.length) out.set(id, words);
     }
     return out;
   } catch {

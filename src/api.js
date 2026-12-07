@@ -28,7 +28,7 @@ import { folderBytes, folderLabel } from './folder-size.js';
 // A workspace this big cannot be staged as a revert inside the engine's thirty seconds.
 // Three gigabytes is far above any project here that has not downloaded something huge.
 const REVERT_WORKSPACE_MAX = 3 * 1024 ** 3;
-import { fetchProviderModels, fetchModelThinking, fetchProviderLevels, pickLevel, thinkingVariants } from './providers.js';
+import { fetchProviderModels, fetchModelLevels, fetchProviderLevels, pickLevel } from './providers.js';
 import { providerId } from './providers.js';
 import { isLocalProvider, providerUp, modelDisplayName } from './providers.js';
 import { fetchProviderLive } from './provider-live.js';
@@ -179,6 +179,16 @@ function recycleFolder(dir) {
 }
 
 /**
+ * The thinking level to actually ask the engine for, or '' when the model does not have it.
+ *
+ * Glia used to rewrite thinking words for a client that asked for levels the model did not
+ * have (`medium` became `low`). It passes requests through byte for byte since 5 Dec, so a
+ * stale saved level now reaches the engine and is refused — the dev's own warning. The
+ * catalog is the authority: a word it does not list for that model is dropped and the model
+ * answers at its own default. A catalog that lists nothing for the model is not evidence
+ * either way, so the word is left alone.
+ */
+/**
  * The thinking level to send, asked of whoever owns the model.
  *
  * A level saved when a provider still translated words can outlive that translation — the
@@ -187,33 +197,27 @@ function recycleFolder(dir) {
  * it says nothing about this model, the *provider* is asked, because a provider is the
  * authority about its own models (AGENTS.md, rule 2). A level it does not report is replaced
  * by the strongest one it does, and never invented.
- *
- * Three answers it can give, and they are different (7 Dec): the model's levels, that it has
- * **none** (then nothing is sent — a level there is the engine's refusal, not a hint), or
- * silence about it (then the saved word is left alone). `off` is the switch, not a rung, and
- * a thinking-capable model always takes it.
  */
 // One call per local provider, not one per model: its model list carries every level.
 const providerLevelsCache = new Map(); // provider id -> { at, map }
-const levelCache = new Map(); // ref -> { at, levels, known }
+const levelCache = new Map(); // ref -> { at, levels }
 async function providerLevelsFor(ref, config) {
   const hit = levelCache.get(ref);
-  if (hit && Date.now() - hit.at < 60_000) return hit;
+  if (hit && Date.now() - hit.at < 60_000) return hit.levels;
   const [id, ...rest] = String(ref || '').split('/');
   const modelId = rest.join('/');
   const provider = (config?.engine?.opencode?.providers || []).find((p) => String(p.id) === String(id));
-  let answer = { levels: [], known: false };
+  let levels = [];
   if (provider && /^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])/i.test(String(provider.baseURL || ''))) {
     try {
-      answer = await fetchModelThinking({ baseURL: provider.baseURL, apiKey: provider.apiKey }, modelId);
+      levels = await fetchModelLevels({ baseURL: provider.baseURL, apiKey: provider.apiKey }, modelId);
     } catch {
       // A provider that cannot be asked is not a reason to change the level it was given.
-      answer = { levels: [], known: false };
+      levels = [];
     }
   }
-  const out = { at: Date.now(), levels: answer.levels, known: answer.known };
-  levelCache.set(ref, out);
-  return out;
+  levelCache.set(ref, { at: Date.now(), levels });
+  return levels;
 }
 
 /**
@@ -227,24 +231,10 @@ async function providerLevelsFor(ref, config) {
 export async function levelForSend(ref, saved, { config, cache, log = () => {}, ask = null } = {}) {
   const want = String(saved || '').trim();
   if (!want) return '';
-  // What the model's own server says about it: the levels, and whether it answered at all.
-  // `ask` is the injected form (a test, or another caller); an array is the older shape and
-  // says nothing about whether the server was heard.
-  const answer = ask ? await ask(ref, config) : await providerLevelsFor(ref, config);
-  const levels = Array.isArray(answer) ? answer : Array.isArray(answer?.levels) ? answer.levels : [];
-  const known = Array.isArray(answer) ? false : Boolean(answer?.known);
-  // A model the server lists with no levels has no thinking. Sending a level would be the
-  // engine's refusal to answer, not a hint (7 Dec), so nothing is sent and the model answers
-  // at its own default.
-  if (known && !levels.length) {
-    log(`thinking effort "${want}" is not used: ${ref} reports no thinking levels`);
-    return '';
-  }
-  // The switch is not a rung: a thinking-capable model takes it whatever its ladder says.
-  if (want === 'off') return 'off';
   // A catalog that knows this model but not this level is the engine's own answer: send no
   // variant rather than one it will ignore.
   if (advertisedVariant(ref, want, cache) !== want) return '';
+  const levels = ask ? await ask(ref, config) : await providerLevelsFor(ref, config);
   const pick = pickLevel(levels, want);
   if (pick.replaced) {
     log(`thinking effort "${want}" is not one ${ref} reports (${levels.join(', ')}); using "${pick.word}"`);
@@ -2250,17 +2240,14 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
           // 60k on the card (8 Nov).
           const window = windows.knownWindow(cfg, m.ref, { cache: modelCache });
           // The levels the model's own server reports, highest first, put into the card's
-          // ascending order (strongest last, which is what its chevrons count from). An
-          // array — even an empty one — is what the server said: no levels means the model
-          // has no thinking, and one level means an on/off switch, so off goes beside it
-          // (7 Dec). A model the list never mentioned keeps the engine's catalog entry.
+          // ascending order (strongest last, which is what its three chevrons count from).
           const said = localLevels.get(String(m.provider))?.get(String(m.id));
-          const variants = Array.isArray(said) ? thinkingVariants(said) : m.variants;
-          const thinking = Array.isArray(said) ? (said.length ? 'levels' : 'none') : undefined;
+          const variants = Array.isArray(said) && said.length
+            ? [...said].reverse().map((word) => ({ id: word, label: word }))
+            : m.variants;
           return {
             ...m,
             variants,
-            ...(thinking ? { thinking } : {}),
             context: window.context || m.context,
             output: window.output || m.output,
             contextSource: window.source,

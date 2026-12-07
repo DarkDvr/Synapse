@@ -107,28 +107,6 @@ sets a `reasoningEffort`.
   limit, and the engine fell back to its own 200K/32K default — a 700K model shown as
   200K until someone typed the number in.
 
-### No thinking, on/off, or a ladder
-
-The server reports the levels; Synapse offers exactly what it reported, in one of three
-shapes (7 Dec). A local server is asked through `fetchModelThinking`, which says **whether
-it answered** (`known`) as well as what it said — an empty answer is a fact, silence is not.
-
-| what the model reported | the card | what is sent |
-|---|---|---|
-| no levels (`rungs: []`, `thinking: []`) | no control; the tooltip says the model has no thinking | nothing — a level here is the engine's refusal, not a hint |
-| one level (`["high"]`) | a switch: off, or that level (a dash, then one chevron) | `off`, or the level |
-| two or three levels | the ladder as before, strongest last | one of those words |
-
-**`off` is the switch, not a rung** (Glia's own rule): it is never listed, and every
-thinking-capable model takes it — llama.cpp maps it to `enable_thinking: false`, Basalt and
-the OpenAI profiles take it as a level of their own. It used to be replaced by the strongest
-rung because `pickLevel` only knew the ladder, so "off" could not be chosen at all.
-
-**A model nobody reported on is not a model with no thinking.** Silence keeps the word the
-operator chose; only an answer with no levels drops it. The catalog reads the provider's
-list per model first (`/api/models` on Glia, which carries `thinking`), and the engine's
-`variants` only for models that list never mentioned.
-
 ### The window watchdog (`src/runs.js`)
 
 `windowRoom({context, output})` = `context - output - max(8k, 5% of context)` — the room
