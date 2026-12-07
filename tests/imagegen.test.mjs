@@ -118,6 +118,15 @@ test('transparency keys the background out and nothing else moves', () => {
   assert.ok(cut.synapse_key.inputs.threshold > 0 && cut.synapse_key.inputs.threshold < 64);
 });
 
+test('the server is registered from the root config, where imagegen lives', () => {
+  // The regression this pins: `this.cfg` is the engine's own block, so reading the switch
+  // from it is always undefined — the server never registers, and the model is told the
+  // tool does not exist. Cost: a whole test project and a confused operator (8 Dec).
+  const src = fs.readFileSync(new URL('../src/engines/opencode.js', import.meta.url), 'utf8');
+  assert.match(src, /this\.whole\?\.imagegen\?\.enabled === true/);
+  assert.doesNotMatch(src, /this\.cfg\.imagegen/);
+});
+
 test('a thin prompt gets the craft back; a written one is left alone', () => {
   assert.equal(promptNeedsCoach('a lantern'), true);
   assert.equal(promptNeedsCoach(''), false, 'an empty prompt is refused before this is reached');

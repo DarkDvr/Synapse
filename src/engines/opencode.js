@@ -280,7 +280,12 @@ export class OpenCodeEngine extends Engine {
     // The image tool. Off unless the operator switches it on: it renders on their
     // ComfyUI and needs a model small enough to sit beside the renderer, so a harness
     // that offered it unasked would be spending someone's card.
-    if (this.cfg.imagegen?.enabled === true) {
+    //
+    // Read from `whole`, not `cfg`: `cfg` is this engine's own block (providers, ports,
+    // skill paths), while `imagegen` is a harness setting at the root of the config. Read
+    // from the wrong one, the switch is always undefined, the server is never registered,
+    // and a model asking for a picture is told the tool does not exist (8 Dec).
+    if (this.whole?.imagegen?.enabled === true) {
       servers['synapse-imagegen'] = {
         type: 'local',
         command: [process.execPath, IMAGEGEN_SERVER],
