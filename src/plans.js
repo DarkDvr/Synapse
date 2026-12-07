@@ -1196,10 +1196,11 @@ export function briefSession({ dir, role = 'architect', auto = false, single = f
         `![what it shows](.project/shots/shot.png); it becomes a chip and opens on hover. Never paste image data.`,
     );
   }
-  // The image tool, told only to a session whose model can actually use it. The marker
-  // is a naming convention, so a model without it never reads a line about a tool that
-  // would refuse it (see docs/notes/imagegen.md).
-  if (imagegen) {
+  // The image tool, told only to a session whose model can actually use it, and only to
+  // the two roles that own pictures: the Architect (which is also what Single mode is) and
+  // the Designer. A coder is not told, and the brief is where that is decided — the tool
+  // itself is offered engine-wide, so the line that says it exists is the access.
+  if (imagegen && (role === 'architect' || role === 'designer')) {
     lines.push(
       `You can make pictures: the \`imagegen\` tool takes a written prompt and saves a PNG in ` +
         `.project/art/. A render takes about half a minute, so write the whole prompt before calling ` +

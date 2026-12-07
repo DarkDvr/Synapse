@@ -320,7 +320,8 @@ function settingsImagegen(c) {
       ) +
       `<p class="set-note">The tool appears in a session after Synapse restarts. Right now the word is ` +
       `<strong>${esc(String(readPath(c, 'imagegen.marker') || 'imagegen'))}</strong>: a model whose name ` +
-      `contains it may render, and every other model is told why it cannot.</p>`,
+      `contains it may render, and every other model is told why it cannot. Available to the Architect and ` +
+      `Designer roles only — a coder is never told the tool exists.</p>`,
     undefined,
     'A model writes a prompt, your ComfyUI draws it, and the picture lands in the project where the model ' +
       'can open it. Nothing leaves this machine, and nothing is drawn without you allowing it first.',

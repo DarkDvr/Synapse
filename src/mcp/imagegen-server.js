@@ -37,7 +37,8 @@ const TOOL = {
     'same seed differ: pass a new seed, or leave it out, to get a different picture. Rendering ' +
     'takes about half a minute per attempt, so decide what you want before you spend one. It makes ' +
     'a new picture from a prompt: it cannot upscale, edit, or re-cut an image that already exists, ' +
-    'so do not promise that. The ' +
+    'so do not promise that. Only the Architect and the Designer are told this tool exists; if you are ' +
+    'neither, leave it alone. The ' +
     '`image-prompting` skill carries the craft of writing these prompts; a thin prompt also gets ' +
     'the short version back in the reply.',
   inputSchema: {

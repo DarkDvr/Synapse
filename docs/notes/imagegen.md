@@ -184,6 +184,10 @@ Two deliveries for two readers:
   the moment it has a picture to judge. Callers pay for it; a session that cannot render
   never sees it.
 
+The tool is offered to two roles only: the Architect (which is what Single mode is) and the
+Designer. A coder is never told it exists, and since the brief is the only place a model
+learns a tool is there, that line *is* the access.
+
 The scoping limit worth knowing: the engine's MCP servers and skill paths are written
 engine-wide (`ensureEngineConfig`), so there is no per-model tool or skill list to hide
 behind. What keeps a designer out is the call-time gate, not the catalog — the `imagegen`

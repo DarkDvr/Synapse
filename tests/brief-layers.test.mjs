@@ -195,6 +195,13 @@ test('the image tool is described only to a model that can use it', () => {
   // because nothing the model reads mentioned that the tool can cut one out (8 Dec).
   assert.match(can, /transparent: true/, 'the cut-out is offered, not left to be guessed');
 
+  // The two roles that own pictures are told; every other role is not, even with a model
+  // that could use it — the line in the brief IS the access (8 Dec).
+  assert.match(briefSession({ dir, role: 'designer', imagegen: true }), /`imagegen` tool/);
+  for (const role of ['coder-1', 'coder-2', 'inventor', 'qc']) {
+    assert.doesNotMatch(briefSession({ dir, role, imagegen: true }), /imagegen/, `${role} must not be told`);
+  }
+
   // No marker, no line: a model that would be refused is never handed the invitation.
   for (const brief of [
     briefSession({ dir, role: 'architect', single: true }),
