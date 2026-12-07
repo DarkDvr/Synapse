@@ -359,16 +359,31 @@ function playDoneSound(value = state.config?.notify?.doneSound) {
  * The finish sound, and only one of it.
  *
  * Two roads lead to the same moment: the open chat's held finish (`noteWorking`) and the
- * attention watcher for every other chat. When both fire — a project key and a run key for
- * the same finish, a chat the watcher could not tell apart from the open one — the operator
- * heard two chimes over each other (7 Dec). One finish is one sound; a sound the operator
- * asked to hear in Settings goes through `playDoneSound` directly and is never swallowed.
+ * attention watcher for every other chat. Both have a one-second grace, so two reports of one
+ * finish arrive up to a couple of seconds apart — far enough that a short guard let both
+ * through, and the operator heard two chimes over each other twice (7 Dec). A chat that has
+ * chimed its finish is not chimed again for a while; two different chats finishing within
+ * two and a half seconds share one sound, which is the same news anyway.
+ *
+ * A sound the operator picks in Settings goes through `playDoneSound` and is never swallowed.
  */
+const FINISH_CHIME_PER_CHAT_MS = 6000;
+const FINISH_CHIME_APART_MS = 2500;
+const finishChimeAt = new Map(); // chat key -> when it last chimed
 let lastFinishChimeAt = 0;
-function playFinishChime() {
+function playFinishChime(key = '') {
   const now = Date.now();
-  if (now - lastFinishChimeAt < 800) return;
+  const chat = String(key || '');
+  if (chat && now - (finishChimeAt.get(chat) || 0) < FINISH_CHIME_PER_CHAT_MS) return;
+  if (now - lastFinishChimeAt < FINISH_CHIME_APART_MS) return;
   lastFinishChimeAt = now;
+  if (chat) {
+    finishChimeAt.set(chat, now);
+    // A page lives a long time; the map must not.
+    if (finishChimeAt.size > 50) {
+      for (const [k, at] of finishChimeAt) if (now - at > FINISH_CHIME_PER_CHAT_MS) finishChimeAt.delete(k);
+    }
+  }
   playDoneSound();
 }
 
@@ -385,7 +400,7 @@ function playFinishChime() {
  */
 const attention = createAttention({
   onFinished: (dir) => {
-    playFinishChime();
+    playFinishChime(dir);
     blinkTaskbar('work finished');
   },
   onBlocked: (dir) => {
@@ -544,7 +559,7 @@ function noteWorking() {
     // The sound and the taskbar blink are the same news: the work ended while the
     // operator was looking elsewhere (12 Nov).
     blinkTaskbar('work finished');
-    playFinishChime();
+    playFinishChime(chatDir());
   });
 }
 
