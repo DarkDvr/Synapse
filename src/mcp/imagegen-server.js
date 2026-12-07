@@ -28,9 +28,8 @@ const TOOL = {
   name: 'imagegen',
   description:
     'Render one image from a written prompt with the local image model, and save it into this ' +
-    "project's .project/art/ folder. Set `transparent: true` when the picture needs no background " +
-    '— a cut-out, an icon, a border, anything that goes over other material — and ask for a plain ' +
-    'light background in the same breath, because that is what gets cut. One call is one attempt: it returns the file path, and you ' +
+    "project's .project/art/ folder. Set `transparent: true` for a cut-out: it keys out a plain " +
+    'light background by colour, so ask for one and for a subject that is not white. One call is one attempt: it returns the file path, and you ' +
     'open that file and look at the picture before deciding anything. A picture that is not right ' +
     'is usually the prompt, not the model — change what the prompt says, call again, and look ' +
     'again. Do not describe an image you have not opened, and do not assume two attempts with the ' +
@@ -54,22 +53,23 @@ const TOOL = {
       transparent: {
         type: 'boolean',
         description:
-          'Cut the background out and save a PNG with transparency. The background is removed by ' +
-          'colour, so the prompt must ask for a plain, even, light background — white is best. A ' +
-          'scene, a gradient or a dark background comes out with ragged edges, and a subject with ' +
-          'white highlights loses them.',
+          'Cut the background out and save a transparent PNG. Keyed by colour, not understood: ask for a ' +
+          'plain white background, and a subject that is not white or it is cut away too.',
       },
       width: {
         type: 'integer',
         description:
           'Pixels wide, 256-2048, rounded to a multiple of 8. Leave it out to use the workflow default. ' +
-          'Width and height together decide the shape — a tall picture is a height bigger than the width.',
+          'Width and height together decide the shape — a tall picture is a height bigger than the width. ' +
+          'The largest this workflow draws is 1440×960 (about 1.4 Mpx), so a bigger request is scaled down ' +
+          'to keep its shape.',
       },
       height: {
         type: 'integer',
         description:
           'Pixels high, 256-2048, rounded to a multiple of 8. Leave it out to use the workflow default. ' +
-          'A very large rectangle is scaled down to keep its shape and stay inside what this renderer can do.',
+          'The largest this workflow draws is 1440×960 (about 1.4 Mpx): anything larger is scaled down to ' +
+          'keep the shape you asked for.',
       },
       seed: {
         type: 'integer',
@@ -242,9 +242,10 @@ async function handle(msg) {
       const coach = promptNeedsCoach(prompt) ? `\n\n${PROMPT_COACH}` : '';
       const missed = askedForTransparency(prompt) && args.transparent !== true;
       const transparentNote = missed ? `\n\n${TRANSPARENCY_NOTE}` : '';
+      const sizeNote = out.note ? `\n${out.note}` : '';
       return toolText(
         id,
-        `Rendered in ${seconds(out.elapsedMs)} and saved to ${rel} (seed ${out.seed}).\n` +
+        `Rendered in ${seconds(out.elapsedMs)}${out.size ? ` at ${out.size.width}×${out.size.height}` : ''} and saved to ${rel} (seed ${out.seed}).${sizeNote}\n` +
           'Open that file and look at it now. If it is not what you wanted, change the prompt — ' +
           'the parts you would change, not the whole thing — and call again.' +
           transparentNote +

@@ -167,6 +167,25 @@ export function cardVerdict(loaded, marker = 'imagegen') {
 }
 
 /**
+ * The sentence a model gets when its size was reduced.
+ *
+ * A picture at a different size than the one asked for, with no explanation, reads as a
+ * bug — or worse, as the model's own mistake, and it spends the next call re-asking. The
+ * two numbers together say what happened and why in one line.
+ */
+export function sizeNote(askedWidth, askedHeight, fitted) {
+  if (!fitted) return '';
+  const w = Number(askedWidth);
+  const h = Number(askedHeight);
+  if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return '';
+  if (fitted.width === w && fitted.height === h) return '';
+  return (
+    `Size capped to ${fitted.width}×${fitted.height}: you asked for ${w}×${h}, and this workflow's ` +
+    `largest is 1440×960 (${MAX_AREA_LABEL}). It kept your shape and came down to fit.`
+  );
+}
+
+/**
  * The size the sampler is asked for, or null when the template's own choice stands.
  *
  * Bounded by area as well as by side, and the area is the workflow's own ceiling: the High
@@ -178,6 +197,8 @@ export function cardVerdict(loaded, marker = 'imagegen') {
  */
 export const MAX_SIDE = 2048;
 export const MAX_AREA = 1440 * 960;
+/** "1.4 Mpx": the ceiling said the way a person would, for the tool's own words. */
+export const MAX_AREA_LABEL = `${(MAX_AREA / 1e6).toFixed(1)} Mpx`;
 
 export function fitSize(width, height) {
   const asked = Number(width);
@@ -420,6 +441,9 @@ export async function renderImage(cfg, call, { projectDir, templateFile }) {
     bytes: saved.bytes,
     seed,
     elapsedMs,
+    // What the picture actually is, and whether it is not what was asked for.
+    size,
+    note: sizeNote(call.width, call.height, size),
   };
 }
 

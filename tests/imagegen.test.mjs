@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { markerAllows, cardVerdict, fitSize, buildGraph, jobPrefix, findSaved, promptNeedsCoach, PROMPT_COACH, askedForTransparency, TRANSPARENCY_NOTE, mayRender, MAX_AREA } from '../src/imagegen.js';
+import { markerAllows, cardVerdict, fitSize, buildGraph, jobPrefix, findSaved, promptNeedsCoach, PROMPT_COACH, askedForTransparency, TRANSPARENCY_NOTE, mayRender, MAX_AREA, sizeNote } from '../src/imagegen.js';
 import { launchComfy, writeLauncher } from '../src/imagegen/launch.js';
 
 /** A small API-format graph with the same shape as a real export. */
@@ -262,6 +262,18 @@ test('a thin prompt gets the craft back; a written one is left alone', () => {
   // The two things a model cannot infer from the tool alone, so the coach must carry them.
   assert.match(PROMPT_COACH, /negative prompt/);
   assert.match(PROMPT_COACH, /white background/);
+});
+
+test('a size that had to come down says why, in one line', () => {
+  // Silently returning a different size reads as a bug, or as the model's own mistake, and
+  // the next call re-asks. The two numbers together are the explanation.
+  assert.equal(sizeNote(1024, 768, fitSize(1024, 768)), '', 'nothing to say when it fits');
+  const capped = sizeNote(2048, 2048, fitSize(2048, 2048));
+  assert.match(capped, /2048×2048/, 'what was asked');
+  assert.match(capped, /1168×1168/, 'what was rendered');
+  assert.match(capped, /1440×960/, 'and the ceiling that did it');
+  assert.equal(sizeNote(undefined, undefined, fitSize(1024, 768)), '', 'no request, no note');
+  assert.equal(sizeNote(0, 0, null), '');
 });
 
 test('the template is never edited in place', () => {
