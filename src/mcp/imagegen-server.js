@@ -1,0 +1,219 @@
+// The image tool: a model writes a prompt, ComfyUI renders it, and the picture
+// lands in the project where the model can look at it.
+//
+// This server is deliberately thin. The graph work is in src/imagegen.js; here we
+// only answer JSON-RPC, check that the card is in a state where a render is safe,
+// and phrase the result for a model to read.
+//
+// Two gates, and both are about the operator's card:
+//   1. The image model is a naming convention (`imagegen` in its name) because the
+//      only models that fit beside the renderer are the ones built to. A model
+//      without the marker is told why it cannot render, by name.
+//   2. What is actually loaded is read from the engine, never assumed. A render
+//      next to a 15 GB model would evict it or die, so a loaded stranger is a
+//      refusal rather than an experiment.
+//
+// stdout carries JSON-RPC and nothing else. All logging goes to stderr.
+import fs from 'node:fs';
+import path from 'node:path';
+import { PROJECTS_ROOT, CONFIG_FILE, IMAGE_WORKFLOW_FILE } from '../paths.js';
+import { cardVerdict, renderImage } from '../imagegen.js';
+
+const PROTOCOL_VERSION = '2024-11-05';
+const PROJECT_ROOT = path.resolve(process.cwd());
+const IN_PROJECT = PROJECT_ROOT.toLowerCase().startsWith(`${path.resolve(PROJECTS_ROOT).toLowerCase()}${path.sep}`);
+
+const TOOL = {
+  name: 'imagegen',
+  description:
+    'Render one image from a written prompt with the local image model, and save it into this ' +
+    "project's .project/art/ folder. One call is one attempt: it returns the file path, and you " +
+    'open that file and look at the picture before deciding anything. A picture that is not right ' +
+    'is usually the prompt, not the model — change what the prompt says, call again, and look ' +
+    'again. Do not describe an image you have not opened, and do not assume two attempts with the ' +
+    'same seed differ: pass a new seed, or leave it out, to get a different picture. Rendering ' +
+    'takes about half a minute per attempt, so decide what you want before you spend one.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      prompt: {
+        type: 'string',
+        description:
+          'What the picture should be, in plain prose: subject, pose or arrangement, style, ' +
+          'lighting and background. It is sent to the image model as written, so be specific ' +
+          'about the parts that matter and leave out anything you do not care about.',
+      },
+      negative: {
+        type: 'string',
+        description: 'What should not appear. Optional; an empty one is normal.',
+      },
+      width: {
+        type: 'integer',
+        description: 'Pixels wide, 256-2048, rounded to a multiple of 8. Leave it out to use the workflow default.',
+      },
+      height: {
+        type: 'integer',
+        description: 'Pixels high, 256-2048, rounded to a multiple of 8. Leave it out to use the workflow default.',
+      },
+      seed: {
+        type: 'integer',
+        description:
+          'The seed this attempt ran with. Leave it out for a fresh one, or pass the seed you were ' +
+          'given to reproduce that exact picture.',
+      },
+    },
+    required: ['prompt'],
+    additionalProperties: false,
+  },
+};
+
+function send(message) {
+  process.stdout.write(`${JSON.stringify(message)}\n`);
+}
+const result = (id, payload) => send({ jsonrpc: '2.0', id, result: payload });
+const toolText = (id, text, isError = false) => result(id, { content: [{ type: 'text', text }], isError });
+
+function readConfig() {
+  try {
+    const cfg = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'));
+    return cfg?.imagegen && typeof cfg.imagegen === 'object' ? cfg.imagegen : null;
+  } catch {
+    // No config, or not JSON: the caller is told the tool is switched off, which is
+    // the same thing from its side.
+    return null;
+  }
+}
+
+/** The engine is the authority on what holds the card. A failure here is not a refusal. */
+async function loadedModels(engineUrl) {
+  const base = String(engineUrl || '').replace(/\/+$/, '');
+  if (!base) return null;
+  try {
+    const res = await fetch(`${base}/v1/models`, { signal: AbortSignal.timeout(5000) });
+    const body = await res.json();
+    const rows = Array.isArray(body?.data) ? body.data : [];
+    return rows.filter((m) => (m?.status?.value || '') === 'loaded').map((m) => String(m.id));
+  } catch (err) {
+    process.stderr.write(`imagegen: could not ask the engine what is loaded (${err.message})\n`);
+    return null;
+  }
+}
+
+const seconds = (ms) => `${(ms / 1000).toFixed(1)}s`;
+
+async function handle(msg) {
+  const { id, method, params } = msg;
+
+  switch (method) {
+    case 'initialize':
+      return result(id, {
+        protocolVersion: params?.protocolVersion || PROTOCOL_VERSION,
+        capabilities: { tools: {} },
+        serverInfo: { name: 'synapse-imagegen', version: '1.0.0' },
+      });
+
+    case 'notifications/initialized':
+    case 'notifications/cancelled':
+      return undefined;
+
+    case 'ping':
+      return result(id, {});
+
+    case 'tools/list':
+      return result(id, { tools: [TOOL] });
+
+    case 'tools/call': {
+      const name = params?.name;
+      if (name !== TOOL.name) return toolText(id, `Unknown tool: ${name}`, true);
+      const args = params?.arguments || {};
+
+      const cfg = readConfig();
+      if (!cfg || cfg.enabled !== true) {
+        return toolText(
+          id,
+          'The image tool is switched off in this harness: there is no renderer behind it. ' +
+            'Nothing is broken — write the work without pictures, or tell the operator you need it on.',
+          true,
+        );
+      }
+      if (!IN_PROJECT) {
+        return toolText(
+          id,
+          `This conversation is not inside a project folder (${PROJECT_ROOT}), so there is nowhere to put the ` +
+            'picture that you are allowed to read back.',
+          true,
+        );
+      }
+
+      const prompt = String(args.prompt || '').trim();
+      if (!prompt) {
+        return toolText(id, 'An image needs a prompt: say what the picture should be.', true);
+      }
+      if (prompt.length > 4000) {
+        return toolText(id, 'That prompt is too long to be useful (over 4000 characters). Condense it to what matters.', true);
+      }
+
+      const loaded = await loadedModels(cfg.engine);
+      if (loaded) {
+        const verdict = cardVerdict(loaded, cfg.marker || 'imagegen');
+        if (!verdict.ok) return toolText(id, verdict.why, true);
+      }
+
+      const out = await renderImage(cfg, { ...args, prompt }, {
+        projectDir: PROJECT_ROOT,
+        templateFile: String(cfg.workflow || IMAGE_WORKFLOW_FILE),
+      });
+
+      if (!out.ok) {
+        process.stderr.write(`imagegen failed: ${out.why}\n`);
+        return toolText(id, `${out.why}${out.elapsedMs ? ` (${seconds(out.elapsedMs)})` : ''}`, true);
+      }
+
+      const rel = path.relative(PROJECT_ROOT, out.file).replace(/\\/g, '/');
+      process.stderr.write(`imagegen ${rel} ${out.bytes} bytes ${seconds(out.elapsedMs)} seed=${out.seed}\n`);
+      return toolText(
+        id,
+        `Rendered in ${seconds(out.elapsedMs)} and saved to ${rel} (seed ${out.seed}).\n` +
+          'Open that file and look at it now. If it is not what you wanted, change the prompt — ' +
+          'the parts you would change, not the whole thing — and call again.',
+      );
+    }
+
+    case 'resources/list':
+      return result(id, { resources: [] });
+    case 'resources/templates/list':
+      return result(id, { resourceTemplates: [] });
+    case 'prompts/list':
+      return result(id, { prompts: [] });
+
+    default:
+      if (id !== undefined) {
+        send({ jsonrpc: '2.0', id, error: { code: -32601, message: `Method not found: ${method}` } });
+      }
+      return undefined;
+  }
+}
+
+let buffer = '';
+process.stdin.setEncoding('utf8');
+process.stdin.on('data', (chunk) => {
+  buffer += chunk;
+  let idx;
+  while ((idx = buffer.indexOf('\n')) >= 0) {
+    const line = buffer.slice(0, idx).trim();
+    buffer = buffer.slice(idx + 1);
+    if (!line) continue;
+    let msg;
+    try {
+      msg = JSON.parse(line);
+    } catch {
+      // A line that is not JSON is not a request: skip it and keep reading.
+      continue;
+    }
+    Promise.resolve(handle(msg)).catch((err) => {
+      if (msg?.id !== undefined) send({ jsonrpc: '2.0', id: msg.id, error: { code: -32603, message: err.message } });
+    });
+  }
+});
+process.stdin.on('end', () => process.exit(0));
+process.stderr.write('synapse-imagegen MCP ready\n');

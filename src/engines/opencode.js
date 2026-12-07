@@ -14,7 +14,7 @@ import {
   normalizeSession,
   parseModelRef,
 } from './base.js';
-import { ROOT, TEMP_DIR, SEARCH_SERVER, DELEGATE_SERVER, LEASE_SERVER, TIMER_SERVER, SCREEN_SERVER, GIT_SERVER, PROCESS_SERVER, BROWSER_SERVER, SKILL_SERVER, ENGINE_PID_FILE, SKILLS_DIR, VENDOR_ENGINE } from '../paths.js';
+import { ROOT, TEMP_DIR, SEARCH_SERVER, DELEGATE_SERVER, LEASE_SERVER, TIMER_SERVER, SCREEN_SERVER, GIT_SERVER, PROCESS_SERVER, BROWSER_SERVER, SKILL_SERVER, IMAGEGEN_SERVER, ENGINE_PID_FILE, SKILLS_DIR, VENDOR_ENGINE } from '../paths.js';
 import { providerApiKey } from '../config.js';
 import { vacuumStore } from '../engine-store.js';
 import { purgeProjectTraces } from '../engine-project-purge.js';
@@ -198,6 +198,7 @@ export class OpenCodeEngine extends Engine {
     delete servers['synapse-process'];
     delete servers['synapse-browser'];
     delete servers['synapse-skills'];
+    delete servers['synapse-imagegen'];
     // A server that no longer exists: the plan became a file the Architect owns
     // (src/plans.js), so the entry must not linger pointing at a deleted file.
     delete servers['synapse-plan'];
@@ -275,6 +276,17 @@ export class OpenCodeEngine extends Engine {
       command: [process.execPath, SKILL_SERVER],
       codemode: false,
     };
+
+    // The image tool. Off unless the operator switches it on: it renders on their
+    // ComfyUI and needs a model small enough to sit beside the renderer, so a harness
+    // that offered it unasked would be spending someone's card.
+    if (this.cfg.imagegen?.enabled === true) {
+      servers['synapse-imagegen'] = {
+        type: 'local',
+        command: [process.execPath, IMAGEGEN_SERVER],
+        codemode: false,
+      };
+    }
 
     // SynaBrowse: the harness's own browser. It ships with the app and is not a
     // switch: every session gets it, so a model never has to ask whether it exists.

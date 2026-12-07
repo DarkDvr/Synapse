@@ -1,0 +1,110 @@
+# The image tool
+
+A model writes a prompt, the operator's ComfyUI renders it, and the picture lands in the
+project where the model can open it and look. One call is one attempt: the model looks at
+what came back, changes the prompt, and calls again. Synapse orchestrates none of that —
+there is no queue, no lease and no batch, because the image model and the renderer are
+resident at the same time.
+
+That last sentence is the whole design. Everything it replaces — a global GPU lease, a
+parked phase, a manifest of prompts rendered unattended, a wake written by the harness —
+was invented to survive the two models never being loaded together. When they can be, the
+tool is just a tool.
+
+## The two gates
+
+**Which model may render.** The convention is a marker in the model's name
+(`imagegen`; `imagegen.marker` in the config). It is not a model name and nothing is
+special-cased: any model built to fit beside the renderer can carry it. A model without
+the marker is told so by name.
+
+**What is on the card.** The tool asks the engine `GET /v1/models` and reads which rows
+report `status.value === "loaded"` (Glia is the authority — AGENTS.md, rule 2). A loaded
+model without the marker is a refusal that names it, because a render needs ~7 GB of its
+own and the card cannot hold both. Nothing loaded is allowed: engines load on demand, so
+a quiet card is the normal state before the first request.
+
+Neither gate is a VRAM guess. Synapse does not estimate free memory.
+
+## The graph is the operator's
+
+`data\comfy\synapse_imagegen_api.json` is their graph, not Synapse's: it names their
+models, their sampler and their save node, so it lives with this machine's data and never
+in the repository (rule 2). Synapse ships the machinery and the config path.
+
+It must be **API format**. ComfyUI's `POST /prompt` accepts only that, and the workflow a
+person saves from the editor is a different shape entirely — it has `nodes`, `links`,
+subgraph definitions, `SetNode`/`GetNode` pairs and group bypassers. Pressing
+`Workflow > Export (API)` is the whole conversion, and the tool refuses the editor file by
+name rather than sending something that will fail obscurely.
+
+The template carries three placeholders, filled on a copy, never in place:
+
+| Placeholder | Becomes |
+|---|---|
+| `__PROMPT__` | the text the model wrote |
+| `__NEG__` | the negative prompt, usually empty |
+| `__SEED__` | a number, recorded in the reply so a good attempt can be repeated |
+
+## What Synapse does to the copy
+
+- **Size.** A requested width and height bypass the template's own aspect logic: the
+  sampler's `latent_image` is repointed at one `EmptyLatentImage` of ours. A graph that
+  picks a shape through twenty boolean nodes still takes a size from a caller. If the
+  template has more than one sampler, nothing is repointed and the template decides.
+- **A job prefix.** Every save node's `filename_prefix` becomes `Synapse/job-<id>_`.
+  Job-unique because ComfyUI's counters are shared across runs, and because the prefix is
+  how the file is found.
+- **Warm.** The template's own cleanup nodes (`unload_all_models`, `offload_model`,
+  `offload_cache`) are switched off unless `keepWarm: false`. In a loop the load is most
+  of the wall clock.
+
+## Finding the file
+
+`SaveImageKJ` writes its picture and reports **nothing** to `/history` — the completed
+run lists only the preview node's temp file. So the file is found by the name we gave it:
+scan `<output>/<prefix folder>` for `<job>_*` and take the newest. A save node that does
+report (`SaveImage` and friends) would be simpler, and the tool works with either.
+
+## Measured on this machine
+
+Nine steps, cfg 1, 1080×720, Krea2 as `Q3_K_M` GGUF with the text encoder on the cpu:
+
+| | cold (renderer unloaded) | warm (kept resident) |
+|---|---|---|
+| one render | ~34 s | ~25 s |
+| card at peak, 9B image model also loaded | 13.8 GB of 16.4 | 13.7 GB |
+
+So a warm attempt is ~25 s of rendering, and roughly 2.6 GB of the card is free at peak.
+At that size an iteration — render, look, rewrite — is about half a minute, which is what
+makes a loop of a few attempts per picture practical.
+
+## Not there yet
+
+- **Upscaling and background removal** are not in the API export (their groups were
+  bypassed). The measured headroom is ~2.6 GB at peak, so an x2 upscale is plausible — but
+  it runs before the unet is released, so it eats its own budget. Measure; do not assume.
+- The **background removal** in the full workflow is `MaskFromColor+` → `JoinImageWithAlpha`:
+  a colour key, not a model. Cheap and instant, and it silently fails on a dark scene. Any
+  prompt written for that path has to ask for a plain background.
+
+`scripts\comfy-smoke.mjs` is the bench: it posts a graph, waits, and reports the time, the
+peak the driver saw, and the file — with `--keep-warm` to measure the loop's steady state.
+
+## Config
+
+```json
+"imagegen": {
+  "enabled": false,          // the harness offers the tool to every session when true
+  "url": "http://127.0.0.1:8188",
+  "engine": "http://127.0.0.1:8080",   // asked what holds the card
+  "workflow": "",            // empty = data\comfy\synapse_imagegen_api.json
+  "output": "",              // ComfyUI's output root; the prefix picks the subfolder
+  "marker": "imagegen",
+  "timeoutSec": 300,
+  "keepWarm": true
+}
+```
+
+The server is registered into the engine only while `enabled` is true, and the engine
+config is written at engine start — so switching it on takes a Synapse restart.

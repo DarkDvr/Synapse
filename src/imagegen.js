@@ -1,0 +1,278 @@
+// The image tool's brain: turn a prompt into a ComfyUI graph, run it, and bring the
+// picture into the project. The MCP shell beside it (src/mcp/imagegen-server.js)
+// only speaks JSON-RPC; everything that can be reasoned about lives here.
+//
+// Three rules shape this file:
+//
+//  * The graph is the operator's, not Synapse's. It is an API-format export kept in
+//    data\comfy, it carries __PROMPT__ / __NEG__ / __SEED__, and every run works on a
+//    copy — a template is never edited in place. Synapse ships the machinery and
+//    names no model of its own (AGENTS.md, rule 2).
+//  * The provider is the authority on what is on the card. Whether a render may run
+//    is answered by the engine's own /v1/models, never by a guess about free VRAM.
+//  * One job, one prefix. ComfyUI's save counters are shared across runs, and some
+//    save nodes report nothing back, so the file is found by the name we gave it.
+import fs from 'node:fs';
+import path from 'node:path';
+
+/** EmptyLatentImage we inject to choose a size, instead of the template's own chain. */
+const LATENT_ID = 'synapse_latent';
+
+const SAMPLERS = ['KSamplerAdvanced', 'KSampler'];
+const SAVERS = ['SaveImage', 'SaveImageKJ'];
+const UNLOAD_SWITCHES = ['unload_all_models', 'offload_model', 'offload_cache'];
+
+const clone = (v) => JSON.parse(JSON.stringify(v));
+
+/**
+ * May this model use the image tool? The marker is a naming convention, not a
+ * model: any model that fits beside the renderer can carry it (AGENTS.md, rule 2
+ * — the provider names its own models).
+ */
+export function markerAllows(modelId, marker = 'imagegen') {
+  const id = String(modelId || '').toLowerCase();
+  const mark = String(marker || '').toLowerCase();
+  return mark.length > 0 && id.includes(mark);
+}
+
+/**
+ * Which model may hold the card while a render runs, decided from what the engine
+ * says is loaded — not from what Synapse hopes is loaded.
+ *
+ * Nothing loaded is allowed: Glia loads a model on demand, so a quiet card is the
+ * normal state before the first request. A *different* model loaded is refused,
+ * because a render needs its own ~7 GB and the card cannot hold both.
+ */
+export function cardVerdict(loaded, marker = 'imagegen') {
+  const ids = (loaded || []).filter(Boolean);
+  if (!ids.length) return { ok: true, why: '' };
+  const stranger = ids.find((id) => !markerAllows(id, marker));
+  if (stranger) {
+    return {
+      ok: false,
+      why:
+        `The card is held by ${stranger}. Image generation needs a model whose name contains ` +
+        `"${marker}" — that is the only kind small enough to sit beside the renderer. Unload ` +
+        `${stranger} (or pick the ${marker} model) and call again.`,
+    };
+  }
+  return { ok: true, why: '' };
+}
+
+/** The size the sampler is asked for, or null when the template's own choice stands. */
+export function fitSize(width, height) {
+  const w = Math.round(Number(width));
+  const h = Math.round(Number(height));
+  if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return null;
+  const snap = (n) => Math.min(2048, Math.max(256, Math.round(n / 8) * 8));
+  return { width: snap(w), height: snap(h) };
+}
+
+/**
+ * Turn the template into the graph for one attempt.
+ *
+ * `width`/`height` skip the template's aspect logic entirely: the sampler's latent
+ * input is repointed at one EmptyLatentImage of our own, so a graph that picks a
+ * shape through twenty boolean nodes still takes a size from us.
+ */
+export function buildGraph(template, opts = {}) {
+  const { prompt = '', negative = '', seed, width, height, prefix, keepWarm = true } = opts;
+  const graph = clone(template);
+  const taken = Number.isFinite(seed) ? seed : Math.floor(Math.random() * 2 ** 48);
+
+  const walk = (v) => {
+    if (typeof v === 'string') {
+      if (v === '__PROMPT__') return String(prompt);
+      if (v === '__NEG__') return String(negative);
+      if (v === '__SEED__') return taken;
+      return v;
+    }
+    if (Array.isArray(v)) return v.map(walk);
+    if (v && typeof v === 'object') {
+      const out = {};
+      for (const [k, x] of Object.entries(v)) out[k] = walk(x);
+      return out;
+    }
+    return v;
+  };
+  const patched = walk(graph);
+
+  const size = fitSize(width, height);
+  const samplers = Object.entries(patched).filter(([, n]) => SAMPLERS.includes(n?.class_type));
+  if (size && samplers.length === 1) {
+    const [, sampler] = samplers[0];
+    sampler.inputs = sampler.inputs || {};
+    sampler.inputs.latent_image = [LATENT_ID, 0];
+    patched[LATENT_ID] = {
+      class_type: 'EmptyLatentImage',
+      inputs: { width: size.width, height: size.height, batch_size: 1 },
+    };
+  }
+
+  if (prefix) {
+    for (const node of Object.values(patched)) {
+      if (!SAVERS.includes(node?.class_type) || !node.inputs) continue;
+      const key = Object.keys(node.inputs).find((k) => /prefix/i.test(k));
+      if (key) node.inputs[key] = prefix;
+    }
+  }
+
+  // In a loop the renderer is loaded again for every attempt, which is most of the
+  // wall clock. Warm keeps it resident; the template's own cleanup nodes are what
+  // would have dropped it.
+  if (keepWarm) {
+    for (const node of Object.values(patched)) {
+      for (const k of UNLOAD_SWITCHES) {
+        if (node?.inputs && node.inputs[k] === true) node.inputs[k] = false;
+      }
+    }
+  }
+
+  return patched;
+}
+
+/** The name this attempt's picture will carry: `Synapse/job-<id>_00001_.png`. */
+export function jobPrefix(job) {
+  return `Synapse/${job}_`;
+}
+
+/** The folder the save node writes into, given the graph's prefix. */
+export function prefixFolder(prefix) {
+  const slash = String(prefix || '').lastIndexOf('/');
+  return slash > 0 ? String(prefix).slice(0, slash) : '';
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Run one attempt and put the file in the project.
+ *
+ * Returns { ok, file, bytes, elapsedMs, why }: `file` is the path inside the
+ * project, which is what the model opens. A failure comes back as a sentence, not
+ * an exception, because it is the model that has to decide what to do next.
+ */
+export async function renderImage(cfg, call, { projectDir, templateFile }) {
+  const base = String(cfg.url || '').replace(/\/+$/, '');
+  if (!base) return { ok: false, why: 'No ComfyUI address is configured for the image tool.' };
+
+  let template;
+  try {
+    template = JSON.parse(fs.readFileSync(templateFile, 'utf8'));
+  } catch (err) {
+    return { ok: false, why: `The workflow template could not be read (${templateFile}): ${err.message}` };
+  }
+  if (Array.isArray(template.nodes)) {
+    return {
+      ok: false,
+      why:
+        `The workflow at ${templateFile} is ComfyUI's editor format, which the API refuses. ` +
+        'Export it with Workflow > Export (API) and point the image tool at that file.',
+    };
+  }
+
+  const size = fitSize(call.width, call.height);
+  const job = `job-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+  const prefix = jobPrefix(job);
+  const timeoutMs = Math.max(10, Number(cfg.timeoutSec) || 300) * 1000;
+  const started = Date.now();
+  // The seed is this run's own record: an attempt that came out well can be asked
+  // for again by number, and two attempts that share a seed are the same picture.
+  const asked = call.seed === undefined || call.seed === null || call.seed === '' ? NaN : Number(call.seed);
+  const seed = Number.isFinite(asked) && asked >= 0 ? Math.floor(asked) : Math.floor(Math.random() * 2 ** 48);
+
+  const graph = buildGraph(template, {
+    prompt: call.prompt,
+    negative: call.negative,
+    seed,
+    width: size?.width,
+    height: size?.height,
+    prefix,
+    keepWarm: cfg.keepWarm !== false,
+  });
+
+  const res = await fetch(`${base}/prompt`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ prompt: graph, client_id: 'synapse-imagegen' }),
+  }).catch((err) => ({ ok: false, status: 0, json: async () => ({ error: err.message }) }));
+
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok || (body.node_errors && Object.keys(body.node_errors).length)) {
+    const detail = JSON.stringify(body.node_errors ?? body).slice(0, 600);
+    return { ok: false, why: `ComfyUI refused the graph (${res.status}): ${detail}` };
+  }
+  const id = body.prompt_id;
+
+  let entry = null;
+  while (Date.now() - started < timeoutMs) {
+    await sleep(1200);
+    const history = await fetch(`${base}/history/${id}`).then((r) => r.json()).catch(() => ({}));
+    if (history[id]) { entry = history[id]; break; }
+  }
+  const elapsedMs = Date.now() - started;
+  if (!entry) return { ok: false, why: `ComfyUI produced no result in ${Math.round(elapsedMs / 1000)}s.`, elapsedMs };
+  if ((entry.status?.status_str ?? 'success') !== 'success') {
+    const said = (entry.status?.messages ?? []).map((m) => JSON.stringify(m)).join(' ').slice(0, 600);
+    return { ok: false, why: `The render failed in ComfyUI: ${said || 'no reason given'}`, elapsedMs };
+  }
+
+  const saved = findSaved(cfg, prefix);
+  if (!saved) {
+    return {
+      ok: false,
+      why:
+        `The graph ran, but no file appeared for "${prefix}*". Point the image tool at ComfyUI's output ` +
+        'folder, or give the save node a filename prefix the tool can set.',
+      elapsedMs,
+    };
+  }
+
+  // Into the project, where the model is allowed to read and the operator expects it.
+  const destDir = path.join(projectDir, '.project', 'art');
+  const dest = path.join(destDir, `${job}.png`);
+  try {
+    fs.mkdirSync(destDir, { recursive: true });
+    fs.copyFileSync(saved.file, dest);
+  } catch (err) {
+    return { ok: false, why: `The picture was made but could not be copied into the project: ${err.message}`, elapsedMs };
+  }
+
+  return {
+    ok: true,
+    file: dest,
+    source: saved.file,
+    bytes: saved.bytes,
+    seed,
+    elapsedMs,
+  };
+}
+
+/**
+ * The newest file this attempt wrote.
+ *
+ * Some save nodes report their output in /history and some report nothing at all,
+ * so the name is the record: every attempt carries its own prefix, which makes the
+ * folder scan unambiguous even while other renders are landing beside it.
+ */
+export function findSaved(cfg, prefix) {
+  const root = String(cfg.output || '').trim();
+  if (!root) return null;
+  const dir = path.join(root, prefixFolder(prefix));
+  const stem = prefix.slice(prefix.lastIndexOf('/') + 1);
+  let names = [];
+  try {
+    names = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    // The folder does not exist yet, or is not readable: this attempt wrote nothing.
+    return null;
+  }
+  const found = names
+    .filter((d) => d.isFile() && d.name.startsWith(stem) && /\.(png|jpe?g|webp)$/i.test(d.name))
+    .map((d) => {
+      const file = path.join(dir, d.name);
+      const s = fs.statSync(file);
+      return { file, bytes: s.size, at: s.mtimeMs };
+    })
+    .sort((a, b) => b.at - a.at);
+  return found[0] ?? null;
+}

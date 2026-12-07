@@ -116,6 +116,13 @@ export const SCREEN_SERVER = path.join(ROOT, 'src', 'mcp', 'screen-server.js');
 export const GIT_SERVER = path.join(ROOT, 'src', 'mcp', 'git-server.js');
 // A process a model owns: start, read its log, stop it by the id Synapse issued.
 export const PROCESS_SERVER = path.join(ROOT, 'src', 'mcp', 'process-server.js');
+// A written prompt becomes a picture: rendered by the operator's ComfyUI and saved
+// into the project, where the model can open it and look (src/imagegen.js).
+export const IMAGEGEN_SERVER = path.join(ROOT, 'src', 'mcp', 'imagegen-server.js');
+// The graph itself is the operator's: an API-format export carrying __PROMPT__,
+// __NEG__ and __SEED__. It names their models and their nodes, so it lives with
+// this machine's data rather than in the harness (AGENTS.md, rule 2).
+export const IMAGE_WORKFLOW_FILE = path.join(DATA_DIR, 'comfy', 'synapse_imagegen_api.json');
 
 // SynaBrowse: the tools that drive the harness's own browser. Registered only when the
 // operator has switched it on — a browser that can act as them is not a default.

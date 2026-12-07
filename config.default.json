@@ -364,5 +364,15 @@
   "browser": {
     "idleMinutes": 5,
     "sites": []
+  },
+  "imagegen": {
+    "enabled": false,
+    "url": "http://127.0.0.1:8188",
+    "engine": "http://127.0.0.1:8080",
+    "workflow": "",
+    "output": "",
+    "marker": "imagegen",
+    "timeoutSec": 300,
+    "keepWarm": true
   }
 }

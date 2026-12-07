@@ -1,0 +1,131 @@
+// The image tool's rules, away from any renderer.
+//
+// Three things here are load-bearing and each has cost someone time somewhere:
+// the marker decides who may render, the size overrides a template's own aspect
+// logic without rewriting it, and the file is found by the prefix we chose —
+// because a save node reports nothing at all about what it saved.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+import { markerAllows, cardVerdict, fitSize, buildGraph, jobPrefix, findSaved } from '../src/imagegen.js';
+
+/** A small API-format graph with the same shape as a real export. */
+const template = () => ({
+  '1': { class_type: 'GGUFLoaderKJ', inputs: { model_name: 'model.gguf' } },
+  '2': { class_type: 'CLIPTextEncode', inputs: { text: '__PROMPT__', clip: ['3', 0] } },
+  '3': { class_type: 'CLIPLoader', inputs: { clip_name: 'encoder.safetensors' } },
+  '4': { class_type: 'CLIPTextEncode', inputs: { text: '__NEG__', clip: ['3', 0] } },
+  '5': { class_type: 'EmptyLatentImage', inputs: { width: 720, height: 1080, batch_size: 1 } },
+  '6': {
+    class_type: 'KSamplerAdvanced',
+    inputs: { noise_seed: ['7', 0], steps: 9, cfg: 1, positive: ['2', 0], negative: ['4', 0], latent_image: ['5', 0] },
+  },
+  '7': { class_type: 'SeedNode', inputs: { seed: '__SEED__' } },
+  '8': { class_type: 'SaveImageKJ', inputs: { filename_prefix: 'Synapse/out_', images: ['6', 0] } },
+  '9': { class_type: 'VRAM_Debug', inputs: { unload_all_models: true, empty_cache: true } },
+});
+
+test('the marker is a convention, not a model name', () => {
+  assert.equal(markerAllows('qwen3.8-9b-imagegen-uncensored'), true);
+  assert.equal(markerAllows('Qwen3.8-9B-ImageGen-Uncensored'), true, 'case does not matter');
+  assert.equal(markerAllows('qwen4-35b-a3b-512k'), false);
+  assert.equal(markerAllows(''), false);
+  assert.equal(markerAllows('anything', ''), false, 'an empty marker matches nothing, not everything');
+  // Any model built to fit beside the renderer can carry it: nothing is special-cased.
+  assert.equal(markerAllows('some-future-14b-imagegen'), true);
+});
+
+test('a loaded stranger is a refusal, and it is named', () => {
+  assert.equal(cardVerdict([]).ok, true, 'a quiet card is the normal state before the first request');
+  assert.equal(cardVerdict(['qwen3.8-9b-imagegen-uncensored']).ok, true);
+  // Nothing that big fits beside the renderer, so a co-loaded stranger is refused too:
+  // the ordinary state is the marker model alone, or a quiet card.
+  assert.equal(cardVerdict(['qwen4-35b-a3b-700k', 'qwen3.8-9b-imagegen-uncensored']).ok, false);
+  const bad = cardVerdict(['qwen4-35b-a3b-700k']);
+  assert.equal(bad.ok, false);
+  assert.match(bad.why, /qwen4-35b-a3b-700k/, 'the model that holds the card is named');
+  assert.match(bad.why, /imagegen/, 'and what would be allowed');
+});
+
+test('a size is snapped to the grid and bounded', () => {
+  assert.deepEqual(fitSize(1024, 768), { width: 1024, height: 768 });
+  assert.deepEqual(fitSize(1023, 767), { width: 1024, height: 768 }, 'rounded to a multiple of 8');
+  assert.deepEqual(fitSize(100, 4000), { width: 256, height: 2048 }, 'clamped to what a renderer can do');
+  assert.equal(fitSize(0, 0), null);
+  assert.equal(fitSize(undefined, undefined), null);
+});
+
+test('the placeholders are filled and nothing else is touched', () => {
+  const g = buildGraph(template(), { prompt: 'a lantern', negative: 'blurry', seed: 42 });
+  assert.equal(g['2'].inputs.text, 'a lantern');
+  assert.equal(g['4'].inputs.text, 'blurry');
+  assert.equal(g['7'].inputs.seed, 42);
+  assert.equal(g['1'].inputs.model_name, 'model.gguf', 'a non-placeholder string survives');
+  assert.deepEqual(g['6'].inputs.latent_image, ['5', 0], 'no size asked for, so the template decides');
+});
+
+test('a seed is a number, and one always exists', () => {
+  const g = buildGraph(template(), { prompt: 'x' });
+  assert.equal(typeof g['7'].inputs.seed, 'number');
+  assert.ok(Number.isFinite(g['7'].inputs.seed));
+});
+
+test('a requested size replaces the template aspect chain with one node', () => {
+  const g = buildGraph(template(), { prompt: 'x', width: 1024, height: 1536 });
+  const latent = g.synapse_latent;
+  assert.ok(latent, 'the injected latent exists');
+  assert.equal(latent.class_type, 'EmptyLatentImage');
+  assert.deepEqual(latent.inputs, { width: 1024, height: 1536, batch_size: 1 });
+  assert.deepEqual(g['6'].inputs.latent_image, ['synapse_latent', 0], 'the sampler points at it');
+  assert.ok(g['5'], 'the template node is left alone, so the graph stays valid');
+});
+
+test('every save node gets the job prefix', () => {
+  const g = buildGraph(template(), { prompt: 'x', prefix: jobPrefix('job-abc') });
+  assert.equal(g['8'].inputs.filename_prefix, 'Synapse/job-abc_');
+  assert.equal(jobPrefix('job-abc'), 'Synapse/job-abc_');
+});
+
+test('warm keeps the renderer loaded, and says so by turning the switches off', () => {
+  const warm = buildGraph(template(), { prompt: 'x' });
+  assert.equal(warm['9'].inputs.unload_all_models, false, 'the default is to stay loaded');
+  assert.equal(warm['9'].inputs.empty_cache, true, 'unrelated switches are not touched');
+
+  const cold = buildGraph(template(), { prompt: 'x', keepWarm: false });
+  assert.equal(cold['9'].inputs.unload_all_models, true, 'the template is obeyed when asked');
+});
+
+test('the template is never edited in place', () => {
+  const t = template();
+  buildGraph(t, { prompt: 'x', width: 512, height: 512, prefix: 'Synapse/job-1_', keepWarm: true });
+  assert.equal(t['2'].inputs.text, '__PROMPT__');
+  assert.equal(t['9'].inputs.unload_all_models, true);
+  assert.equal(t.synapse_latent, undefined);
+});
+
+test('the file is found by the prefix, not by what the graph reported', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'synapse-imagegen-'));
+  try {
+    const dir = path.join(root, 'Synapse');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'job-old_00001_.png'), 'old');
+    const wanted = path.join(dir, 'job-abc_00001_.png');
+    fs.writeFileSync(wanted, 'the picture');
+    // A later render landing beside it must not be mistaken for this one.
+    fs.writeFileSync(path.join(dir, 'job-other_00001_.png'), 'someone else');
+
+    const found = findSaved({ output: root }, jobPrefix('job-abc'));
+    assert.ok(found, 'it is found');
+    assert.equal(found.file, wanted);
+    assert.equal(found.bytes, 'the picture'.length);
+
+    assert.equal(findSaved({ output: root }, jobPrefix('job-missing')), null);
+    assert.equal(findSaved({ output: '' }, jobPrefix('job-abc')), null, 'no output folder, no file');
+    assert.equal(findSaved({ output: path.join(root, 'nope') }, jobPrefix('job-abc')), null);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

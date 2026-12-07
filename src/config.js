@@ -131,6 +131,31 @@ export const DEFAULTS = {
     // logins, so the next call simply starts it again.
     idleMinutes: 5,
   },
+  // A written prompt becomes a picture. The renderer is the operator's own ComfyUI,
+  // and the graph is theirs too — Synapse ships the machinery and names no model
+  // (AGENTS.md, rule 2). Off by default: a render takes the whole card for half a
+  // minute, so it is never something the harness does unasked.
+  imagegen: {
+    enabled: false,
+    // Where ComfyUI answers. Its API, not its page.
+    url: 'http://127.0.0.1:8188',
+    // Where the LLM engine answers, so the tool can ask what holds the card instead
+    // of guessing about free VRAM. The provider's own word is the authority.
+    engine: 'http://127.0.0.1:8080',
+    // The API-format graph with __PROMPT__ / __NEG__ / __SEED__ in it. Empty means
+    // data\comfy\synapse_imagegen_api.json.
+    workflow: '',
+    // ComfyUI's output root; the save node's prefix picks the subfolder inside it.
+    output: '',
+    // The naming convention that decides which models may render (see
+    // docs/notes/imagegen.md). Not a model name: any model built to fit beside the
+    // renderer can carry it.
+    marker: 'imagegen',
+    timeoutSec: 300,
+    // Leave the renderer loaded between attempts. In a loop the load is most of the
+    // wall clock, and the graph's own cleanup nodes are what drop it.
+    keepWarm: true,
+  },
   automation: {
     // The four switches in Settings → Automation, in seconds (and minutes for the
     // shutdown). They are global: how patient the harness is does not change from
@@ -374,6 +399,18 @@ export function normalize(raw) {
   cfg.browser.sites = normalizeSites(cfg.browser.sites);
   cfg.browser.idleMinutes = Math.min(60, Math.max(1, Number(cfg.browser.idleMinutes) || DEFAULTS.browser.idleMinutes));
   delete cfg.browser.allow;
+  // The image tool. Every field is a local address or a name, and a value that makes
+  // no sense is replaced rather than left to fail at call time: an address with a
+  // trailing slash, a marker with capitals, a timeout of zero.
+  cfg.imagegen = isPlainObject(cfg.imagegen) ? cfg.imagegen : {};
+  cfg.imagegen.enabled = cfg.imagegen.enabled === true;
+  cfg.imagegen.url = String(cfg.imagegen.url || DEFAULTS.imagegen.url).trim();
+  cfg.imagegen.engine = String(cfg.imagegen.engine || DEFAULTS.imagegen.engine).trim();
+  cfg.imagegen.workflow = String(cfg.imagegen.workflow || '').trim();
+  cfg.imagegen.output = String(cfg.imagegen.output || '').trim();
+  cfg.imagegen.marker = String(cfg.imagegen.marker || 'imagegen').trim().toLowerCase() || 'imagegen';
+  cfg.imagegen.timeoutSec = clampInt(cfg.imagegen.timeoutSec, 10, 900, DEFAULTS.imagegen.timeoutSec);
+  cfg.imagegen.keepWarm = cfg.imagegen.keepWarm !== false;
   // Full auto's wait. 0 is accepted and means "answer at once, no card"; a
   // negative or unreadable value falls back to the 20-second default.
   cfg.fullAuto = isPlainObject(cfg.fullAuto) ? cfg.fullAuto : {};

@@ -190,6 +190,7 @@ open is a document that does not exist:
 |---|---|
 | `docs/notes/engine-notes.md` | changing `src/api.js`, `src/runs.js`, `src/plans.js` or `src/engines/opencode.js` — the plan contract, delegation and its ladder, instruction entries, permission rules |
 | `docs/notes/models-and-tools.md` | touching model choice, the catalog cache, the probe or the engine update — context windows, variants, marks |
+| `docs/notes/imagegen.md` | touching the image tool — `src/imagegen.js`, a ComfyUI workflow, or a model that renders |
 | `docs/notes/runtime-scope.md` | work on Synapse's own runtime — what a replacement costs, the staged path |
 | `docs/notes/ui-lessons.md` | touching `web/` — layout invariants, the chat dock, the ask panel, cards and picker, with measurements |
 | `docs/notes/chat-inventory.md` | changing a chat behaviour rather than guessing it — every thing the conversation can show, and the defect each row still has |
