@@ -1217,3 +1217,31 @@ run — so they get `Allow Screen` / `Allow Sign-In` and **no Always Allow**.
 - **The Settings restart still owns its own moment.** That curtain is not this state:
   it covers the page because the operator asked for the restart and it says what it is
   waiting for. The page going offline underneath it changes nothing on screen.
+
+## Typing latency is the screen, not the page
+
+Reported as "typing in Synapse lags a little on the 1080p screen, not on the 1440p".
+Measured with a throwaway probe (`keydown` → next `requestAnimationFrame`, in the page,
+so it stops at the start of the frame that paints the character):
+
+| Where | median | max |
+|---|---|---|
+| Synapse, 60 Hz screen | 12 ms | 17 ms |
+| the same page in a browser, 60 Hz screen | 11 ms | 20 ms |
+| Synapse, 165 Hz screen | 5 ms | 6 ms |
+
+Same page cost in both hosts, and **zero** keystrokes over 20 ms. The probe was measuring
+the wait for the next refresh boundary: up to 16.7 ms on a 60 Hz panel, up to 6 ms on a
+165 Hz one. The character is painted, presented, composited and scanned out after that
+point, and each of those steps waits for the same boundary — 60 Hz adds 25–30 ms of
+end-to-end latency that 165 Hz does not, which is the difference the operator feels.
+
+So: **do not "optimise" the composer for this.** Nothing in the input path is slow — the
+composer does one `autoGrow` that is a no-op under `field-sizing: content`, drafts are in
+memory, and a keystroke never touches the server. A 60 Hz window of a Chromium app is
+2–3 frames of echo by nature; GDI text (Notepad++) is one frame, which is why it never
+showed. Two earlier theories lost their evidence on the way: it is not the GPU (both
+monitors on one card), not cross-adapter, not MPO/fullscreen planes (a small window lags
+too) and not GPU clocks (a video on the other screen changes nothing). One earlier
+observation — a browser open on the same screen "fixing" it — did not reproduce: the same
+browser on that screen lagged in the measurement above.
