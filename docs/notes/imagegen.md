@@ -141,8 +141,10 @@ forces the browser open: `--windows-standalone-build` sets `auto_launch = True` 
 launcher without that flag opens a page nobody asked for every time it starts. And the
 script has to be the one the operator actually uses: the portable install ships four, with
 different precision flags (`--fast`, `--force-fp16`, allocation settings), and a render that
-fits beside a tight model in one of them may not fit in another. Point at the shortcut's
-target, not at the first `.bat` in the folder — a different one starts a different ComfyUI.
+fits beside a tight model in one of them may not fit in another. And the shortcut is not the
+evidence: on this machine the shortcut named the fp16 launcher while the process that
+actually rendered was the plain `--use-sage-attention --fast` one, started by Synapse. Ask
+ComfyUI what it is running — `/system_stats` returns its `argv` — instead of reading the icon.
 
 The whole flow, for anyone reading the logs: the tool posts to `/api/imagegen/use` and the
 request stays open while the card is up; an allow starts the renderer if needed; the tool

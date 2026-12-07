@@ -60,7 +60,7 @@ export function createImagegenAsks({ notify = null, log = null, autoTerms = null
       }
     }
 
-    log?.info?.(`image tool: asking to start the renderer — ${entry.why}`);
+    log?.info?.(`image tool: asking for a render${entry.running ? '' : ' (renderer is down)'} — ${entry.why}`);
     notify?.({ kind: 'imagegen-ask', type: 'imagegen.ask', id, why: entry.why, at });
     return promise;
   }
