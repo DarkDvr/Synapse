@@ -110,8 +110,13 @@ export function isPrivateText(text) {
   for (const dir of dirs) {
     if (markerIn(asSlashes, dir.replace(/\\/g, '/'))) return true;
   }
-  if (!sessions.size) return false;
-  for (const id of sessions.keys()) if (body.includes(id)) return true;
+  // A session id is private only when that session belongs to a private project. The map
+  // holds every session the harness has ever seen, so asking "is this id known" dropped
+  // every live turn for the LAN: each frame carries its session id, so every frame read as
+  // private, and a remote page saw nothing until it refreshed and read history (8 Dec).
+  for (const [id, dir] of sessions) {
+    if (dirs.has(dir) && body.includes(id)) return true;
+  }
   return false;
 }
 

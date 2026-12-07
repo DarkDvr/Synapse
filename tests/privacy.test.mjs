@@ -43,6 +43,13 @@ test('a private folder and its sessions are recognised in free text', () => {
   assert.equal(isPrivateSession('ses_private'), true);
   assert.equal(isPrivateText('prompt -> ses_private: hello'), true);
   assert.equal(isPrivateText('prompt -> ses_other: hello'), false);
+  // A session in an ordinary project is not private, even though the map knows it. Every
+  // live turn carries its session id, so treating "a known id" as private dropped the
+  // whole conversation for the LAN viewer and showed nothing until a refresh read history
+  // (8 Dec, and it looked like the image tool's fault).
+  addSession('ses_ordinary', 'F:\\somewhere\\Synapse.Projects\\open');
+  assert.equal(isPrivateSession('ses_ordinary'), false);
+  assert.equal(isPrivateText('data: {"sessionId":"ses_ordinary","kind":"message"}'), false);
   reset();
 });
 
