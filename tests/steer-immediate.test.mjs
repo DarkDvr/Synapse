@@ -57,8 +57,11 @@ test('the page and the runner agree on the line, so one steer is one line', () =
   assert.match(body, /const sent = await api/, 'the steer is still sent');
   assert.doesNotMatch(body, /delete post\.pending/, 'the request is treated as proof of the read');
   const page = read('web/app.js');
-  assert.match(page, /const readSteer =/, 'the page does not wait for the engine echo');
-  assert.match(page, /readSteer && .*ensureLivePost\(true\)/, 'the echo does not move the steer above the next post');
+  // One switch: the engine's echo. No heuristic, and nothing opened on a read — the
+  // waiting copy is drawn after the live post and simply disappears when the engine's
+  // own message arrives in its place (12 Dec).
+  assert.match(page, /state\.messages = \[\.\.\.earlier, \.\.\.loaded, \.\.\.live, \.\.\.keptPending\]/);
+  assert.doesNotMatch(page, /ensureLivePost\(true\)/, 'the read does not open a post under the steer');
   const runs = read('web/live-runs.js');
   assert.match(runs, /const existing = trace\.notes\.find\(\(n\) => n\?\.steer && n\.text === line\)/, 'the runner pushes a duplicate');
   assert.match(runs, /if \(ev\.delivered\) delete existing\.pending/, 'the runner never confirms the painted line');

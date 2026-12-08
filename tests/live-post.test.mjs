@@ -40,12 +40,12 @@ check(
   /last\.type === 'assistant' && !last\.completed\) \{\s*return false/.test(app),
 );
 check(
-  'a post opened after a read steer is marked, so a reload keeps it below the steer',
-  /afterSteer: true/.test(app) && /m\.afterSteer/.test(app),
+  'a waiting steer is drawn last, so it sits below the pane until the engine echoes it',
+  /state\.messages = \[\.\.\.earlier, \.\.\.loaded, \.\.\.live, \.\.\.keptPending\]/.test(app),
 );
 check(
-  'the engine echo is what opens the post after the steer, not the request',
-  /const readSteer =/.test(app) && /readSteer && .*ensureLivePost\(true\)/.test(app),
+  'the echo is the receipt and opens nothing: the steer moves once, by disappearing',
+  !/ensureLivePost\(true\)/.test(app),
 );
 check(
   'the placeholder is kept until the transcript ends with the engine\'s own message',

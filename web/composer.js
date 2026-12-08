@@ -330,7 +330,10 @@ async function sendSteer(text, files, target) {
     post = {
       id: `local-steer-${Date.now()}`,
       type: 'user',
-      text: text ? `[steer] ${text}` : '[steer]',
+      // The server stamps the marker with the sending time; the local copy is painted
+      // before that answer arrives, so it carries the same shape with the page's own
+      // clock. The echo is matched on the sentence, so the two stamps need not agree.
+      text: text ? `[steer ${new Date().toTimeString().slice(0, 8)}] ${text}` : `[steer ${new Date().toTimeString().slice(0, 8)}]`,
       created: Date.now(),
       pending: true,
       // The picture is part of the sentence here too: the chip is drawn from the

@@ -3789,8 +3789,14 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
         err.body = { notBusy: true };
         throw err;
       }
+      // The clock is in the marker, not decoration: a steer can sit in the engine's queue
+      // for a while, and a model reading "13:02:11" knows how old the instruction is
+      // without guessing (12 Dec). The page matches the echo by the sentence, ignoring the
+      // stamp, so the two sides can compute it independently.
+      const sentAt = new Date().toTimeString().slice(0, 8);
+      const marked = text ? `[steer ${sentAt}] ${text}` : `[steer ${sentAt}]`;
       try {
-        await engine.prompt(targetId, text ? `[steer] ${text}` : '[steer]', { files: attachments, delivery: 'steer' });
+        await engine.prompt(targetId, marked, { files: attachments, delivery: 'steer' });
       } catch (err) {
         const wrapped = new Error(`could not reach the session: ${err.message}`);
         wrapped.status = 502;
@@ -3806,7 +3812,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
         text: text.slice(0, 1200),
       });
       app.info(`steer: ${actor?.name || 'operator'} -> ${targetId} (mid-turn)`);
-      return { ok: true, target: targetId === sessionId ? 'architect' : 'session', at };
+      return { ok: true, target: targetId === sessionId ? 'architect' : 'session', at, sentAt, marked };
     },
 
     /**

@@ -195,7 +195,9 @@ contract('a steer is on screen before the engine echoes it', () => {
   assert.match(js, /startsWith\('local-steer-'\)/);
   // A file-only steer is the marker with no trailing sentence, which is the form
   // the engine echoes back; a spoken one keeps its words.
-  assert.match(js, /text: text \? `\[steer\] \$\{text\}` : '\[steer\]'/);
+  // The marker carries the page's own clock; the server stamps its own when it sends, and
+  // the echo is matched on the sentence, not on the stamp (12 Dec).
+  assert.match(js, /\[steer \$\{new Date\(\)/);
   assert.match(js, /pending: true/, 'the post starts pending so it can breathe until read');
 });
 

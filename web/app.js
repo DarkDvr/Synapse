@@ -1352,39 +1352,33 @@ async function loadMessages() {
     // after it. Dropping the second one put the steer back under the thinking pane
     // until the engine committed the next assistant step (26 Nov).
     const localLive = (state.messages || []).filter((m) => String(m?.id || '').startsWith('local-live-'));
-    const marker = (m) => String(m?.text || '').replace(/\s+/g, ' ').trim();
+    // The marker carries the time the operator sent it (`[steer 13:02:11]`), and the page
+    // paints its own copy before the server has stamped one. The sentence is the identity;
+    // the stamp is not, or the two never match and the steer breathes forever.
+    const marker = (m) =>
+      String(m?.text || '')
+        .replace(/^\[steer[^\]]*\]/i, '[steer]')
+        .replace(/\s+/g, ' ')
+        .trim();
     const echoed = new Set(loaded.map(marker));
     const keptPending = pending.filter((m) => !echoed.has(marker(m)));
-    const steerWaiting = keptPending.length > 0;
-    const live = localLive.filter((m) => {
-      if (m.afterSteer) return steerWaiting || !(tail && tail.type === 'assistant');
-      return !(tail && tail.type === 'assistant');
-    });
-    const beforeLive = live.filter((m) => !m.afterSteer);
-    const afterLive = live.filter((m) => m.afterSteer);
-    state.messages = [
-      ...earlier,
-      ...loaded,
-      ...beforeLive,
-      ...keptPending,
-      ...afterLive,
-    ];
+    // Two states, and only two. A copy the engine has not echoed is *waiting*: drawn
+    // last, below the live post, breathing. The moment the echo appears the copy is gone
+    // and the engine's own message — placed where the model read it — is what the
+    // operator sees. One move, upward, and nothing after it. It used to move four times:
+    // a read-detection heuristic opened a second live post under the steer, a poll that
+    // arrived before the echo put the local copy back at the end, and the echo moved it
+    // again (12 Dec).
+    const live = localLive.filter((m) => !(tail && tail.type === 'assistant'));
+    state.messages = [...earlier, ...loaded, ...live, ...keptPending];
     // The engine's own per-step record is the one speed a cloud provider can give:
     // exact tokens over first-token-to-last-token, no provider endpoint needed.
     noteTranscriptRates(state.messages, { sessionId: id });
-    // The engine's own `[steer]` message is the read receipt. The /steer request
-    // can return while the previous tool is still streaming (26 Nov), so it is not
-    // proof; this is. When the echo lands at the end of the transcript, open the
-    // next post now so the steer moves above the pane at the read, not after the
-    // following step completes.
-    const wanted = new Set(pending.map(marker));
-    const earliest = pending.length ? Math.min(...pending.map((m) => Number(m.created) || 0)) : 0;
-    const readSteer =
-      pending.length > 0 &&
-      loaded.some(
-        (m) => m.type === 'user' && wanted.has(marker(m)) && (Number(m.created) || 0) >= earliest - 1000,
-      );
-    if (readSteer && (state.busy || state.streaming || busyNow(id))) ensureLivePost(true);
+    // The engine's own `[steer]` message is the read receipt, and the only one: the
+    // /steer request can return while the previous tool is still streaming, so the
+    // request is not proof (26 Nov). Nothing is opened here on a read — the engine's
+    // message is already in `loaded`, where the model read it, and the local copy above
+    // disappears in this same pass.
     // The chips on tool calls are a record that outlives the request, so a
     // transcript opened after the fact asks once. While the session is open they
     // arrive on the stream; this is only the catch-up.

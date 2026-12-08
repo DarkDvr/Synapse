@@ -4266,8 +4266,11 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
     appendRun(dir, { kind: 'steer', scope: 'worker', task: live.task, role: live.role, ...entry });
     emit('run.steer', { dir, task: live.task, role: live.role, startedAt: live.startedAt, ...entry });
     out.info(`steer -> ${live.task} (${live.role}) from ${entry.by || 'operator'}: ${said.slice(0, 120) || `${saved?.length || files?.length || 0} file(s)`}`);
+    // The marker carries the time it was sent, because a worker can reach the boundary
+    // minutes later and the instruction's age is part of reading it (12 Dec).
+    const steerStamp = new Date().toTimeString().slice(0, 8);
     engine
-      .prompt(live.workerId, said ? `[steer] ${said}` : '[steer]', { files, delivery: 'steer' })
+      .prompt(live.workerId, said ? `[steer ${steerStamp}] ${said}` : `[steer ${steerStamp}]`, { files, delivery: 'steer' })
       .then(() => {
         // The prompt comes back when the worker reaches the boundary where it reads
         // the steer. That is the moment the UI's breath can stop: not when the

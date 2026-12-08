@@ -1238,15 +1238,22 @@ export function renderMessage(m, tail = '', remove = false, runs = null, notes =
     // A steer is the operator speaking while the turn runs. The engine keeps the
     // marker so the model knows what it is; the operator sees the same purple
     // "You" with a yellow STEER: prefix, so the difference is visible at a glance.
-    const steer = String(m.text || '').match(/^\[steer\]\s*([\s\S]*)$/);
-    const said = steer ? steer[1] : m.text;
+    // The marker carries the time the operator sent it: `[steer 13:02:11]`. It is the
+    // model's clue that an instruction may be older than the turn it lands in, and the
+    // operator's on hover. The sentence is everything after the bracket, so both forms
+    // (with and without a stamp, from before this change) render the same.
+    const steer = String(m.text || '').match(/^\[steer(?:\s+(\d{2}:\d{2}:\d{2}))?\]\s*([\s\S]*)$/);
+    const said = steer ? steer[2] : m.text;
+    const sentAt = steer ? steer[1] || '' : '';
     // The tag lives at the start of the sentence, not in the header: it belongs to
     // the words. A purple dot breathes beside it while the steer has not been read —
     // the same "something is happening" mark a compaction gets, in the operator's
     // own colour (26 Nov).
     const pending = m.pending ? ' is-pending' : '';
     const dot = steer && m.pending ? '<span class="steer-dot" aria-hidden="true"></span>' : '';
-    const lead = steer ? `${dot}<span class="msg-steer">STEER:</span> ` : '';
+    const lead = steer
+      ? `${dot}<span class="msg-steer"${sentAt ? ` title="Sent at ${sentAt}"` : ''}>STEER:</span> `
+      : '';
     // The speaker is its own line, the way Architect and Synapse are. The old row
     // put "You" and the sentence on one baseline, which was a vertical-alignment
     // problem with no right answer at every chat size (26 Nov).

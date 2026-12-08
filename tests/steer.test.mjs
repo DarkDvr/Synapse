@@ -171,7 +171,7 @@ test('a steer goes into the live worker, marked as guidance', async () => {
 
   const sent = stub.prompts.find((p) => p.id === live.workerId && p.delivery === 'steer');
   assert.ok(sent, 'the worker should receive a steer prompt');
-  assert.equal(sent.text, '[steer] Use the other file, not main.cpp');
+  assert.match(sent.text, /^\[steer \d{2}:\d{2}:\d{2}\] Use the other file, not main\.cpp$/);
   assert.doesNotMatch(sent.text, /new task/, 'the marker is the model-side signal; the brief carries the rule');
 
   const line = runs(dir).find((r) => r.kind === 'steer');
@@ -253,7 +253,7 @@ test('a steer can be a file with no sentence, and still waits for the read', asy
   assert.equal(result.target, 'worker');
   const sent = stub.prompts.find((p) => p.id === live.workerId && p.delivery === 'steer');
   assert.ok(sent, 'the worker should receive the attachment');
-  assert.equal(sent.text, '[steer]', 'a file-only steer has the marker and no trailing sentence');
+  assert.match(sent.text, /^\[steer \d{2}:\d{2}:\d{2}\]$/, 'a file-only steer has the marker and no trailing sentence');
   assert.deepEqual(sent.files, [{ name: 'note.txt', mime: 'text/plain', data: 'aGVsbG8=' }]);
   assert.ok(events.some((e) => e.type === 'run.steer' && e.files?.length === 1), 'the chip is on the run before the read');
   const delivered = await waitFor(() => events.find((e) => e.type === 'run.steer' && e.delivered));
@@ -470,7 +470,20 @@ test('a steer is painted before the request, and breathes until it is read', () 
   assert.ok(paint < request, 'the post is on screen before the request that can take minutes');
   assert.match(composer, /pending: true/, 'the new post starts pending');
   assert.doesNotMatch(composer, /delete post\.pending/, 'the request is treated as proof of the read');
-  assert.match(page, /readSteer/, 'the page does not watch for the engine echo');
+  // The echo is the switch, and the only one: no read heuristic opens a post, and a
+  // waiting copy is drawn *after* the live post so it sits below the pane until the engine
+  // echoes it. The heuristic is what made the line move four times — down, up, down, up
+  // (12 Dec).
+  assert.doesNotMatch(page, /readSteer/, 'no read heuristic: the engine echo is the receipt');
+  assert.match(
+    page,
+    /state\.messages = \[\.\.\.earlier, \.\.\.loaded, \.\.\.live, \.\.\.keptPending\]/,
+    'a waiting steer is drawn last, below the pane, and nothing is inserted after it',
+  );
+  // The painted copy and the echo are matched on the sentence: the stamp differs by a
+  // second when the two clocks tick over, and a steer that never matches breathes forever.
+  assert.ok(page.includes("'[steer]'"), 'the echo is matched without the stamp');
+  assert.match(composer, /\[steer \$\{new Date\(\)/, 'the painted copy carries the sending time');
   assert.match(transcript, /is-pending/);
   assert.match(css, /steer-breathe/);
   assert.match(css, /\.trace-line\.is-steer\.is-pending \.msg-steer/);
