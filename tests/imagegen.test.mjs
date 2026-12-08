@@ -19,6 +19,7 @@ import {
   jobPrefix,
   findSaved,
   pngSize,
+  ensureArt,
   parseKeyColour,
   promptNeedsCoach,
   PROMPT_COACH,
@@ -457,6 +458,30 @@ test('a thin prompt gets the craft back; a written one is left alone', () => {
   // The two things a model cannot infer from the tool alone, so the coach must carry them.
   assert.match(PROMPT_COACH, /negative prompt/);
   assert.match(PROMPT_COACH, /white background/);
+});
+
+test('a render makes both folders the brief talks about', () => {
+  // 8 Dec: a model copied its render into .project/shots to show it in the chat and hit
+  // "could not find a path", because that folder only appears after the first screenshot.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'synapse-art-'));
+  try {
+    const art = ensureArt(dir);
+    assert.equal(art, path.join(dir, '.project', 'art'));
+    assert.ok(fs.statSync(path.join(dir, '.project', 'art')).isDirectory());
+    assert.ok(fs.statSync(path.join(dir, '.project', 'shots')).isDirectory(), 'the display folder exists too');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the size cap is said to be before the upscale, because a model asked', () => {
+  // From the "test" project, 8 Dec: the model could not tell whether 1.4 Mpx was the
+  // drawn size or the output after upscaling, and reasoned its way through four numbers
+  // before guessing. The tool's own words now say which side of the upscaler the cap is on.
+  const src = fs.readFileSync(new URL('../src/mcp/imagegen-server.js', import.meta.url), 'utf8');
+  assert.match(src, /cap is on the picture as drawn/);
+  assert.match(src, /1\.4 Mpx cap is on what is drawn, before any upscale/);
+  assert.match(src, /drawn 1440×960 becomes 2880×1920/);
 });
 
 test('a size that had to move says why, in one line', () => {

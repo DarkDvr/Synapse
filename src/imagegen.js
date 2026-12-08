@@ -259,8 +259,8 @@ export function sizeNote(askedWidth, askedHeight, fitted) {
   const got = `${fitted.width}×${fitted.height}`;
   if (fitted.width * fitted.height < w * h) {
     return (
-      `Size capped to ${got}: you asked for ${w}×${h}, and the largest this renderer is allowed ` +
-      `here is 1440×960 (${MAX_AREA_LABEL}). It kept your shape and came down to fit.`
+      `Size capped to ${got}: you asked for ${w}×${h}, and the largest this renderer draws is ` +
+      `1440×960 (${MAX_AREA_LABEL}), before any upscale. It kept your shape and came down to fit.`
     );
   }
   return (
@@ -746,10 +746,9 @@ export async function renderImage(cfg, call, { projectDir, templateFile }) {
   }
 
   // Into the project, where the model is allowed to read and the operator expects it.
-  const destDir = path.join(projectDir, '.project', 'art');
-  const dest = path.join(destDir, `${job}.png`);
+  const dest = path.join(projectDir, '.project', 'art', `${job}.png`);
   try {
-    fs.mkdirSync(destDir, { recursive: true });
+    ensureArt(projectDir);
     fs.copyFileSync(saved.file, dest);
   } catch (err) {
     return { ok: false, why: `The picture was made but could not be copied into the project: ${err.message}`, elapsedMs };
@@ -774,6 +773,21 @@ export async function renderImage(cfg, call, { projectDir, templateFile }) {
     size: actual ?? size,
     note: notes.filter(Boolean).join(' '),
   };
+}
+
+/**
+ * The folder a render lands in, and the one the chat shows pictures from.
+ *
+ * `.project/art` is where the picture goes. `.project/shots` is the folder the brief tells
+ * a model to display pictures from, and it used to exist only after the first screenshot —
+ * so a model that copied its render there hit "could not find a path" and lost a turn
+ * (8 Dec). Making both is one empty directory; the render itself is not copied anywhere.
+ */
+export function ensureArt(projectDir) {
+  const art = path.join(projectDir, '.project', 'art');
+  fs.mkdirSync(art, { recursive: true });
+  fs.mkdirSync(path.join(projectDir, '.project', 'shots'), { recursive: true });
+  return art;
 }
 
 /**

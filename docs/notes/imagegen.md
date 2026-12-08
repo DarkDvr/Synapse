@@ -72,9 +72,12 @@ does anything.
   480–2048, and the area to 1440×960 (1,382,400 px, the largest this machine has been asked
   for). The floor is a *side*, not an area: a 1024×256 banner is below it in height, and a
   request that had to come up is raised in its short side. An oversized request is scaled
-  down keeping its shape. The reply says which way the size moved, and why. With no size
-  asked for, the template's own latent is put on the same grid — the current export's
-  720×1080 becomes 720×1088.
+  down keeping its shape. **The cap is on the picture as drawn, before any upscale** — that
+  distinction cost a model a turn on 8 Dec, when it could not tell from the tool text whether
+  1.4 Mpx was the input or the output, and guessed (correctly, as it happens) that the
+  upscaler doubles beyond it. Both the tool's words and the reply's note say so now. The
+  reply also says which way the size moved, and why. With no size asked for, the template's
+  own latent is put on the same grid — the current export's 720×1080 becomes 720×1088.
 - **A job prefix.** Every save node's `filename_prefix` becomes `Synapse/imagegen_<job>`.
   Job-unique because ComfyUI's counters are shared across runs, and because the prefix is
   how the file is found. The save node appends its own `_` and counter, so the picture is
@@ -102,6 +105,18 @@ does anything.
   until the operator turns one on, and the copy keeps that state. A row with no file named is
   never switched on. The gate is one sentence in the tool description: use the flag only if
   the operator asked.
+
+## One render at a time
+
+The engine runs one step's tool calls in parallel, so a model that asks for three versions
+of a picture sends three calls at once. Left alone that was three permission cards on one
+screen and three renders fighting for one GPU (8 Dec). The MCP server therefore holds a
+queue (`src/imagegen/queue.js`): each call waits for the one ahead of it, so the operator
+answers one card, sees one render, then the next card appears. The queue is why a batch
+costs three waits rather than three simultaneous renders, and the tool's own text says so.
+
+A call that is refused or fails leaves the queue intact — the caller sees its own error,
+and the next call gets its own card.
 
 ## Finding the file
 

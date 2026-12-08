@@ -28,6 +28,7 @@ import {
   KEY_COLOUR_NOTE,
 } from '../imagegen.js';
 import { waitForComfy } from '../imagegen/launch.js';
+import { createQueue } from '../imagegen/queue.js';
 
 const PROTOCOL_VERSION = '2024-11-05';
 const PROJECT_ROOT = path.resolve(process.cwd());
@@ -37,12 +38,15 @@ const TOOL = {
   name: 'imagegen',
   description:
     'Render one image from a written prompt with the local image model, and save it into this ' +
-    "project's .project/art/ folder. One call is one attempt: it returns the file path, and you " +
+    "project's .project/art/ folder. The chat shows a picture from a markdown link, so to show " +
+    'this one, link the path it was saved to — no copy to .project/shots is needed. One call is one ' +
+    'attempt: it returns the file path, and you ' +
     'open that file and look at the picture before deciding anything. A picture that is not right ' +
     'is usually the prompt, not the model — change what the prompt says, call again, and look ' +
     'again. Do not describe an image you have not opened, and do not assume two attempts with the ' +
     'same seed differ: pass a new seed, or leave it out, to get a different picture. Rendering ' +
-    'takes about half a minute per attempt, so decide what you want before you spend one. It makes ' +
+    'takes about half a minute per attempt, so decide what you want before you spend one, and note ' +
+    'that renders run one at a time in the order they were asked for: three calls are three waits. It makes ' +
     'a new picture from a prompt: it cannot edit or re-cut an image that already exists, so do not ' +
     'promise that. `transparent: true` keys out a plain background, and `key` names that colour; ' +
     '`upscale: true` doubles the picture after it is drawn. Use the LORAs flag only if the operator ' +
@@ -77,9 +81,10 @@ const TOOL = {
       upscale: {
         type: 'boolean',
         description:
-          'Run the workflow\'s upscaler after the picture is drawn, which doubles its pixels. Costs ' +
-          'extra seconds and memory; pass it only when the operator asked for a larger file, and ' +
-          'expect the reply to report the final size.',
+          'Run the workflow\'s upscaler after the picture is drawn, which doubles its pixels: the ' +
+          'drawn 1440×960 becomes 2880×1920 (about 5.5 Mpx). The 1.4 Mpx cap applies to what is ' +
+          'drawn, so this is the largest file available. Costs extra seconds and memory; pass it ' +
+          'when the operator asked for a larger file, and expect the reply to report the final size.',
       },
       loras: {
         type: 'boolean',
@@ -94,14 +99,15 @@ const TOOL = {
           'raised, because below 480 on a side this model draws noise rather than a subject. Leave ' +
           'it out to use the workflow\'s own size, rounded onto the same grid. ' +
           'Width and height together decide ' +
-          'the shape. The largest this renderer is allowed here is 1440×960 (about 1.4 Mpx), so a ' +
-          'bigger request is scaled down to keep its shape.',
+          'the shape. The cap is on the picture as drawn — 1440×960 in total, about 1.4 Mpx — and ' +
+          '`upscale` doubles that afterwards; a bigger request is scaled down to keep its shape.',
       },
       height: {
         type: 'integer',
         description:
-          'Pixels high: the same limits as the width, and the two together decide the shape. Anything ' +
-          'larger than 1440×960 in total is scaled down to keep the shape you asked for.',
+          'Pixels high: the same limits as the width, and the two together decide the shape. The ' +
+          '1.4 Mpx cap is on what is drawn, before any upscale; anything larger is scaled down to ' +
+          'keep the shape you asked for.',
       },
       seed: {
         type: 'integer',
@@ -163,7 +169,101 @@ async function loadedModels(engineUrl) {
   }
 }
 
+
+
+// One render at a time, across every session this engine serves — see ./queue.js for why.
+const inQueue = createQueue();
 const seconds = (ms) => `${(ms / 1000).toFixed(1)}s`;
+
+/**
+ * The whole of one render: what holds the card, the card itself, the launcher when it is
+ * needed, and the picture into the project. Split out of the JSON-RPC switch so the queue
+ * can hold it — see `inQueue`.
+ */
+async function renderOne({ id, cfg, args, prompt }) {
+  const loaded = await loadedModels(cfg.engine);
+  if (loaded) {
+    const verdict = cardVerdict(loaded, cfg.marker || 'imagegen');
+    if (!verdict.ok) return toolText(id, verdict.why, true);
+  }
+
+  // Every render is asked for: the card is the permission, and the launch — when it is
+  // needed at all — is what the harness does after the answer. The harness knows
+  // whether the renderer is already up, so the card says the true sentence either way.
+  // The card is the operator's chance to see what this render is asking for beyond the
+  // prompt itself — an x2 upscale and a LORA are both memory they are spending.
+  const marks = [
+    args.transparent === true && 'cut-out',
+    args.transparent === true && args.key && `keying ${args.key}`,
+    args.upscale === true && 'x2 upscale',
+  ].filter(Boolean);
+  let allowed = null;
+  try {
+    const res = await fetch(`${controlUrl()}/api/imagegen/use`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        why: prompt.slice(0, 120) + (marks.length ? ` — ${marks.join(', ')}` : ''),
+        directory: PROJECT_ROOT,
+      }),
+      // Long, because this request stays open while the operator reads the card — but
+      // not infinite: a card nobody answers must end with a sentence, not a hung turn.
+      signal: AbortSignal.timeout(10 * 60_000),
+    });
+    allowed = await res.json();
+  } catch (err) {
+    return toolText(id, `The harness could not be asked for permission: ${err.message}`, true);
+  }
+  if (!allowed?.allowed) {
+    // A full card is not a refusal to argue with: the sentence already says what to do
+    // instead and when to stop, and "carry on without the picture" would contradict it.
+    if (allowed?.blocked) return toolText(id, String(allowed.reason || 'Image generation is not available.'), true);
+    return toolText(
+      id,
+      `${allowed?.reason || 'The operator did not allow an image render.'} Carry on without the picture.`,
+      true,
+    );
+  }
+  if (allowed.started) {
+    const ready = await waitForComfy(cfg.url, cfg.readySec);
+    if (!ready.ok) {
+      return toolText(
+        id,
+        `ComfyUI was started but did not answer within ${Math.round(ready.waitedMs / 1000)}s. ` +
+          'It may still be loading — give it a minute and call again.',
+        true,
+      );
+    }
+  }
+
+  const out = await renderImage(cfg, { ...args, prompt }, {
+    projectDir: PROJECT_ROOT,
+    templateFile: String(cfg.workflow || IMAGE_WORKFLOW_FILE),
+  });
+
+  if (!out.ok) {
+    process.stderr.write(`imagegen failed: ${out.why}\n`);
+    return toolText(id, `${out.why}${out.elapsedMs ? ` (${seconds(out.elapsedMs)})` : ''}`, true);
+  }
+
+  const rel = path.relative(PROJECT_ROOT, out.file).replace(/\\/g, '/');
+  process.stderr.write(`imagegen ${rel} ${out.bytes} bytes ${seconds(out.elapsedMs)} seed=${out.seed}\n`);
+  const coach = promptNeedsCoach(prompt) ? `\n\n${PROMPT_COACH}` : '';
+  const missed = askedForTransparency(prompt) && args.transparent !== true;
+  const transparentNote = missed ? `\n\n${TRANSPARENCY_NOTE}` : '';
+  const keyNote =
+    args.transparent === true && args.key && !askedForKey(prompt, args.key) ? `\n\n${KEY_COLOUR_NOTE}` : '';
+  const sizeNote = out.note ? `\n${out.note}` : '';
+  return toolText(
+    id,
+    `Rendered in ${seconds(out.elapsedMs)}${out.size ? ` at ${out.size.width}×${out.size.height}` : ''} and saved to ${rel} (seed ${out.seed}).${sizeNote}\n` +
+      'Open that file and look at it now. If it is not what you wanted, change the prompt — ' +
+      'the parts you would change, not the whole thing — and call again.' +
+      transparentNote +
+      keyNote +
+      coach,
+  );
+}
 
 async function handle(msg) {
   const { id, method, params } = msg;
@@ -217,88 +317,10 @@ async function handle(msg) {
         return toolText(id, 'That prompt is too long to be useful (over 4000 characters). Condense it to what matters.', true);
       }
 
-      const loaded = await loadedModels(cfg.engine);
-      if (loaded) {
-        const verdict = cardVerdict(loaded, cfg.marker || 'imagegen');
-        if (!verdict.ok) return toolText(id, verdict.why, true);
-      }
-
-      // Every render is asked for: the card is the permission, and the launch — when it is
-      // needed at all — is what the harness does after the answer. The harness knows
-      // whether the renderer is already up, so the card says the true sentence either way.
-      // The card is the operator's chance to see what this render is asking for beyond the
-      // prompt itself — an x2 upscale and a LORA are both memory they are spending.
-      const marks = [
-        args.transparent === true && 'cut-out',
-        args.transparent === true && args.key && `keying ${args.key}`,
-        args.upscale === true && 'x2 upscale',
-      ].filter(Boolean);
-      let allowed = null;
-      try {
-        const res = await fetch(`${controlUrl()}/api/imagegen/use`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({
-            why: prompt.slice(0, 120) + (marks.length ? ` — ${marks.join(', ')}` : ''),
-            directory: PROJECT_ROOT,
-          }),
-          // Long, because this request stays open while the operator reads the card — but
-          // not infinite: a card nobody answers must end with a sentence, not a hung turn.
-          signal: AbortSignal.timeout(10 * 60_000),
-        });
-        allowed = await res.json();
-      } catch (err) {
-        return toolText(id, `The harness could not be asked for permission: ${err.message}`, true);
-      }
-      if (!allowed?.allowed) {
-        // A full card is not a refusal to argue with: the sentence already says what to do
-        // instead and when to stop, and "carry on without the picture" would contradict it.
-        if (allowed?.blocked) return toolText(id, String(allowed.reason || 'Image generation is not available.'), true);
-        return toolText(
-          id,
-          `${allowed?.reason || 'The operator did not allow an image render.'} Carry on without the picture.`,
-          true,
-        );
-      }
-      if (allowed.started) {
-        const ready = await waitForComfy(cfg.url, cfg.readySec);
-        if (!ready.ok) {
-          return toolText(
-            id,
-            `ComfyUI was started but did not answer within ${Math.round(ready.waitedMs / 1000)}s. ` +
-              'It may still be loading — give it a minute and call again.',
-            true,
-          );
-        }
-      }
-
-      const out = await renderImage(cfg, { ...args, prompt }, {
-        projectDir: PROJECT_ROOT,
-        templateFile: String(cfg.workflow || IMAGE_WORKFLOW_FILE),
-      });
-
-      if (!out.ok) {
-        process.stderr.write(`imagegen failed: ${out.why}\n`);
-        return toolText(id, `${out.why}${out.elapsedMs ? ` (${seconds(out.elapsedMs)})` : ''}`, true);
-      }
-
-      const rel = path.relative(PROJECT_ROOT, out.file).replace(/\\/g, '/');
-      process.stderr.write(`imagegen ${rel} ${out.bytes} bytes ${seconds(out.elapsedMs)} seed=${out.seed}\n`);
-      const coach = promptNeedsCoach(prompt) ? `\n\n${PROMPT_COACH}` : '';
-      const missed = askedForTransparency(prompt) && args.transparent !== true;
-      const transparentNote = missed ? `\n\n${TRANSPARENCY_NOTE}` : '';
-      const keyNote =
-        args.transparent === true && args.key && !askedForKey(prompt, args.key) ? `\n\n${KEY_COLOUR_NOTE}` : '';
-      const sizeNote = out.note ? `\n${out.note}` : '';
-      return toolText(
-        id,
-        `Rendered in ${seconds(out.elapsedMs)}${out.size ? ` at ${out.size.width}×${out.size.height}` : ''} and saved to ${rel} (seed ${out.seed}).${sizeNote}\n` +
-          'Open that file and look at it now. If it is not what you wanted, change the prompt — ' +
-          'the parts you would change, not the whole thing — and call again.' +
-          transparentNote +
-          keyNote +
-          coach,
-      );
+      // One render at a time. The engine runs one step's tool calls in parallel, so three
+      // pictures asked for together arrive together; without this they all open a card at
+      // once and all render at once (8 Dec: three cards, one GPU).
+      return await inQueue(() => renderOne({ id, cfg, args, prompt }));
     }
 
     case 'resources/list':

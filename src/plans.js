@@ -1190,7 +1190,10 @@ export function briefSession({ dir, role = 'architect', auto = false, single = f
     }
     // Showing the operator something is a sentence, not a wall of pixels. The
     // chat turns a local image into a chip and shows the picture on hover; the
-    // chip is temporary with the message, so nothing is copied or kept.
+    // chip is temporary with the message, so nothing is copied or kept. The brief
+    // is at its character guard, so "a render is already in .project/art and needs
+    // no copy" lives in the imagegen tool's own text instead — which is where a
+    // model reads it, at the call (8 Dec).
     lines.push(
       `To show a picture, keep it in .project/shots and write it as markdown: ` +
         `![what it shows](.project/shots/shot.png); it becomes a chip and opens on hover. Never paste image data.`,
