@@ -190,6 +190,23 @@ function settingsWorkers(c) {
       `<label class="set-check" title="Beta, experimental. Watches for a repeat — the same tool call four times in a window of twelve, or the same read-only answer three times — in a delegated run (interrupt and nudge) and in the operator's own turn (a steer, never an interrupt). It has produced false strikes on real work; off by default until it earns trust.">` +
         `<input data-path="worker.loopGuard" type="checkbox" ${c.worker?.loopGuard === true ? 'checked' : ''} />` +
         `<span>Detect looping (beta, experimental)</span></label>` +
+      setCheck(
+        c,
+        'Detect looping by its pace',
+        'worker.loopRate',
+        'A model that falls into repetition decodes faster, because the next token is obvious. Measured here: ' +
+          'Qwen4 starts at 60-70 tokens a second, climbs to 120-140 as its experts settle, and passes 300 when it ' +
+          'loops. This watches the engine\'s own per-step timing and nudges the turn past the line below. Off by ' +
+          'default: a model that is merely fast is not a loop.',
+      ) +
+      setField(c, 'Pace that is certainly a loop (tokens/s)', 'worker.loopRateMax', {
+        type: 'number',
+        value: c.worker?.loopRateMax ?? 200,
+        attr: 'min="20" max="2000" step="10"',
+        hint:
+          'No model on this machine sustains over 200 tokens a second, and a loop goes well past 300. A step must ' +
+          'also have run for two seconds and produced 150 tokens, so a short burst is not a strike. 20 to 2000.',
+      }) +
         setField(c, 'Loops before the model is set aside', 'worker.loopLimit', {
           type: 'number',
           // A config saved before this existed has no key; the box shows the

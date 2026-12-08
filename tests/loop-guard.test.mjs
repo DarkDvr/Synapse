@@ -82,10 +82,10 @@ test('every tool call is reported, whether or not the loop guard is on', () => {
   );
 });
 
-// ── the speed of a step ─────────────────────────────────────────
-// Measured 8 Dec: this model thinks at about 140 tokens a second and writes over 300
-// when it loops. Repetition decodes faster because the next token is obvious, so the
-// rate is evidence the transcript does not carry in its text.
+// ── the pace of a step ──────────────────────────────────────────
+// Measured 8 Dec: Qwen4 starts at 60–70 tokens a second, climbs to 120–140 as its
+// experts settle, and passes 300 when it loops. A ratio against its own recent pace
+// would strike the climb, which is real work; the line is absolute and the operator's.
 
 test('a step rate is what the engine timed, in tokens a second', () => {
   const step = (output, firstToken, streamed, reasoning = 0) => ({
@@ -94,26 +94,29 @@ test('a step rate is what the engine timed, in tokens a second', () => {
   });
   assert.equal(stepRate(step(1000, 0, 10_000, 200)), 120);
   assert.equal(stepRate(step(3000, 1000, 11_000)), 300);
-  // A step still streaming has no end, and a short one proves nothing.
+  // A step still streaming has no end, a short one proves nothing, and a burst is a
+  // spike rather than a pace.
   assert.equal(stepRate({ raw: { tokens: { output: 4000 }, time: { firstToken: 0 } } }), 0);
   assert.equal(stepRate(step(100, 0, 1000)), 0);
+  assert.equal(stepRate(step(1000, 0, 500)), 0, 'half a second is a burst');
   assert.equal(stepRate(null), 0);
 });
 
-test('twice the pace of the last few steps is a strike; twice a fast pace is not', () => {
-  assert.equal(rateStrike([120, 118, 122, 300]).kind, 'rate');
-  assert.equal(rateStrike([120, 118, 122, 300]).baseline, 120);
-  assert.equal(rateStrike([120, 118, 122, 240]).kind, 'rate', '2x is the line');
-  assert.equal(rateStrike([120, 118, 122, 200]), null, 'a busy step is not a loop');
-  assert.equal(rateStrike([120, 300]), null, 'three steps of baseline are needed first');
-  assert.equal(rateStrike([0, 0, 0, 300]), null, 'no baseline, no claim');
-  // A model that is simply fast is not a loop: the baseline is its own.
-  assert.equal(rateStrike([300, 310, 295, 340]), null);
+test('the pace line is absolute: over 200 strikes, a climb does not', () => {
+  assert.equal(rateStrike(210).kind, 'rate');
+  assert.equal(rateStrike(300).rate, 300);
+  assert.equal(rateStrike(200), null, 'the line itself is not over it');
+  assert.equal(rateStrike(140), null, 'a model settling its experts is not a loop');
+  assert.equal(rateStrike(120), null);
+  assert.equal(rateStrike(0), null);
+  // The line is a setting, so a different machine can move it.
+  assert.equal(rateStrike(350, { max: 400 }), null);
+  assert.equal(rateStrike(350, { max: 300 }).kind, 'rate');
 });
 
-test('the nudge names both numbers, so the model can see the evidence', () => {
-  const said = rateNudge(312, 118);
+test('the nudge names the pace and the line, so the model sees the evidence', () => {
+  const said = rateNudge(312, 200);
   assert.match(said, /312 tokens a second/);
-  assert.match(said, /118/);
+  assert.match(said, /200/);
   assert.match(said, /repetition/);
 });

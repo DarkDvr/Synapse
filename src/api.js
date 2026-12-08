@@ -506,6 +506,10 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
     // The loop guard can be off; the background-output mirror still has to run, so the
     // watcher always starts and `loops` decides only the nudging half.
     const loops = getConfig()?.worker?.loopGuard !== false;
+    // The pace half of the same guard, and its own switch: off until the operator sets it,
+    // with the absolute line they chose (8 Dec).
+    const rateGuard = getConfig()?.worker?.loopRate === true;
+    const rateMax = Number(getConfig()?.worker?.loopRateMax) || 200;
     turnGuards.get(sessionId)?.stop?.();
     const guard = createTurnGuard({
       engine,
@@ -515,6 +519,8 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       notify,
       since,
       loops,
+      rateGuard,
+      rateMax,
       // A local model loads in three minutes or it does not; a cloud provider is a
       // queue, so its window is counted from whatever the engine last did.
       local,

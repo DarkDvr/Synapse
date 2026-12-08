@@ -198,12 +198,13 @@ export function repeatedReasoning(texts, {
  *
  * The engine times every step itself — `firstToken` to `streamed` — and counts what it
  * produced (`tokens.output` plus `tokens.reasoning`). A step still streaming has no
- * `streamed` and is skipped; a short one proves nothing, so it is skipped too.
+ * `streamed`, a short one proves nothing, and a burst of half a second is a spike rather
+ * than a pace: two seconds and 150 tokens is the floor for the number meaning anything.
  */
 export const RATE_MIN_TOKENS = 150;
-/** The line the operator measured on this machine (8 Dec): ~140 tok/s thinking, 300+ looping. */
-export const RATE_FACTOR = 2;
-export const RATE_BASELINE_STEPS = 3;
+export const RATE_MIN_SECONDS = 2;
+/** No model on this machine sustains over this; one that does is repeating (8 Dec). */
+export const RATE_MAX = 200;
 
 export function stepRate(message) {
   const raw = message?.raw || message || {};
@@ -211,42 +212,35 @@ export function stepRate(message) {
   const from = Number(raw?.time?.firstToken) || 0;
   const to = Number(raw?.time?.streamed) || 0;
   if (produced < RATE_MIN_TOKENS || !(to > from)) return 0;
-  return produced / ((to - from) / 1000);
+  const seconds = (to - from) / 1000;
+  if (seconds < RATE_MIN_SECONDS) return 0;
+  return produced / seconds;
 }
 
-const medianOf = (values) => {
-  const list = values.filter((n) => Number.isFinite(n) && n > 0).sort((a, b) => a - b);
-  if (!list.length) return 0;
-  const mid = Math.floor(list.length / 2);
-  return list.length % 2 ? list[mid] : (list[mid - 1] + list[mid]) / 2;
-};
-
 /**
- * Has this step started writing at twice the speed of the ones before it?
+ * Is this step faster than any model here sustains?
  *
- * A model that falls into repetition decodes faster, because the next token is obvious:
- * the operator measured it here — about 140 tokens a second while it thinks, over 300
- * when it loops (8 Dec). The baseline is the session's own recent median, so a fast model
- * is not called a loop and a slow one is not excused; three steps of history, so one
- * unusual step cannot set it.
+ * The line is absolute on purpose. A model that falls into repetition decodes faster,
+ * because the next token is obvious — measured here: Qwen4 starts at 60–70 tokens a
+ * second, climbs to 120–140 as its experts settle, and goes past 300 when it loops. A
+ * ratio against the model's own recent pace would strike the climb, which is real work;
+ * 200 is above every model's sustained rate and below a loop's (8 Dec).
  */
-export function rateStrike(rates, { factor = RATE_FACTOR, baselineSteps = RATE_BASELINE_STEPS } = {}) {
-  const list = (Array.isArray(rates) ? rates : []).map(Number).filter((n) => Number.isFinite(n) && n > 0);
-  if (list.length < baselineSteps + 1) return null;
-  const current = list[list.length - 1];
-  const base = medianOf(list.slice(0, -1).slice(-baselineSteps * 2));
-  if (!base || current < base * factor) return null;
-  return { kind: 'rate', rate: current, baseline: base, factor: current / base };
+export function rateStrike(rate, { max = RATE_MAX } = {}) {
+  const n = Number(rate);
+  if (!Number.isFinite(n) || n <= 0 || n <= max) return null;
+  return { kind: 'rate', rate: n, max };
 }
 
 /** What the model is told when its speed is the evidence. */
-export function rateNudge(rate, baseline) {
+export function rateNudge(rate, max = RATE_MAX) {
   return (
-    `You are writing at ${Math.round(rate)} tokens a second, where your own pace in this chat is ` +
-    `${Math.round(baseline)}. That speed is repetition, not work: stop repeating it and do the next ` +
+    `You are writing at ${Math.round(rate)} tokens a second, faster than any model here sustains ` +
+    `(${Math.round(max)}). That speed is repetition, not work: stop repeating it and do the next ` +
     'real step.'
   );
 }
+
 /**
  * What the model is told when it is nudged.
  *

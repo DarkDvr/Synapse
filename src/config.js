@@ -292,7 +292,12 @@ export const DEFAULTS = {
   // switch stays in Settings, and docs/notes/engine-notes.md records what it does and what
   // it got wrong.
   loopGuard: false,
-    loopLimit: 3,
+    // The pace half of the guard, off until the operator turns it on: a model that
+    // repeats itself decodes faster, but a model that is merely fast is not a loop, so
+    // the switch is theirs. `loopRateMax` is the absolute line — no model on this machine
+    // sustains over 200 tokens a second, and one that does is repeating (8 Dec).
+    loopRate: false,
+    loopRateMax: 200,    loopLimit: 3,
     // A work order that needs this many steps is too big for the model it was given:
     // the run stops and reports "needs splitting" instead of spending hours in one
     // task. 0 turns the limit off. The steps are the model's own turns (each one
@@ -532,6 +537,8 @@ export function normalize(raw) {
   cfg.worker.retryBaseSec = clampInt(cfg.worker.retryBaseSec, 5, 300, DEFAULTS.worker.retryBaseSec);
   cfg.worker.retryCapSec = clampInt(cfg.worker.retryCapSec, 10, 3600, DEFAULTS.worker.retryCapSec);
   cfg.worker.loopGuard = cfg.worker.loopGuard !== false;
+  cfg.worker.loopRate = cfg.worker.loopRate === true;
+  cfg.worker.loopRateMax = clampInt(cfg.worker.loopRateMax, 20, 2000, DEFAULTS.worker.loopRateMax);
   cfg.worker.loopLimit = clampInt(cfg.worker.loopLimit, 1, 20, DEFAULTS.worker.loopLimit);
   // 0 is a real value: no step limit.
   cfg.worker.maxTurns = clampInt(cfg.worker.maxTurns, 0, 1000, DEFAULTS.worker.maxTurns);

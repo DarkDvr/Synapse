@@ -70,6 +70,9 @@ export function createTurnGuard({
   // guard — it is the copy of a file the model cannot read (17 Nov), and every mode needs
   // it, including the operator's own chat.
   loops = true,
+  // The pace half: off unless the operator switched it on, with its own absolute line.
+  rateGuard = false,
+  rateMax = 200,
   // Called once, when the turn closes: `{ silent }` is the verdict of `silentStop`
   // (src/silent-turn.js), or null when the turn said or did something. The API is the
   // caller that decides what to do about a silent one; a guard that ended the turn
@@ -97,8 +100,7 @@ export function createTurnGuard({
   let discarded = false;
   let window = [];
   const seen = new Set();
-  // The speed series: every completed step's rate, and the ids already counted.
-  const rates = [];
+  // The steps already measured for pace, so a poll does not count one twice.
   const rateSeen = new Set();
   const toldShells = new Set();
   let strikes = 0;
@@ -277,32 +279,25 @@ export function createTurnGuard({
 
       if (!loops) return;
 
-      // The speed half: a model that repeats itself decodes faster, and the transcript
-      // carries the numbers — the engine times every step (`firstToken` to `streamed`) and
-      // counts what it produced. Measured on this machine: ~140 tokens a second thinking,
-      // over 300 when it loops (8 Dec). The baseline is the session's own recent median,
-      // so an older turn's pace is the yardstick rather than a guess about the model.
-      for (const message of messages) {
-        if (message?.type !== 'assistant' || !message.id || rateSeen.has(message.id)) continue;
-        if (!message.raw?.time?.streamed) continue;
-        rateSeen.add(message.id);
-        const rate = stepRate(message);
-        if (rate > 0) rates.push(rate);
-      }
-      if (rates.length > 20) rates.splice(0, rates.length - 20);
-      const fast = rateStrike(rates);
-      if (fast) {
-        // The step that struck is spent: the next one is compared against the baseline.
-        rates.pop();
-        const at = now();
-        if (at - lastNudge >= quietMs) {
+      // The pace half, when the operator has switched it on: a model that repeats itself
+      // decodes faster, but a model that is merely fast is not a loop, so the line is
+      // theirs to set and off until they do (8 Dec).
+      if (rateGuard) {
+        for (const message of messages) {
+          if (message?.type !== 'assistant' || !message.id || rateSeen.has(message.id)) continue;
+          if (!message.raw?.time?.streamed) continue;
+          rateSeen.add(message.id);
+          const fast = rateStrike(stepRate(message), { max: rateMax });
+          if (!fast) continue;
+          const at = now();
+          if (at - lastNudge < quietMs) continue;
           lastNudge = at;
           strikes += 1;
           log.warn?.(
-            `loop guard: ${Math.round(fast.rate)} tok/s against ${Math.round(fast.baseline)} in ${sessionId} — nudging the turn`,
+            `loop guard: ${Math.round(fast.rate)} tok/s against a line of ${rateMax} in ${sessionId} — nudging the turn`,
           );
           try {
-            await engine.prompt(sessionId, `[harness] ${rateNudge(fast.rate, fast.baseline)}`, { delivery: 'steer' });
+            await engine.prompt(sessionId, `[harness] ${rateNudge(fast.rate, rateMax)}`, { delivery: 'steer' });
           } catch (err) {
             log.warn?.(`loop guard: the speed nudge did not reach ${sessionId}: ${err.message}`);
           }
@@ -312,9 +307,9 @@ export function createTurnGuard({
               kind: 'note',
               title: 'This Looks Like A Loop',
               body:
-                `The model is writing at ${Math.round(fast.rate)} tokens a second where its own pace here is ` +
-                `${Math.round(fast.baseline)} — that is repetition, not work. It has been nudged ${strikes} ` +
-                'times; Stop is in the composer if it does not recover.',
+                `The model is writing at ${Math.round(fast.rate)} tokens a second, past the ${rateMax} that no ` +
+                `model here sustains — that is repetition, not work. It has been nudged ${strikes} times; Stop ` +
+                'is in the composer if it does not recover.',
               ts: at,
             });
           }
