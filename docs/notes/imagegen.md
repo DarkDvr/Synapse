@@ -78,11 +78,16 @@ does anything.
   upscaler doubles beyond it. Both the tool's words and the reply's note say so now. The
   reply also says which way the size moved, and why. With no size asked for, the template's
   own latent is put on the same grid — the current export's 720×1080 becomes 720×1088.
-- **A job prefix.** Every save node's `filename_prefix` becomes `Synapse/imagegen_<job>`.
-  Job-unique because ComfyUI's counters are shared across runs, and because the prefix is
-  how the file is found. The save node appends its own `_` and counter, so the picture is
-  `imagegen_<job>_00001_.png`; the `<job>` token is Synapse's, since ComfyUI has no variable
-  for one.
+- **A job prefix.** Every save node's `filename_prefix` becomes `Synapse/<project>_HH-MM-SS`
+  — the project's folder name and the clock: `test_18-27-41_00001_.png`, and the project's
+  own copy is `.project/art/test_18-27-41.png`. It was a base36 timestamp plus five random
+  characters (`mxew3lkfdjq0x`) until 8 Dec, when a Q3 model copying that name put a
+  zero-width space inside it and dropped a digit: a name nobody can retype costs turns, and
+  a clock a person reads once is enough. Colons are illegal in a Windows file name, so the
+  time is hyphenated. Seconds are unique because the renderer is one and the queue makes
+  renders serial; if a picture from another day did carry the same name, the project copy
+  takes `-2` rather than overwriting it. The `<project>` token is Synapse's — ComfyUI has no
+  variable for one.
 - **Warm.** The template's own cleanup nodes (`unload_all_models`, `offload_model`,
   `offload_cache`) are switched off unless `keepWarm: false`. In a loop the load is most
   of the wall clock.
@@ -129,7 +134,7 @@ render loaded is the render's own, not room somebody else took.
 
 `SaveImageKJ` writes its picture and reports **nothing** to `/history` — the completed
 run lists only the preview node's temp file. So the file is found by the name we gave it:
-scan `<output>/<prefix folder>` for `imagegen_<job>*` and take the newest. A save node that
+scan `<output>/<prefix folder>` for `<project>_HH-MM-SS*` and take the newest. A save node that
 does report (`SaveImage` and friends) would be simpler, and the tool works with either.
 
 ## Measured on this machine

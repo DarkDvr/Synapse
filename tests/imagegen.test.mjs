@@ -17,6 +17,8 @@ import {
   fitSize,
   buildGraph,
   jobPrefix,
+  jobName,
+  freePath,
   findSaved,
   pngSize,
   ensureArt,
@@ -211,8 +213,33 @@ test('a template whose latent is a chain gets one node of ours instead', () => {
 
 test('every save node gets the job prefix', () => {
   const g = buildGraph(template(), { prompt: 'x', prefix: jobPrefix('abc123') });
-  assert.equal(g['8'].inputs.filename_prefix, 'Synapse/imagegen_abc123');
-  assert.equal(jobPrefix('abc123'), 'Synapse/imagegen_abc123', 'the save node adds the underscore');
+  assert.equal(g['8'].inputs.filename_prefix, 'Synapse/abc123');
+  assert.equal(jobPrefix('abc123'), 'Synapse/abc123', 'the save node adds the underscore');
+});
+
+test('a picture is named for its project and the clock, not for a random string', () => {
+  // 8 Dec: `mxew3lkfdjq0x` — a Q3 model copying it put a zero-width space inside and
+  // dropped a digit. A name a person reads once is the fix.
+  const at = new Date(2026, 11, 8, 18, 27, 41).getTime();
+  assert.equal(jobName('F:\\dev\\Synapse.Projects\\test', at), 'test_18-27-41');
+  assert.equal(jobName('F:\\dev\\Synapse.Projects\\My Project (2)', at), 'My-Project-2_18-27-41');
+  assert.equal(jobName('', at), 'project_18-27-41', 'no folder is still a name');
+  assert.equal(jobName('F:\\x\\' + 'a'.repeat(40), at).length, 24 + 9, 'the folder part is bounded');
+  // No colon: Windows forbids it in a file name, and this name becomes one.
+  assert.doesNotMatch(jobName('F:\\x\\p', at), /:/);
+});
+
+test('a project copy never overwrites an older picture with the same clock', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'synapse-names-'));
+  try {
+    assert.equal(freePath(dir, 'test_18-27-41'), path.join(dir, 'test_18-27-41.png'));
+    fs.writeFileSync(path.join(dir, 'test_18-27-41.png'), '');
+    assert.equal(freePath(dir, 'test_18-27-41'), path.join(dir, 'test_18-27-41-2.png'));
+    fs.writeFileSync(path.join(dir, 'test_18-27-41-2.png'), '');
+    assert.equal(freePath(dir, 'test_18-27-41'), path.join(dir, 'test_18-27-41-3.png'));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('warm keeps the renderer loaded, and says so by turning the switches off', () => {
@@ -501,7 +528,7 @@ test('a size that had to move says why, in one line', () => {
 
 test('the template is never edited in place', () => {
   const t = template();
-  buildGraph(t, { prompt: 'x', width: 512, height: 512, prefix: 'Synapse/imagegen_1', keepWarm: true });
+  buildGraph(t, { prompt: 'x', width: 512, height: 512, prefix: 'Synapse/test_18-27-41', keepWarm: true });
   assert.equal(t['2'].inputs.text, '__PROMPT__');
   assert.equal(t['5'].inputs.width, 720, 'the size was written into the copy, not the file');
   assert.equal(t['9'].inputs.unload_all_models, true);
@@ -513,20 +540,20 @@ test('the file is found by the prefix, not by what the graph reported', () => {
   try {
     const dir = path.join(root, 'Synapse');
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, 'imagegen_old_00001_.png'), 'old');
-    const wanted = path.join(dir, 'imagegen_abc123_00001_.png');
+    fs.writeFileSync(path.join(dir, 'test_18-27-00_00001_.png'), 'old');
+    const wanted = path.join(dir, 'test_18-27-41_00001_.png');
     fs.writeFileSync(wanted, 'the picture');
     // A later render landing beside it must not be mistaken for this one.
-    fs.writeFileSync(path.join(dir, 'imagegen_other_00001_.png'), 'someone else');
+    fs.writeFileSync(path.join(dir, 'test_18-27-42_00001_.png'), 'someone else');
 
-    const found = findSaved({ output: root }, jobPrefix('abc123'));
+    const found = findSaved({ output: root }, jobPrefix('test_18-27-41'));
     assert.ok(found, 'it is found');
     assert.equal(found.file, wanted);
     assert.equal(found.bytes, 'the picture'.length);
 
     assert.equal(findSaved({ output: root }, jobPrefix('missing')), null);
-    assert.equal(findSaved({ output: '' }, jobPrefix('abc123')), null, 'no output folder, no file');
-    assert.equal(findSaved({ output: path.join(root, 'nope') }, jobPrefix('abc123')), null);
+    assert.equal(findSaved({ output: '' }, jobPrefix('test_18-27-41')), null, 'no output folder, no file');
+    assert.equal(findSaved({ output: path.join(root, 'nope') }, jobPrefix('test_18-27-41')), null);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

@@ -606,7 +606,44 @@ export function buildGraph(template, opts = {}) {
  * and it is what makes the file findable while the operator's own renders land beside it.
  */
 export function jobPrefix(job) {
-  return `Synapse/imagegen_${job}`;
+  return `Synapse/${job}`;
+}
+
+/**
+ * The name one attempt's picture carries: the project's folder name and the clock.
+ *
+ * It used to be a base36 timestamp plus five random characters (`mxew3lkfdjq0x`), and a
+ * Q3 model asked to copy that path put a zero-width space inside it and dropped a digit —
+ * a name nobody can retype is a name that costs turns (8 Dec). `test_18-27-41` is a name a
+ * person reads once and types right.
+ *
+ * Colons are illegal in a Windows file name, so the time is joined with hyphens. Seconds
+ * are enough on their own: one renderer, one render at a time, half a minute each — the
+ * queue makes a same-second collision impossible. If an old picture does carry the same
+ * name (another day, the same second), the caller's destination gets a `-2` rather than
+ * overwriting it.
+ */
+export function jobName(projectDir, at = Date.now()) {
+  const folder = path.basename(String(projectDir || '')) || 'project';
+  const slug =
+    folder
+      .replace(/[^A-Za-z0-9_-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 24) || 'project';
+  const two = (n) => String(n).padStart(2, '0');
+  const clock = new Date(at);
+  return `${slug}_${two(clock.getHours())}-${two(clock.getMinutes())}-${two(clock.getSeconds())}`;
+}
+
+/**
+ * A path in `dir` that is not taken yet: `stem.png`, then `stem-2.png`, `stem-3.png`.
+ *
+ * The picture is the point; a second-old file is not worth losing to it.
+ */
+export function freePath(dir, stem) {
+  let candidate = path.join(dir, `${stem}.png`);
+  for (let n = 2; fs.existsSync(candidate); n += 1) candidate = path.join(dir, `${stem}-${n}.png`);
+  return candidate;
 }
 
 /**
@@ -673,7 +710,7 @@ export async function renderImage(cfg, call, { projectDir, templateFile }) {
   }
 
   const size = fitSize(call.width, call.height);
-  const job = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+  const job = jobName(projectDir);
   const prefix = jobPrefix(job);
   const timeoutMs = Math.max(10, Number(cfg.timeoutSec) || 300) * 1000;
   const started = Date.now();
@@ -746,9 +783,10 @@ export async function renderImage(cfg, call, { projectDir, templateFile }) {
   }
 
   // Into the project, where the model is allowed to read and the operator expects it.
-  const dest = path.join(projectDir, '.project', 'art', `${job}.png`);
+  let dest = '';
   try {
-    ensureArt(projectDir);
+    const art = ensureArt(projectDir);
+    dest = freePath(art, job);
     fs.copyFileSync(saved.file, dest);
   } catch (err) {
     return { ok: false, why: `The picture was made but could not be copied into the project: ${err.message}`, elapsedMs };
