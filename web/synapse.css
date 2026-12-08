@@ -163,7 +163,7 @@ body.dark .field textarea {
 /* The supported minimum: 1100px. The stage is two columns at every width now — the
    chat and the 360px rail — so this floor is what keeps the chat readable; anything
    narrower scrolls horizontally rather than squeezing the rail. */
-body { min-width: 1100px; }
+body { min-width: 1310px; }
 @media (max-width: 1250px) {
   .sidebar { width: var(--sidebar-w); }
   .main-content { margin-left: var(--sidebar-w); }
@@ -1986,15 +1986,18 @@ body[data-mode="single"] #runAuto { display: none; }
    boundary, not more of the answer. The gap is 30% wider than the old 20px, and the text
    sits below the line. */
 .msg.assistant .msg-answer.is-closing {
-  border-left: 2px solid var(--speaker); padding-left: 10px; padding-top: 8px;
-  margin-top: 26px; position: relative;
+  border-left: 2px solid var(--speaker); padding-left: 10px; padding-top: 15px;
+  margin-top: 15px; position: relative;
 }
-.msg.assistant .msg-answer.is-closing.is-answer { margin-top: 26px; }
+.msg.assistant .msg-answer.is-closing.is-answer { margin-top: 15px; }
 .msg.assistant .msg-answer.is-closing::before {
   content: '';
   position: absolute;
   top: 0; left: -2px; right: 0;
-  border-top: 1px solid #4a4e57;
+  /* The same rule the post divider draws (`.msg + .msg`): one grey, one thickness, so
+     the break inside a turn reads as the same kind of break as the one between posts
+     rather than as a second, brighter style (12 Dec). */
+  border-top: 1px solid #2b2e35;
   pointer-events: none;
 }
 /* The answer, not the work: a wider gap separates the reply from the reasoning and tool
@@ -2559,7 +2562,11 @@ details:not([open]) > [data-fold-body] { display: none; }
      typing at 20px beside 36px buttons saw a box that had grown and buttons that
      had not. Clamped at both ends: 34px is the smallest a mouse still hits, 54px the
      largest that keeps the row from becoming a toolbar. */
-  --composer-ctl: clamp(34px, calc(var(--chat-fs) * 2.85), 54px);
+  /* One line, exactly: 1.3 of line plus 0.45 above and below is 2.2, so the box is the
+     text and its two gaps and nothing else. It was 2.85 with the min-height's leftover
+     landing under the text, which read as a box that was not centred on its own words
+     (12 Dec). The controls stay a little taller than a one-line box on purpose. */
+  --composer-ctl: clamp(34px, calc(var(--chat-fs) * 2.2 + 8px), 56px);
 }
 /* Bottom-aligned, not centred: with the box one line tall the two are the same thing,
    but as it grows to its cap the controls belong on its last line, not floating in the
@@ -2678,13 +2685,13 @@ details:not([open]) > [data-fold-body] { display: none; }
      size they were reading. Height, padding and the row's controls now all come from
      the same number: one line at 10px and one line at 20px are not the same box. */
   flex: 1; min-width: 0; resize: none;
-  min-height: var(--composer-ctl);
+  min-height: calc(var(--chat-fs) * 2.2);
   /* Capped by the viewport as well as by the font, so a tall box on a short window
      cannot eat the transcript: the answer is what the operator is reading. */
   max-height: clamp(96px, calc(var(--chat-fs) * 11), 34vh);
   background: #17181b; border: 1px solid #3a3d43; border-radius: 8px;
   color: var(--text); font: inherit; font-size: var(--chat-fs);
-  padding: calc(var(--chat-fs) * 0.62) calc(var(--chat-fs) * 0.85);
+  padding: calc(var(--chat-fs) * 0.45) calc(var(--chat-fs) * 0.85);
   line-height: 1.3; overflow-y: auto;
   /* The height is the browser's to compute, in the same layout pass as the text.
      Measured in JS instead (the usual `height:auto` → `scrollHeight` → write), the
@@ -2701,7 +2708,10 @@ details:not([open]) > [data-fold-body] { display: none; }
    run button 2px shorter than Send at the smallest chat size — the same "not quite in a
    line" this row was fixed for on 7 Nov, at a font nobody had tried (12 Dec). */
 .composer .run-btn { width: var(--composer-ctl); height: var(--composer-ctl); }
-.composer .mode-toggle { height: var(--composer-ctl); font-size: calc(var(--chat-fs) * 0.88); }
+/* The pill's height follows the row; its label does not. Send's label is a fixed size
+   too, and a mode label that grows with the chat reads as content rather than as a
+   control (12 Dec). */
+.composer .mode-toggle { height: var(--composer-ctl); }
 /* The paperclip is borderless: it is an offer, not a control with state, and a
    second outlined square beside Stop made the row read as three equal choices. */
 .composer .attach-btn {
@@ -2841,6 +2851,10 @@ body.is-paused .chat-dock { animation: pause-glow 1.6s ease-in-out infinite; }
 .rail-panel { padding: 14px 15px; }
 .rail-panel .panel-head { margin-bottom: 11px; align-items: center; }
 .rail-panel .panel-head h3 { font-size: 12.5px; }
+/* The plan is read in the same glance as the conversation beside it, so its title
+   follows the chat's size with the step labels. The Tools panels keep their own: a
+   table of probe results is not prose (12 Dec). */
+.rail-plan .panel-head h3 { font-size: calc(var(--chat-fs) * 0.96); }
 
 /* the small red "Error" affordance, matching the reference app's:
    borderless, faint red fill, red label */
@@ -2999,7 +3013,10 @@ body.is-paused .chat-dock { animation: pause-glow 1.6s ease-in-out infinite; }
 .plan-title {
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
   overflow: hidden; overflow-wrap: anywhere;
-  font-size: 11.5px; line-height: 1.4; font-weight: 600; color: #9aa0a8;
+  /* Follows the chat's size with it: the plan is read in the same glance as the
+     conversation beside it (12 Dec). The id, the chip and the clock stay fixed — they
+     are an address and a state, not prose. */
+  font-size: calc(var(--chat-fs) * 0.88); line-height: 1.4; font-weight: 600; color: #9aa0a8;
 }
 .plan-task[data-status="doing"] .plan-title { color: #fff; font-weight: 700; }
 /* Under the dot, centred, and quiet: it is an address, not a title. */

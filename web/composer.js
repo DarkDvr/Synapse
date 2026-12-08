@@ -121,7 +121,7 @@ export function renderComposer() {
       : awaitingPermission
         ? 'Resolve the permission to continue'
         : target?.kind === 'worker'
-          ? `Message ${roleLabel(target.role)} — seen at its next step`
+          ? 'Steer'
           : target?.kind === 'architect'
             ? 'Message the Architect — seen mid-turn'
             : held && currentRun()?.retry

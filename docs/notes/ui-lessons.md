@@ -1296,3 +1296,20 @@ Two things only showed up by measuring at the extremes, with `skills/visual-revi
 
 The ceiling is `clamp(96px, calc(var(--chat-fs) * 11), 34vh)`: it stops growing by the font
 *and* by the window, because a tall box on a short window eats the answer being read.
+
+## Six fixes from one afternoon of the operator reading the UI (12 Dec)
+
+- The Single/Multi pill took its label size from the chat's font and read as content; it is
+  fixed like Send's now, and only its height follows the row.
+- `body { min-width: 1310px }`: below that the columns clip, so the window scrolls instead.
+  Measured at 1310 — no horizontal overflow, nothing clipped.
+- The Project Plan's title and step labels follow `--chat-fs`; the id, the chip and the
+  clock do not. A plan is read in the same glance as the conversation beside it.
+- The worker composer's hint is one word, "Steer". The old sentence wrapped to two lines and
+  made the box taller than the row it sits in.
+- The rule that closes a turn is the *same* rule as the post divider: `#2b2e35`, 15px of air
+  above and below. It was `#4a4e57` with 26px above and 8px below, which read as a second,
+  brighter kind of break.
+- The text box is now exactly one line plus two equal gaps (`2.2em`, padding `0.45em`), so
+  nothing lands under the text. It was `2.85` with the min-height's leftover sitting below
+  the words, which is why the box never looked centred on its own text.

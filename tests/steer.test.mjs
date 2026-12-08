@@ -443,8 +443,10 @@ test('the composer says what a steer will do', () => {
     .map((f) => fs.readFileSync(path.join(process.cwd(), 'web', f), 'utf8'))
     .join('\n');
   const css = fs.readFileSync(path.join(process.cwd(), 'web', 'synapse.css'), 'utf8');
-  assert.match(app, /seen at its next step/);
-  assert.match(app, /seen mid-turn/);
+  // The worker hint is one word now (12 Dec): "Message Designer — seen at its next
+  // step" wrapped to two lines and made the box taller than the row beside it.
+  assert.match(app, /'Steer'/, 'the worker box says what pressing it does, in one word');
+  assert.match(app, /seen mid-turn/, 'the Architect box still explains the timing');
   assert.match(app, /STEER:/);
   assert.match(app, /msg-steer/);
   assert.match(app, /'Steer' : 'Send'/);
