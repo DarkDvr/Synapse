@@ -91,9 +91,9 @@ const TOOL = {
       width: {
         type: 'integer',
         description:
-          'Pixels wide: 256-2048 on a side, a multiple of 16, and the two sides together at least ' +
-          '480×480 — a smaller request is raised, because below that this model draws noise rather ' +
-          'than a subject. Leave it out to use the workflow\'s own size, rounded onto the same grid. ' +
+          'Pixels wide: at least 480 and at most 2048, a multiple of 16 — a smaller request is ' +
+          'raised, because below 480 on a side this model draws noise rather than a subject. Leave ' +
+          'it out to use the workflow\'s own size, rounded onto the same grid. ' +
           'Width and height together decide ' +
           'the shape. The largest this renderer is allowed here is 1440×960 (about 1.4 Mpx), so a ' +
           'bigger request is scaled down to keep its shape.',

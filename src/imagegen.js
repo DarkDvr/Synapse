@@ -246,8 +246,8 @@ export function sizeNote(askedWidth, askedHeight, fitted) {
     );
   }
   return (
-    `Size raised to ${got}: you asked for ${w}×${h}, and this model needs at least ${MIN_AREA_LABEL} ` +
-    'to draw a subject at all. It kept your shape and came up to fit.'
+    `Size raised to ${got}: you asked for ${w}×${h}, and this model needs at least ${MIN_SIDE} px on ` +
+    'each side to draw a subject at all.'
   );
 }
 
@@ -258,21 +258,20 @@ export function sizeNote(askedWidth, askedHeight, fitted) {
  *
  *  * **A multiple of 16.** This model works in 16-pixel patches, and a size that is not one
  *    leaves a half patch at the edge. Two of the operator's own sizes (1440×960) are.
- *  * **At least 480×480** (230,400 pixels). Below that the model stops drawing a subject;
- *    a tiny request is raised, keeping its shape, rather than rendered as noise.
+ *  * **At least 480 on a side.** Below that the model stops drawing a subject — a 1024×256
+ *    banner is below it in height, which is why the floor is a side rather than an area — so
+ *    a small request is raised to the floor rather than rendered as noise.
  *  * **At most 1440×960** (1,382,400 pixels) and 2048 on a side. Larger is a resolution this
  *    machine has never been asked for, and its failure is an allocation error that reads
  *    like a bug rather than a request that was too big. Oversized requests are scaled down
  *    to the shape the caller asked for: the shape survives, the failure does not.
  */
 export const STEP = 16;
-export const MIN_SIDE = 256;
+export const MIN_SIDE = 480;
 export const MAX_SIDE = 2048;
-export const MIN_AREA = 480 * 480;
 export const MAX_AREA = 1440 * 960;
 /** "1.4 Mpx": the ceiling said the way a person would, for the tool's own words. */
 export const MAX_AREA_LABEL = `${(MAX_AREA / 1e6).toFixed(1)} Mpx`;
-export const MIN_AREA_LABEL = '480×480';
 
 export function fitSize(width, height) {
   const asked = Number(width);
@@ -282,13 +281,6 @@ export function fitSize(width, height) {
   let w = nearest(asked);
   let h = nearest(askedHeight);
 
-  if (w * h < MIN_AREA) {
-    // Up, and rounded up rather than nearest: the floor is the point, so the result may not
-    // land back under it. The longest side is still capped.
-    const scale = Math.sqrt(MIN_AREA / (w * h));
-    w = Math.min(MAX_SIDE, Math.ceil((w * scale) / STEP) * STEP);
-    h = Math.min(MAX_SIDE, Math.ceil((h * scale) / STEP) * STEP);
-  }
   if (w * h > MAX_AREA) {
     // Down, and rounded down for the same reason: rounding up from the scale lands back over
     // the limit. The loop is the last few pixels of that.

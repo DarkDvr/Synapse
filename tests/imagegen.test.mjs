@@ -28,7 +28,7 @@ import {
   KEY_COLOUR_NOTE,
   mayRender,
   MAX_AREA,
-  MIN_AREA,
+  MIN_SIDE,
   sizeNote,
 } from '../src/imagegen.js';
 import { launchComfy, writeLauncher } from '../src/imagegen/launch.js';
@@ -131,15 +131,17 @@ test('a loaded stranger is a refusal, and it is named', () => {
 test('a size is snapped to 16, and bounded at both ends', () => {
   assert.deepEqual(fitSize(1024, 768), { width: 1024, height: 768 });
   assert.deepEqual(fitSize(1023, 767), { width: 1024, height: 768 }, 'rounded to a multiple of 16');
-  assert.deepEqual(fitSize(100, 4000), { width: 256, height: 2048 }, 'clamped to what a renderer can do');
+  assert.deepEqual(fitSize(100, 4000), { width: 480, height: 2048 }, 'clamped to what a renderer can do');
   assert.equal(fitSize(0, 0), null);
   assert.equal(fitSize(undefined, undefined), null);
 
-  // Below ~480×480 the model stops drawing a subject, so a tiny request comes up to the
-  // floor instead of rendering noise.
+  // Below ~480 on a side the model stops drawing a subject, so a small request comes up to
+  // the floor instead of rendering noise — a wide banner is raised in its height, because
+  // the floor is a side and not an area.
   assert.deepEqual(fitSize(256, 256), { width: 480, height: 480 }, 'raised to the floor');
-  const narrow = fitSize(256, 512);
-  assert.ok(narrow.width * narrow.height >= MIN_AREA, `${narrow.width}x${narrow.height} must clear the floor`);
+  assert.deepEqual(fitSize(1024, 256), { width: 1024, height: 480 }, 'a thin request is raised in the short side');
+  const narrow = fitSize(500, 900);
+  assert.ok(narrow.width >= MIN_SIDE && narrow.height >= MIN_SIDE, `${narrow.width}x${narrow.height} must clear the floor`);
   assert.ok(narrow.height > narrow.width, 'a tall request stays tall');
 
   // Area is the real ceiling: 2048 × 2048 is three times what was measured, and it fails as
@@ -444,7 +446,7 @@ test('a size that had to move says why, in one line', () => {
   assert.match(capped, /1440×960/, 'and the ceiling that did it');
   const raised = sizeNote(256, 256, fitSize(256, 256));
   assert.match(raised, /480×480/, 'and the floor, when it is the floor that moved it');
-  assert.match(raised, /raised/);
+  assert.match(raised, /480 px on each side/, 'said as a side, which is what it is');
   assert.equal(sizeNote(undefined, undefined, fitSize(1024, 768)), '', 'no request, no note');
   assert.equal(sizeNote(0, 0, null), '');
 });

@@ -69,11 +69,12 @@ does anything.
   rather than guess which one the prompt belongs to.
 - **How large, and how small.** Every side is a multiple of 16 — this model works in 16-pixel
   patches, and a size that is not one leaves a half patch at the edge. Sides are clamped to
-  256–2048; the area is kept between 480×480 (230,400 px, the floor below which the model
-  stops drawing a subject) and 1440×960 (1,382,400 px, the largest this machine has been
-  asked for). A request outside either end is scaled to fit keeping its shape, and the reply
-  says which way it moved. With no size asked for, the template's own latent is put on the
-  same grid — the current export's 720×1080 becomes 720×1088.
+  480–2048, and the area to 1440×960 (1,382,400 px, the largest this machine has been asked
+  for). The floor is a *side*, not an area: a 1024×256 banner is below it in height, and a
+  request that had to come up is raised in its short side. An oversized request is scaled
+  down keeping its shape. The reply says which way the size moved, and why. With no size
+  asked for, the template's own latent is put on the same grid — the current export's
+  720×1080 becomes 720×1088.
 - **A job prefix.** Every save node's `filename_prefix` becomes `Synapse/imagegen_<job>`.
   Job-unique because ComfyUI's counters are shared across runs, and because the prefix is
   how the file is found. The save node appends its own `_` and counter, so the picture is
