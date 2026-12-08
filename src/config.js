@@ -170,6 +170,11 @@ export const DEFAULTS = {
     // Leave the renderer loaded between attempts. In a loop the load is most of the
     // wall clock, and the graph's own cleanup nodes are what drop it.
     keepWarm: true,
+    // A render card is not answerable while the card has less than this many GB free: the
+    // allows are refused, Auto-Permissions is not armed, and the card counts down to a
+    // denial. The renderer's own size (~5.7 GB) plus its buffers, read from the graphics
+    // driver — never estimated. 0 turns the check off (docs/notes/imagegen.md).
+    minFreeGb: 7,
   },
   automation: {
     // The four switches in Settings → Automation, in seconds (and minutes for the

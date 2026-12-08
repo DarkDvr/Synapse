@@ -11,8 +11,12 @@
 // machine. The operator said the same thing in one line: if you cannot say, assume enough.
 import { execFileSync } from 'node:child_process';
 
-/** Free memory a render needs, in GiB, before the card may be allowed. */
-export const MIN_FREE_GB = 7;
+/**
+ * Free memory a render needs, in GiB, when the operator has not set one. It is the
+ * renderer's own size rather than this card's: Krea2 is ~5.7 GB and the VAE and buffers
+ * take the rest of the seven. Settings → Tools → Image Gen changes it per machine.
+ */
+export const DEFAULT_MIN_FREE_GB = 7;
 
 /**
  * What the driver says about the card, or null when it cannot say.
@@ -20,7 +24,7 @@ export const MIN_FREE_GB = 7;
  * `enough` is only meaningful when there is a reading; a caller that gets null must treat
  * the card as usable, not as full.
  */
-export function readFreeVram({ run = execFileSync } = {}) {
+export function readFreeVram({ run = execFileSync, minFreeGb = DEFAULT_MIN_FREE_GB } = {}) {
   let out;
   try {
     out = run('nvidia-smi', ['--query-gpu=memory.free,memory.total', '--format=csv,noheader,nounits'], {
@@ -39,5 +43,6 @@ export function readFreeVram({ run = execFileSync } = {}) {
   const round = (mib) => Math.round((mib / 1024) * 10) / 10;
   // The decision is made on MiB, not on the rounded number the page shows: 7167 MiB and
   // 7168 both print as 7.0 GB, and one of them is 1 MiB short of a render.
-  return { freeGb: round(freeMib), totalGb: round(totalMib), enough: freeMib >= MIN_FREE_GB * 1024 };
+  const need = Number.isFinite(Number(minFreeGb)) ? Number(minFreeGb) : DEFAULT_MIN_FREE_GB;
+  return { freeGb: round(freeMib), totalGb: round(totalMib), enough: freeMib >= need * 1024 };
 }

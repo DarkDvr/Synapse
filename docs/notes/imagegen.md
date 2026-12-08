@@ -199,8 +199,11 @@ driver, and a card that arrives with less than that is not answerable:
 cannot answer when the question matters; the driver counts every process on the card and
 costs 30–45 ms). On a machine with no NVIDIA driver there is no reading at all, and that
 treats the card as **usable** — a safeguard that read "cannot tell" as "refuse" would block
-the tool on every machine without it. The 7 GB is this card's number, one constant in
-`src/imagegen/vram.js`.
+the tool on every machine without it.
+
+The number is `imagegen.minFreeGb`, in Settings → Tools → Image Gen, default 7 (the renderer
+itself, ~5.7 GB, plus its buffers). `0` turns the check off; a value that is not a number
+falls back to the default rather than quietly removing the safeguard.
 
 **Every render is asked for**, whether or not the renderer is up. The card is the standard
 permission card — Allow, Reject, Reject With Reason, Stop Run — with scope `imagegen`, drawn

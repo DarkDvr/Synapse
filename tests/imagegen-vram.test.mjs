@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { readFreeVram, MIN_FREE_GB } from '../src/imagegen/vram.js';
+import { readFreeVram, DEFAULT_MIN_FREE_GB } from '../src/imagegen/vram.js';
 
 /** A runner that answers like the driver, without spawning anything. */
 const driver = (out) => ({ run: () => out });
@@ -41,6 +41,13 @@ test('the first GPU is the answer, and Windows line endings do not matter', () =
   assert.equal(v.freeGb, 8.8, 'a two-card machine does not average them');
 });
 
-test('the minimum is a number, not a guess in the caller', () => {
-  assert.equal(MIN_FREE_GB, 7);
+test('the operator\'s own number decides, not the default', () => {
+  // Settings → Tools → Image Gen. The default is the renderer's own size; a machine with a
+  // smaller card can lower it, and 0 turns the check off.
+  assert.equal(DEFAULT_MIN_FREE_GB, 7);
+  assert.equal(readFreeVram({ run: () => '5000, 16376', minFreeGb: 4 }).enough, true);
+  assert.equal(readFreeVram({ run: () => '5000, 16376', minFreeGb: 6 }).enough, false);
+  assert.equal(readFreeVram({ run: () => '0, 16376', minFreeGb: 0 }).enough, true, 'zero means no check');
+  // Junk is the default, not "no check": a typo must not quietly remove the safeguard.
+  assert.equal(readFreeVram({ run: () => '5000, 16376', minFreeGb: 'nonsense' }).enough, false);
 });

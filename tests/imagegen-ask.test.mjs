@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { createImagegenAsks } from '../src/imagegen/ask.js';
-import { MIN_FREE_GB } from '../src/imagegen/vram.js';
+import { DEFAULT_MIN_FREE_GB } from '../src/imagegen/vram.js';
 
 const DIR = 'F:\\dev\\Synapse.Projects\\test';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -102,7 +102,7 @@ test('a card with no free memory is held, and Auto-Permissions cannot answer it'
   asks.ask({ why: 'x', directory: DIR, running: true, freeGb: 2.4 });
   const card = asks.list()[0];
   assert.equal(card.imagegenBlocked.freeGb, 2.4, 'the page shows the number it is short of');
-  assert.equal(card.imagegenBlocked.minGb, MIN_FREE_GB);
+  assert.equal(card.imagegenBlocked.minGb, DEFAULT_MIN_FREE_GB);
   assert.ok(card.imagegenBlocked.denyAt > Date.now(), 'and when the wait ends');
   assert.equal(card.autoPermissionsAt, null, 'auto would have to answer the same no');
   asks.answer(card.requestId, { allow: false });
@@ -122,6 +122,20 @@ test('an allow on a full card is refused, and the card stays open', () => {
   assert.match(refused.error, /needs 7 GB/);
   assert.equal(asks.list().length, 1);
   asks.answer(asks.list()[0].requestId, { allow: false });
+});
+
+test('the operator\'s own minimum decides whether the card is full', () => {
+  // Settings can lower the requirement for a smaller card; the card then compares against
+  // that number, not against the renderer's default.
+  const asks = createImagegenAsks({ readVram: () => ({ freeGb: 5, enough: true }), blockMs: 60_000, pollMs: 60_000 });
+  asks.ask({ why: 'x', directory: DIR, running: true, freeGb: 5, minFreeGb: 4 });
+  assert.equal(asks.list()[0].imagegenBlocked, null, '5 GB is enough when the operator says 4');
+  asks.answer(asks.list()[0].requestId, { allow: true });
+
+  const strict = createImagegenAsks({ readVram: () => ({ freeGb: 5, enough: false }), blockMs: 60_000, pollMs: 60_000 });
+  strict.ask({ why: 'x', directory: DIR, running: true, freeGb: 5, minFreeGb: 8 });
+  assert.equal(strict.list()[0].imagegenBlocked.minGb, 8, 'and the card names their number');
+  strict.answer(strict.list()[0].requestId, { allow: false });
 });
 
 test('a card that cannot be read is not a full card', () => {

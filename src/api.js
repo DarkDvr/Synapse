@@ -19,7 +19,7 @@ import { PROJECTS_ROOT, SKILLS_DIR, ROOT, scratchDir, normDir, WEB_DIR, COMFY_LA
 import { mayRender, blockedNote } from './imagegen.js';
 import { configureImagegenAsks } from './imagegen/ask.js';
 import { launchComfy, comfyUp, writeLauncher } from './imagegen/launch.js';
-import { MIN_FREE_GB, readFreeVram } from './imagegen/vram.js';
+import { DEFAULT_MIN_FREE_GB, readFreeVram } from './imagegen/vram.js';
 import { EV } from '../web/events.js';
 import { fail, refuseBusy } from './errors.js';
 import { createTurnGuard } from './turn-guard.js';
@@ -4111,13 +4111,18 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       // 7 GB free, and an allow that would fail inside ComfyUI is a permission the harness
       // should not have offered. An unreadable card is not a refusal (no NVIDIA driver, no
       // nvidia-smi): the answer is then "assume there is room", never "never mind".
-      const vram = readFreeVram();
+      // The operator's own number — Settings → Tools → Image Gen. Zero turns the check off;
+      // a missing or nonsense value means the renderer's default, not "no check".
+      const wantedGb = Number(box.minFreeGb);
+      const minFreeGb = Number.isFinite(wantedGb) && wantedGb >= 0 ? wantedGb : DEFAULT_MIN_FREE_GB;
+      const vram = readFreeVram({ minFreeGb });
       const answer = await imageAsks.ask({
         why: String(body?.why || ''),
         directory: underRoot ? askedIn : '',
         launch: up ? '' : script,
         running: up,
         freeGb: vram ? vram.freeGb : null,
+        minFreeGb,
       });
       if (!answer.allow) {
         if (answer.expired) {
@@ -4127,7 +4132,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
             ok: false,
             allowed: false,
             blocked: true,
-            reason: blockedNote(answer.freeGb, MIN_FREE_GB),
+            reason: blockedNote(answer.freeGb, minFreeGb),
           };
         }
         return {

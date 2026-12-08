@@ -333,6 +333,16 @@ function settingsImagegen(c) {
           'after every render, which is better when the model beside it is large.',
         readPath(c, 'imagegen.keepWarm') !== false,
       ) +
+      setField(c, 'Free VRAM a render needs (GB)', 'imagegen.minFreeGb', {
+        type: 'number',
+        attr: 'min="0" max="48" step="0.5"',
+        hint:
+          'While the card has less than this free, a render card cannot be allowed: Allow and Always Allow are ' +
+          'disabled, Auto-Permissions does not arm it, and the card counts five minutes down to a denial that ' +
+          'tells the model to use placeholders. The card is re-read every 5 seconds, so freeing memory unlocks ' +
+          'it. About 7 GB is the renderer itself plus its buffers. 0 turns the check off. Read from the graphics ' +
+          'driver; where it cannot be read, the card is assumed to have room.',
+      }) +
       `<p class="set-note">The tool appears in a session after Synapse restarts. Right now the word is ` +
       `<strong>${esc(String(readPath(c, 'imagegen.marker') || 'imagegen'))}</strong>: a model whose name ` +
       `contains it may render, and every other model is told why it cannot. Available to the Architect and ` +

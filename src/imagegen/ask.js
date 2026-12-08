@@ -20,7 +20,7 @@
 // A registry, not a promise on the request: the card is drawn from `list()` on the next
 // poll, the answer arrives on a different request, and the asking call is holding the
 // line between the two.
-import { MIN_FREE_GB, readFreeVram } from './vram.js';
+import { DEFAULT_MIN_FREE_GB, readFreeVram } from './vram.js';
 
 /** How long a full card waits before the answer is a denial. */
 export const BLOCK_WAIT_MS = 5 * 60_000;
@@ -101,9 +101,18 @@ export function createImagegenAsks({
    * Ask the operator for a render. Resolves `{ allow, message }`, or — when the card was
    * full and the wait ran out — `{ allow: false, expired: true, blocked: true, freeGb }`.
    */
-  function ask({ why = '', directory = '', launch = '', running = false, freeGb = null, at = Date.now() } = {}) {
+  function ask({
+    why = '',
+    directory = '',
+    launch = '',
+    running = false,
+    freeGb = null,
+    minFreeGb = DEFAULT_MIN_FREE_GB,
+    at = Date.now(),
+  } = {}) {
     const id = `imagegen_${at.toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
-    const low = Number.isFinite(freeGb) && freeGb < MIN_FREE_GB;
+    const need = Number.isFinite(Number(minFreeGb)) ? Number(minFreeGb) : DEFAULT_MIN_FREE_GB;
+    const low = Number.isFinite(freeGb) && freeGb < need;
     const entry = {
       id,
       why: String(why || 'render an image'),
@@ -115,7 +124,7 @@ export function createImagegenAsks({
       timer: null,
       denyTimer: null,
       poll: null,
-      blocked: low ? { freeGb, minGb: MIN_FREE_GB, denyAt: at + blockMs } : null,
+      blocked: low ? { freeGb, minGb: need, denyAt: at + blockMs } : null,
     };
     if (entry.directory && granted.has(entry.directory)) {
       log?.info?.(`image tool: allowed for this project already — ${entry.why}`);
@@ -131,11 +140,13 @@ export function createImagegenAsks({
       entry.denyTimer.unref?.();
       entry.poll = setInterval(() => {
         const now = readVram();
-        if (now?.enough) unlock(id);
+        // Against this card's own number, not the default: the operator may have lowered
+        // the requirement since the card was drawn.
+        if (now && Number(now.freeGb) >= entry.blocked.minGb) unlock(id);
       }, pollMs);
       entry.poll.unref?.();
       log?.info?.(
-        `image tool: holding the card — ${entry.blocked.freeGb} GB free, ${MIN_FREE_GB} GB needed for a render`,
+        `image tool: holding the card — ${entry.blocked.freeGb} GB free, ${entry.blocked.minGb} GB needed for a render`,
       );
     } else {
       armAuto(entry, at);
@@ -159,11 +170,11 @@ export function createImagegenAsks({
     // exact thing this card exists to prevent.
     if (allow && entry.blocked) {
       const now = readVram();
-      if (now && !now.enough) {
+      if (now && Number(now.freeGb) < entry.blocked.minGb) {
         return {
           ok: false,
           open: true,
-          error: `Not now: the card has ${now.freeGb} GB free and a render needs ${MIN_FREE_GB} GB.`,
+          error: `Not now: the card has ${now.freeGb} GB free and a render needs ${entry.blocked.minGb} GB.`,
         };
       }
       unlock(id);
