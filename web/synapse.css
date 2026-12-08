@@ -1555,7 +1555,7 @@ body[data-mode="single"] #runAuto { display: none; }
   padding: 11px 13px;
 }
 
-.msg { --speaker: var(--muted); margin-bottom: 0; }
+.msg { --speaker: var(--muted); margin-bottom: 15px; }
 .msg:last-child { margin-bottom: 0; }
 
 /* Every speaker gets the identical block: a coloured name and a 2px rule down
@@ -1565,9 +1565,6 @@ body[data-mode="single"] #runAuto { display: none; }
 .msg-body {
   font-size: var(--chat-fs); line-height: 1.5;
   border-left: 2px solid var(--speaker); padding-left: 10px;
-  /* The speaker's line runs to just above the break, so a break is a short gap in the
-     line with the rule in it — not a 30px void between two posts (13 Dec). */
-  padding-bottom: 8px;
 }
 .msg.user { --speaker: var(--violet-bright); }
 /* A You message is a block like Architect and Synapse: the speaker and the time
@@ -1934,18 +1931,7 @@ body[data-mode="single"] #runAuto { display: none; }
   color: var(--violet-bright); vertical-align: middle;
 }
 /* the rule between speakers, with room to breathe above and below it */
-/* A break between posts: the speaker's vertical line stops 8px above the rule and
-   resumes 8px below it, so the horizontal line sits in the middle of the line's own
-   break rather than across the panel. The line and the rule start at the same x, which
-   is what makes it read as one break and not two. */
-.msg + .msg { position: relative; padding-top: 8px; }
-.msg + .msg::before {
-  content: '';
-  position: absolute;
-  top: 0; left: 0; right: 0;
-  border-top: 1px solid #2b2e35;
-  pointer-events: none;
-}
+.msg + .msg { border-top: 1px solid #2b2e35; padding-top: 15px; }
 .msg-time {
   float: right; margin-left: 10px;
   font-family: var(--mono); font-size: calc(var(--chat-fs) * 0.8); line-height: 1.7;
@@ -2018,14 +2004,17 @@ body[data-mode="single"] #runAuto { display: none; }
    boundary, not more of the answer. The gap is 30% wider than the old 20px, and the text
    sits below the line. */
 .msg.assistant .msg-answer.is-closing {
-  border-left: 2px solid var(--speaker); padding-left: 10px; padding-top: 15px;
-  margin-top: 15px; position: relative;
+  border-left: 2px solid var(--speaker); padding-left: 10px; padding-top: 0;
+  margin-top: 30px; position: relative;
 }
-.msg.assistant .msg-answer.is-closing.is-answer { margin-top: 15px; }
+.msg.assistant .msg-answer.is-closing.is-answer { margin-top: 30px; }
+/* The rule sits in the gap the work leaves, not on the answer's first line: 15px above
+   it, 15px below it, so the speaker's line breaks around the rule exactly as it does
+   between two posts (13 Dec — the operator read this one as the wrong design). */
 .msg.assistant .msg-answer.is-closing::before {
   content: '';
   position: absolute;
-  top: 0; left: -2px; right: 0;
+  top: -15px; left: -2px; right: 0;
   /* The same rule the post divider draws (`.msg + .msg`): one grey, one thickness, so
      the break inside a turn reads as the same kind of break as the one between posts
      rather than as a second, brighter style (12 Dec). */
