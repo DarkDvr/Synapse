@@ -466,9 +466,12 @@ export async function setRoleModel(roleId, ref) {
       api('POST', '/api/runs/resume', { dir }).catch(() => {});
       wired.renderRoleActivity();
     }
-    // first time this model is chosen, learn its toolset in the background;
-    // the server answers from cache and never probes the same model twice
-    api('POST', '/api/models/inspect', { ref }).catch(() => {});
+    // Nothing is asked of the model here, and nothing may be. Choosing a model is a
+    // decision about a file; the toolset check was a prompt, and on a local model that
+    // prompt is a load — Glia pulled several gigabytes onto the card because somebody
+    // opened a picker (8 Dec). The learned toolset is still served from the cache when it
+    // is there; it is only ever refreshed by asking for it (`POST /api/models/inspect`),
+    // which no screen does on its own.
     if (roleId === 'architect') {
       toast('Model for Architect', currentProject() ? 'Saved for this project.' : 'Saved for new chats.');
     } else {

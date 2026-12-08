@@ -715,11 +715,10 @@ async function main() {
     return { started: true };
   }
 
-  // A restart is one of the three chances: ask again for any role's model whose
-  // toolset is still missing, up to the shared cap. Runs are serialised.
-  for (const sel of Object.values(getConfig().roles || {})) {
-    if (sel?.ref) inspectModel(sel.ref);
-  }
+  // A restart used to re-ask any role's model whose toolset was still missing. It does
+  // not any more: the check is a prompt, and a prompt is a load on a local model, so a
+  // boot would pull every chosen model onto the card for a tooltip (8 Dec). Only an
+  // explicit `POST /api/models/inspect` asks now — nothing in the app does it on its own.
 
   // ── first-response git check ─────────────────────────────────
   // A session's project folder should be a git repository before the agent

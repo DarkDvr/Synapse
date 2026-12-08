@@ -329,12 +329,17 @@ exist in more than one category. Each record holds name, provider, context/outpu
 variants (`{id, label}`), capabilities, `firstSeen`/`lastSeen` and the discovered toolset.
 `engine.listModels()` is recorded on every boot and every `GET /api/models`.
 
-- **Each model is asked at most N times, ever** (default 3). The first selection fires
-  `POST /api/models/inspect`; the server answers from cache when a valid tool list
-  exists, refuses to stack a duplicate run, and serialises runs one at a time. A
-  completed run counts even when the answer is empty; at the cap the model is
-  `exhausted` and never asked again. Synapse re-asks on boot for any role's current model
-  still missing a list. Settings has **Reset Ask Counters**.
+- **Each model is asked at most N times, ever** (default 3), and only when something
+  *asks* for the check: `POST /api/models/inspect`. The server answers from cache when a
+  valid tool list exists, refuses to stack a duplicate run, and serialises runs one at a
+  time. A completed run counts even when the answer is empty; at the cap the model is
+  `exhausted` and never asked again. Settings has **Reset Ask Counters**.
+- **Nothing triggers that check on its own.** It was fired by choosing a model for a role,
+  and again for every role's model at boot; both are gone (8 Dec). The check is a prompt,
+  and a prompt is a **load** on a local model — Glia pulled several gigabytes onto the card
+  because the operator opened a picker, which is the opposite of what a selection should
+  cost. Choosing a model is a decision about a file. The learned toolset is still served
+  from the cache when it is there; refreshing it is a deliberate act.
 - The discovery prompt asks the model to list its tools; `parseToolNames` takes the last
   dotted segment then keeps `[a-z0-9_-]` (MCP names contain hyphens — an earlier parser
   dropped them and turned `synapse-search_websearch` into `synapsesearch_websearch`).

@@ -7,8 +7,12 @@
 // a save that changed nothing does not.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 
 import { createApi } from '../src/api.js';
+
+const read = (rel) => fs.readFileSync(path.join(import.meta.dirname, '..', rel), 'utf8');
 
 const quiet = { info() {}, debug() {}, warn() {}, error() {} };
 
@@ -49,6 +53,21 @@ function harness(initial) {
 const CONFIG = {
   roles: { 'coder-1': { ref: 'provider/one' }, designer: { ref: 'provider/design' } },
 };
+
+test('choosing a model never asks the model anything', () => {
+  // 8 Dec: saving a role's model fired POST /api/models/inspect, which prompts the model to
+  // list its tools — and on a local provider that prompt is a load, several gigabytes on
+  // the card because somebody opened a picker. Boot did the same for every chosen model.
+  // Choosing a model is a decision about a file: nothing is sent to it.
+  assert.doesNotMatch(read('web/role-models.js'), /api\('POST', '\/api\/models\/inspect'/);
+  assert.doesNotMatch(
+    read('src/index.js'),
+    /for \(const sel of Object\.values\(getConfig\(\)\.roles/,
+    'boot must not re-ask every role model',
+  );
+  // The endpoint itself stays: an explicit check is still allowed to cost a load.
+  assert.match(read('src/server.js'), /api\.inspectModel/);
+});
 
 test('a changed role reference wakes that role on the new model', async () => {
   const { api, woken } = harness(CONFIG);
