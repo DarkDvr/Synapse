@@ -93,11 +93,47 @@ shading, warm brown and ochre. Centred on a plain, even, pure white background, 
 object in frame. Even flat light, no cast shadow.
 ```
 
-## Iterating
+## What to look for when the file opens
+
+These are this renderer's faults, in the order they cost most. Each is a reason to remake
+— not a reason to keep poking at a picture that is otherwise right.
+
+- **Hands and fingers.** Too many, too few, fused into one shape, bent backwards. The
+  commonest fault and the hardest to prompt away: pose the subject so the hands are not
+  the focus — in pockets, holding one object, out of frame.
+- **Arms and legs.** A third arm, a leg joining the body in the wrong place, two limbs
+  becoming one. Extra limbs are the classic; ask for a simpler pose.
+- **Lettering.** A crooked baseline, a misspelling, glyphs that are almost letters. Small
+  text is mush at any size — ask for fewer and larger words, or none.
+- **Placement and scale.** An object floating a hand's width off the ground, a prop the
+  wrong size for the figure, two things intersecting that cannot.
+- **Gaze and faces.** Eyes pointing apart, a pupil missing, a profile carrying two sets of
+  features, a smile running past the face.
+- **Duplication.** The same figure twice, half a second one, cloned props, mirrored faces.
+  Wide canvases invite it.
+- **Straight lines and perspective.** Doorways, tables, horizons and parallel edges that
+  bow or converge wrongly. Architecture and furniture are its weakest ground.
+- **Light and shadow.** Shadows pointing two ways, a cast shadow with nothing casting it,
+  light arriving from two sides at once.
+- **The detail that defines the subject.** The wrong breed, the wrong tool, a missing
+  feature — a lantern with no wick. Style can be forgiven; the one fact the caller needed
+  cannot.
+
+## Stop at five
+
+Five attempts is the ceiling for one picture. A render is half a minute of the operator's
+GPU, and the sixth almost never beats the second. Keep the best file you have, say which
+one it is and why, and stop: a picture with one flaw is better than a perfect one that
+never arrives.
 
 Change **one thing** per render, look at the file, and judge that thing. If the medium is
 wrong, fix the medium — not the lighting as well. Six half-varied attempts teach you
 nothing; three single-varied ones tell you what this renderer responds to.
+
+**Learn from your own prompts.** When two attempts fail the same way, the prompt caused it:
+change the clause that produced the fault — `arms crossed` becomes `hands in pockets`, `a
+crowd` becomes `one figure` — and keep everything else, the style block especially,
+identical. A fresh seed on every attempt hides which change did the work.
 
 Sources: [Krea 2 prompting guide](https://www.krea.ai/blog/explorative-prompting-krea-2),
 [Krea 2 user guide](https://www.krea.ai/docs/user-guide/features/krea-2).

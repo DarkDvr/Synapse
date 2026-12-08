@@ -292,6 +292,16 @@ Two deliveries for two readers:
   the moment it has a picture to judge. Callers pay for it; a session that cannot render
   never sees it.
 
+**What to do with a bad picture.** The renderer has faults of its own, and the model is the
+one looking: hands and fingers first, then arms and legs, lettering, placement and scale,
+gaze, duplication, straight lines, light and shadow, and the one detail that defines the
+subject. That list lives in `skills/image-prompting` (read on demand) with a compact version
+in the brief, because it is only worth paying for by a model that actually renders. Three
+rules ride with it: **five attempts per picture** and then the best one wins — a render is
+half a minute of the operator's GPU and the sixth rarely beats the second; **one change per
+attempt**, so the change is the evidence; and **when two attempts fail the same way the
+prompt is the fault**, so the clause that caused it changes, not the seed.
+
 The tool is offered to two roles only: the Architect (which is what Single mode is) and the
 Designer. A coder is never told it exists, and since the brief is the only place a model
 learns a tool is there, that line *is* the access.
