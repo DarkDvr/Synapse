@@ -168,7 +168,7 @@ export function createHousekeeping({ root = ROOT, tempDir = TEMP_DIR, log = null
    * Synapse's own temp, swept.
    *
    * It holds what a compiler, a runtime or a throwaway browser profile leaves behind —
-   * the renderer starts Edge with a profile (isual-review-…) that Windows sometimes
+   * the renderer starts Edge with a profile (visual-review-…) that Windows sometimes
    * keeps open after the render, and a build writes intermediates. None of it is work:
    * nothing here is a project's file, and no model may write here (it is under data).
    * A project's scratch is inside the project and dies with the run that made it, so

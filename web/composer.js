@@ -8,7 +8,7 @@
 // Four things come from app.js and are wired at boot: reload the messages, refresh the
 // cards that are waiting, redraw the compact chip and the project rail.
 import { state } from './state.js';
-import { esc, fmtBytes, shortName } from './format.js';
+import { esc, fmtBytes, shortName, cleanImageSrc } from './format.js';
 import { $ } from './dom.js';
 import { namePasted } from './attach-names.js';
 import { api } from './api.js';
@@ -1019,7 +1019,8 @@ function chatImageUrl(chip) {
   }
   const project = currentProject();
   const dir = project?.directory;
-  const rel = String(chip?.dataset?.src || '').replace(/^[\\/]+/, '');
+  // An invisible character in the link is generation noise, not a different file (8 Dec).
+  const rel = cleanImageSrc(chip?.dataset?.src).replace(/^[\\/]+/, '');
   if (!dir || !rel) return '';
   return `/api/image?dir=${encodeURIComponent(dir)}&path=${encodeURIComponent(rel)}`;
 }

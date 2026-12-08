@@ -287,10 +287,24 @@ is refused with the character named, its position given, and the recovery spelle
 > cannot name anything on disk. Re-type the path, or list the folder and copy the exact name
 > from there.
 
-Tab and the line breaks are excluded — they are real separators in a command line. The path
-is never stripped into a different one: a character you cannot see is not a typo to repair,
-it is a path that names nothing, and guessing which path was meant is how a policy starts
-answering questions nobody asked.
+Tab and the line breaks are excluded — they are real separators in a command line.
+
+**Where the characters come from: the model, not the harness.** The session's own records
+answer it — the U+200B appears in the model's reasoning and in its tool call's `input.path`
+(one inside the folder's name, a second inside a file name), and in nothing the harness
+sent. It is a
+token-boundary artifact of generation, so there is nothing upstream of the tool call for
+Synapse to clean: the engine runs the argument the model wrote, and the gate can only decide
+whether to let it through. Two places do something about it instead:
+
+- **The refusal names it** (above), so recovery is one turn rather than several.
+- **The chat's image chip** drops invisible characters when it resolves a link
+  (`cleanImageSrc`, `web/format.js`): a link is display, and the file the model meant is the
+  one with the noise removed, so the picture opens instead of a 404.
+
+A real repair — normalising tool arguments before the tool runs — would have to happen inside
+the engine, which is not ours to edit. Only fixing the *display* keeps the policy honest: the
+path that is refused is the path that was asked for.
 
 Five facts, no concept: what was refused, the project it was judged against, the projects
 folder and its constant, that neither is for browsing, and where scratch is. The constants

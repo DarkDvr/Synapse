@@ -173,6 +173,19 @@ export function fileTag(name, mime) {
 }
 
 /** A file name that fits a chip: the last 14 characters, with an ellipsis. */
+/**
+ * A path as the model wrote it, minus the characters nobody can see.
+ *
+ * Measured 8 Dec, the "test" project: the model's own tool call carried a zero-width space
+ * inside the folder's name and another inside a file name (U+200B appears only in its
+ * reasoning and its arguments, never in anything the harness sent). The policy names that
+ * character, but a *link* in an answer is only display: the file it means is the one with
+ * the invisible characters taken out, so the chip opens it instead of showing a 404.
+ */
+export function cleanImageSrc(src) {
+  return String(src || '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u00ad\u200b-\u200f\u202a-\u202e\u2060\ufeff]/g, '');
+}
+
 export function shortName(name) {
   const s = String(name || '');
   return s.length <= 14 ? s : `${s.slice(0, 13)}…`;

@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { renderMarkdown } from '../web/md.js';
+import { cleanImageSrc } from '../web/format.js';
 
 test('a local image becomes a chip carrying its path, not an inline picture', () => {
   const html = renderMarkdown('Here it is: ![the mock](.project/shots/mock.png)');
@@ -27,6 +28,19 @@ test('a picture on its own line follows the sentence it illustrates', () => {
   const html = renderMarkdown('Here it is:\n\n![the mock](.project/shots/mock.png)');
   assert.equal((html.match(/<p>/g) || []).length, 1, 'one paragraph, not two');
   assert.match(html, /Here it is:.*class="chat-image"/);
+});
+
+test('an invisible character in a link is generation noise, not another file', () => {
+  // Measured 8 Dec: the model's own link carried a zero-width space, so the chip asked for
+  // a path that does not exist and the operator saw a broken preview.
+  assert.equal(cleanImageSrc('.project/shots/rapunzel-maximus.png'), '.project/shots/rapunzel-maximus.png');
+  assert.equal(cleanImageSrc('.project/te\u200bst/art/mx\u200bew3m1w1w62g.png'), '.project/test/art/mxew3m1w1w62g.png');
+  assert.equal(cleanImageSrc('.project/shots/a\u00adb.png'), '.project/shots/ab.png');
+  assert.equal(cleanImageSrc(''), '');
+  // The chip keeps its own text; only the path it asks the server for is cleaned.
+  const html = renderMarkdown('![a picture](.project/shots/a\u200bb.png)');
+  assert.match(html, /class="chat-image"/);
+  assert.match(html, /data-src=".project\/shots\/a\u200bb.png"/, 'the markup keeps what the model wrote');
 });
 
 test('a remote image is still an image', () => {

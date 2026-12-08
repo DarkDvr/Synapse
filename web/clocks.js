@@ -44,7 +44,7 @@ export function loadClocks(sessionId) {
   const c = {
     sessionId: sessionId || null,
     session: { ms: 0, since: null, last: 0 },
-    // The plan's active time, from the plan file's birth: ornAt is what it belongs to,
+    // The plan's active time, from the plan file's birth: bornAt is what it belongs to,
     // and it is dropped the moment a different plan appears.
     plan: { ms: 0, since: null, bornAt: 0 },
     roles: {},
