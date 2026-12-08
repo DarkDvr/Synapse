@@ -1358,11 +1358,16 @@ async function loadMessages() {
     // The marker carries the time the operator sent it (`[steer 13:02:11]`), and the page
     // paints its own copy before the server has stamped one. The sentence is the identity;
     // the stamp is not, or the two never match and the steer breathes forever.
+    // Case and trailing punctuation are not identity: the page paints the sentence the
+    // operator typed and the engine stores its own copy, so a capital letter or a full
+    // stop must not leave a delivered steer breathing below the pane (13 Dec).
     const marker = (m) =>
       String(m?.text || '')
         .replace(/^\[steer[^\]]*\]/i, '[steer]')
         .replace(/\s+/g, ' ')
-        .trim();
+        .trim()
+        .replace(/[.!?]+$/, '')
+        .toLowerCase();
     const echoed = new Set(loaded.map(marker));
     const keptPending = pending.filter((m) => !echoed.has(marker(m)));
     // Two states, and only two. A copy the engine has not echoed is *waiting*: drawn
@@ -2167,6 +2172,10 @@ function connectStream() {
         // "Thinking"). The live feed keeps running: it is the only thing that knows how
         // far the reading has got.
         state.wait = waitStep(state.wait, serverNow());
+        // A steer is delivered at a step boundary. The echo is in the engine's
+        // transcript now, and this is what moves the operator's line from "waiting,
+        // below the pane" to "read, where the model read it" (13 Dec).
+        reloadMessages();
         tickWait();
       } else if (ev.type === EV.retryScheduled) {
         // A failed attempt is a different answer from "still waiting": it names the
