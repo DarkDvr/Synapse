@@ -15,7 +15,7 @@ import { esc } from './format.js';
 import { serverNow } from './api.js';
 import { state } from './state.js';
 import { roleLabel, permissionsHere } from './run-view.js';
-import { permissionNote } from './ask-note.js';
+import { permissionNote, permissionDenyNote } from './ask-note.js';
 
 /** What this role is asking to do, in one sentence. Scope comes from the policy,
  *  so the sentence never claims the operator is the one outside their project. */
@@ -78,11 +78,14 @@ let permTick = 0;
 
 function paintPermissionNotes() {
   const notes = document.querySelectorAll('[data-perm-due]');
-  if (!notes.length) {
+  const denies = document.querySelectorAll('[data-perm-deny]');
+  if (!notes.length && !denies.length) {
     stopPermCountdown();
     return;
   }
   for (const el of notes) el.textContent = permissionNote(el.dataset.permDue, serverNow());
+  // A full card counts the other way: not "allowed in", but "denied in".
+  for (const el of denies) el.textContent = permissionDenyNote(el.dataset.permDeny, serverNow());
 }
 
 function startPermCountdown() {
@@ -125,6 +128,9 @@ export function renderPermissionCards() {
           )}</pre></details>`
         : '';
       const due = Number(p.autoPermissionsAt) || null;
+      // A render card that arrived with the card full: not answerable, counted down to a
+      // denial instead of to an allow.
+      const blocked = p.scope === 'imagegen' && p.imagegenBlocked ? p.imagegenBlocked : null;
       // The screen is a different question from a file: it is the operator's mouse,
       // keyboard and focus, and the answer lasts for the run rather than for one
       // command — so it has its own two buttons and no "Always Allow".
@@ -133,39 +139,57 @@ export function renderPermissionCards() {
       // The request is the card's name, so a card that arrives can slide in — and the
       // same card redrawn by the next poll is the same row, not a new one (20 Nov).
       const line = p.requestId ? ` data-line="perm:${esc(p.requestId)}"` : '';
-      return `<div class="perm-card${screen ? ' is-screen' : ''}"${line}>
+      return `<div class="perm-card${screen ? ' is-screen' : ''}${blocked ? ' is-full' : ''}"${line}>
         <div class="perm-head"><span class="status-dot warn" role="img" aria-label="waiting"></span><span class="perm-head-text">${esc(
           actor,
         )} needs your ${browserAsk ? 'sign-in' : screen ? 'screen' : 'permission'}</span>${
           // The switch is on for the asking project: count down to the moment it is
           // allowed, in the head's right corner like the question's own note (3 Nov).
-          due ? `<span class="perm-head-note" data-perm-due="${due}">${esc(permissionNote(due, serverNow()))}</span>` : ''
+          due
+            ? `<span class="perm-head-note" data-perm-due="${due}">${esc(permissionNote(due, serverNow()))}</span>`
+            : blocked
+              ? `<span class="perm-head-note perm-deny-note" data-perm-deny="${blocked.denyAt}">${esc(
+                  permissionDenyNote(blocked.denyAt, serverNow()),
+                )}</span>`
+              : ''
         }${task ? `<span class="perm-who">${esc(task)}</span>` : ''}</div>
         <p class="perm-lead">${esc(permissionLead(p))}</p>
+        ${
+          // The number, where the operator can see it: this card is not a question yet.
+          blocked
+            ? `<p class="perm-vram">Free VRAM ${esc(String(blocked.freeGb))} GB — a render needs at least ${esc(
+                String(blocked.minGb),
+              )} GB.</p>`
+            : ''
+        }
         ${paths.length ? `<pre class="perm-res">${esc(paths.join('\n'))}</pre>` : ''}
         ${p.reason ? `<p class="perm-why">${esc(p.reason)}</p>` : ''}
         ${diff}
         <div class="perm-actions">
           <button class="btn btn-allow btn-sm" data-perm="once" data-perm-id="${esc(
             p.requestId,
-          )}" title="${
-            p.screenAsk
-              ? 'Let it use your mouse and keyboard for the seconds it asked for. The lease ends by itself, and Take Back on the badge ends it sooner.'
-              : screen
-                ? 'Let it use your mouse, keyboard and focus for the rest of this run. You can take the screen back from the badge at any time.'
-                : browserAsk
-                  ? 'Open a window on the monitor you are looking at. It waits as long as you need; close it without signing in and this counts as a rejection.'
-                  : 'Do it this time only.'
+          )}" ${blocked ? 'disabled ' : ''}title="${
+            blocked
+              ? `Not now: the card has ${blocked.freeGb} GB free and a render needs at least ${blocked.minGb} GB.`
+              : p.screenAsk
+                ? 'Let it use your mouse and keyboard for the seconds it asked for. The lease ends by itself, and Take Back on the badge ends it sooner.'
+                : screen
+                  ? 'Let it use your mouse, keyboard and focus for the rest of this run. You can take the screen back from the badge at any time.'
+                  : browserAsk
+                    ? 'Open a window on the monitor you are looking at. It waits as long as you need; close it without signing in and this counts as a rejection.'
+                    : 'Do it this time only.'
           }">${screen ? 'Allow Screen' : browserAsk ? 'Allow Sign-In' : 'Allow Once'}</button>
           ${
             screen || browserAsk
               ? ''
               : `<button class="btn btn-warn btn-sm" data-perm="always" data-perm-id="${esc(
                   p.requestId,
-                )}" title="${
-                  p.action === 'shell' || p.action === 'bash'
-                    ? 'Do it, and stop asking for this command and the files it names in this chat — extra arguments do not ask again.'
-                    : 'Do it, and stop asking for this exact request in this chat.'
+                )}" ${blocked ? 'disabled ' : ''}title="${
+                  blocked
+                    ? `Not now: the card has ${blocked.freeGb} GB free and a render needs at least ${blocked.minGb} GB.`
+                    : p.action === 'shell' || p.action === 'bash'
+                      ? 'Do it, and stop asking for this command and the files it names in this chat — extra arguments do not ask again.'
+                      : 'Do it, and stop asking for this exact request in this chat.'
                 }">Always Allow</button>`
           }
           <button class="btn btn-warn btn-sm" data-perm="reject" data-perm-id="${esc(
@@ -189,7 +213,7 @@ export function renderPermissionCards() {
     .join('');
   // A card that is going to be allowed by itself carries a countdown; the ticker
   // runs only while one is on screen.
-  if (/data-perm-due="/.test(html)) startPermCountdown();
+  if (/(data-perm-due|data-perm-deny)="/.test(html)) startPermCountdown();
   else stopPermCountdown();
   return html;
 }

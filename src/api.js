@@ -16,9 +16,10 @@ import { lastExchange } from './session-remove.js';
 import { rulesFor, decide, resolvePath, refusalNote, SINGLE_RULES } from './permissions.js';
 import { stopTargets, createStopper } from './stop.js';
 import { PROJECTS_ROOT, SKILLS_DIR, ROOT, scratchDir, normDir, WEB_DIR, COMFY_LAUNCH_TEMPLATE, COMFY_LAUNCH_FILE } from './paths.js';
-import { mayRender } from './imagegen.js';
+import { mayRender, blockedNote } from './imagegen.js';
 import { configureImagegenAsks } from './imagegen/ask.js';
 import { launchComfy, comfyUp, writeLauncher } from './imagegen/launch.js';
+import { MIN_FREE_GB, readFreeVram } from './imagegen/vram.js';
 import { EV } from '../web/events.js';
 import { fail, refuseBusy } from './errors.js';
 import { createTurnGuard } from './turn-guard.js';
@@ -4106,13 +4107,29 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       const underRoot = askedIn
         ? path.resolve(askedIn).toLowerCase().startsWith(`${path.resolve(PROJECTS_ROOT).toLowerCase()}${path.sep}`)
         : false;
+      // What the driver says about the card, before the card is drawn: a render needs about
+      // 7 GB free, and an allow that would fail inside ComfyUI is a permission the harness
+      // should not have offered. An unreadable card is not a refusal (no NVIDIA driver, no
+      // nvidia-smi): the answer is then "assume there is room", never "never mind".
+      const vram = readFreeVram();
       const answer = await imageAsks.ask({
         why: String(body?.why || ''),
         directory: underRoot ? askedIn : '',
         launch: up ? '' : script,
         running: up,
+        freeGb: vram ? vram.freeGb : null,
       });
       if (!answer.allow) {
+        if (answer.expired) {
+          // Five minutes of a full card. The model is told what happened, what to do
+          // instead, and when to stop rather than work around it.
+          return {
+            ok: false,
+            allowed: false,
+            blocked: true,
+            reason: blockedNote(answer.freeGb, MIN_FREE_GB),
+          };
+        }
         return {
           ok: false,
           allowed: false,
@@ -4158,6 +4175,10 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
         message: String(body?.reason || '').trim(),
       });
       if (imageAnswer.ok) return { ok: true, imagegen: true };
+      // An open image card that refused the answer: the card is full, and the click came
+      // from a page drawn before the memory dropped. Nothing goes to the engine — it does
+      // not know this id — and the operator is told why.
+      if (imageAnswer.open) return { ok: false, imagegen: true, reason: imageAnswer.error };
 
       // A screen ask is the harness's own card too (7 Dec): the model's tool is waiting on
       // the answer, so the id is answered here and nothing goes to the engine.

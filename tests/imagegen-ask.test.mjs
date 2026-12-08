@@ -9,8 +9,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { createImagegenAsks } from '../src/imagegen/ask.js';
+import { MIN_FREE_GB } from '../src/imagegen/vram.js';
 
 const DIR = 'F:\\dev\\Synapse.Projects\\test';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 test('a render is asked for, and the answer comes back', async () => {
   const asks = createImagegenAsks({});
@@ -84,4 +86,74 @@ test('with Auto-Permissions off, the card waits for the operator', () => {
   const asks = createImagegenAsks({ autoTerms: () => null });
   asks.ask({ why: 'x', directory: DIR, running: true });
   assert.equal(asks.list()[0].autoPermissionsAt, null, 'nothing counts down');
+});
+
+// ── a full card ──────────────────────────────────────────────────
+// A render needs ~7 GB free, and an allow that would fail inside ComfyUI is a permission
+// the harness should not have offered.
+
+test('a card with no free memory is held, and Auto-Permissions cannot answer it', () => {
+  const asks = createImagegenAsks({
+    autoTerms: () => 1000,
+    readVram: () => ({ freeGb: 1, enough: false }),
+    blockMs: 60_000,
+    pollMs: 60_000,
+  });
+  asks.ask({ why: 'x', directory: DIR, running: true, freeGb: 2.4 });
+  const card = asks.list()[0];
+  assert.equal(card.imagegenBlocked.freeGb, 2.4, 'the page shows the number it is short of');
+  assert.equal(card.imagegenBlocked.minGb, MIN_FREE_GB);
+  assert.ok(card.imagegenBlocked.denyAt > Date.now(), 'and when the wait ends');
+  assert.equal(card.autoPermissionsAt, null, 'auto would have to answer the same no');
+  asks.answer(card.requestId, { allow: false });
+});
+
+test('an allow on a full card is refused, and the card stays open', () => {
+  const asks = createImagegenAsks({
+    readVram: () => ({ freeGb: 1.2, enough: false }),
+    blockMs: 60_000,
+    pollMs: 60_000,
+  });
+  asks.ask({ why: 'x', directory: DIR, running: true, freeGb: 1.2 });
+  const refused = asks.answer(asks.list()[0].requestId, { allow: true });
+  assert.equal(refused.ok, false);
+  assert.equal(refused.open, true, 'not an answer — the card is still there');
+  assert.match(refused.error, /1\.2 GB free/);
+  assert.match(refused.error, /needs 7 GB/);
+  assert.equal(asks.list().length, 1);
+  asks.answer(asks.list()[0].requestId, { allow: false });
+});
+
+test('a card that cannot be read is not a full card', () => {
+  const asks = createImagegenAsks({ readVram: () => null });
+  asks.ask({ why: 'x', directory: DIR, running: true, freeGb: null });
+  assert.equal(asks.list()[0].imagegenBlocked, null, 'unknown memory is assumed to be enough');
+  asks.answer(asks.list()[0].requestId, { allow: false });
+});
+
+test('the wait ends in a denial that says what it was', async () => {
+  const asks = createImagegenAsks({
+    readVram: () => ({ freeGb: 1, enough: false }),
+    blockMs: 30,
+    pollMs: 60_000,
+  });
+  const waiting = asks.ask({ why: 'x', directory: DIR, running: true, freeGb: 1 });
+  // The timer is unref'd, so a ref'd one keeps the loop alive while it fires.
+  const result = await Promise.race([waiting, sleep(2000).then(() => ({ late: true }))]);
+  assert.equal(result.expired, true);
+  assert.equal(result.blocked, true);
+  assert.equal(result.allow, false);
+  assert.equal(result.freeGb, 1, 'the number travels, so the model can be told');
+  assert.equal(asks.list().length, 0);
+});
+
+test('freeing memory while the card waits makes it answerable again', async () => {
+  let now = { freeGb: 2, enough: false };
+  const asks = createImagegenAsks({ readVram: () => now, blockMs: 60_000, pollMs: 20 });
+  const waiting = asks.ask({ why: 'x', directory: DIR, running: true, freeGb: 2 });
+  now = { freeGb: 9, enough: true };
+  await sleep(80);
+  assert.equal(asks.list()[0].imagegenBlocked, null, 'the page stops saying it is full');
+  assert.equal(asks.answer(asks.list()[0].requestId, { allow: true }).ok, true);
+  assert.equal((await waiting).allow, true);
 });

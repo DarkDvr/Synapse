@@ -27,6 +27,7 @@ import {
   TRANSPARENCY_NOTE,
   KEY_COLOUR_NOTE,
   mayRender,
+  blockedNote,
   MAX_AREA,
   MIN_SIDE,
   sizeNote,
@@ -431,6 +432,18 @@ test('the server is registered from the root config, where imagegen lives', () =
   const src = fs.readFileSync(new URL('../src/engines/opencode.js', import.meta.url), 'utf8');
   assert.match(src, /this\.whole\?\.imagegen\?\.enabled === true/);
   assert.doesNotMatch(src, /this\.cfg\.imagegen/);
+});
+
+test('a denial for a full card says what to do instead, and when to stop', () => {
+  // "No" alone leaves the model to guess whether the picture was decoration or the task,
+  // and a model that guesses keeps calling. Both answers are in the sentence.
+  const note = blockedNote(2.6);
+  assert.match(note, /not available right now/);
+  assert.match(note, /2\.6 GB free/);
+  assert.match(note, /needs 7 GB/);
+  assert.match(note, /placeholders/);
+  assert.match(note, /direct blocker/);
+  assert.match(note, /stop and say that is why/);
 });
 
 test('a thin prompt gets the craft back; a written one is left alone', () => {

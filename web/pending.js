@@ -170,6 +170,9 @@ export async function refreshPending() {
     // When Auto-Permissions will allow this card (epoch ms), or null when the
     // switch is off for the asking project. The card counts down to it.
     autoPermissionsAt: x.autoPermissionsAt || null,
+    // An image render card that arrived with the card full: the page disables the allows
+    // and counts down to the denial instead.
+    imagegenBlocked: x.imagegenBlocked || null,
     role: x.role || null,
     task: x.task || null,
     title: x.title || null,

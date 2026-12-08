@@ -9,25 +9,101 @@
 // Stop Run), and it is armed like one when Auto-Permissions is on for the project: it
 // counts down, and an operator who is watching can still take it back with Reject.
 //
+// **The card can be full.** A render needs ~7 GB of free video memory, and an allow that
+// would fail inside ComfyUI is a permission the harness should not have offered. So a card
+// that arrives when the driver says there is less than that is not answerable: Allow and
+// Always Allow are refused (here as well as on the page), Auto-Permissions does not arm it
+// — it would have to answer the same "no" — and a five-minute clock runs, after which the
+// answer is a denial with a sentence the model can act on. The card is re-read while it
+// waits, so freeing memory makes it answerable again instead of wasting the wait.
+//
 // A registry, not a promise on the request: the card is drawn from `list()` on the next
 // poll, the answer arrives on a different request, and the asking call is holding the
 // line between the two.
-export function createImagegenAsks({ notify = null, log = null, autoTerms = null } = {}) {
+import { MIN_FREE_GB, readFreeVram } from './vram.js';
+
+/** How long a full card waits before the answer is a denial. */
+export const BLOCK_WAIT_MS = 5 * 60_000;
+/** How often the card is re-read while it waits. One process start, ~30–45 ms. */
+export const BLOCK_POLL_MS = 5000;
+
+export function createImagegenAsks({
+  notify = null,
+  log = null,
+  autoTerms = null,
+  readVram = readFreeVram,
+  blockMs = BLOCK_WAIT_MS,
+  pollMs = BLOCK_POLL_MS,
+} = {}) {
   const pending = new Map();
   // "Always Allow" on a render card means this project, until Synapse restarts. A render
   // loop is eight pictures; eight cards would teach the operator to allow without reading,
   // which is the opposite of what a permission is for.
   const granted = new Set();
 
+  function clearTimers(entry) {
+    if (entry.timer) clearTimeout(entry.timer);
+    if (entry.denyTimer) clearTimeout(entry.denyTimer);
+    if (entry.poll) clearInterval(entry.poll);
+    entry.timer = null;
+    entry.denyTimer = null;
+    entry.poll = null;
+  }
+
   /**
-   * Ask the operator to start ComfyUI. Resolves `{ allow, message }`.
-   *
-   * `autoTerms` is the gate's answer to "would a card here be allowed on its own, and
-   * after how long" — null when the switch is off, a number of milliseconds otherwise,
+   * Auto-Permissions, armed the moment the card exists — or the moment it stops being
+   * full. `autoTerms` is the gate's answer to "would a card here be allowed on its own,
+   * and after how long": null when the switch is off, a number of milliseconds otherwise,
    * including zero, which means the answer is already made.
    */
-  function ask({ why = '', directory = '', launch = '', running = false, at = Date.now() } = {}) {
+  function armAuto(entry, at) {
+    const wait = autoTerms ? autoTerms(entry.directory) : null;
+    if (wait === null) return;
+    entry.autoAt = at + wait;
+    const fire = () => {
+      if (!pending.has(entry.id)) return;
+      log?.info?.('image tool: starting the renderer without a click (Auto-Permissions)');
+      answer(entry.id, { allow: true, message: '', auto: true });
+    };
+    if (wait === 0) queueMicrotask(fire);
+    else {
+      entry.timer = setTimeout(fire, wait);
+      entry.timer.unref?.();
+    }
+  }
+
+  /** The card has room again: answerable, and armed if the project's switch is on. */
+  function unlock(id) {
+    const entry = pending.get(id);
+    if (!entry?.blocked) return;
+    entry.blocked = null;
+    if (entry.denyTimer) clearTimeout(entry.denyTimer);
+    if (entry.poll) clearInterval(entry.poll);
+    entry.denyTimer = null;
+    entry.poll = null;
+    log?.info?.('image tool: the card has room now — a render may be allowed');
+    armAuto(entry, Date.now());
+  }
+
+  /** Five minutes of a full card: the answer is a denial, and it says what it was. */
+  function denyFull(id) {
+    const entry = pending.get(id);
+    if (!entry?.blocked) return;
+    const freeGb = entry.blocked.freeGb;
+    clearTimers(entry);
+    pending.delete(id);
+    log?.info?.(`image tool: ${freeGb} GB free for five minutes — denied without a click`);
+    notify?.({ kind: 'imagegen-ask', type: 'imagegen.answered', id, allow: false, auto: true, at: Date.now() });
+    entry.resolve({ allow: false, message: '', expired: true, blocked: true, freeGb });
+  }
+
+  /**
+   * Ask the operator for a render. Resolves `{ allow, message }`, or — when the card was
+   * full and the wait ran out — `{ allow: false, expired: true, blocked: true, freeGb }`.
+   */
+  function ask({ why = '', directory = '', launch = '', running = false, freeGb = null, at = Date.now() } = {}) {
     const id = `imagegen_${at.toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+    const low = Number.isFinite(freeGb) && freeGb < MIN_FREE_GB;
     const entry = {
       id,
       why: String(why || 'render an image'),
@@ -37,6 +113,9 @@ export function createImagegenAsks({ notify = null, log = null, autoTerms = null
       at,
       autoAt: null,
       timer: null,
+      denyTimer: null,
+      poll: null,
+      blocked: low ? { freeGb, minGb: MIN_FREE_GB, denyAt: at + blockMs } : null,
     };
     if (entry.directory && granted.has(entry.directory)) {
       log?.info?.(`image tool: allowed for this project already — ${entry.why}`);
@@ -45,19 +124,21 @@ export function createImagegenAsks({ notify = null, log = null, autoTerms = null
     const promise = new Promise((resolve) => { entry.resolve = resolve; });
     pending.set(id, entry);
 
-    const wait = autoTerms ? autoTerms(entry.directory) : null;
-    if (wait !== null) {
-      entry.autoAt = at + wait;
-      const fire = () => {
-        if (!pending.has(id)) return;
-        log?.info?.(`image tool: starting the renderer without a click (Auto-Permissions)`);
-        answer(id, { allow: true, message: '', auto: true });
-      };
-      if (wait === 0) queueMicrotask(fire);
-      else {
-        entry.timer = setTimeout(fire, wait);
-        entry.timer.unref?.();
-      }
+    if (entry.blocked) {
+      // Not answerable yet, and not armed for auto: the five minutes are the operator's
+      // chance to free memory, and the card is re-read while they do.
+      entry.denyTimer = setTimeout(() => denyFull(id), blockMs);
+      entry.denyTimer.unref?.();
+      entry.poll = setInterval(() => {
+        const now = readVram();
+        if (now?.enough) unlock(id);
+      }, pollMs);
+      entry.poll.unref?.();
+      log?.info?.(
+        `image tool: holding the card — ${entry.blocked.freeGb} GB free, ${MIN_FREE_GB} GB needed for a render`,
+      );
+    } else {
+      armAuto(entry, at);
     }
 
     // The project, never the prompt. A prompt is the operator's own text, it can name
@@ -73,7 +154,21 @@ export function createImagegenAsks({ notify = null, log = null, autoTerms = null
   function answer(id, { allow = false, message = '', auto = false, always = false } = {}) {
     const entry = pending.get(id);
     if (!entry) return { ok: false, error: 'that ask is not open' };
-    if (entry.timer) clearTimeout(entry.timer);
+    // The page disables the buttons; a stale tab or a script does not. Ask the driver
+    // again before the click is believed — a click that would fail inside ComfyUI is the
+    // exact thing this card exists to prevent.
+    if (allow && entry.blocked) {
+      const now = readVram();
+      if (now && !now.enough) {
+        return {
+          ok: false,
+          open: true,
+          error: `Not now: the card has ${now.freeGb} GB free and a render needs ${MIN_FREE_GB} GB.`,
+        };
+      }
+      unlock(id);
+    }
+    clearTimers(entry);
     pending.delete(id);
     if (always && allow && entry.directory) {
       granted.add(entry.directory);
@@ -86,7 +181,7 @@ export function createImagegenAsks({ notify = null, log = null, autoTerms = null
 
   /** The asks as the permission card needs them: the same fields the engine's carry. */
   function list() {
-    return [...pending.values()].map(({ resolve, timer, ...entry }) => ({
+    return [...pending.values()].map(({ resolve, timer, denyTimer, poll, ...entry }) => ({
       requestId: entry.id,
       scope: 'imagegen',
       // Not "launch": most renders never start anything, and the toast says
@@ -110,7 +205,13 @@ export function createImagegenAsks({ notify = null, log = null, autoTerms = null
       imagegenAsk: true,
       // True when the renderer is down, so the card can say a window is about to open.
       imagegenLaunch: Boolean(entry.launch),
-      autoPermissionsAt: entry.autoAt,
+      // A full card: the page disables the allows and shows what it is short of, and the
+      // clock below is when the answer becomes a denial.
+      imagegenBlocked: entry.blocked
+        ? { freeGb: entry.blocked.freeGb, minGb: entry.blocked.minGb, denyAt: entry.blocked.denyAt }
+        : null,
+      // Null while the card is full: Auto-Permissions would have to answer the same "no".
+      autoPermissionsAt: entry.blocked ? null : entry.autoAt,
       at: entry.at,
     }));
   }

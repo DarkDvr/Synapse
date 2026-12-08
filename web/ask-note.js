@@ -68,6 +68,17 @@ export function permissionNote(dueAt, now = Date.now()) {
 }
 
 /**
+ * The same clock, against a card that cannot be allowed: "Permission will be auto-denied
+ * in 300 seconds…". A full card is not answerable, so the wait is the operator's time to
+ * free memory — and when it runs out the answer is a denial, said in the same corner so
+ * the number is never unexplained.
+ */
+export function permissionDenyNote(dueAt, now = Date.now()) {
+  const left = Math.max(0, Math.ceil((Number(dueAt) - Number(now)) / 1000));
+  return left > 0 ? `Permission will be auto-denied in ${left} seconds…` : 'Permission will be auto-denied now…';
+}
+
+/**
  * The chip's tooltip, as a sentence rather than a list of labels.
  *
  * It lives here, beside the other note sentences, because the chat draws the same

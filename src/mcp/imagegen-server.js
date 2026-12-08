@@ -251,6 +251,9 @@ async function handle(msg) {
         return toolText(id, `The harness could not be asked for permission: ${err.message}`, true);
       }
       if (!allowed?.allowed) {
+        // A full card is not a refusal to argue with: the sentence already says what to do
+        // instead and when to stop, and "carry on without the picture" would contradict it.
+        if (allowed?.blocked) return toolText(id, String(allowed.reason || 'Image generation is not available.'), true);
         return toolText(
           id,
           `${allowed?.reason || 'The operator did not allow an image render.'} Carry on without the picture.`,

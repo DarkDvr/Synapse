@@ -15,6 +15,7 @@
 //    save nodes report nothing back, so the file is found by the name we gave it.
 import fs from 'node:fs';
 import path from 'node:path';
+import { MIN_FREE_GB } from './imagegen/vram.js';
 
 /** EmptyLatentImage we inject when the template's own latent is not a plain size node. */
 const LATENT_ID = 'synapse_latent';
@@ -139,6 +140,23 @@ export const KEY_COLOUR_NOTE =
   'That prompt never says the background is the colour being keyed out, and a colour key removes ' +
   'only pixels that colour. Put the background in the prompt too — "on a solid black background" — ' +
   'or the cut takes nothing.';
+
+/**
+ * The sentence a model gets when the card was too full to render.
+ *
+ * It is not a refusal that ends the work: the picture may be decoration, in which case the
+ * job continues with words where it would have gone — and it may be the task itself, in
+ * which case the honest thing is to stop and say why. A denial that only says "no" leaves
+ * the model to guess which, and a model that guesses keeps calling.
+ */
+export function blockedNote(freeGb, minGb = MIN_FREE_GB) {
+  return (
+    `Image generation is not available right now: the card has ${freeGb} GB free and a render ` +
+    `needs ${minGb} GB. Use placeholders until the operator frees memory — describe the picture in ` +
+    'words where it would go, or leave a note in the plan. If the picture is a direct blocker for ' +
+    'the task, stop and say that is why.'
+  );
+}
 
 export const TRANSPARENCY_NOTE =
   'That prompt asked for a background that is not there, but the render ran with `transparent` off, ' +

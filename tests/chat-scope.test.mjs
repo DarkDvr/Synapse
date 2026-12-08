@@ -94,6 +94,29 @@ test('the composer is blocked by this chat’s card, not another project’s', a
   assert.equal(globalThis.document.getElementById('promptInput').disabled, true, 'this chat’s own card must block it');
 });
 
+test('a full render card cannot be allowed, and says what it is short of', () => {
+  page();
+  state.permissions = [
+    {
+      requestId: 'p_full',
+      sessionId: 'ses_a',
+      directory: A,
+      scope: 'imagegen',
+      action: 'image',
+      imagegenAsk: true,
+      imagegenBlocked: { freeGb: 2.6, minGb: 7, denyAt: Date.now() + 300_000 },
+    },
+  ];
+  const html = renderPermissionCards();
+  assert.match(html, /Free VRAM 2\.6 GB/, 'the number is on the card');
+  assert.match(html, /a render needs at least 7 GB/);
+  assert.match(html, /data-perm-deny=/, 'and when the wait ends');
+  assert.match(html, /data-perm-id="p_full" disabled title="Not now/, 'Allow Once is off the table');
+  assert.match(html, /data-perm="always" data-perm-id="p_full" disabled/, 'so is Always Allow');
+  assert.match(html, /data-perm="reject"/, 'rejecting is still a real answer');
+  assert.equal(/data-perm-due=/.test(html), false, 'auto-permission is not counting down on a full card');
+});
+
 test('only this chat’s cards are drawn', () => {
   page();
   state.permissions = [

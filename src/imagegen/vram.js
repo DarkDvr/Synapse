@@ -1,0 +1,43 @@
+// How much of the card is free, asked of the driver.
+//
+// ComfyUI is not a route: it is only running while a render is happening, so it cannot
+// answer the question at the moment the question matters. `nvidia-smi` ships with the
+// driver, counts every process on the card — the game, the browser, the model the engine
+// has loaded — and costs one process start (~30–45 ms measured here), which is nothing
+// beside a permission card.
+//
+// **Unknown is not zero.** On a machine with no NVIDIA driver there is no reading, and a
+// safeguard that treats "cannot tell" as "refuse" would block the tool on every such
+// machine. The operator said the same thing in one line: if you cannot say, assume enough.
+import { execFileSync } from 'node:child_process';
+
+/** Free memory a render needs, in GiB, before the card may be allowed. */
+export const MIN_FREE_GB = 7;
+
+/**
+ * What the driver says about the card, or null when it cannot say.
+ *
+ * `enough` is only meaningful when there is a reading; a caller that gets null must treat
+ * the card as usable, not as full.
+ */
+export function readFreeVram({ run = execFileSync } = {}) {
+  let out;
+  try {
+    out = run('nvidia-smi', ['--query-gpu=memory.free,memory.total', '--format=csv,noheader,nounits'], {
+      encoding: 'utf8',
+      timeout: 3000,
+      windowsHide: true,
+    });
+  } catch {
+    // No tool, no driver, or it did not answer in time: there is no reading, and a missing
+    // reading is not a refusal.
+    return null;
+  }
+  const first = String(out || '').trim().split(/\r?\n/)[0] || '';
+  const [freeMib, totalMib] = first.split(',').map((part) => Number(String(part).trim()));
+  if (!Number.isFinite(freeMib) || !Number.isFinite(totalMib) || totalMib <= 0) return null;
+  const round = (mib) => Math.round((mib / 1024) * 10) / 10;
+  // The decision is made on MiB, not on the rounded number the page shows: 7167 MiB and
+  // 7168 both print as 7.0 GB, and one of them is 1 MiB short of a render.
+  return { freeGb: round(freeMib), totalGb: round(totalMib), enough: freeMib >= MIN_FREE_GB * 1024 };
+}

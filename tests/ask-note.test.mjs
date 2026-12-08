@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { askHeadNote, answerTimeline, permissionNote } from '../web/ask-note.js';
+import { askHeadNote, answerTimeline, permissionNote, permissionDenyNote } from '../web/ask-note.js';
 import { formPages } from '../src/auto-answer.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -115,6 +115,15 @@ test('a permission card counts down to its automatic Allow Once', () => {
   assert.match(css, /\.perm-head-text \{[^}]*white-space: nowrap/);
   assert.match(css, /\.perm-head-note \{[^}]*grid-area: note/);
   assert.match(css, /\.perm-who \{[^}]*white-space: nowrap/);
+});
+
+test('a full render card counts down to its denial instead', () => {
+  const now = 1_700_000_000_000;
+  assert.equal(permissionDenyNote(now + 300_000, now), 'Permission will be auto-denied in 300 seconds…');
+  assert.equal(permissionDenyNote(now + 1_400, now), 'Permission will be auto-denied in 2 seconds…');
+  assert.equal(permissionDenyNote(now - 1, now), 'Permission will be auto-denied now…');
+  assert.match(read('web/permission-card.js'), /data-perm-deny=/);
+  assert.match(read('web/permission-card.js'), /permissionDenyNote\(el\.dataset\.permDeny, serverNow\(\)\)/);
 });
 
 // 4 Nov: on a remote PC the countdown said "picked now" the moment it started.

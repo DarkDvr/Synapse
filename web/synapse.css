@@ -2345,6 +2345,15 @@ details:not([open]) > [data-fold-body] { display: none; }
 }
 .perm-lead { margin: 7px 0 0; font-size: calc(var(--chat-fs) * 1.04); line-height: 1.45; color: var(--text); }
 .perm-why { margin: 6px 0 0; font-size: calc(var(--chat-fs) * 0.92); line-height: 1.45; color: #b6babf; }
+/* A render card that arrived with the card full. Red is semantic here — the card cannot
+   be answered — and the countdown in the head says what happens when the wait ends. */
+.perm-card.is-full { border-color: #5d2f27; background: #261d18; }
+.perm-vram { margin: 6px 0 0; font-size: calc(var(--chat-fs) * 0.92); line-height: 1.45; color: var(--red); font-weight: 600; }
+.perm-head-note.perm-deny-note { color: #d8a08f; }
+/* Both allows are off the table; the card keeps them visible so the state is legible
+   rather than the buttons simply vanishing. */
+.perm-card.is-full .perm-actions .btn-allow,
+.perm-card.is-full .perm-actions .btn-warn[data-perm="always"] { opacity: 0.4; cursor: not-allowed; }
 .perm-waking { margin: 8px 0 0; font-size: calc(var(--chat-fs) * 0.88); line-height: 1.4; color: var(--amber); }
 .perm-res {
   margin: 6px 0 0; padding: 7px 9px; border-radius: 8px;

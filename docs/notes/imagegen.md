@@ -176,6 +176,32 @@ the reply says so, because the word is the evidence and the cheapest place to ca
 
 ## Permission, and starting the renderer
 
+## The full card
+
+A render needs about 7 GB of free video memory. An allow that would fail inside ComfyUI is a
+permission the harness should not have offered, so the card is drawn *after* asking the
+driver, and a card that arrives with less than that is not answerable:
+
+- **Allow and Always Allow are refused** — disabled on the card, and refused again in
+  `answer()`, because a stale tab or a script does not get to say yes on a full card.
+- **Auto-Permissions does not arm it.** The gate would have to answer the same "no"; the
+  five-minute clock is the operator's instead.
+- **The red line names the number** — "Free VRAM 2.6 GB — a render needs at least 7 GB" —
+  and the head counts down: *Permission will be auto-denied in 300 seconds…*
+- **The card is re-read every 5 s while it waits**, so closing a game or unloading a model
+  makes it answerable again instead of wasting the wait. The clock is cleared when it does.
+- **When the five minutes run out** the answer is a denial, and the model is told what the
+  card had, to use placeholders, and to stop and say why if the picture is the task itself
+  (`blockedNote`, `src/imagegen.js`) — a bare "no" leaves it to guess which, and a model
+  that guesses keeps calling.
+
+**Unknown is not zero.** `nvidia-smi` is the route (ComfyUI only runs during a render, so it
+cannot answer when the question matters; the driver counts every process on the card and
+costs 30–45 ms). On a machine with no NVIDIA driver there is no reading at all, and that
+treats the card as **usable** — a safeguard that read "cannot tell" as "refuse" would block
+the tool on every machine without it. The 7 GB is this card's number, one constant in
+`src/imagegen/vram.js`.
+
 **Every render is asked for**, whether or not the renderer is up. The card is the standard
 permission card — Allow, Reject, Reject With Reason, Stop Run — with scope `imagegen`, drawn
 in the chat that asked:
