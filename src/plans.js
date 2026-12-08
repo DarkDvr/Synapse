@@ -1208,12 +1208,13 @@ export function briefSession({ dir, role = 'architect', auto = false, single = f
       `You can make pictures: the \`imagegen\` tool takes a written prompt and saves a PNG in ` +
         `.project/art/. A render takes about half a minute, so write the whole prompt before calling ` +
         `it, then open the file and look at it — the picture is the only feedback that counts. Change ` +
-        `one thing and call again. Five attempts is the ceiling for one picture — keep the best and ` +
+        `whatever is wrong and call again, and post every picture in the chat with a markdown link so ` +
+        `the operator sees it. Five attempts is the ceiling for one picture — keep the best and ` +
         `say which; when two fail the same way the fault is in the prompt, so change the words that ` +
         `caused it, not the seed. Look before remaking: hands and lettering first, then placement, ` +
         `gaze, duplicates and straight lines. \`transparent: true\` cuts out a plain background: white unless ` +
         `\`key\` names another colour, which the prompt must ask for, and never the subject's own ` +
-        `colour. \`LORAs stay off unless the operator asks. Read the ` +
+        `colour. LORAs stay off unless the operator asks. Read the ` +
         `\`image-prompting\` skill before your first prompt: this ` +
         `renderer explores whatever you leave open, so a bare subject comes back as whatever it felt ` +
         `like drawing.`,

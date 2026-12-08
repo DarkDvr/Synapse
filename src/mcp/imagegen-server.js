@@ -254,6 +254,8 @@ async function renderOne({ id, cfg, args, prompt }) {
     `Rendered in ${seconds(out.elapsedMs)}${out.size ? ` at ${out.size.width}×${out.size.height}` : ''} and saved to ${rel} (seed ${out.seed}).${sizeNote}\n` +
       'Open that file and look at it now. If it is not what you wanted, change the prompt — ' +
       'the parts you would change, not the whole thing — and call again.' +
+          ` Then post it in the chat, so the operator sees it: ![what it shows](${rel}). Do that for ` +
+          'every picture you make — a file they cannot see is not a picture they have.' +
       transparentNote +
       keyNote +
       coach,
