@@ -126,10 +126,7 @@ GPU, and the sixth almost never beats the second. Keep the best file you have, s
 one it is and why, and stop: a picture with one flaw is better than a perfect one that
 never arrives.
 
-Change **whatever is wrong** and look again. A prompt usually has several faults at once, and
-fixing one per attempt spends the five-render budget on a picture that was never going to be
-right — fix the medium and the lighting together if both are off. What stays identical is the
-style block, so the next attempt is still a comparison rather than a new picture.
+It's more efficient to fix several things at once.
 
 **Every render goes in the chat.** The operator cannot see a file you opened; post the picture
 where they can: `![what it shows](.project/art/<file>.png)`. It becomes a chip that opens on
