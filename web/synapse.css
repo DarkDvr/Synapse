@@ -2555,8 +2555,16 @@ details:not([open]) > [data-fold-body] { display: none; }
      should ever give way. */
   display: flex; flex-direction: column; gap: 0;
   border-top: 1px solid var(--line); padding: 9px 11px; background: #1a1c20;
+  /* One control size for the row, from the chat's own font (12 Dec). The operator
+     typing at 20px beside 36px buttons saw a box that had grown and buttons that
+     had not. Clamped at both ends: 34px is the smallest a mouse still hits, 54px the
+     largest that keeps the row from becoming a toolbar. */
+  --composer-ctl: clamp(34px, calc(var(--chat-fs) * 2.85), 54px);
 }
-.composer-row { display: flex; gap: 8px; align-items: center; min-width: 0; }
+/* Bottom-aligned, not centred: with the box one line tall the two are the same thing,
+   but as it grows to its cap the controls belong on its last line, not floating in the
+   middle of an empty half (12 Dec, seen at 20px). */
+.composer-row { display: flex; gap: 8px; align-items: flex-end; min-width: 0; }
 /* One height for the row's buttons. Send was 39px — a `.btn`'s own padding — beside
    a 36px attach, stop and run: same row, tops 1.5px apart, which reads as "not
    quite in a line" without being obvious (7 Nov). The label is centred rather than
@@ -2564,7 +2572,7 @@ details:not([open]) > [data-fold-body] { display: none; }
 .composer-row .btn {
   /* The baseline sets `min-height: 39px` on `.btn`, and a minimum outranks a height:
      setting only `height` left Send at 39px and the finding standing. */
-  height: 36px; min-height: 36px; padding-top: 0; padding-bottom: 0;
+  height: var(--composer-ctl); min-height: var(--composer-ctl); padding-top: 0; padding-bottom: 0;
   display: inline-flex; align-items: center; justify-content: center;
 }
 /* The text box is the only flexible thing in the row: every control keeps its own
@@ -2665,9 +2673,18 @@ details:not([open]) > [data-fold-body] { display: none; }
 .chat-image-name { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .composer textarea {
-  flex: 1; min-width: 0; resize: none; min-height: 38px; max-height: 150px;
+  /* The box speaks the conversation's size (12 Dec). It was a fixed 12.5px while the
+     transcript beside it was `--chat-fs`, so at 20px the operator typed at half the
+     size they were reading. Height, padding and the row's controls now all come from
+     the same number: one line at 10px and one line at 20px are not the same box. */
+  flex: 1; min-width: 0; resize: none;
+  min-height: var(--composer-ctl);
+  /* Capped by the viewport as well as by the font, so a tall box on a short window
+     cannot eat the transcript: the answer is what the operator is reading. */
+  max-height: clamp(96px, calc(var(--chat-fs) * 11), 34vh);
   background: #17181b; border: 1px solid #3a3d43; border-radius: 8px;
-  color: var(--text); font: inherit; font-size: 12.5px; padding: 10px 11px;
+  color: var(--text); font: inherit; font-size: var(--chat-fs);
+  padding: calc(var(--chat-fs) * 0.62) calc(var(--chat-fs) * 0.85);
   line-height: 1.3; overflow-y: auto;
   /* The height is the browser's to compute, in the same layout pass as the text.
      Measured in JS instead (the usual `height:auto` → `scrollHeight` → write), the
@@ -2679,7 +2696,12 @@ details:not([open]) > [data-fold-body] { display: none; }
 }
 .composer textarea:focus-visible { outline: 2px solid var(--orange); outline-offset: 1px; }
 .composer textarea::placeholder { color: #6d717a; }
-.composer .icon-button { width: 36px; height: 36px; border-radius: 8px; flex: none; }
+.composer .icon-button { width: var(--composer-ctl); height: var(--composer-ctl); border-radius: 8px; flex: none; }
+/* The cog and the mode pill follow the row's size too. Without this the audit found the
+   run button 2px shorter than Send at the smallest chat size — the same "not quite in a
+   line" this row was fixed for on 7 Nov, at a font nobody had tried (12 Dec). */
+.composer .run-btn { width: var(--composer-ctl); height: var(--composer-ctl); }
+.composer .mode-toggle { height: var(--composer-ctl); font-size: calc(var(--chat-fs) * 0.88); }
 /* The paperclip is borderless: it is an offer, not a control with state, and a
    second outlined square beside Stop made the row read as three equal choices. */
 .composer .attach-btn {

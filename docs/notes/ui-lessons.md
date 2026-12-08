@@ -1277,3 +1277,22 @@ carries each chat's session ids, `note()` takes `openSession`). And the two fini
 share one gate, `playFinishChime()`: a second finish sound within 800 ms of the first is the
 same finish heard twice, so it is not played. A sound the operator picks in Settings still
 goes straight to `playDoneSound` — there they are asking to hear it.
+## The composer speaks the chat's size (12 Dec)
+
+The transcript was drawn from `--chat-fs` and the box you type in was a fixed 12.5px, so at
+20px the operator typed at half the size they were reading. The box now takes its font,
+height and padding from the same number, and the row's controls follow it through
+`--composer-ctl` (clamped 34–54px: the smallest a mouse still hits, the largest that keeps
+the row from becoming a toolbar).
+
+Two things only showed up by measuring at the extremes, with `skills/visual-review`:
+
+- the box grew to its cap and the buttons floated in the middle of an empty half — the row
+  is bottom-aligned now;
+- at the smallest font the run cog was 2px shorter than Send, because `.run-btn` carries its
+  own 36px and never followed. The layout audit named it: `height 34 vs 36, tops 2px apart`.
+  That is the same "not quite in a line" this row was fixed for on 7 Nov, at a font nobody
+  had tried.
+
+The ceiling is `clamp(96px, calc(var(--chat-fs) * 11), 34vh)`: it stops growing by the font
+*and* by the window, because a tall box on a short window eats the answer being read.

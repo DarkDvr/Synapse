@@ -33,8 +33,9 @@ test('the composer is sized from its text by the browser, not measured in JS', (
   const block = cssBlock(read('web/synapse.css'), '.composer textarea {');
   assert.match(block, /field-sizing:\s*content/, 'without it the box is measured by shrinking it');
   // The ceiling and the inner scrollbar have to stay with it: the box stops growing and
-  // the rest of the text scrolls inside.
-  assert.match(block, /max-height:\s*150px/);
+  // the rest of the text scrolls inside. The ceiling follows the chat's font and the
+  // window (12 Dec) — a fixed 150px was a third of the box at 20px and most of it at 10px.
+  assert.match(block, /max-height:\s*clamp\(/, 'a ceiling that follows the font and the window');
   assert.match(block, /overflow-y:\s*auto/);
 });
 
