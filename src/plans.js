@@ -1253,12 +1253,16 @@ export function briefSession({ dir, role = 'architect', auto = false, single = f
       `This is one conversation: do the work yourself, here, with your own tools. There is no team and ` +
         `nothing to hand work to - do not delegate, and ignore a delegation tool if one is offered.`,
     );
-    if (state.exists) {
+    // Named only when there is one. `.project` exists from the first message on, so
+    // "this project carries a plan from earlier work" was true on a brand-new project
+    // whose plan is `{goal: '', tasks: []}`: the model was told to ignore work that never
+    // happened, and to distrust a document written by this very conversation (8 Dec).
+    if (state.plan?.tasks?.length) {
       lines.push(
-        `This project carries a plan and its working files from earlier work (${PLAN_DIR}/${PLAN_NAME} and the ` +
-          `rest of ${PLAN_DIR}/). It was written for a different task, not for this conversation: ignore it. Do ` +
-          `not take its tasks as yours, do not follow or update it, and do not judge this work against it. What ` +
-          `the operator asks here is the whole job.`,
+        `This project carries a plan from earlier work (${PLAN_DIR}/${PLAN_NAME} and the rest of ` +
+          `${PLAN_DIR}/). It was written for a different task, not for this conversation: ignore it. Do ` +
+          `not take its tasks as yours, do not follow or update it, and do not judge this work against ` +
+          `it. What the operator asks here is the whole job.`,
       );
     }
     // Single is the one mode where a project can have its own voice. It is the
@@ -1272,12 +1276,15 @@ export function briefSession({ dir, role = 'architect', auto = false, single = f
     if (doc.notes) lines.push(`The operator's standing notes for this project:\n${plain(capped(doc.notes, 800))}`);
     // The full document is not context to load by habit. A switch from Multi to
     // Single can carry a long history; this line gives the file a name only for the
-    // request that actually depends on an earlier decision.
+    // request that actually depends on an earlier decision. What it says about the file
+    // is what the file is — decisions in force, the handover, the requests so far — not
+    // "earlier" work: Synapse writes the Current section from this conversation's own
+    // request, so on a project's first message there is no earlier anything (8 Dec).
     if (doc.exists) {
       lines.push(
-        `The project document is ${DOC_RELATIVE}: it holds earlier decisions and the last handover. Do not ` +
-          `read it by default; open only the part this request depends on, and do not treat the old request as ` +
-          `the current job.`,
+        `The project document is ${DOC_RELATIVE}: it keeps the decisions in force, the last handover and ` +
+          `the requests so far. Do not read it by default; open only the part this request depends on, and ` +
+          `do not treat an old request as the current job.`,
       );
     }
     if (skills) lines.push(skills);

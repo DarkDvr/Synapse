@@ -74,6 +74,29 @@ try {
   expect('no plan file, no plan line', !singleBare.includes('plan.json'), singleBare);
   expect('no plan file, still a single conversation', singleBare.includes('do not delegate'));
 
+  // ── Single in a project whose folder Synapse made and left an empty plan in ──
+  // Measured 8 Dec: the test project was one request old, `.project/plan.json` held
+  // `{goal: '', tasks: []}`, and the brief still said it carried earlier work to ignore.
+  const emptyPlan = path.join(ROOT, 'empty-plan');
+  fs.mkdirSync(path.join(emptyPlan, '.project'), { recursive: true });
+  fs.writeFileSync(
+    path.join(emptyPlan, '.project', 'plan.json'),
+    JSON.stringify({ version: 1, goal: '', tasks: [] }),
+    'utf8',
+  );
+  // Synapse writes the document on the first message; without it the line is simply absent.
+  fs.writeFileSync(
+    path.join(emptyPlan, '.project', 'project.md'),
+    '# empty-plan — project document\n\n<!-- synapse:current -->\n## Current\n\nRequest: draw a banner\n<!-- /synapse:current -->\n\n<!-- synapse:handover -->\n## Handover\n<!-- /synapse:handover -->\n\n<!-- synapse:notes -->\n## Notes\n<!-- /synapse:notes -->\n\n<!-- synapse:log -->\n## Log\n\n### chat · 8 Dec 2026, 18:36\ndraw a banner\n<!-- /synapse:log -->\n',
+    'utf8',
+  );
+  const singleEmpty = briefSession({ dir: emptyPlan, role: 'architect', single: true });
+  expect('an empty plan is not named as earlier work', !singleEmpty.includes('plan.json'), singleEmpty);
+  // The document line says what the file holds, not how old it is: on a first message
+  // the Current section is this conversation's own request.
+  expect('the project document says what it keeps', singleEmpty.includes('decisions in force'), singleEmpty);
+  expect('and does not claim decisions from earlier', !singleEmpty.includes('earlier decisions'));
+
   // ── Multi quotes the project's *latest* request, not its first ──
   const multi = briefSession({ dir: DIR, role: 'architect', single: false });
   expect('Multi quotes the latest request', multi.includes('Continue work'));
