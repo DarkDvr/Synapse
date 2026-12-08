@@ -1458,6 +1458,10 @@ body.dark .sidebar-bottom,
 .mode-dot {
   width: 7px; height: 7px; border-radius: 50%; flex: none;
   background: #fff; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.22);
+  /* Optically centred, not geometrically. The label's line box includes the ascender and
+     the descender, so its visual middle is above the box's middle and a dot centred on the
+     box reads low — by about a twelfth of the font size (12 Dec). */
+  transform: translateY(calc(var(--chat-fs) * -0.08));
 }
 .mode-toggle.is-single { background: var(--violet); border-color: var(--violet); color: #fff; }
 .mode-toggle.is-single:hover { border-color: #fff; }
@@ -2696,8 +2700,10 @@ details:not([open]) > [data-fold-body] { display: none; }
   max-height: clamp(96px, calc(var(--chat-fs) * 11), 34vh);
   background: #17181b; border: 1px solid #3a3d43; border-radius: 8px;
   color: var(--text); font: inherit; font-size: var(--chat-fs);
-  /* The two gaps are the box minus one line, split evenly: no leftover under the words. */
-  padding: calc((var(--composer-ctl) - 1.3em) / 2) calc(var(--chat-fs) * 0.85);
+  /* The two gaps are the box minus one line minus its two 1px borders, split evenly: the
+     border was not in this arithmetic at first, so the box came out 2px taller than the
+     controls beside it (12 Dec). */
+  padding: calc((var(--composer-ctl) - 1.3em - 2px) / 2) calc(var(--chat-fs) * 0.85);
   line-height: 1.3; overflow-y: auto;
   /* The height is the browser's to compute, in the same layout pass as the text.
      Measured in JS instead (the usual `height:auto` → `scrollHeight` → write), the
@@ -2727,8 +2733,15 @@ details:not([open]) > [data-fold-body] { display: none; }
 .composer .icon-button,
 .composer .run-btn,
 .composer .mode-toggle {
-  transition: width 180ms ease, height 180ms ease, background-color 150ms ease,
-    border-color 150ms ease, color 150ms ease, box-shadow 150ms ease, opacity 150ms ease;
+  transition: width 90ms ease, height 90ms ease, background-color 110ms ease,
+    border-color 110ms ease, color 110ms ease, box-shadow 110ms ease, opacity 110ms ease;
+}
+/* The stop mark is a square drawn here, not the "■" character. A glyph is centred by its
+   font's metrics, which leave it a pixel low and left inside a flex box — visible beside a
+   gear that is a real SVG (12 Dec). */
+.stop-mark {
+  display: block; width: 9px; height: 9px; border-radius: 1px;
+  background: currentColor;
 }
 /* The paperclip is borderless: it is an offer, not a control with state, and a
    second outlined square beside Stop made the row read as three equal choices. */

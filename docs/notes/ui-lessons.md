@@ -1331,3 +1331,17 @@ Two more from the same read of the screen:
   `transition: 0.18s` is shorthand for *all*, so only the stop button animated its width
   while the row snapped around it. The box cannot animate — a `field-sizing` box has no
   height to transition — so the controls move together and it lands.
+
+## Four details in one row (12 Dec, third pass)
+
+- The box was 2px taller than its controls because the gaps were computed as height minus a
+  line, and the two 1px borders were not in that arithmetic. Measured: box 46, controls 44.
+- Size transitions are 90ms, not 180ms: the box is instant (a `field-sizing` box cannot
+  animate its height), so the controls have less than a blink to catch up in.
+- The stop mark is a square drawn in CSS, not the "■" character. A glyph is centred by its
+  font's metrics — ascent and descent are not equal — so it sat low and left beside a gear
+  that is a real SVG. Measured before: same 44px button, ink 1px off.
+- The mode pill's dot is translated up by 0.08em. It was centred on the label's *line box*,
+  which includes ascender and descender, so the visual middle of "Single" is above the box's
+  middle and the dot read a couple of pixels low. Measured: dot centre 22, label centre 22 —
+  geometrically perfect and still wrong to the eye.
