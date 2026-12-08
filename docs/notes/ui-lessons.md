@@ -1313,3 +1313,21 @@ The ceiling is `clamp(96px, calc(var(--chat-fs) * 11), 34vh)`: it stops growing 
 - The text box is now exactly one line plus two equal gaps (`2.2em`, padding `0.45em`), so
   nothing lands under the text. It was `2.85` with the min-height's leftover sitting below
   the words, which is why the box never looked centred on its own text.
+
+## The composer row is one height (12 Dec, second pass)
+
+The first pass tied the controls to the chat's font and left the box on its own formula: at
+the operator's 10px the box was 22px beside 34px controls, and at 13px 24px beside 34px.
+Both now come from one variable, `--composer-ctl` — `clamp(32px, calc(--chat-fs * 2.2), 56px)`
+— and the box's two gaps are that height minus one line, split evenly.
+
+Two more from the same read of the screen:
+
+- the divider above the composer is drawn in every state. `:not(.has-history)` made it
+  transparent while the chat was empty, on the theory that it doubled the panel's own
+  border; measured, the composer sits half a screen below that border, so the rule only
+  produced an input box with nothing above it.
+- size changes animate on every control at the stop button's own 180ms. The baseline's
+  `transition: 0.18s` is shorthand for *all*, so only the stop button animated its width
+  while the row snapped around it. The box cannot animate — a `field-sizing` box has no
+  height to transition — so the controls move together and it lands.
