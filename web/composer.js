@@ -365,6 +365,12 @@ async function sendSteer(text, files, target) {
       if (Array.isArray(sent?.files) && sent.files.length) painted.files = sent.files;
       renderTranscript();
     }
+    // The inbox id is the handle for taking it back. Kept on the painted line so the ✕
+    // knows what to withdraw, and dropped when the echo arrives (12 Dec).
+    if (post && sent?.inboxID) {
+      post.inboxID = String(sent.inboxID);
+      renderTranscript();
+    }
     // An Architect steer stays pending here even after the request returns. The
     // request is an acknowledgement, not proof of the read: the engine's own
     // `[steer]` message is that proof, and loadMessages moves the line when it

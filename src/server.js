@@ -700,6 +700,12 @@ export function createServer({ api, engine, logger, config, remote, onRemote }) 
       if (seg[2] === 'steer' && method === 'POST') {
         return sendJson(res, 200, await api.steer(sessionId, await readBody(req, MESSAGE_BODY_LIMIT), actorOf(req)));
       }
+      // DELETE /api/sessions/{id}/steer/{inboxID} — withdraw a steer the model has not read.
+      // The engine's inbox delete is a no-op once delivered, so a 200 means "asked", not
+      // "guaranteed": the page keeps the line if the echo arrives afterwards.
+      if (seg[2] === 'steer' && seg[3] && method === 'DELETE') {
+        return sendJson(res, 200, await api.cancelSteer(sessionId, decodeURIComponent(seg[3])));
+      }
       if (seg[2] === 'interrupt' && method === 'POST') return sendJson(res, 200, await api.interrupt(sessionId));
       // POST /api/sessions/{id}/stop — the first Stop: finish the step, then end.
       // The second Stop is still /interrupt.

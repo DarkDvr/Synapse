@@ -510,3 +510,23 @@ test('a steer is pinned in the trace, centred and bright', () => {
   assert.match(css, /\.msg-steer \{[^}]*var\(--violet-bright\)/);
   assert.match(css, /\.msg-steer \{[^}]*vertical-align: middle/);
 });
+
+// 12 Dec: the engine's inbox is the one place a steer can be taken back, and its own
+// schema says so — "cancel an inbox item that has not yet been delivered. Unavailable
+// items are a no-op". The page can only offer the ✕ while it still holds the id.
+test('a waiting steer can be withdrawn, and only while it waits', () => {
+  const read = (rel) => fs.readFileSync(path.join(process.cwd(), rel), 'utf8');
+  const engine = read('src/engines/opencode.js');
+  const apiSrc = read('src/api.js');
+  const server = read('src/server.js');
+  const transcript = read('web/transcript.js');
+
+  assert.match(engine, /\/inbox\/\$\{encodeURIComponent\(id\)\}/, 'the engine route is the inbox delete');
+  assert.match(engine, /has not yet been delivered/, 'and it is a no-op once delivered');
+  assert.match(apiSrc, /admitted\?\.data\?\.id/, 'the inbox id comes from the prompt answer');
+  assert.match(apiSrc, /cancelSteer:/);
+  assert.match(apiSrc, /\[A-Za-z0-9_-\]\{4,80\}/, 'an id from the page is shaped, not trusted');
+  assert.match(server, /seg\[2\] === 'steer' && seg\[3\] && method === 'DELETE'/);
+  assert.match(transcript, /data-steer-cancel/);
+  assert.match(transcript, /m\.pending && m\.inboxID/, 'the button exists only while it waits');
+});

@@ -904,6 +904,25 @@ export class OpenCodeEngine extends Engine {
   }
 
   /**
+   * Withdraw a prompt that has not been delivered yet.
+   *
+   * The engine keeps an inbox per session: a `delivery: "steer"` prompt sits there until
+   * the agent reaches its next step boundary, and only then becomes a message. The
+   * documented delete is "cancel an inbox item that has not yet been delivered.
+   * Unavailable items are a no-op" — so a 204 means either "cancelled" or "already read",
+   * and the caller tells them apart by whether the echo arrives afterwards (12 Dec).
+   */
+  async cancelInbox(sessionId, inboxID) {
+    const id = String(inboxID || '').trim();
+    this.sessionLog.info(`inbox cancel -> ${sessionId}: ${id}`);
+    await this.request(
+      'DELETE',
+      `/api/session/${encodeURIComponent(sessionId)}/inbox/${encodeURIComponent(id)}`,
+    );
+    return { ok: true };
+  }
+
+  /**
    * The engine's own undo boundary. Staging records where the conversation would
    * be cut; committing deletes that message and every one after it. `files: false`
    * is deliberate: Synapse removes the exchange from the chat, never the files the

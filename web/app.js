@@ -2415,6 +2415,33 @@ setInterval(() => { pollLiveRate().catch(() => {}); }, 1000);
     const chip = e.target.closest('.attach-chip');
     if (chip && !chip.contains(e.relatedTarget)) previewDeparture();
   });
+  // Withdrawing a steer the model has not read. The engine holds it in an inbox until the
+  // next step boundary, and deleting the inbox entry is documented as a no-op once it has
+  // been delivered — so the two cases are told apart by what the poll finds afterwards: a
+  // copy still waiting is ours to remove; one that has gone was read, and the engine's own
+  // message is in its place (12 Dec).
+  $('transcript')?.addEventListener('click', async (e) => {
+    const btn = e.target.closest?.('[data-steer-cancel]');
+    if (!btn) return;
+    const id = String(btn.getAttribute('data-steer-cancel') || '');
+    if (!id) return;
+    btn.disabled = true;
+    try {
+      await api('DELETE', `/api/sessions/${encodeURIComponent(state.sessionId)}/steer/${encodeURIComponent(id)}`);
+      await loadMessages();
+      const waiting = (state.messages || []).some((m) => m && m.inboxID === id);
+      if (waiting) {
+        state.messages = state.messages.filter((m) => m.inboxID !== id);
+        renderTranscript();
+        toast('Steer Withdrawn', 'The model had not read it, and now it will not.');
+      } else {
+        toast('Already Read', 'The model had reached it — it stands, and the reply follows.');
+      }
+    } catch (err) {
+      btn.disabled = false;
+      toast('Could Not Withdraw', err.message);
+    }
+  });
   // A picture a model put in its answer: the chip is the sentence, the picture
   // is what hovering it shows. Delegated, because the transcript re-renders.
   $('transcript')?.addEventListener('mouseover', (e) => {

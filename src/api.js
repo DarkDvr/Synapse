@@ -3795,8 +3795,12 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       // stamp, so the two sides can compute it independently.
       const sentAt = new Date().toTimeString().slice(0, 8);
       const marked = text ? `[steer ${sentAt}] ${text}` : `[steer ${sentAt}]`;
+      // The prompt answers with the inbox entry it queued (`data.id`): that id is the
+      // handle for withdrawing it, and the page needs it the moment the line is painted.
+      let inboxID = '';
       try {
-        await engine.prompt(targetId, marked, { files: attachments, delivery: 'steer' });
+        const admitted = await engine.prompt(targetId, marked, { files: attachments, delivery: 'steer' });
+        inboxID = String(admitted?.data?.id || admitted?.id || '');
       } catch (err) {
         const wrapped = new Error(`could not reach the session: ${err.message}`);
         wrapped.status = 502;
@@ -3812,7 +3816,24 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
         text: text.slice(0, 1200),
       });
       app.info(`steer: ${actor?.name || 'operator'} -> ${targetId} (mid-turn)`);
-      return { ok: true, target: targetId === sessionId ? 'architect' : 'session', at, sentAt, marked };
+      return { ok: true, target: targetId === sessionId ? 'architect' : 'session', at, sentAt, marked, inboxID };
+    },
+    /**
+     * Withdraw a steer the model has not read yet.
+     *
+     * The engine's inbox delete is a no-op once the item has been delivered, and it does
+     * not say which happened — so this reports what it asked for, and the page keeps the
+     * line if the echo arrives anyway. Claiming a cancellation that did not happen would
+     * be worse than the steer being read (12 Dec).
+     */
+    cancelSteer: async (sessionId, inboxID) => {
+      requireReady();
+      const id = String(inboxID || '').trim();
+      // An id from the page is a value in a URL: shape it, do not trust it.
+      if (!/^[A-Za-z0-9_-]{4,80}$/.test(id)) throw fail(400, 'that is not an inbox id');
+      await engine.cancelInbox(sessionId, id);
+      app.info(`steer withdrawn: ${id}`);
+      return { ok: true, inboxID: id };
     },
 
     /**

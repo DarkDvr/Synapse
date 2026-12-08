@@ -1251,6 +1251,13 @@ export function renderMessage(m, tail = '', remove = false, runs = null, notes =
     // own colour (26 Nov).
     const pending = m.pending ? ' is-pending' : '';
     const dot = steer && m.pending ? '<span class="steer-dot" aria-hidden="true"></span>' : '';
+    // A waiting steer can be taken back: the engine holds it in an inbox until the model
+    // reaches its next step, and the inbox entry can be deleted. The button only exists
+    // while it is waiting, and only once the server has told us the id (12 Dec).
+    const cancel =
+      steer && m.pending && m.inboxID
+        ? `<button type="button" class="steer-cancel" data-steer-cancel="${esc(m.inboxID)}" title="Withdraw this steer — the model has not read it yet">✕</button>`
+        : '';
     const lead = steer
       ? `${dot}<span class="msg-steer"${sentAt ? ` title="Sent at ${sentAt}"` : ''}>STEER:</span> `
       : '';
@@ -1258,7 +1265,7 @@ export function renderMessage(m, tail = '', remove = false, runs = null, notes =
     // put "You" and the sentence on one baseline, which was a vertical-alignment
     // problem with no right answer at every chat size (26 Nov).
     return `<div class="msg user${steer ? ' is-steer' : ''}${pending}${taken}"${line}${takenAttr} data-msg="user"><div class="msg-body">
-      <div class="msg-head"><span class="msg-role">You</span><span class="msg-head-right">${removeButton}${reuse}${stamp}</span></div>
+      <div class="msg-head"><span class="msg-role">You</span><span class="msg-head-right">${cancel}${removeButton}${reuse}${stamp}</span></div>
       <div class="msg-text">${lead}${esc(said)}</div>${chips}
     </div></div>`;
   }
