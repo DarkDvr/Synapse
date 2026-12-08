@@ -40,6 +40,9 @@ export function createImagegenAsks({
   // loop is eight pictures; eight cards would teach the operator to allow without reading,
   // which is the opposite of what a permission is for.
   const granted = new Set();
+  // Allowed for the rest of the turn that asked: one card for a batch, cleared when the
+  // model's turn ends. A project grant lives until restart; this one lives until `idle`.
+  const turnGranted = new Set();
 
   function clearTimers(entry) {
     if (entry.timer) clearTimeout(entry.timer);
@@ -130,6 +133,16 @@ export function createImagegenAsks({
       log?.info?.(`image tool: allowed for this project already — ${entry.why}`);
       return Promise.resolve({ allow: true, message: '', granted: true });
     }
+    // One card per turn. A model asked for three versions in one step; the operator
+    // answered one card and should not be asked the same question twice more (8 Dec).
+    // The grant is the answer they already gave, and it ends with the turn — see
+    // clearTurn, which the engine's turn-end event calls. It is deliberately checked
+    // before the full-card rule: the renderer is already loaded by the first render, so
+    // the memory it holds is the render's own, not room somebody else took.
+    if (entry.directory && turnGranted.has(entry.directory)) {
+      log?.info?.(`image tool: already allowed in this turn — ${entry.why}`);
+      return Promise.resolve({ allow: true, message: '', turn: true });
+    }
     const promise = new Promise((resolve) => { entry.resolve = resolve; });
     pending.set(id, entry);
 
@@ -181,6 +194,10 @@ export function createImagegenAsks({
     }
     clearTimers(entry);
     pending.delete(id);
+    if (allow && entry.directory) {
+      // The rest of this turn rides on this answer; the next turn asks again.
+      turnGranted.add(entry.directory);
+    }
     if (always && allow && entry.directory) {
       granted.add(entry.directory);
       log?.info?.(`image tool: allowed for ${entry.directory} until restart`);
@@ -227,12 +244,25 @@ export function createImagegenAsks({
     }));
   }
 
+  /**
+   * The turn is over: the next render asks again.
+   *
+   * `directory` is the project the finished session belongs to. An empty one clears every
+   * grant — the caller could not place the session, and asking again is the safe half of
+   * that mistake.
+   */
+  function clearTurn(directory) {
+    const dir = String(directory || '');
+    if (dir) turnGranted.delete(dir);
+    else turnGranted.clear();
+  }
+
   /** Is a launch waiting on the operator? The stall clock must not call that a stall. */
   function holding() {
     return pending.size > 0;
   }
 
-  return { ask, answer, list, holding, get size() { return pending.size; } };
+  return { ask, answer, list, clearTurn, holding, get size() { return pending.size; } };
 }
 
 // One registry per process, created by the API (it owns the notify channel).

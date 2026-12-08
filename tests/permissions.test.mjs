@@ -138,6 +138,32 @@ test('refusals about folders name the path, the project, the constant, and where
   assert.doesNotMatch(inside.reason, /private files/i);
 });
 
+test('a path with an invisible character says so, not "outside your project"', () => {
+  // 8 Dec, the "test" project: a model typed a read path with a zero-width space inside
+  // the folder's name. The path resolved outside the project and the refusal lectured it
+  // about the projects root — true and useless — and it took several turns to climb out.
+  const good = `${CWD}\\.project\\art\\mxew3lkfdjq0x.png`;
+  assert.equal(call('read', good).effect, 'allow');
+
+  const zwsp = `${CWD.slice(0, 21)}\u200b${CWD.slice(21)}\\.project\\art\\mxew3lkfdjq0x.png`;
+  const refused = call('read', zwsp);
+  assert.equal(refused.effect, 'deny');
+  assert.match(refused.reason, /invisible character/);
+  assert.match(refused.reason, /zero-width space, U\+200B/);
+  assert.match(refused.reason, /position \d+/, 'it says where the character is');
+  assert.match(refused.reason, /list the folder and copy the exact name/);
+  assert.doesNotMatch(refused.reason, /SYNAPSE_PROJECTS_ROOT/, 'the fence is not the story here');
+
+  // The same guard on a command line, where the character is inside a quoted path.
+  const shell = call('shell', `type "${zwsp}"`);
+  assert.equal(shell.effect, 'deny');
+  assert.match(shell.reason, /U\+200B/);
+
+  // A soft hyphen and a byte-order mark are the same fault, and are named as themselves.
+  assert.match(call('read', `${CWD}\\a\u00adb.png`).reason, /soft hyphen, U\+00AD/);
+  assert.match(call('write', `${CWD}\\a\ufeffb.png`).reason, /byte-order mark, U\+FEFF/);
+});
+
 test('the projects fence is mandatory: the boxes cannot switch it off', () => {
   const entries = protectionEntries(
     { protection: { builtinsOff: ['projects'], builtinsSealed: ['projects'] } },

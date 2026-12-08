@@ -272,6 +272,26 @@ is visible without resolving `..`. The harness uses the same shape for its own f
 > folder, and is not permitted for you to read. You should work only inside your project
 > folder (`$PWD`, or `%CD%` in cmd); scratch is `.project/scratch` inside it.
 
+## A path nobody can see
+
+8 Dec, the "test" project: a model typed a read path with a **zero-width space** inside the
+project folder's name — `te` U+200B `st` — so the path resolved *outside* the project and was
+refused with the paragraph above. Every word of it was true and none of it was the problem:
+the model spent several turns climbing out of a fence it had not approached.
+
+So `decide()` looks at the characters before it looks at the folder. A path carrying a
+zero-width space, a joiner, a bidi mark, a soft hyphen, a byte-order mark or a control code
+is refused with the character named, its position given, and the recovery spelled out:
+
+> That path contains an invisible character (zero-width space, U+200B) at position 22, so it
+> cannot name anything on disk. Re-type the path, or list the folder and copy the exact name
+> from there.
+
+Tab and the line breaks are excluded — they are real separators in a command line. The path
+is never stripped into a different one: a character you cannot see is not a typo to repair,
+it is a path that names nothing, and guessing which path was meant is how a policy starts
+answering questions nobody asked.
+
 Five facts, no concept: what was refused, the project it was judged against, the projects
 folder and its constant, that neither is for browsing, and where scratch is. The constants
 are the ones the core instruction gives every role, so the sentence and the instructions

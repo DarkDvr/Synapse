@@ -20,7 +20,7 @@ import { mayRender, blockedNote } from './imagegen.js';
 import { configureImagegenAsks } from './imagegen/ask.js';
 import { launchComfy, comfyUp, writeLauncher } from './imagegen/launch.js';
 import { DEFAULT_MIN_FREE_GB, readFreeVram } from './imagegen/vram.js';
-import { EV } from '../web/events.js';
+import { EV, turnOver } from '../web/events.js';
 import { fail, refuseBusy } from './errors.js';
 import { createTurnGuard } from './turn-guard.js';
 import { createSilentRescue, refusedStop } from './silent-turn.js';
@@ -424,6 +424,9 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
   // One guard per chat the operator drives: the Architect's own turn has no run, and
   // nothing was watching it (13 Nov).
   const turnGuards = new Map();
+  // Which project a session works in, as far as the pages have told us. Used to know which
+  // directory's turn ended — the image tool's per-turn allow is cleared with it.
+  const sessionDirs = new Map();
   // The newest engine event per session. The guard cannot tell "the provider is
   // working" from "nothing happened" by reading the transcript: a retry or a step
   // beginning writes no message yet. Only events that mean work count — a status
@@ -4046,6 +4049,10 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       // The turn guard reads this: a retry the engine scheduled, or a step it
       // started, is work even when the transcript has not changed yet.
       if (ev?.sessionId && ACTIVITY_EVENTS.has(ev.type)) lastEventAt.set(ev.sessionId, Date.now());
+      // A turn ended: the image tool's permission was for that turn only, so the next
+      // render asks again (8 Dec — a batch of three, one card). A session nobody has
+      // told us the directory of clears every grant, which is the safe direction.
+      if (ev?.type && turnOver(ev.type)) imageAsks.clearTurn(sessionDirs.get(ev.sessionId) || '');
       stopper.handleEvent(ev);
     },
     // A turn the harness starts itself — a timer's wake — needs the same watcher a
@@ -4428,7 +4435,11 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
         sessionIds.map(async (id) => {
           try {
             const s = await engine.getSession(id);
-            if (s) sessionInfo.set(id, s);
+            if (s) {
+              sessionInfo.set(id, s);
+              // Remember where this session works: a turn-end event carries no directory.
+              if (s.directory) sessionDirs.set(id, String(s.directory));
+            }
           } catch { /* gone between the two calls */ }
         }),
       );
@@ -4506,7 +4517,11 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
         formSessionIds.map(async (id) => {
           try {
             const s = await engine.getSession(id);
-            if (s) sessionInfo.set(id, s);
+            if (s) {
+              sessionInfo.set(id, s);
+              // Remember where this session works: a turn-end event carries no directory.
+              if (s.directory) sessionDirs.set(id, String(s.directory));
+            }
           } catch { /* gone between the two calls */ }
         }),
       );

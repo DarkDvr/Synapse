@@ -1607,7 +1607,57 @@ export function grantKey({ action, resources, cwd, projectRoot, harnessRoot, hom
   return [`${head}|${mode}|${paths.join('|')}`];
 }
 
+/**
+ * Characters a path can carry but a person cannot see.
+ *
+ * Measured 8 Dec: a model typed a read path with a zero-width space inside the project
+ * folder's name (`te` U+200B `st`), so the path resolved outside the project and the
+ * refusal told it the projects root was forbidden — true, useless, and it took several
+ * turns to climb out of. Control codes and bidi marks do the same thing more quietly. The
+ * character is the fault, so the sentence names it and where it is; a path is never
+ * stripped into a different one.
+ */
+// Tab and the line breaks are not included: they are real separators in a command line,
+// and the shell analyzer splits on them.
+const HIDDEN_CHAR = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u00ad\u200b-\u200f\u202a-\u202e\u2060\ufeff]/g;
+
+function hiddenName(ch) {
+  const code = ch.codePointAt(0);
+  const named = {
+    0x00ad: 'soft hyphen',
+    0x200b: 'zero-width space',
+    0x200c: 'zero-width non-joiner',
+    0x200d: 'zero-width joiner',
+    0x200e: 'left-to-right mark',
+    0x200f: 'right-to-left mark',
+    0x2060: 'word joiner',
+    0xfeff: 'byte-order mark',
+  }[code];
+  const name = named || (code >= 0x202a && code <= 0x202e ? 'bidi control' : 'control character');
+  return `${name}, U+${code.toString(16).toUpperCase().padStart(4, '0')}`;
+}
+
+/** The first invisible character in any of these strings, as a sentence, or null. */
+function hiddenPath(resources) {
+  for (const raw of resources || []) {
+    const text = String(raw || '');
+    HIDDEN_CHAR.lastIndex = 0;
+    const m = HIDDEN_CHAR.exec(text);
+    if (!m) continue;
+    return (
+      `That path contains an invisible character (${hiddenName(m[0])}) at position ${m.index + 1}, ` +
+      'so it cannot name anything on disk. Re-type the path, or list the folder and copy the ' +
+      'exact name from there.'
+    );
+  }
+  return null;
+}
+
 export function decide({ action, resources, cwd, projectRoot, harnessRoot, scratchRoot, home = os.homedir(), protection = [], deskHeld = false }) {
+  // Before any family decides: a path nobody can see is not a path, and the scope it lands
+  // in (outside, protected, unknown) is a consequence of the character, not the truth.
+  const hidden = hiddenPath(resources);
+  if (hidden) return deny(hidden);
   const a = String(action || '').toLowerCase();
   const ctx = {
     cwd,

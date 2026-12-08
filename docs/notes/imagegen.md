@@ -118,6 +118,13 @@ costs three waits rather than three simultaneous renders, and the tool's own tex
 A call that is refused or fails leaves the queue intact — the caller sees its own error,
 and the next call gets its own card.
 
+**One permission per turn.** The first allowed render covers the rest of that turn: a batch
+of three is one card, one answer, three renders. The grant is cleared when the engine says
+the turn is over (`onEngineEvent` → `turnOver`; the session's directory is remembered from
+the pages that ask for it), and a turn nobody can place clears every grant, which is the safe
+direction. It is checked *before* the full-card rule, deliberately: the memory the first
+render loaded is the render's own, not room somebody else took.
+
 ## Finding the file
 
 `SaveImageKJ` writes its picture and reports **nothing** to `/history` — the completed

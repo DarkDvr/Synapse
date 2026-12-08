@@ -88,6 +88,55 @@ test('with Auto-Permissions off, the card waits for the operator', () => {
   assert.equal(asks.list()[0].autoPermissionsAt, null, 'nothing counts down');
 });
 
+// ── one card per turn ────────────────────────────────────────────
+// Measured 8 Dec: a model asked for three pictures in one step and got three cards. One
+// answer should cover the turn, and the next turn should ask again.
+
+test('one card per turn: the next render rides on the answer already given', async () => {
+  const asks = createImagegenAsks({});
+  const first = asks.ask({ why: 'one', directory: DIR, running: true });
+  asks.answer(asks.list()[0].requestId, { allow: true });
+  await first;
+
+  const second = await asks.ask({ why: 'two', directory: DIR, running: true });
+  assert.equal(second.allow, true);
+  assert.equal(second.turn, true);
+  assert.equal(asks.list().length, 0, 'no second card in the same turn');
+
+  // The turn ended: the next render is a new question.
+  asks.clearTurn(DIR);
+  const third = asks.ask({ why: 'three', directory: DIR, running: true });
+  assert.equal(asks.list().length, 1, 'a new turn asks again');
+  asks.answer(asks.list()[0].requestId, { allow: false });
+  assert.equal((await third).allow, false);
+});
+
+test('the turn grant is one project, and it outranks a full card', async () => {
+  const low = { freeGb: 1, enough: false };
+  const asks = createImagegenAsks({ readVram: () => low, blockMs: 60_000, pollMs: 60_000 });
+  const first = asks.ask({ why: 'a', directory: DIR, running: true });
+  asks.answer(asks.list()[0].requestId, { allow: true });
+  await first;
+
+  // The first render loaded the model, so the free memory is the render's own — the
+  // second picture in the same turn is not "a full card".
+  const second = await asks.ask({ why: 'b', directory: DIR, running: true, freeGb: 1 });
+  assert.equal(second.allow, true);
+  assert.equal(second.turn, true);
+
+  // Another project is another turn's question.
+  const other = asks.ask({ why: 'c', directory: 'F:\\dev\\Synapse.Projects\\elsewhere', running: true });
+  assert.equal(asks.list().length, 1, 'the other project still asks');
+  asks.answer(asks.list()[0].requestId, { allow: false });
+  await other;
+
+  // An unplaced turn ends every grant: asking again is the safe half of that mistake.
+  asks.clearTurn('');
+  asks.ask({ why: 'd', directory: DIR, running: true });
+  assert.equal(asks.list().length, 1, 'a cleared grant asks again');
+  asks.answer(asks.list()[0].requestId, { allow: false });
+});
+
 // ── a full card ──────────────────────────────────────────────────
 // A render needs ~7 GB free, and an allow that would fail inside ComfyUI is a permission
 // the harness should not have offered.
