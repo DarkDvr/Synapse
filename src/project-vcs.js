@@ -45,6 +45,10 @@ export function vcsIgnore() {
     '# Synapse records: version the documents, never the debris.',
     'scratch/',
     'shots/',
+    // A render is a picture, not a record: .project/art holds PNGs of 1.5–7 MB, and a
+    // checkpoint after every turn committed them — the "test" project's records repository
+    // grew by ~10 MB in four renders (8 Dec). The file stays in the project; git does not.
+    'art/',
     'attachments/',
     'reports/diffs/',
     'cache/',

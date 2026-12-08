@@ -58,6 +58,15 @@ test('the records repository does not version the persona', () => {
   assert.match(vcsIgnore(), /persona\.json/);
 });
 
+test('the records repository does not version renders either', () => {
+  // 8 Dec: .project/art was not ignored, so a checkpoint after every turn committed the
+  // PNGs — 1.5–7 MB each, ~10 MB in the "test" project in four renders.
+  const ignore = vcsIgnore();
+  assert.match(ignore, /^art\/$/m, 'the render folder stays out of the records repo');
+  assert.match(ignore, /^shots\/$/m, 'and so does the screenshot folder');
+  assert.match(ignore, /^scratch\/$/m);
+});
+
 test('the persona route hides only a private project from LAN and writes through the project', () => {
   const server = read('src/server.js');
   const api = read('src/api.js');
