@@ -1213,7 +1213,7 @@ export function briefSession({ dir, role = 'architect', auto = false, single = f
         `caused it, not the seed. Look before remaking: hands and lettering first, then placement, ` +
         `gaze, duplicates and straight lines. \`transparent: true\` cuts out a plain background: white unless ` +
         `\`key\` names another colour, which the prompt must ask for, and never the subject's own ` +
-        `colour. \`upscale: true\` doubles the picture; LORAs stay off unless the operator asks. Read the ` +
+        `colour. \`LORAs stay off unless the operator asks. Read the ` +
         `\`image-prompting\` skill before your first prompt: this ` +
         `renderer explores whatever you leave open, so a bare subject comes back as whatever it felt ` +
         `like drawing.`,

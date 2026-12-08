@@ -49,7 +49,6 @@ const TOOL = {
     'that renders run one at a time in the order they were asked for: three calls are three waits. It makes ' +
     'a new picture from a prompt: it cannot edit or re-cut an image that already exists, so do not ' +
     'promise that. `transparent: true` keys out a plain background, and `key` names that colour; ' +
-    '`upscale: true` doubles the picture after it is drawn. Use the LORAs flag only if the operator ' +
     'requested it. Only the Architect and ' +
     'the Designer are told this tool exists; if you are neither, leave it alone. The ' +
     '`image-prompting` skill carries the craft of writing these prompts; a thin prompt also gets ' +
@@ -78,15 +77,6 @@ const TOOL = {
           'digits like #101010. Only useful if the prompt actually asks for that solid background — ' +
           'the key removes pixels, not intentions.',
       },
-      upscale: {
-        type: 'boolean',
-        description:
-          'Run the workflow\'s upscaler after the picture is drawn, which doubles its pixels: a drawn ' +
-          '2048×2048 becomes 4096×4096 (about 16.8 Mpx), and 1024×1024 becomes 2048×2048. The 4.2 Mpx ' +
-          'cap applies to what is drawn, so this is the largest file available. Costs extra seconds ' +
-          'and memory; pass it when the operator asked for a larger file, and expect the reply to ' +
-          'report the final size.',
-      },
       loras: {
         type: 'boolean',
         description:
@@ -101,15 +91,14 @@ const TOOL = {
           'what it draws best. A smaller request is raised, because below 1024 on a side it draws ' +
           'noise rather than a subject. Leave it out to use the workflow\'s own size, rounded onto ' +
           'the same grid. Width and height together decide the shape. The cap is on the picture as ' +
-          'drawn — a bigger request is scaled down to keep its shape, and `upscale` doubles it ' +
-          'afterwards.',
+          'drawn — a bigger request is scaled down to keep its shape.',
       },
       height: {
         type: 'integer',
         description:
           'Pixels high: the same limits as the width — 1024 to 2560 on a side, about 1 to 4.2 Mpx in ' +
-          'total — and the two together decide the shape. The cap is on what is drawn, before any ' +
-          'upscale; anything larger is scaled down to keep the shape you asked for.',
+          'total — and the two together decide the shape. Anything larger is scaled down to keep ' +
+          'the shape you asked for.',
       },
       seed: {
         type: 'integer',
@@ -193,11 +182,15 @@ async function renderOne({ id, cfg, args, prompt }) {
   // needed at all — is what the harness does after the answer. The harness knows
   // whether the renderer is already up, so the card says the true sentence either way.
   // The card is the operator's chance to see what this render is asking for beyond the
-  // prompt itself — an x2 upscale and a LORA are both memory they are spending.
+  // prompt itself — a cut-out is work they are paying for.
+  //
+  // No upscale and no LORAs in `args`: the x2 flag is off until the operator has tested
+  // the new 1–4.2 Mpx range (8 Dec) — natural resolution is high enough — and the LORAs
+  // flag is the operator's alone. The upscaler node stays in the workflow and is simply
+  // never pointed at, which is how ComfyUI prunes it.
   const marks = [
     args.transparent === true && 'cut-out',
     args.transparent === true && args.key && `keying ${args.key}`,
-    args.upscale === true && 'x2 upscale',
   ].filter(Boolean);
   let allowed = null;
   try {

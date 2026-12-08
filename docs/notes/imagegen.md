@@ -98,13 +98,15 @@ does anything.
   nodes and reconnects the link through them, so a template that carries a stage carries it
   permanently. Synapse decides per render by pointing the save and the preview at the stage it
   wants; a stage nobody points at is never executed. That is why the bypasser needs no switch
-  and `upscale: true` needs no node added: the upscaler is in the file, and both the preview
+  and an upscale needs no node added: the upscaler is in the file, and both the preview
   and the save move together.
-- **Upscale.** `upscale: true` sends the drawn picture through the template's
-  `ImageUpscaleWithModel` before anything else. The factor is the model's (the export's
-  `RealESRGAN_x2plus` doubles); the tool reports the size it actually got from the saved
-  file's PNG header, not from the graph, because the upscaler is somebody else's model. A
-  template with no upscaler refuses the flag by name instead of quietly rendering smaller.
+- **Upscale — off for now.** The flag was disabled on 8 Dec: with Krea 2's own range restored,
+  natural resolution is high enough, and the operator wanted to test the new sizes before an
+  x2 pass doubled them. The stage stays in the workflow and is simply never pointed at, which
+  is how ComfyUI prunes it; the tool no longer offers the argument. When it comes back, it is
+  `upscale: true`, and the factor is the model's — the export's `RealESRGAN_x2plus` doubles.
+  The reply reports the size the file actually came out at, from the PNG header, never the
+  request; a template with no upscaler refuses the flag by name instead of rendering smaller.
 - **LORAs.** The editor's "Toggle All" is a canvas button that flips each row's `on` flag;
   the API has no button, but the flag is an input, so `loras: true` is the same edit in the
   copy: every row that names a file is switched on at its saved strength. Nothing is switched
@@ -156,9 +158,9 @@ makes a loop of a few attempts per picture practical.
 
 ## Not measured here yet
 
-- **The x2 upscale at the ceiling.** The chain is wired and the reply reports the size the
-  file actually came out at, but what it costs the card at the new ceiling — 2048×2048 drawn,
-  4096×4096 after the upscaler, about 16.8 Mpx of PNG — has not been measured.
+- **The x2 upscale at the ceiling — parked.** The flag is off (see above), so nothing has
+  measured what an upscale costs at the new ceiling: 2048×2048 drawn, 4096×4096 after the
+  upscaler, about 16.8 Mpx of PNG.
   The stage itself is built to survive: `ImageUpscaleWithModel` tiles at 512 with 32 px
   overlap and halves the tile on OOM down to 128. The unload pair now sits *before* it, so
   the unet is released first — that order is the operator's, and it is what makes it fit.
@@ -202,7 +204,7 @@ the same reason as the flag itself.
 with a transparent background, the model wrote "transparent background" into the prompt and
 never passed the flag, and the render came back with a background like every other picture.
 An optional property that nothing mentions is an optional property a model will not use. So
-`transparent`, `key` and `upscale` are named in the tool's description, in the Architect's
+`transparent` and `key` are named in the tool's description, in the Architect's
 brief, and in the skill — and if a prompt asks for a cut-out in words while the flag was off,
 the reply says so, because the word is the evidence and the cheapest place to catch it.
 

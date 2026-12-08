@@ -194,6 +194,9 @@ test('the image tool is described only to a model that can use it', () => {
   // Measured: a transparent border was asked for in words and rendered with a background,
   // because nothing the model reads mentioned that the tool can cut one out (8 Dec).
   assert.match(can, /transparent: true/, 'the cut-out is offered, not left to be guessed');
+  // 8 Dec: the x2 flag is off until the operator has tested Krea 2's own 1–4.2 Mpx range,
+  // so a model is not told about it; the stage waits in the workflow.
+  assert.doesNotMatch(can, /upscale/, 'the disabled flag is not offered');
 
   // The two roles that own pictures are told; every other role is not, even with a model
   // that could use it — the line in the brief IS the access (8 Dec).

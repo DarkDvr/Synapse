@@ -297,6 +297,17 @@ test('a key colour is a word or hex, and it is written into the mask', () => {
   assert.throws(() => buildGraph(liveTemplate(), { prompt: 'x', transparent: true, key: 'chartreuse-ish' }), /not a colour/);
 });
 
+test('the upscale flag is off, and the stage waits in the workflow', () => {
+  // 8 Dec: with Krea 2's own 1–4.2 Mpx range restored, natural resolution is high enough.
+  // The argument is gone from the tool; the node stays in the graph, unreachable.
+  const src = fs.readFileSync(new URL('../src/mcp/imagegen-server.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(src, /name: 'upscale'|^\s+upscale: \{$/m, 'the tool does not offer the argument');
+  assert.match(src, /the x2 flag is off until the operator has tested/);
+  // The graph code still knows how — the chain is there for when it comes back.
+  const g = buildGraph(liveTemplate(), { prompt: 'x', upscale: true });
+  assert.deepEqual(g['1088'].inputs.images, ['874', 0]);
+});
+
 test('an upscale is the template\'s chain, used or not, never invented', () => {
   const off = buildGraph(liveTemplate(), { prompt: 'x' });
   assert.deepEqual(off['1088'].inputs.images, ['910:908', 0], 'straight to the drawn picture');
@@ -504,16 +515,16 @@ test('a render makes both folders the brief talks about', () => {
   }
 });
 
-test('the size cap is said to be before the upscale, because a model asked', () => {
+test('the size words are Krea 2\'s range, and the cap is on what is drawn', () => {
   // From the "test" project, 8 Dec: the model could not tell whether the megapixel cap was
   // the drawn size or the output after upscaling, and reasoned its way through four numbers
-  // before guessing. The tool's own words say which side of the upscaler the cap is on, and
-  // since 8 Dec the numbers are Krea 2's own range rather than this machine's guess.
+  // before guessing. The tool's own words say which side of the upscaler the cap is on. The
+  // upscale flag itself is off (8 Dec) until the operator has tested the new range.
   const src = fs.readFileSync(new URL('../src/mcp/imagegen-server.js', import.meta.url), 'utf8');
   assert.match(src, /1024×1024 \(about 1 Mpx\)/);
   assert.match(src, /2048×2048 \(about 4\.2 Mpx\)/);
-  assert.match(src, /2048×2048 becomes 4096×4096/);
-  assert.match(src, /cap applies to what is drawn/);
+  assert.match(src, /cap is on the picture as/);
+  assert.match(src, /bigger request is scaled down to keep its shape/);
 });
 
 test('a size that had to move says why, in one line', () => {
