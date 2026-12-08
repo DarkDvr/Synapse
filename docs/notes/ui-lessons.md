@@ -1345,3 +1345,27 @@ Two more from the same read of the screen:
   which includes ascender and descender, so the visual middle of "Single" is above the box's
   middle and the dot read a couple of pixels low. Measured: dot centre 22, label centre 22 —
   geometrically perfect and still wrong to the eye.
+
+## Type is never centred by its box (12 Dec)
+
+Every "the label looks a bit low" turns out to be the same thing: a line box is built from
+the font's ascender and descender, and they are not equal. A 7px dot centred with
+`align-items: center` sits on the *line box's* middle, which is above the middle of the
+letters you actually see — the cap height and x-height live in the upper part of that box.
+
+Measured on the mode pill: dot centre 22, label centre 22, in a 44px button. Geometrically
+perfect, and it read a couple of pixels low. The fix is `translateY(-0.08em)` — 1.6px at
+20px, 0.8px at 10px — so the correction scales with the type instead of being a magic
+number for one size.
+
+The same trap with worse consequences: the stop button was the character "■", centred by the
+font's own metrics, beside a gear that is an SVG centred by layout. It was 1px off in a box
+every other control aligned to. It is a CSS square now, at `currentColor`.
+
+Two rules that come out of it:
+
+- **Centre glyphs by layout, not by typography.** Draw the mark (a `<span>` with a
+  background, a border, an SVG) rather than using a character whose ink is not its box.
+- **When something looks off by a pixel, measure the centres** — `getBoundingClientRect()`
+  on the ink and on its container — then decide whether the layout or the eye is wrong. Both
+  cases above measured as "centred" and were still wrong to look at.

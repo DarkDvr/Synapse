@@ -121,19 +121,19 @@ and the commits, not the code. One reason per sentence.
 - **The chat is how the operator is shown anything.** A screenshot you take reaches only
   you; put it in the project (`.project/shots/`) and write it into a message as markdown —
   `![what it shows](.project/shots/shot.png)`.
-- **Look at it before delivering it.** After any change under `web/`, screenshot the result with
-  `skills/visual-review` and audit what is on screen — correct-looking CSS can still ship a broken row.
+- **Trust pixels, not metrics, for vertical centring.** A line box carries the ascender and
+  the descender, so a dot or icon centred on it reads low; nudge in pixels and look (12 Dec).
+- **Look at it before delivering it.** After any change under `web/`, screenshot it with
+  `skills/visual-review` and audit what is on screen.
 - **Use Edge, but surgically** — one session, reused; few screenshots.
 - **Stage the delivery.** Each stage is reviewed before the next starts.
 - **Every change answers the mode question: Single, Multi, or both?** Multi adds *runs*,
-  invisible in Single; say which in the commit (`project-chat.md`, "One code path, two
-  modes").
+  invisible in Single; say which in the commit (`project-chat.md`).
 - **A card, a question and a stop belong to their chat**, not to the page.
 
 ### Version control
 
-- **Commit before every important change** — a stage, a refactor, a risky fix, and again
-  when it works. Small commits; the message says what changed and why.
+- **Commit before every important change** — a stage, a refactor, a risky fix, and again when it works; the message says why.
 - **`data/`, `logs/` and the projects root stay out of git.**
 - **Check `git status` before and after**; no build junk, and no keys in the config.
 - **Remote: `origin` → `github.com/DarkDvr/Synapse` (private).** Push `main`; never
