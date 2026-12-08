@@ -1,19 +1,39 @@
 // The image tool's rules, away from any renderer.
 //
-// Three things here are load-bearing and each has cost someone time somewhere:
-// the marker decides who may render, the size overrides a template's own aspect
-// logic without rewriting it, and the file is found by the prefix we chose —
-// because a save node reports nothing at all about what it saved.
+// Four things here are load-bearing and each has cost someone time somewhere: the marker
+// decides who may render; a requested size is written where the sampler reads it, without
+// rewriting the graph; the picture's tail is re-pointed at the stages this render asked for
+// rather than rewritten; and the file is found by the prefix we chose — because a save node
+// reports nothing at all about what it saved.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { markerAllows, cardVerdict, fitSize, buildGraph, jobPrefix, findSaved, promptNeedsCoach, PROMPT_COACH, askedForTransparency, TRANSPARENCY_NOTE, mayRender, MAX_AREA, sizeNote } from '../src/imagegen.js';
+import {
+  markerAllows,
+  cardVerdict,
+  fitSize,
+  buildGraph,
+  jobPrefix,
+  findSaved,
+  pngSize,
+  parseKeyColour,
+  promptNeedsCoach,
+  PROMPT_COACH,
+  askedForTransparency,
+  askedForKey,
+  TRANSPARENCY_NOTE,
+  KEY_COLOUR_NOTE,
+  mayRender,
+  MAX_AREA,
+  MIN_AREA,
+  sizeNote,
+} from '../src/imagegen.js';
 import { launchComfy, writeLauncher } from '../src/imagegen/launch.js';
 
-/** A small API-format graph with the same shape as a real export. */
+/** The old shape: placeholders, no stages, a plain save node. Still a template worth working. */
 const template = () => ({
   '1': { class_type: 'GGUFLoaderKJ', inputs: { model_name: 'model.gguf' } },
   '2': { class_type: 'CLIPTextEncode', inputs: { text: '__PROMPT__', clip: ['3', 0] } },
@@ -27,6 +47,63 @@ const template = () => ({
   '7': { class_type: 'SeedNode', inputs: { seed: '__SEED__' } },
   '8': { class_type: 'SaveImageKJ', inputs: { filename_prefix: 'Synapse/out_', images: ['6', 0] } },
   '9': { class_type: 'VRAM_Debug', inputs: { unload_all_models: true, empty_cache: true } },
+});
+
+/**
+ * The shape of the current export: an empty prompt box and a zero seed (no placeholders),
+ * an enabled upscale chain, an enabled mask/join pair, and the LORA loader in the model path.
+ * Node ids are the operator's, because a bug that depends on an id is a bug worth seeing.
+ */
+const liveTemplate = () => ({
+  '8': { class_type: 'VAEDecode', inputs: { samples: ['58', 0], vae: ['1014', 0] } },
+  '58': {
+    class_type: 'KSamplerAdvanced',
+    inputs: {
+      add_noise: 'enable',
+      noise_seed: ['1018', 0],
+      steps: 9,
+      cfg: 1,
+      positive: ['1114', 0],
+      negative: ['859', 0],
+      latent_image: ['1132', 0],
+      model: ['1047', 0],
+    },
+  },
+  '859': { class_type: 'CLIPTextEncode', inputs: { text: '', clip: ['1137', 1] } },
+  '873': { class_type: 'UpscaleModelLoader', inputs: { model_name: 'RealESRGAN_x2plus.pth' } },
+  '874': { class_type: 'ImageUpscaleWithModel', inputs: { upscale_model: ['873', 0], image: ['910:908', 0] } },
+  '1014': { class_type: 'VAELoader', inputs: { vae_name: 'qwen_image_vae.safetensors' } },
+  '1018': { class_type: 'SeedNode', inputs: { seed: 0 } },
+  '1047': {
+    class_type: 'PathchSageAttentionKJ',
+    inputs: { sage_attention: 'sageattn_qk_int8_pv_fp8_cuda++', allow_compile: false, model: ['1137', 0] },
+  },
+  '1054': { class_type: 'JoinImageWithAlpha', inputs: { image: ['874', 0], alpha: ['1056', 0] } },
+  '1056': {
+    class_type: 'MaskFromColor+',
+    inputs: { red: 255, green: 255, blue: 255, threshold: 20, image: ['874', 0] },
+  },
+  '1088': {
+    class_type: 'SaveImageKJ',
+    inputs: { filename_prefix: 'Synapse/imagegen', output_folder: '', caption_file_extension: '', images: ['1054', 0] },
+  },
+  '1113': { class_type: 'GGUFLoaderKJ', inputs: { model_name: 't2i\\krea2.gguf' } },
+  '1114': { class_type: 'CLIPTextEncode', inputs: { text: '', clip: ['1137', 1] } },
+  '1132': { class_type: 'EmptyLatentImage', inputs: { width: 720, height: 1080, batch_size: 1 } },
+  '1137': {
+    class_type: 'Power Lora Loader (rgthree)',
+    inputs: {
+      PowerLoraLoaderHeaderWidget: { type: 'PowerLoraLoaderHeaderWidget' },
+      lora_1: { on: true, lora: 'NS\\Krea2\\MysticXXX_KREA2_v2.safetensors', strength: 1 },
+      lora_2: { on: true, lora: '', strength: 0.6 },
+    },
+  },
+  '1142': { class_type: 'PreviewImage', inputs: { images: ['1054', 0] } },
+  '910:907': {
+    class_type: 'VRAM_Debug',
+    inputs: { empty_cache: true, gc_collect: true, unload_all_models: true, any_input: ['8', 0] },
+  },
+  '910:908': { class_type: 'VRAMCleanup', inputs: { offload_model: true, offload_cache: true, anything: ['910:907', 0] } },
 });
 
 test('the marker is a convention, not a model name', () => {
@@ -51,30 +128,54 @@ test('a loaded stranger is a refusal, and it is named', () => {
   assert.match(bad.why, /imagegen/, 'and what would be allowed');
 });
 
-test('a size is snapped to the grid and bounded', () => {
+test('a size is snapped to 16, and bounded at both ends', () => {
   assert.deepEqual(fitSize(1024, 768), { width: 1024, height: 768 });
-  assert.deepEqual(fitSize(1023, 767), { width: 1024, height: 768 }, 'rounded to a multiple of 8');
+  assert.deepEqual(fitSize(1023, 767), { width: 1024, height: 768 }, 'rounded to a multiple of 16');
   assert.deepEqual(fitSize(100, 4000), { width: 256, height: 2048 }, 'clamped to what a renderer can do');
   assert.equal(fitSize(0, 0), null);
   assert.equal(fitSize(undefined, undefined), null);
 
-  // Area is the real limit: 2048 × 2048 is five times what was measured, and it fails as an
-  // allocation error that reads like a bug. The shape survives, scaled down.
+  // Below ~480×480 the model stops drawing a subject, so a tiny request comes up to the
+  // floor instead of rendering noise.
+  assert.deepEqual(fitSize(256, 256), { width: 480, height: 480 }, 'raised to the floor');
+  const narrow = fitSize(256, 512);
+  assert.ok(narrow.width * narrow.height >= MIN_AREA, `${narrow.width}x${narrow.height} must clear the floor`);
+  assert.ok(narrow.height > narrow.width, 'a tall request stays tall');
+
+  // Area is the real ceiling: 2048 × 2048 is three times what was measured, and it fails as
+  // an allocation error that reads like a bug. The shape survives, scaled down.
   const big = fitSize(2048, 2048);
   assert.ok(big.width * big.height <= MAX_AREA, `${big.width}x${big.height} must fit the area`);
   assert.equal(big.width, big.height, 'and stay square');
   const tall = fitSize(1200, 2400);
   assert.ok(tall.width * tall.height <= MAX_AREA);
   assert.ok(tall.height > tall.width, 'a tall request stays tall');
+  // Every result is a multiple of 16, whatever it was asked for.
+  for (const [w, h] of [[513, 777], [3000, 100], [640, 480], [1440, 960]]) {
+    const fit = fitSize(w, h);
+    assert.equal(fit.width % 16, 0, `${w}x${h} width ${fit.width}`);
+    assert.equal(fit.height % 16, 0, `${w}x${h} height ${fit.height}`);
+  }
 });
 
-test('the placeholders are filled and nothing else is touched', () => {
+test('the placeholders still fill, for a template that uses them', () => {
   const g = buildGraph(template(), { prompt: 'a lantern', negative: 'blurry', seed: 42 });
   assert.equal(g['2'].inputs.text, 'a lantern');
   assert.equal(g['4'].inputs.text, 'blurry');
   assert.equal(g['7'].inputs.seed, 42);
   assert.equal(g['1'].inputs.model_name, 'model.gguf', 'a non-placeholder string survives');
-  assert.deepEqual(g['6'].inputs.latent_image, ['5', 0], 'no size asked for, so the template decides');
+});
+
+test('the prompt, seed and size are written where the sampler reads them', () => {
+  // The export from the editor carries no placeholders at all: an empty prompt box and a
+  // zero seed. The wire is the address, so nothing has to be remembered before exporting.
+  const g = buildGraph(liveTemplate(), { prompt: 'a brass compass', seed: 99, width: 960, height: 1440 });
+  assert.equal(g['1114'].inputs.text, 'a brass compass', 'the node feeding `positive`');
+  assert.equal(g['859'].inputs.text, '', 'the negative is the template\'s business and stays empty');
+  assert.equal(g['1018'].inputs.seed, 99, 'the Seed node, not the sampler widget it overrides');
+  assert.equal(g['1132'].inputs.width, 960, 'the template\'s own latent, edited in place');
+  assert.equal(g['1132'].inputs.height, 1440);
+  assert.deepEqual(g['58'].inputs.latent_image, ['1132', 0], 'no node added');
 });
 
 test('a seed is a number, and one always exists', () => {
@@ -83,10 +184,19 @@ test('a seed is a number, and one always exists', () => {
   assert.ok(Number.isFinite(g['7'].inputs.seed));
 });
 
-test('a requested size replaces the template aspect chain with one node', () => {
-  // The workflow's own High Resolution plate: the largest size the graph itself produces,
-  // and so the ceiling fitSize enforces (1440 × 960 = 1,382,400 pixels).
-  const g = buildGraph(template(), { prompt: 'x', width: 960, height: 1440 });
+test('with no size asked for, the template\'s own size is put on the grid too', () => {
+  // The export's latent says 720×1080, and 1080 is not a multiple of 16. The operator's
+  // default survives, one step onto the grid, rather than rendering at a size this model
+  // does not work in.
+  const g = buildGraph(liveTemplate(), { prompt: 'x' });
+  assert.equal(g['1132'].inputs.width, 720);
+  assert.equal(g['1132'].inputs.height, 1088);
+});
+
+test('a template whose latent is a chain gets one node of ours instead', () => {
+  const t = template();
+  t['5'] = { class_type: 'ComfySwitchNode', inputs: { switch: false } };
+  const g = buildGraph(t, { prompt: 'x', width: 960, height: 1440 });
   const latent = g.synapse_latent;
   assert.ok(latent, 'the injected latent exists');
   assert.equal(latent.class_type, 'EmptyLatentImage');
@@ -96,9 +206,9 @@ test('a requested size replaces the template aspect chain with one node', () => 
 });
 
 test('every save node gets the job prefix', () => {
-  const g = buildGraph(template(), { prompt: 'x', prefix: jobPrefix('job-abc') });
-  assert.equal(g['8'].inputs.filename_prefix, 'Synapse/job-abc_');
-  assert.equal(jobPrefix('job-abc'), 'Synapse/job-abc_');
+  const g = buildGraph(template(), { prompt: 'x', prefix: jobPrefix('abc123') });
+  assert.equal(g['8'].inputs.filename_prefix, 'Synapse/imagegen_abc123');
+  assert.equal(jobPrefix('abc123'), 'Synapse/imagegen_abc123', 'the save node adds the underscore');
 });
 
 test('warm keeps the renderer loaded, and says so by turning the switches off', () => {
@@ -110,7 +220,20 @@ test('warm keeps the renderer loaded, and says so by turning the switches off', 
   assert.equal(cold['9'].inputs.unload_all_models, true, 'the template is obeyed when asked');
 });
 
-test('transparency keys the background out and nothing else moves', () => {
+test('the picture goes through the template\'s own mask and join, not another pair', () => {
+  const g = buildGraph(liveTemplate(), { prompt: 'x', transparent: true });
+  assert.equal(g.synapse_key, undefined, 'no second mask node is invented');
+  assert.deepEqual(g['1056'].inputs.image, ['910:908', 0], 'the mask reads the picture as drawn');
+  assert.deepEqual(g['1054'].inputs.image, ['910:908', 0], 'and so does the join');
+  assert.deepEqual(g['1054'].inputs.alpha, ['1056', 0]);
+  assert.deepEqual(g['1088'].inputs.images, ['1054', 0], 'the save takes the joined one');
+  assert.deepEqual(g['1142'].inputs.images, ['1054', 0], 'and so does the preview');
+  // The operator's own tolerance stands; only the colour is ours to change.
+  assert.equal(g['1056'].inputs.red, 255);
+  assert.equal(g['1056'].inputs.threshold, 20);
+});
+
+test('a transparent render with nothing asked for keys its background out anyway', () => {
   const plain = buildGraph(template(), { prompt: 'x' });
   assert.equal(plain.synapse_key, undefined, 'no key node unless asked for');
   assert.deepEqual(plain['8'].inputs.images, ['6', 0], 'the save node keeps its own source');
@@ -118,16 +241,51 @@ test('transparency keys the background out and nothing else moves', () => {
   const cut = buildGraph(template(), { prompt: 'x', transparent: true });
   assert.equal(cut.synapse_key.class_type, 'MaskFromColor+');
   assert.equal(cut.synapse_alpha.class_type, 'JoinImageWithAlpha');
-  // Both read the picture the save node used to take, and the save takes the joined one.
   assert.deepEqual(cut.synapse_key.inputs.image, ['6', 0]);
   assert.deepEqual(cut.synapse_alpha.inputs.image, ['6', 0]);
   assert.deepEqual(cut.synapse_alpha.inputs.alpha, ['synapse_key', 0]);
   assert.deepEqual(cut['8'].inputs.images, ['synapse_alpha', 0]);
-  // White, with tolerance: a rendered background is never exactly 255.
   assert.equal(cut.synapse_key.inputs.red, 255);
-  assert.equal(cut.synapse_key.inputs.green, 255);
-  assert.equal(cut.synapse_key.inputs.blue, 255);
   assert.ok(cut.synapse_key.inputs.threshold > 0 && cut.synapse_key.inputs.threshold < 64);
+});
+
+test('a key colour is a word or hex, and it is written into the mask', () => {
+  assert.deepEqual(parseKeyColour('black'), { red: 0, green: 0, blue: 0 });
+  assert.deepEqual(parseKeyColour('#101010'), { red: 16, green: 16, blue: 16 });
+  assert.equal(parseKeyColour(''), null, 'nothing asked for leaves the template\'s colour');
+  assert.match(parseKeyColour('chartreuse-ish').error, /not a colour/);
+
+  const g = buildGraph(liveTemplate(), { prompt: 'x', transparent: true, key: 'black', upscale: true });
+  assert.deepEqual(g['1056'].inputs, { red: 0, green: 0, blue: 0, threshold: 20, image: ['874', 0] });
+  assert.deepEqual(g['1054'].inputs.image, ['874', 0], 'keyed after the upscale, so the edge is clean');
+  assert.deepEqual(g['1088'].inputs.images, ['1054', 0]);
+
+  assert.throws(() => buildGraph(liveTemplate(), { prompt: 'x', transparent: true, key: 'chartreuse-ish' }), /not a colour/);
+});
+
+test('an upscale is the template\'s chain, used or not, never invented', () => {
+  const off = buildGraph(liveTemplate(), { prompt: 'x' });
+  assert.deepEqual(off['1088'].inputs.images, ['910:908', 0], 'straight to the drawn picture');
+  assert.deepEqual(off['1142'].inputs.images, ['910:908', 0]);
+  assert.ok(off['874'], 'the stage is left in the graph — nobody points at it, so it does not run');
+
+  const on = buildGraph(liveTemplate(), { prompt: 'x', upscale: true });
+  assert.deepEqual(on['874'].inputs.image, ['910:908', 0]);
+  assert.deepEqual(on['1088'].inputs.images, ['874', 0], 'the save takes the doubled one');
+  assert.deepEqual(on['1142'].inputs.images, ['874', 0], 'and the preview matches it');
+
+  assert.throws(() => buildGraph(template(), { prompt: 'x', upscale: true }), /no upscaler/);
+});
+
+test('LORAs are off unless the render asks, and an empty row is never switched on', () => {
+  const off = buildGraph(liveTemplate(), { prompt: 'x' });
+  assert.equal(off['1137'].inputs.lora_1.on, false, 'the template had it on; the copy does not');
+  assert.equal(off['1137'].inputs.lora_2.on, false);
+
+  const on = buildGraph(liveTemplate(), { prompt: 'x', loras: true });
+  assert.equal(on['1137'].inputs.lora_1.on, true, 'asked for, so the named row comes back on');
+  assert.equal(on['1137'].inputs.lora_2.on, false, 'but a row with no file is not something to load');
+  assert.deepEqual(on['1137'].inputs.PowerLoraLoaderHeaderWidget, { type: 'PowerLoraLoaderHeaderWidget' });
 });
 
 test('a prompt that says "transparent" without the flag is noticed', () => {
@@ -139,6 +297,17 @@ test('a prompt that says "transparent" without the flag is noticed', () => {
   assert.equal(askedForTransparency('a bus on a street at night'), false);
   assert.equal(askedForTransparency(''), false);
   assert.match(TRANSPARENCY_NOTE, /transparent: true/, 'the note names the flag to pass');
+});
+
+test('a key colour the prompt never mentions is noticed', () => {
+  // A colour key removes pixels, not intentions: ask it for black on a white background
+  // and it takes nothing, leaving an ordinary picture with a transparent request on it.
+  assert.equal(askedForKey('a lantern on a solid black background', 'black'), true);
+  assert.equal(askedForKey('a lantern on a white background', 'black'), false);
+  assert.equal(askedForKey('a lantern', 'grey'), false);
+  assert.equal(askedForKey('a lantern', '#101010'), true, 'a hex is not a word to look for');
+  assert.equal(askedForKey('a lantern', ''), true, 'no key asked for, nothing to check');
+  assert.match(KEY_COLOUR_NOTE, /solid black background/);
 });
 
 test('a launcher that is not a plain script path is refused, not run', () => {
@@ -154,6 +323,7 @@ test('a launcher that is not a plain script path is refused, not run', () => {
 test('an injected node never lands on an id the template already uses', () => {
   const t = template();
   // A template is a file a person can edit; our names are ordinary words.
+  t['5'] = { class_type: 'ComfySwitchNode', inputs: { switch: false } };
   t.synapse_latent = { class_type: 'Note', inputs: {} };
   t.synapse_key = { class_type: 'Note', inputs: {} };
   const g = buildGraph(t, { prompt: 'x', width: 512, height: 512, transparent: true });
@@ -264,7 +434,7 @@ test('a thin prompt gets the craft back; a written one is left alone', () => {
   assert.match(PROMPT_COACH, /white background/);
 });
 
-test('a size that had to come down says why, in one line', () => {
+test('a size that had to move says why, in one line', () => {
   // Silently returning a different size reads as a bug, or as the model's own mistake, and
   // the next call re-asks. The two numbers together are the explanation.
   assert.equal(sizeNote(1024, 768, fitSize(1024, 768)), '', 'nothing to say when it fits');
@@ -272,14 +442,18 @@ test('a size that had to come down says why, in one line', () => {
   assert.match(capped, /2048×2048/, 'what was asked');
   assert.match(capped, /1168×1168/, 'what was rendered');
   assert.match(capped, /1440×960/, 'and the ceiling that did it');
+  const raised = sizeNote(256, 256, fitSize(256, 256));
+  assert.match(raised, /480×480/, 'and the floor, when it is the floor that moved it');
+  assert.match(raised, /raised/);
   assert.equal(sizeNote(undefined, undefined, fitSize(1024, 768)), '', 'no request, no note');
   assert.equal(sizeNote(0, 0, null), '');
 });
 
 test('the template is never edited in place', () => {
   const t = template();
-  buildGraph(t, { prompt: 'x', width: 512, height: 512, prefix: 'Synapse/job-1_', keepWarm: true });
+  buildGraph(t, { prompt: 'x', width: 512, height: 512, prefix: 'Synapse/imagegen_1', keepWarm: true });
   assert.equal(t['2'].inputs.text, '__PROMPT__');
+  assert.equal(t['5'].inputs.width, 720, 'the size was written into the copy, not the file');
   assert.equal(t['9'].inputs.unload_all_models, true);
   assert.equal(t.synapse_latent, undefined);
 });
@@ -289,21 +463,43 @@ test('the file is found by the prefix, not by what the graph reported', () => {
   try {
     const dir = path.join(root, 'Synapse');
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, 'job-old_00001_.png'), 'old');
-    const wanted = path.join(dir, 'job-abc_00001_.png');
+    fs.writeFileSync(path.join(dir, 'imagegen_old_00001_.png'), 'old');
+    const wanted = path.join(dir, 'imagegen_abc123_00001_.png');
     fs.writeFileSync(wanted, 'the picture');
     // A later render landing beside it must not be mistaken for this one.
-    fs.writeFileSync(path.join(dir, 'job-other_00001_.png'), 'someone else');
+    fs.writeFileSync(path.join(dir, 'imagegen_other_00001_.png'), 'someone else');
 
-    const found = findSaved({ output: root }, jobPrefix('job-abc'));
+    const found = findSaved({ output: root }, jobPrefix('abc123'));
     assert.ok(found, 'it is found');
     assert.equal(found.file, wanted);
     assert.equal(found.bytes, 'the picture'.length);
 
-    assert.equal(findSaved({ output: root }, jobPrefix('job-missing')), null);
-    assert.equal(findSaved({ output: '' }, jobPrefix('job-abc')), null, 'no output folder, no file');
-    assert.equal(findSaved({ output: path.join(root, 'nope') }, jobPrefix('job-abc')), null);
+    assert.equal(findSaved({ output: root }, jobPrefix('missing')), null);
+    assert.equal(findSaved({ output: '' }, jobPrefix('abc123')), null, 'no output folder, no file');
+    assert.equal(findSaved({ output: path.join(root, 'nope') }, jobPrefix('abc123')), null);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('the size of the picture comes from the file, not from the request', () => {
+  // After an upscale the graph's model decides how much bigger; repeating the request
+  // would be a claim about somebody else's upscaler.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'synapse-png-'));
+  try {
+    const p = path.join(dir, 'a.png');
+    const head = Buffer.alloc(24);
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(head, 0);
+    head.writeUInt32BE(2880, 16);
+    head.writeUInt32BE(1920, 20);
+    fs.writeFileSync(p, head);
+    assert.deepEqual(pngSize(p), { width: 2880, height: 1920 });
+
+    const jpg = path.join(dir, 'a.jpg');
+    fs.writeFileSync(jpg, 'not a png');
+    assert.equal(pngSize(jpg), null);
+    assert.equal(pngSize(path.join(dir, 'missing.png')), null);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });

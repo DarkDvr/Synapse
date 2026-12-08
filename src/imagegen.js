@@ -5,9 +5,10 @@
 // Three rules shape this file:
 //
 //  * The graph is the operator's, not Synapse's. It is an API-format export kept in
-//    data\comfy, it carries __PROMPT__ / __NEG__ / __SEED__, and every run works on a
-//    copy — a template is never edited in place. Synapse ships the machinery and
-//    names no model of its own (AGENTS.md, rule 2).
+//    data\comfy, and every run works on a copy — a template is never edited in place.
+//    The prompt, seed and size are written where the sampler reads them, by following the
+//    wires rather than by looking for placeholder text, so the export needs none. Synapse
+//    ships the machinery and names no model of its own (AGENTS.md, rule 2).
 //  * The provider is the authority on what is on the card. Whether a render may run
 //    is answered by the engine's own /v1/models, never by a guess about free VRAM.
 //  * One job, one prefix. ComfyUI's save counters are shared across runs, and some
@@ -15,22 +16,59 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-/** EmptyLatentImage we inject to choose a size, instead of the template's own chain. */
+/** EmptyLatentImage we inject when the template's own latent is not a plain size node. */
 const LATENT_ID = 'synapse_latent';
 
 const SAMPLERS = ['KSamplerAdvanced', 'KSampler'];
 const SAVERS = ['SaveImage', 'SaveImageKJ'];
+const PREVIEWS = ['PreviewImage'];
+const UPSCALERS = ['ImageUpscaleWithModel'];
+const JOINERS = ['JoinImageWithAlpha'];
+const MASKS = ['MaskFromColor+', 'MaskFromColor'];
 const UNLOAD_SWITCHES = ['unload_all_models', 'offload_model', 'offload_cache'];
 
 /**
- * The colour a transparent render keys out: white, with a little tolerance, because a
- * picture's "white" is never quite 255 — and a subject with white highlights loses
- * them anyway. `MaskFromColor+` marks the matched pixels, and `JoinImageWithAlpha`
- * inverts what it is given, so the two meet with no node between them (measured
- * against comfyui_essentials/mask.py and comfy_extras/nodes_compositing.py).
+ * The colour a transparent render keys out when the template does not carry its own
+ * mask node: white, with a little tolerance, because a picture's "white" is never quite
+ * 255 — and a subject with white highlights loses them anyway. `MaskFromColor+` marks
+ * the matched pixels, and `JoinImageWithAlpha` inverts what it is given, so the two meet
+ * with no node between them (measured against comfyui_essentials/mask.py and
+ * comfy_extras/nodes_compositing.py).
  */
 const KEY_COLOUR = { red: 255, green: 255, blue: 255 };
 const KEY_THRESHOLD = 16;
+
+/**
+ * The colours a model may name for a cut-out. A name is a word a prompt already uses;
+ * three integers are a shape a model gets wrong, so the tool takes the word and the node
+ * gets the numbers.
+ */
+const KEY_COLOURS = { white: [255, 255, 255], black: [0, 0, 0], grey: [128, 128, 128], gray: [128, 128, 128] };
+
+/**
+ * Read a colour the model asked to key out: a plain name, or `#rrggbb`.
+ *
+ * Returns null when nothing was asked for (the template's own colour stands), the three
+ * channels when something valid was, and `{ error }` — a sentence, not an exception —
+ * when it was not a colour.
+ */
+export function parseKeyColour(value) {
+  const text = String(value ?? '').trim().toLowerCase();
+  if (!text) return null;
+  if (KEY_COLOURS[text]) {
+    const [red, green, blue] = KEY_COLOURS[text];
+    return { red, green, blue };
+  }
+  const hex = text.startsWith('#') ? text.slice(1) : text;
+  if (/^[0-9a-f]{6}$/.test(hex)) {
+    return { red: parseInt(hex.slice(0, 2), 16), green: parseInt(hex.slice(2, 4), 16), blue: parseInt(hex.slice(4, 6), 16) };
+  }
+  return {
+    error:
+      `"${value}" is not a colour this tool can key. Use a plain name (white, black, grey) or six ` +
+      'hex digits like #101010.',
+  };
+}
 
 /**
  * Is this model one of ours? A provider is local when its own type says so, or when its
@@ -80,6 +118,27 @@ export function mayRender({ model, config } = {}) {
 export function askedForTransparency(text) {
   return /\b(transparent|cut[\s-]?out|alpha|no background|without (a )?background)\b/i.test(String(text || ''));
 }
+
+/**
+ * Did the prompt actually name the background colour the key is told to remove?
+ *
+ * A colour key removes pixels, not intentions: ask it for black on a picture whose
+ * background is white and it takes nothing, leaving an ordinary render with a transparent
+ * request on it. The colour is in the prose or it is not there — the cheapest place to
+ * notice, same as the flag itself.
+ */
+export function askedForKey(text, key) {
+  const word = String(key ?? '').trim().toLowerCase();
+  if (!word) return true;
+  const named = { white: /white/i, black: /black/i, grey: /gr[ae]y/i, gray: /gr[ae]y/i };
+  if (!named[word]) return true;
+  return named[word].test(String(text || ''));
+}
+
+export const KEY_COLOUR_NOTE =
+  'That prompt never says the background is the colour being keyed out, and a colour key removes ' +
+  'only pixels that colour. Put the background in the prompt too — "on a solid black background" — ' +
+  'or the cut takes nothing.';
 
 export const TRANSPARENCY_NOTE =
   'That prompt asked for a background that is not there, but the render ran with `transparent` off, ' +
@@ -179,56 +238,186 @@ export function sizeNote(askedWidth, askedHeight, fitted) {
   const h = Number(askedHeight);
   if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return '';
   if (fitted.width === w && fitted.height === h) return '';
+  const got = `${fitted.width}×${fitted.height}`;
+  if (fitted.width * fitted.height < w * h) {
+    return (
+      `Size capped to ${got}: you asked for ${w}×${h}, and the largest this renderer is allowed ` +
+      `here is 1440×960 (${MAX_AREA_LABEL}). It kept your shape and came down to fit.`
+    );
+  }
   return (
-    `Size capped to ${fitted.width}×${fitted.height}: you asked for ${w}×${h}, and this workflow's ` +
-    `largest is 1440×960 (${MAX_AREA_LABEL}). It kept your shape and came down to fit.`
+    `Size raised to ${got}: you asked for ${w}×${h}, and this model needs at least ${MIN_AREA_LABEL} ` +
+    'to draw a subject at all. It kept your shape and came up to fit.'
   );
 }
 
 /**
  * The size the sampler is asked for, or null when the template's own choice stands.
  *
- * Bounded by area as well as by side, and the area is the workflow's own ceiling: the High
- * Resolution branch of this graph produces 1440×960 (and 960×1440), which is 1,382,400
- * pixels. Anything larger is a resolution ComfyUI was never asked for here, and its failure
- * is an allocation error that reads like a bug rather than a request that was too big. So an
- * oversized request is scaled down to the aspect the caller asked for: the shape survives,
- * the failure does not.
+ * Three bounds, and all three come from the model rather than the graph:
+ *
+ *  * **A multiple of 16.** This model works in 16-pixel patches, and a size that is not one
+ *    leaves a half patch at the edge. Two of the operator's own sizes (1440×960) are.
+ *  * **At least 480×480** (230,400 pixels). Below that the model stops drawing a subject;
+ *    a tiny request is raised, keeping its shape, rather than rendered as noise.
+ *  * **At most 1440×960** (1,382,400 pixels) and 2048 on a side. Larger is a resolution this
+ *    machine has never been asked for, and its failure is an allocation error that reads
+ *    like a bug rather than a request that was too big. Oversized requests are scaled down
+ *    to the shape the caller asked for: the shape survives, the failure does not.
  */
+export const STEP = 16;
+export const MIN_SIDE = 256;
 export const MAX_SIDE = 2048;
+export const MIN_AREA = 480 * 480;
 export const MAX_AREA = 1440 * 960;
 /** "1.4 Mpx": the ceiling said the way a person would, for the tool's own words. */
 export const MAX_AREA_LABEL = `${(MAX_AREA / 1e6).toFixed(1)} Mpx`;
+export const MIN_AREA_LABEL = '480×480';
 
 export function fitSize(width, height) {
   const asked = Number(width);
   const askedHeight = Number(height);
   if (!Number.isFinite(asked) || !Number.isFinite(askedHeight) || asked <= 0 || askedHeight <= 0) return null;
-  const snap = (n) => Math.min(MAX_SIDE, Math.max(256, Math.round(n / 8) * 8));
-  let w = snap(asked);
-  let h = snap(askedHeight);
-  const area = w * h;
-  if (area > MAX_AREA) {
-    // Rounded down, not to nearest: rounding up from the scale lands back over the limit,
-    // which is the whole point of having one. The loop is the last few pixels of that.
-    const down = (n) => Math.min(MAX_SIDE, Math.max(256, Math.floor(n / 8) * 8));
-    const scale = Math.sqrt(MAX_AREA / area);
-    w = down(w * scale);
-    h = down(h * scale);
-    while (w * h > MAX_AREA && w > 256 && h > 256) {
-      if (w >= h) w -= 8;
-      else h -= 8;
+  const nearest = (n) => Math.min(MAX_SIDE, Math.max(MIN_SIDE, Math.round(n / STEP) * STEP));
+  let w = nearest(asked);
+  let h = nearest(askedHeight);
+
+  if (w * h < MIN_AREA) {
+    // Up, and rounded up rather than nearest: the floor is the point, so the result may not
+    // land back under it. The longest side is still capped.
+    const scale = Math.sqrt(MIN_AREA / (w * h));
+    w = Math.min(MAX_SIDE, Math.ceil((w * scale) / STEP) * STEP);
+    h = Math.min(MAX_SIDE, Math.ceil((h * scale) / STEP) * STEP);
+  }
+  if (w * h > MAX_AREA) {
+    // Down, and rounded down for the same reason: rounding up from the scale lands back over
+    // the limit. The loop is the last few pixels of that.
+    const scale = Math.sqrt(MAX_AREA / (w * h));
+    w = Math.max(MIN_SIDE, Math.floor((w * scale) / STEP) * STEP);
+    h = Math.max(MIN_SIDE, Math.floor((h * scale) / STEP) * STEP);
+    while (w * h > MAX_AREA && (w > MIN_SIDE || h > MIN_SIDE)) {
+      if (w >= h && w > MIN_SIDE) w -= STEP;
+      else if (h > MIN_SIDE) h -= STEP;
+      else break;
     }
   }
   return { width: w, height: h };
 }
 
+/** Follow a link `[nodeId, outputSlot]` to the node it names, or null when it is a literal. */
+const linked = (graph, ref) => (Array.isArray(ref) && typeof ref[0] === 'string' ? graph[ref[0]] ?? null : null);
+
+/** The inputs a node stores prose in, whatever this graph calls them. */
+const TEXT_INPUTS = ['text', 'prompt'];
+
+/**
+ * Write the prompt where the sampler reads it.
+ *
+ * The API has no "prompt" field: the prompt is the string inside the conditioning node
+ * wired to the sampler's `positive` input. So the wire is the address, and the node's own
+ * widget is what gets replaced. A template saved with `__PROMPT__` in it fills the same
+ * way — by the time it is here that placeholder is only text.
+ *
+ * Returns false when the positive input is not a node with a text field, because that is a
+ * template Synapse does not understand and guessing would render somebody else's prompt.
+ */
+function writePrompt(graph, sampler, prompt) {
+  const node = linked(graph, sampler.inputs?.positive);
+  if (!node) return false;
+  const field = TEXT_INPUTS.find((k) => typeof node.inputs?.[k] === 'string');
+  if (!field) return false;
+  node.inputs[field] = String(prompt);
+  return true;
+}
+
+/**
+ * The seed, written where the sampler actually reads it.
+ *
+ * The sampler's own `noise_seed` is overridden by the Seed node linked into it, so writing
+ * the sampler's widget would render the template's seed and say a different one in the
+ * reply — two answers to one question, and the wrong one wins. Follow the link first, and
+ * fall back to the literal only when there is no seed node to write.
+ */
+function writeSeed(graph, sampler, seed) {
+  const source = linked(graph, sampler.inputs?.noise_seed);
+  if (source?.inputs && typeof source.inputs.seed === 'number') {
+    source.inputs.seed = seed;
+    return;
+  }
+  sampler.inputs.noise_seed = seed;
+}
+
+/**
+ * The size, written into the template's own latent when it has one, and into a new node
+ * when it does not.
+ *
+ * Editing in place is the newer path: the current workflow has one EmptyLatentImage, so a
+ * request is a number change rather than a node added. A template that picks its shape
+ * through a chain of switches gets our node instead, and the chain is pruned — nothing is
+ * mis-routed, it is simply never executed.
+ */
+function writeSize(graph, sampler, size) {
+  const source = linked(graph, sampler.inputs?.latent_image);
+  if (source?.class_type === 'EmptyLatentImage' && source.inputs) {
+    source.inputs.width = size.width;
+    source.inputs.height = size.height;
+    return;
+  }
+  const id = freeId(graph, LATENT_ID);
+  graph[id] = { class_type: 'EmptyLatentImage', inputs: { width: size.width, height: size.height, batch_size: 1 } };
+  sampler.inputs.latent_image = [id, 0];
+}
+
+/**
+ * Walk a consumer's picture back through the optional stages.
+ *
+ * The editor's group bypasser has no API form: an export taken while a group is bypassed
+ * simply drops those nodes and reconnects the link through them. So a template that carries
+ * the stages carries them permanently, and turning one on or off is a matter of what the
+ * save node is pointed at. This finds the base (the picture as it leaves the sampler) and
+ * remembers which stages were in the way.
+ */
+function tailOf(graph, consumer) {
+  let ref = consumer?.inputs?.images;
+  let upId = null;
+  let joinId = null;
+  let maskId = null;
+  const seen = new Set();
+  while (Array.isArray(ref) && typeof ref[0] === 'string' && !seen.has(ref[0])) {
+    const id = ref[0];
+    seen.add(id);
+    const node = graph[id];
+    if (!node) break;
+    if (JOINERS.includes(node.class_type)) {
+      joinId = id;
+      const alpha = node.inputs?.alpha;
+      const alphaNode = linked(graph, alpha);
+      if (alphaNode && MASKS.includes(alphaNode.class_type)) maskId = alpha[0];
+      ref = node.inputs?.image;
+      continue;
+    }
+    if (UPSCALERS.includes(node.class_type)) {
+      upId = id;
+      ref = node.inputs?.image;
+      continue;
+    }
+    break;
+  }
+  return { base: ref, upId, joinId, maskId };
+}
+
 /**
  * Turn the template into the graph for one attempt.
  *
- * `width`/`height` skip the template's aspect logic entirely: the sampler's latent
- * input is repointed at one EmptyLatentImage of our own, so a graph that picks a
- * shape through twenty boolean nodes still takes a size from us.
+ * The copy is what Synapse owns; the template is never edited in place. Four things happen
+ * here, and each is an edit to the copy rather than a rewrite of the graph:
+ *
+ *  * the prompt, seed and size are written where the sampler reads them;
+ *  * the picture's tail is re-pointed at the stages this render asked for (upscale, the
+ *    colour key), and the stages it did not ask for are left unreachable — ComfyUI runs only
+ *    what the output needs, so an unused upscaler costs nothing;
+ *  * every LORA row is turned off unless this render asked for them;
+ *  * the save node is given a name only this attempt can have.
  */
 export function buildGraph(template, opts = {}) {
   const {
@@ -240,6 +429,9 @@ export function buildGraph(template, opts = {}) {
     prefix,
     keepWarm = true,
     transparent = false,
+    upscale = false,
+    loras = false,
+    key,
   } = opts;
   const graph = clone(template);
   const taken = Number.isFinite(seed) ? seed : Math.floor(Math.random() * 2 ** 48);
@@ -261,51 +453,123 @@ export function buildGraph(template, opts = {}) {
   };
   const patched = walk(graph);
 
-  const size = fitSize(width, height);
   const samplers = Object.entries(patched).filter(([, n]) => SAMPLERS.includes(n?.class_type));
-  if (size && samplers.length === 1) {
+  if (!samplers.length) {
+    throw new Error(
+      'The workflow has no sampler, so there is nothing to render with. Point the image tool at an ' +
+        'API export of a text-to-image workflow.',
+    );
+  }
+  if (samplers.length === 1) {
     const [, sampler] = samplers[0];
     sampler.inputs = sampler.inputs || {};
-    const lid = freeId(patched, LATENT_ID);
-    sampler.inputs.latent_image = [lid, 0];
-    patched[lid] = {
-      class_type: 'EmptyLatentImage',
-      inputs: { width: size.width, height: size.height, batch_size: 1 },
-    };
+    if (!writePrompt(patched, sampler, prompt)) {
+      throw new Error(
+        "The workflow's positive prompt is not a text node Synapse can write. Give the sampler a " +
+          'CLIPTextEncode (or any node with a `text` input) as its positive input.',
+      );
+    }
+    writeSeed(patched, sampler, taken);
+    // A size from the call wins. With none, the template's own latent is brought onto the
+    // same grid, so no render leaves here at a size this model does not work in — the
+    // export's 720×1080 is 1080 tall, which is not a multiple of 16.
+    const source = linked(patched, sampler.inputs?.latent_image);
+    const size =
+      fitSize(width, height) ??
+      (source?.class_type === 'EmptyLatentImage' ? fitSize(source.inputs?.width, source.inputs?.height) : null);
+    if (size) writeSize(patched, sampler, size);
+  } else {
+    // More than one sampler: which one is "the" prompt is the template's question, not ours.
+    // The placeholders above are all this path can honour; the rest is the operator's graph.
+    const text = String(prompt).trim();
+    if (text) {
+      throw new Error(
+        'The workflow has more than one sampler, so Synapse will not guess which one the prompt ' +
+          'belongs to. Point the image tool at a text-to-image workflow with one sampler.',
+      );
+    }
   }
-
-  // The template's own shape switches are deliberately not exposed: a requested size
-  // replaces the sampler's latent outright, so the chain that reads them is pruned and
-  // setting them would be a second answer to a question already answered. Resolution is
-  // the one authority; the workflow keeps its switches for the operator's own use.
 
   if (prefix) {
     for (const node of Object.values(patched)) {
       if (!SAVERS.includes(node?.class_type) || !node.inputs) continue;
-      const key = Object.keys(node.inputs).find((k) => /prefix/i.test(k));
-      if (key) node.inputs[key] = prefix;
+      const field = Object.keys(node.inputs).find((k) => /prefix/i.test(k));
+      if (field) node.inputs[field] = prefix;
     }
   }
 
-  // Transparency, when asked for: the picture's background is keyed out by colour and
-  // the save node writes RGBA instead of RGB. It is a colour key, not a model — free
-  // and instant, and wrong for any background that is not plain.
-  if (transparent) {
-    for (const node of Object.values(patched)) {
-      if (!SAVERS.includes(node?.class_type) || !node.inputs?.images) continue;
-      const source = node.inputs.images;
-      const keyId = freeId(patched, 'synapse_key');
-      const alphaId = freeId(patched, 'synapse_alpha');
-      patched[keyId] = {
-        class_type: 'MaskFromColor+',
-        inputs: { image: source, ...KEY_COLOUR, threshold: KEY_THRESHOLD },
-      };
-      patched[alphaId] = {
-        class_type: 'JoinImageWithAlpha',
-        inputs: { image: source, alpha: [keyId, 0] },
-      };
-      node.inputs.images = [alphaId, 0];
+  // The editor's "Toggle All" is a button that flips each row's `on` flag, and the API has
+  // no button — but the flag is an input, so the same edit is available in the copy. Off
+  // unless this render asked, because a LORA is memory the operator did not spend on
+  // purpose, and a row with no file named is not something to switch on.
+  for (const node of Object.values(patched)) {
+    if (!node?.inputs) continue;
+    for (const [name, row] of Object.entries(node.inputs)) {
+      if (!/^lora_\d+$/i.test(name) || !row || typeof row !== 'object' || !('on' in row)) continue;
+      row.on = loras === true && String(row.lora || '').trim().length > 0;
     }
+  }
+
+  // The picture's path: base -> [upscale] -> [key] -> the nodes that consume it. Rewiring
+  // rather than removing is deliberate — a stage nobody is pointed at is never executed.
+  const consumers = Object.values(patched).filter(
+    (n) => n?.inputs && Array.isArray(n.inputs.images) && (SAVERS.includes(n.class_type) || PREVIEWS.includes(n.class_type)),
+  );
+  if (consumers.length) {
+    const tails = consumers.map((n) => tailOf(patched, n));
+    const base = tails[0].base;
+    if (!Array.isArray(base)) {
+      throw new Error("The workflow's save node is not fed by a picture Synapse can follow.");
+    }
+    if (tails.some((t) => String(t.base?.[0]) !== String(base[0]))) {
+      throw new Error(
+        'The workflow has two different picture paths (its save nodes take pictures from different ' +
+          'places), so Synapse will not guess which one to render.',
+      );
+    }
+    const { upId, joinId, maskId } = tails[0];
+    if (upscale && !upId) {
+      throw new Error(
+        'This workflow has no upscaler. Export it with the upscale group enabled, or call again ' +
+          'without `upscale`.',
+      );
+    }
+
+    let source = base;
+    if (upscale) {
+      patched[upId].inputs = patched[upId].inputs || {};
+      patched[upId].inputs.image = base;
+      source = [upId, 0];
+    }
+    if (transparent) {
+      const colour = parseKeyColour(key);
+      if (colour?.error) throw new Error(colour.error);
+      let join = joinId;
+      let mask = maskId;
+      if (!join) {
+        join = freeId(patched, 'synapse_alpha');
+        patched[join] = { class_type: 'JoinImageWithAlpha', inputs: {} };
+      }
+      if (!mask) {
+        mask = freeId(patched, 'synapse_key');
+        patched[mask] = {
+          class_type: 'MaskFromColor+',
+          inputs: { image: source, ...(colour || KEY_COLOUR), threshold: KEY_THRESHOLD },
+        };
+      }
+      patched[mask].inputs = patched[mask].inputs || {};
+      patched[mask].inputs.image = source;
+      if (colour) {
+        patched[mask].inputs.red = colour.red;
+        patched[mask].inputs.green = colour.green;
+        patched[mask].inputs.blue = colour.blue;
+      }
+      patched[join].inputs = patched[join].inputs || {};
+      patched[join].inputs.image = source;
+      patched[join].inputs.alpha = [mask, 0];
+      source = [join, 0];
+    }
+    for (const node of consumers) node.inputs.images = source;
   }
 
   // In a loop the renderer is loaded again for every attempt, which is most of the
@@ -322,9 +586,44 @@ export function buildGraph(template, opts = {}) {
   return patched;
 }
 
-/** The name this attempt's picture will carry: `Synapse/job-<id>_00001_.png`. */
+/**
+ * The name this attempt's picture will carry: `Synapse/imagegen_<job>_00001_.png`.
+ *
+ * The save node adds the underscore and its own counter after whatever prefix it is given,
+ * so the prefix never ends in one. The job token is ours — ComfyUI has no variable for it —
+ * and it is what makes the file findable while the operator's own renders land beside it.
+ */
 export function jobPrefix(job) {
-  return `Synapse/${job}_`;
+  return `Synapse/imagegen_${job}`;
+}
+
+/**
+ * The pixel size of a saved PNG, read from its header.
+ *
+ * The reply must say what the picture is, and after an upscale the graph's own numbers are
+ * a guess about somebody else's model: the file is the only authority on how big it came
+ * out. Any other format returns null, and the caller falls back to what it asked for.
+ */
+export function pngSize(file) {
+  let fd;
+  try {
+    fd = fs.openSync(file, 'r');
+    const head = Buffer.alloc(24);
+    fs.readSync(fd, head, 0, 24, 0);
+    if (head.toString('ascii', 1, 4) !== 'PNG') return null;
+    return { width: head.readUInt32BE(16), height: head.readUInt32BE(20) };
+  } catch {
+    // Unreadable or too short to be a PNG: the caller has a size it asked for.
+    return null;
+  } finally {
+    if (fd !== undefined) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        // Already closed, or never opened: nothing to release.
+      }
+    }
+  }
 }
 
 /** The folder the save node writes into, given the graph's prefix. */
@@ -362,8 +661,19 @@ export async function renderImage(cfg, call, { projectDir, templateFile }) {
   }
 
   const size = fitSize(call.width, call.height);
-  const job = `job-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+  const job = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
   const prefix = jobPrefix(job);
+  // How many LORA rows the template had switched on. Counted before the copy is made,
+  // because after that they are all off and the truth is gone.
+  const forcedLoras =
+    call.loras === true
+      ? 0
+      : Object.values(template).reduce(
+          (n, node) =>
+            n +
+            Object.entries(node?.inputs || {}).filter(([k, v]) => /^lora_\d+$/i.test(k) && v && v.on === true).length,
+          0,
+        );
   const timeoutMs = Math.max(10, Number(cfg.timeoutSec) || 300) * 1000;
   const started = Date.now();
   // The seed is this run's own record: an attempt that came out well can be asked
@@ -371,16 +681,26 @@ export async function renderImage(cfg, call, { projectDir, templateFile }) {
   const asked = call.seed === undefined || call.seed === null || call.seed === '' ? NaN : Number(call.seed);
   const seed = Number.isFinite(asked) && asked >= 0 ? Math.floor(asked) : Math.floor(Math.random() * 2 ** 48);
 
-  const graph = buildGraph(template, {
-    prompt: call.prompt,
-    negative: call.negative,
-    seed,
-    width: size?.width,
-    height: size?.height,
-    prefix,
-    keepWarm: cfg.keepWarm !== false,
-    transparent: call.transparent === true,
-  });
+  let graph;
+  try {
+    graph = buildGraph(template, {
+      prompt: call.prompt,
+      negative: call.negative,
+      seed,
+      width: size?.width,
+      height: size?.height,
+      prefix,
+      keepWarm: cfg.keepWarm !== false,
+      transparent: call.transparent === true,
+      upscale: call.upscale === true,
+      loras: call.loras === true,
+      key: call.key,
+    });
+  } catch (err) {
+    // The graph was refused before anything was rendered: the sentence is the model's,
+    // telling it what to change — a template fault is still not its fault, so no retry.
+    return { ok: false, why: err.message };
+  }
 
   const res = await fetch(`${base}/prompt`, {
     method: 'POST',
@@ -434,6 +754,14 @@ export async function renderImage(cfg, call, { projectDir, templateFile }) {
     return { ok: false, why: `The picture was made but could not be copied into the project: ${err.message}`, elapsedMs };
   }
 
+  // The file is the authority on the size: after an upscale the graph's model decides how
+  // much bigger, and a reply that repeats the request would be a claim about somebody
+  // else's upscaler.
+  const actual = pngSize(saved.file);
+  const notes = [sizeNote(call.width, call.height, size)];
+  if (call.upscale === true) {
+    notes.push(actual ? `The upscaler doubled it to ${actual.width}×${actual.height}.` : 'The upscaler ran.');
+  }
   return {
     ok: true,
     file: dest,
@@ -442,8 +770,10 @@ export async function renderImage(cfg, call, { projectDir, templateFile }) {
     seed,
     elapsedMs,
     // What the picture actually is, and whether it is not what was asked for.
-    size,
-    note: sizeNote(call.width, call.height, size),
+    size: actual ?? size,
+    note: notes.filter(Boolean).join(' '),
+    // The template had these switched on and this render did not use them.
+    forcedLoras,
   };
 }
 

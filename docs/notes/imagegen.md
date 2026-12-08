@@ -45,41 +45,68 @@ subgraph definitions, `SetNode`/`GetNode` pairs and group bypassers. Pressing
 `Workflow > Export (API)` is the whole conversion, and the tool refuses the editor file by
 name rather than sending something that will fail obscurely.
 
-The template carries three placeholders, filled on a copy, never in place:
+**Nothing has to be a placeholder.** The API has no field called "prompt": the prompt is the
+string inside the conditioning node wired to the sampler's `positive` input, the seed is the
+`seed` inside the node wired to `noise_seed`, and the size is the `width`/`height` of the node
+wired to `latent_image`. The wire is the address, so the export can carry an empty prompt box
+and a zero seed, and there is nothing to remember to reset before saving one. A template that
+does carry `__PROMPT__` / `__NEG__` / `__SEED__` still fills — that is what the older export
+did — but nothing depends on it.
 
-| Placeholder | Becomes |
-|---|---|
-| `__PROMPT__` | the text the model wrote |
-| `__NEG__` | a negative prompt — **the tool does not offer one.** The renderer in use ignores it (cfg 1, no negative pass), so a field nobody reads is a field a model wastes tokens filling. Kept in the template so a graph that needs one still works |
-| `__SEED__` | a number, recorded in the reply so a good attempt can be repeated |
+**There is no negative prompt**, and none is offered. At cfg 1 ComfyUI sets `uncond = None`
+and never runs the unconditional pass (`comfy/samplers.py`, `sampling_function`), so the
+negative text never reaches the model; an empty negative node costs one CLIP encode and
+nothing per step. It is left wired because the sampler requires the input, not because it
+does anything.
 
 ## What Synapse does to the copy
 
-- **Size, and the shape that follows.** Resolution is the single authority. A requested
-  width and height repoint the sampler's `latent_image` at one `EmptyLatentImage` of ours,
-  which drops the template's own aspect chain — its Portrait, High Resolution and Special
-  Size switches included — out of the executed graph. ComfyUI runs only what the output
-  needs, so the chain is *pruned*, not fought with: nothing is mis-routed, the switches are
-  simply never consulted. That is why they are not exposed; setting both would be two
-  answers to one question. If the template has more than one sampler, nothing is repointed
-  and the template decides.
-- **How large is too large.** Sides are clamped to 256–2048, and the area to the workflow's
-  own High Resolution branch — 1440×960, 1,382,400 pixels. A bigger request is scaled down
-  keeping its shape, because that is a resolution ComfyUI was never asked for here, and its
-  failure is an allocation error that reads like a bug rather than a request that was too big.
-- **A job prefix.** Every save node's `filename_prefix` becomes `Synapse/job-<id>_`.
+- **Size, and the shape that follows.** Resolution is the single authority, and it is written
+  into the template's own `EmptyLatentImage` — a number change, not a node added. A template
+  that picks its shape through a chain of switches gets one `EmptyLatentImage` of ours
+  instead, and the chain is *pruned*: ComfyUI runs only what the output needs, so those
+  switches are never consulted. If the template has more than one sampler the tool refuses
+  rather than guess which one the prompt belongs to.
+- **How large, and how small.** Every side is a multiple of 16 — this model works in 16-pixel
+  patches, and a size that is not one leaves a half patch at the edge. Sides are clamped to
+  256–2048; the area is kept between 480×480 (230,400 px, the floor below which the model
+  stops drawing a subject) and 1440×960 (1,382,400 px, the largest this machine has been
+  asked for). A request outside either end is scaled to fit keeping its shape, and the reply
+  says which way it moved. With no size asked for, the template's own latent is put on the
+  same grid — the current export's 720×1080 becomes 720×1088.
+- **A job prefix.** Every save node's `filename_prefix` becomes `Synapse/imagegen_<job>`.
   Job-unique because ComfyUI's counters are shared across runs, and because the prefix is
-  how the file is found.
+  how the file is found. The save node appends its own `_` and counter, so the picture is
+  `imagegen_<job>_00001_.png`; the `<job>` token is Synapse's, since ComfyUI has no variable
+  for one.
 - **Warm.** The template's own cleanup nodes (`unload_all_models`, `offload_model`,
   `offload_cache`) are switched off unless `keepWarm: false`. In a loop the load is most
   of the wall clock.
+- **The picture's tail: base → [upscale] → [key] → the nodes that consume it.** The editor's
+  Fast Groups Bypasser has no API form: an export taken while a group is bypassed drops those
+  nodes and reconnects the link through them, so a template that carries a stage carries it
+  permanently. Synapse decides per render by pointing the save and the preview at the stage it
+  wants; a stage nobody points at is never executed. That is why the bypasser needs no switch
+  and `upscale: true` needs no node added: the upscaler is in the file, and both the preview
+  and the save move together.
+- **Upscale.** `upscale: true` sends the drawn picture through the template's
+  `ImageUpscaleWithModel` before anything else. The factor is the model's (the export's
+  `RealESRGAN_x2plus` doubles); the tool reports the size it actually got from the saved
+  file's PNG header, not from the graph, because the upscaler is somebody else's model. A
+  template with no upscaler refuses the flag by name instead of quietly rendering smaller.
+- **LORAs.** The editor's "Toggle All" is a canvas button that flips each row's `on` flag;
+  the API has no button, but the flag is an input, so the same edit happens in the copy:
+  every `lora_N` row is off unless the call passed `loras: true`, and a row with no file
+  named is never switched on. The template's own on/off state is not trusted — a LORA left on
+  for the operator's own testing must not leak into a Synapse render. When the template had
+  one on, the reply says the render ran without it.
 
 ## Finding the file
 
 `SaveImageKJ` writes its picture and reports **nothing** to `/history` — the completed
 run lists only the preview node's temp file. So the file is found by the name we gave it:
-scan `<output>/<prefix folder>` for `<job>_*` and take the newest. A save node that does
-report (`SaveImage` and friends) would be simpler, and the tool works with either.
+scan `<output>/<prefix folder>` for `imagegen_<job>*` and take the newest. A save node that
+does report (`SaveImage` and friends) would be simpler, and the tool works with either.
 
 ## Measured on this machine
 
@@ -94,22 +121,30 @@ So a warm attempt is ~25 s of rendering, and roughly 2.6 GB of the card is free 
 At that size an iteration — render, look, rewrite — is about half a minute, which is what
 makes a loop of a few attempts per picture practical.
 
-## Not there yet
+## Not measured here yet
 
-- **Upscaling** is not in the API export (its group was bypassed). The measured headroom
-  is ~2.6 GB at peak, so an x2 upscale is plausible — but it runs before the unet is
-  released, so it eats its own budget. Measure; do not assume.
+- **The x2 upscale at the ceiling.** The chain is wired and the reply reports the size the
+  file actually came out at, but what it costs the card at 1440×960 has not been measured.
+  The stage itself is built to survive: `ImageUpscaleWithModel` tiles at 512 with 32 px
+  overlap and halves the tile on OOM down to 128. The unload pair now sits *before* it, so
+  the unet is released first — that order is the operator's, and it is what makes it fit.
+- **The LORAs.** Four rows at their saved strengths, off unless a call asks. Whether the
+  card holds them beside Krea2 at a full-size render is unknown, which is one more reason
+  they are not on by default.
 
 `scripts\comfy-smoke.mjs` is the bench: it posts a graph, waits, and reports the time, the
 peak the driver saw, and the file — with `--keep-warm` to measure the loop's steady state.
 
 ## Transparency
 
-`transparent: true` adds a colour key to the copy: `MaskFromColor+` (255, 255, 255,
-tolerance 16) marks the matched pixels, and `JoinImageWithAlpha` becomes the save node's
-source. No invert node is needed — `MaskFromColor+` returns 1 where the colour matches and
-`JoinImageWithAlpha` inverts what it is handed (`comfyui_essentials/mask.py`,
-`comfy_extras/nodes_compositing.py`).
+`transparent: true` sends the picture through the template's own colour key: `MaskFromColor+`
+marks the matched pixels and `JoinImageWithAlpha` becomes the save node's source. No invert
+node is needed — `MaskFromColor+` returns 1 where the colour matches and `JoinImageWithAlpha`
+inverts what it is handed (`comfyui_essentials/mask.py`, `comfy_extras/nodes_compositing.py`).
+The colour is the template's (white, tolerance 20 in the current export); `key` may name
+another — `black`, `grey`, or `#rrggbb` — and the three channels are written into that node.
+The tolerance is not exposed: it is a rendering property, and a model cannot see the mask to
+tune it.
 
 Measured: the saved PNG is `Format32bppArgb`, the corners are alpha 0, and ~80% of a
 white-background render keys out.
@@ -122,16 +157,20 @@ render has to be asked for a subject that is not white, or a light one will come
 hollow. The tolerance is the balance: lower misses an off-white background (a render's
 "white" is rarely 255), higher eats more of the subject.
 
-For anything better than this, the background remover has to be a model — which is the
-same ~2.6 GB headroom question as upscaling, and not wired.
+For anything better than this the background remover has to be a model, which is not wired.
+
+**A key removes pixels, not intentions.** Ask it for black on a picture whose background is
+white and it takes nothing, leaving an ordinary render with a transparent request on it. So
+when `key` names a colour the prompt never mentions, the reply says so — the same place and
+the same reason as the flag itself.
 
 **The capability has to be advertised or it is not there.** Measured: asked for border art
 with a transparent background, the model wrote "transparent background" into the prompt and
 never passed the flag, and the render came back with a background like every other picture.
 An optional property that nothing mentions is an optional property a model will not use. So
-`transparent` is named in the tool's description, in the Architect's brief, and in the
-skill — and if a prompt asks for a cut-out in words while the flag was off, the reply says
-so, because the word is the evidence and the cheapest place to catch it.
+`transparent`, `key` and `upscale` are named in the tool's description, in the Architect's
+brief, and in the skill — and if a prompt asks for a cut-out in words while the flag was off,
+the reply says so, because the word is the evidence and the cheapest place to catch it.
 
 ## Permission, and starting the renderer
 

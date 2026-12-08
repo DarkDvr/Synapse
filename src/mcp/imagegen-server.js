@@ -17,7 +17,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { PROJECTS_ROOT, CONFIG_FILE, IMAGE_WORKFLOW_FILE } from '../paths.js';
-import { cardVerdict, renderImage, promptNeedsCoach, PROMPT_COACH, askedForTransparency, TRANSPARENCY_NOTE } from '../imagegen.js';
+import {
+  cardVerdict,
+  renderImage,
+  promptNeedsCoach,
+  PROMPT_COACH,
+  askedForTransparency,
+  TRANSPARENCY_NOTE,
+  askedForKey,
+  KEY_COLOUR_NOTE,
+} from '../imagegen.js';
 import { waitForComfy } from '../imagegen/launch.js';
 
 const PROTOCOL_VERSION = '2024-11-05';
@@ -28,16 +37,17 @@ const TOOL = {
   name: 'imagegen',
   description:
     'Render one image from a written prompt with the local image model, and save it into this ' +
-    "project's .project/art/ folder. Set `transparent: true` for a cut-out: it keys out a plain " +
-    'light background by colour, so ask for one and for a subject that is not white. One call is one attempt: it returns the file path, and you ' +
+    "project's .project/art/ folder. One call is one attempt: it returns the file path, and you " +
     'open that file and look at the picture before deciding anything. A picture that is not right ' +
     'is usually the prompt, not the model — change what the prompt says, call again, and look ' +
     'again. Do not describe an image you have not opened, and do not assume two attempts with the ' +
     'same seed differ: pass a new seed, or leave it out, to get a different picture. Rendering ' +
     'takes about half a minute per attempt, so decide what you want before you spend one. It makes ' +
-    'a new picture from a prompt: it cannot upscale, edit, or re-cut an image that already exists, ' +
-    'so do not promise that. Only the Architect and the Designer are told this tool exists; if you are ' +
-    'neither, leave it alone. The ' +
+    'a new picture from a prompt: it cannot edit or re-cut an image that already exists, so do not ' +
+    'promise that. `transparent: true` keys out a plain background, and `key` names that colour; ' +
+    '`upscale: true` doubles the picture after it is drawn. LORAs are off unless the operator asked ' +
+    'for them for this render — never pass `loras` on your own initiative. Only the Architect and ' +
+    'the Designer are told this tool exists; if you are neither, leave it alone. The ' +
     '`image-prompting` skill carries the craft of writing these prompts; a thin prompt also gets ' +
     'the short version back in the reply.',
   inputSchema: {
@@ -53,23 +63,46 @@ const TOOL = {
       transparent: {
         type: 'boolean',
         description:
-          'Cut the background out and save a transparent PNG. Keyed by colour, not understood: ask for a ' +
-          'plain white background, and a subject that is not white or it is cut away too.',
+          'Cut the background out and save a transparent PNG. Keyed by colour, not understood: the ' +
+          'background has to be a plain colour the key can match, and the subject must not be that ' +
+          'colour or it is cut away too. White unless `key` says otherwise.',
+      },
+      key: {
+        type: 'string',
+        description:
+          'The background colour to cut when `transparent` is true: white, black, grey, or six hex ' +
+          'digits like #101010. Only useful if the prompt actually asks for that solid background — ' +
+          'the key removes pixels, not intentions.',
+      },
+      upscale: {
+        type: 'boolean',
+        description:
+          'Run the workflow\'s upscaler after the picture is drawn, which doubles its pixels. Costs ' +
+          'extra seconds and memory; pass it only when the operator asked for a larger file, and ' +
+          'expect the reply to report the final size.',
+      },
+      loras: {
+        type: 'boolean',
+        description:
+          'Apply the LORAs saved in the workflow. They are off unless the operator asked for them for ' +
+          'this render; a LORA changes the look and costs memory, so do not pass this on your own ' +
+          'initiative.',
       },
       width: {
         type: 'integer',
         description:
-          'Pixels wide, 256-2048, rounded to a multiple of 8. Leave it out to use the workflow default. ' +
-          'Width and height together decide the shape — a tall picture is a height bigger than the width. ' +
-          'The largest this workflow draws is 1440×960 (about 1.4 Mpx), so a bigger request is scaled down ' +
-          'to keep its shape.',
+          'Pixels wide: 256-2048 on a side, a multiple of 16, and the two sides together at least ' +
+          '480×480 — a smaller request is raised, because below that this model draws noise rather ' +
+          'than a subject. Leave it out to use the workflow\'s own size, rounded onto the same grid. ' +
+          'Width and height together decide ' +
+          'the shape. The largest this renderer is allowed here is 1440×960 (about 1.4 Mpx), so a ' +
+          'bigger request is scaled down to keep its shape.',
       },
       height: {
         type: 'integer',
         description:
-          'Pixels high, 256-2048, rounded to a multiple of 8. Leave it out to use the workflow default. ' +
-          'The largest this workflow draws is 1440×960 (about 1.4 Mpx): anything larger is scaled down to ' +
-          'keep the shape you asked for.',
+          'Pixels high: the same limits as the width, and the two together decide the shape. Anything ' +
+          'larger than 1440×960 in total is scaled down to keep the shape you asked for.',
       },
       seed: {
         type: 'integer',
@@ -194,12 +227,23 @@ async function handle(msg) {
       // Every render is asked for: the card is the permission, and the launch — when it is
       // needed at all — is what the harness does after the answer. The harness knows
       // whether the renderer is already up, so the card says the true sentence either way.
+      // The card is the operator's chance to see what this render is asking for beyond the
+      // prompt itself — an x2 upscale and a LORA are both memory they are spending.
+      const marks = [
+        args.transparent === true && 'cut-out',
+        args.transparent === true && args.key && `keying ${args.key}`,
+        args.upscale === true && 'x2 upscale',
+        args.loras === true && 'LORAs on',
+      ].filter(Boolean);
       let allowed = null;
       try {
         const res = await fetch(`${controlUrl()}/api/imagegen/use`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ why: prompt.slice(0, 120), directory: PROJECT_ROOT }),
+          body: JSON.stringify({
+            why: prompt.slice(0, 120) + (marks.length ? ` — ${marks.join(', ')}` : ''),
+            directory: PROJECT_ROOT,
+          }),
           // Long, because this request stays open while the operator reads the card — but
           // not infinite: a card nobody answers must end with a sentence, not a hung turn.
           signal: AbortSignal.timeout(10 * 60_000),
@@ -242,6 +286,14 @@ async function handle(msg) {
       const coach = promptNeedsCoach(prompt) ? `\n\n${PROMPT_COACH}` : '';
       const missed = askedForTransparency(prompt) && args.transparent !== true;
       const transparentNote = missed ? `\n\n${TRANSPARENCY_NOTE}` : '';
+      const keyNote =
+        args.transparent === true && args.key && !askedForKey(prompt, args.key) ? `\n\n${KEY_COLOUR_NOTE}` : '';
+      // The template's own state, said out loud: a LORA switched on in the workflow and
+      // dropped by the tool is exactly the kind of difference that is silent otherwise.
+      const loraNote = out.forcedLoras
+        ? `\n\nThe workflow has ${out.forcedLoras} LORA${out.forcedLoras > 1 ? 's' : ''} switched on, and ` +
+          `this render ran without ${out.forcedLoras > 1 ? 'them' : 'it'}: LORAs are the operator's to ask for.`
+        : '';
       const sizeNote = out.note ? `\n${out.note}` : '';
       return toolText(
         id,
@@ -249,6 +301,8 @@ async function handle(msg) {
           'Open that file and look at it now. If it is not what you wanted, change the prompt — ' +
           'the parts you would change, not the whole thing — and call again.' +
           transparentNote +
+          keyNote +
+          loraNote +
           coach,
       );
     }
