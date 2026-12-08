@@ -22,6 +22,7 @@ export const WAIT = {
   queued: 'queued',
   prefill: 'prefill',
   thinking: 'thinking',
+  writing: 'writing',
   retry: 'retry',
   error: 'error',
   reported: 'reported',
@@ -68,12 +69,20 @@ export function waitBegin({ sessionId = '', at = Date.now(), local = false, mode
   };
 }
 
-/** The engine has begun generating: the prompt is behind it. */
+/**
+ * The engine accepted the request: the model is reading the prompt.
+ *
+ * This used to say "Thinking…", and that was not true. A step beginning means the
+ * request reached the model, and a 45,000-token prompt on a local server is minutes of
+ * prefill before a single reasoning token exists (8 Dec: the operator watched "Thinking…
+ * 106s" on a 17,885-token prompt). "Reading the prompt" is what is happening, and the
+ * server's own counter says how far it has got.
+ */
 export function waitStep(wait, at = Date.now()) {
   if (!wait || wait.phase === WAIT.idle) return wait || null;
   return {
     ...wait,
-    phase: WAIT.thinking,
+    phase: WAIT.prefill,
     at,
     detail: '',
     retryAt: 0,
@@ -83,8 +92,17 @@ export function waitStep(wait, at = Date.now()) {
   };
 }
 
-/** The first byte of output; the same boundary as a step for the line's purpose. */
-export const waitToken = waitStep;
+/** The first reasoning token: only now is the model thinking. */
+export function waitReasoning(wait, at = Date.now()) {
+  if (!wait || wait.phase === WAIT.idle || wait.phase === WAIT.thinking) return wait || null;
+  return { ...wait, phase: WAIT.thinking, at, detail: '', retryAt: 0, elapsed: 0 };
+}
+
+/** The first answer token: the reading and the thinking are behind it. */
+export function waitWriting(wait, at = Date.now()) {
+  if (!wait || wait.phase === WAIT.idle || wait.phase === WAIT.writing) return wait || null;
+  return { ...wait, phase: WAIT.writing, at, detail: '', retryAt: 0, elapsed: 0 };
+}
 
 /**
  * A provider attempt failed and the engine will try again.
@@ -113,7 +131,10 @@ export function waitRetry(wait, { at = Date.now(), retryAt = 0, detail = '', att
  */
 export function waitMetrics(wait, metrics, at = Date.now()) {
   if (!wait || wait.phase === WAIT.idle) return wait || null;
-  if (wait.phase === WAIT.retry || wait.phase === WAIT.thinking) return wait;
+  // `thinking` and `writing` are the engine's own certainties, later than any poll can
+  // be; `retry` is a fact about a failure. A prefill metric is *more* specific than the
+  // step's generic "the prompt is being read", so it refines that phase.
+  if (wait.phase === WAIT.retry || wait.phase === WAIT.thinking || wait.phase === WAIT.writing) return wait;
 
   // No answer, or the route does not exist: stop claiming a connection we cannot
   // prove. The engine events still carry the turn; the line falls back to the
@@ -150,7 +171,10 @@ export function waitMetrics(wait, metrics, at = Date.now()) {
   return {
     ...wait,
     phase,
-    at,
+    // The clock keeps the moment the phase began. A poll arrives every second, and
+    // taking its timestamp as the start reset the seconds to zero on every tick — the
+    // line read "12s" once and then "1s" for ever.
+    at: phase === wait.phase ? wait.at : at,
     detail: phase === WAIT.error || phase === WAIT.reported ? detail : '',
     read,
     total,
@@ -185,11 +209,12 @@ export function waitingText(wait, now = Date.now()) {
     case WAIT.queued:
       return model ? `${model} is queued…${elapsed}` : `Queued…${elapsed}`;
     case WAIT.prefill: {
+      // The server's own count while it is reading; the step's generic words until then.
       const read = num(wait.read);
       const total = num(wait.total);
       const progress = read > 0 && total > 0 ? ` ${count(read)} / ${count(total)}` : '';
       const took = seconds(wait.elapsed || age);
-      return `Reading prompt${progress}…${took}`;
+      return `Reading the prompt${progress}…${took}`;
     }
     case WAIT.retry: {
       const left = Number(wait.retryAt) > now ? Math.ceil((Number(wait.retryAt) - now) / 1000) : 0;
@@ -213,6 +238,8 @@ export function waitingText(wait, now = Date.now()) {
     }
     case WAIT.thinking:
       return `Thinking…${elapsed}`;
+    case WAIT.writing:
+      return `Writing the answer…${elapsed}`;
     case WAIT.waiting:
     default:
       return model ? `Waiting for ${model}…${elapsed}` : `Waiting for the model…${elapsed}`;

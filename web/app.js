@@ -13,7 +13,7 @@ import { EV, turnEnded, turnOver, shortEvent } from './events.js';
 import { busyNow, endedOnCut } from './turn-live.js';
 import { state } from './state.js';
 import { stashDraft, readDraft } from './drafts.js';
-import { waitBegin, waitStep, waitToken, waitRetry, waitMetrics, waitEnd, waitingText } from './waiting.js';
+import { waitBegin, waitStep, waitReasoning, waitWriting, waitRetry, waitMetrics, waitEnd, waitingText } from './waiting.js';
 import { startWaitMetrics, stopWaitMetrics } from './wait-metrics.js';
 import { loadPersona, clearPersonaState, renderPersonaCard } from './persona.js';
 import { setModeNote, clearModeNote } from './mode-note.js';
@@ -1151,7 +1151,7 @@ function beginWait(sessionId) {
       state.wait = waitMetrics(state.wait, metrics, serverNow());
       // A metric can be the first thing to see generation begin; stop asking the
       // server once the engine's own line is the right one.
-      if (state.wait?.phase === 'thinking') stopWaitMetrics();
+      if (state.wait?.phase === 'thinking' || state.wait?.phase === 'writing') stopWaitMetrics();
       tickWait();
     });
   } else {
@@ -1160,12 +1160,15 @@ function beginWait(sessionId) {
   tickWait();
 }
 
-/** The first byte of output ends the wait; later deltas need no work here. */
+/**
+ * The first byte of output ends the live feed: the engine's own events carry the rest.
+ *
+ * The phase itself is set by the branch that saw the token — reasoning is thinking, text
+ * is writing — because "something arrived" is not a phase, and the line already learned
+ * that lesson once (8 Dec).
+ */
 function markOutput() {
   stopWaitMetrics();
-  if (!state.wait || state.wait.phase === 'thinking') return;
-  state.wait = waitToken(state.wait, serverNow());
-  tickWait();
 }
 
 /** Drop the state with the turn. The next event starts a fresh one. */
@@ -2141,17 +2144,29 @@ function connectStream() {
         markOutput();
         noteDelta(ev);
         appendStream('word', ev.raw?.data?.delta);
+        // The first answer token: the reading and the thinking are behind it.
+        if (state.wait?.phase !== 'writing') {
+          state.wait = waitWriting(state.wait, serverNow());
+          stopWaitMetrics();
+          tickWait();
+        }
       } else if (ev.type === EV.reasoningDelta) {
         ensureLivePost();
         markOutput();
         noteDelta(ev);
         appendStream('think', ev.raw?.data?.delta);
+        // The first reasoning token: only now is the model thinking.
+        if (state.wait?.phase !== 'thinking') {
+          state.wait = waitReasoning(state.wait, serverNow());
+          stopWaitMetrics();
+          tickWait();
+        }
       } else if (ev.type === EV.stepStarted) {
-        // The prompt is behind the model; the next output is generation. The line
-        // may be visible for only a moment, but when a provider is slow this is
-        // where "Waiting for the model" turns into "Thinking".
+        // The request reached the model, which is reading the prompt — a long, quiet
+        // stretch on a local server (8 Dec: 106 s for 17,885 tokens while the line said
+        // "Thinking"). The live feed keeps running: it is the only thing that knows how
+        // far the reading has got.
         state.wait = waitStep(state.wait, serverNow());
-        stopWaitMetrics();
         tickWait();
       } else if (ev.type === EV.retryScheduled) {
         // A failed attempt is a different answer from "still waiting": it names the

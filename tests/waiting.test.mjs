@@ -5,7 +5,7 @@
 // missing fact falls back, and no state invents a connection or a token count.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { WAIT, waitBegin, waitStep, waitRetry, waitMetrics, waitEnd, waitingText } from '../web/waiting.js';
+import { WAIT, waitBegin, waitStep, waitReasoning, waitWriting, waitRetry, waitMetrics, waitEnd, waitingText } from '../web/waiting.js';
 
 const at = 1_700_000_000_000;
 const now = at;
@@ -34,7 +34,7 @@ test('a live prefill count wins over the generic wait', () => {
     elapsed: 10,
   }, now);
   assert.equal(wait.phase, WAIT.prefill);
-  assert.equal(waitingText(wait, now), 'Reading prompt 8,192 / 108,553… 10s');
+  assert.equal(waitingText(wait, now), 'Reading the prompt 8,192 / 108,553… 10s');
 });
 
 test('a reachable server with no prompt count is simply connected', () => {
@@ -131,14 +131,42 @@ test('a missing metrics endpoint falls back to waiting, not to a false connectio
   assert.equal(waitingText(wait, now), 'Waiting for the model…');
 });
 
-test('the engine step turns the line into thinking and a stale metric cannot take it back', () => {
+test('a step means the prompt is being read, not that the model is thinking', () => {
+  // 8 Dec, the operator: "It's not true. Model is not thinking, it's reading prompt."
+  // A step beginning means the request reached the model; on a local server the next
+  // minute is prefill. The server's own counter then says how far it has got.
   const started = waitBegin({ sessionId: 's1', at, local: true });
-  const prefill = waitMetrics(started, { ok: true, reachable: true, state: 'prefill', read: 10, total: 100 }, now);
-  const step = waitStep(prefill, now + 500);
-  assert.equal(step.phase, WAIT.thinking);
-  assert.equal(waitingText(step, now + 500), 'Thinking…');
-  const stale = waitMetrics(step, { ok: true, reachable: true, state: 'prefill', read: 10, total: 100 }, now + 900);
+  const step = waitStep(started, now);
+  assert.equal(step.phase, WAIT.prefill);
+  assert.equal(waitingText(step, now), 'Reading the prompt…');
+
+  const counted = waitMetrics(step, { ok: true, reachable: true, state: 'prefill', read: 8192, total: 45370 }, now + 9000);
+  assert.equal(counted.phase, WAIT.prefill);
+  assert.equal(waitingText(counted, now + 9000), 'Reading the prompt 8,192 / 45,370… 9s');
+  // The clock keeps the phase's own start: a poll every second is not a new beginning.
+  const later = waitMetrics(counted, { ok: true, reachable: true, state: 'prefill', read: 12000, total: 45370 }, now + 12_000);
+  assert.equal(waitingText(later, now + 12_000), 'Reading the prompt 12,000 / 45,370… 12s');
+
+  // The first reasoning token, and only that, is thinking.
+  const thinking = waitReasoning(later, now + 20_000);
+  assert.equal(thinking.phase, WAIT.thinking);
+  assert.equal(waitingText(thinking, now + 21_000), 'Thinking… 1s');
+  // A metric a second behind cannot take it back.
+  const stale = waitMetrics(thinking, { ok: true, reachable: true, state: 'prefill', read: 1, total: 2 }, now + 22_000);
   assert.equal(stale.phase, WAIT.thinking);
+});
+
+test('the first answer token is writing, and it stays writing', () => {
+  const started = waitBegin({ sessionId: 's1', at, local: true });
+  const thinking = waitReasoning(waitStep(started, now), now + 2000);
+  const writing = waitWriting(thinking, now + 5000);
+  assert.equal(writing.phase, WAIT.writing);
+  assert.equal(waitingText(writing, now + 6000), 'Writing the answer… 1s');
+  assert.equal(waitWriting(writing, now + 7000), writing, 'later tokens cost nothing');
+  const stale = waitMetrics(writing, { ok: true, reachable: true, state: 'generating' }, now + 8000);
+  assert.equal(stale.phase, WAIT.writing);
+  // A model that never reasons goes straight from the prompt to the answer.
+  assert.equal(waitWriting(waitStep(started, now), now + 1000).phase, WAIT.writing);
 });
 
 test('a retry names the reason and counts down when the engine gave a time', () => {
