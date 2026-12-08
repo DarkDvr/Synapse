@@ -81,10 +81,11 @@ const TOOL = {
       upscale: {
         type: 'boolean',
         description:
-          'Run the workflow\'s upscaler after the picture is drawn, which doubles its pixels: the ' +
-          'drawn 1440×960 becomes 2880×1920 (about 5.5 Mpx). The 1.4 Mpx cap applies to what is ' +
-          'drawn, so this is the largest file available. Costs extra seconds and memory; pass it ' +
-          'when the operator asked for a larger file, and expect the reply to report the final size.',
+          'Run the workflow\'s upscaler after the picture is drawn, which doubles its pixels: a drawn ' +
+          '2048×2048 becomes 4096×4096 (about 16.8 Mpx), and 1024×1024 becomes 2048×2048. The 4.2 Mpx ' +
+          'cap applies to what is drawn, so this is the largest file available. Costs extra seconds ' +
+          'and memory; pass it when the operator asked for a larger file, and expect the reply to ' +
+          'report the final size.',
       },
       loras: {
         type: 'boolean',
@@ -95,19 +96,20 @@ const TOOL = {
       width: {
         type: 'integer',
         description:
-          'Pixels wide: at least 480 and at most 2048, a multiple of 16 — a smaller request is ' +
-          'raised, because below 480 on a side this model draws noise rather than a subject. Leave ' +
-          'it out to use the workflow\'s own size, rounded onto the same grid. ' +
-          'Width and height together decide ' +
-          'the shape. The cap is on the picture as drawn — 1440×960 in total, about 1.4 Mpx — and ' +
-          '`upscale` doubles that afterwards; a bigger request is scaled down to keep its shape.',
+          'Pixels wide: one edge, 1024 to 2560, a multiple of 16. The whole picture is then between ' +
+          '1024×1024 (about 1 Mpx) and 2048×2048 (about 4.2 Mpx) — this renderer\'s own range, and ' +
+          'what it draws best. A smaller request is raised, because below 1024 on a side it draws ' +
+          'noise rather than a subject. Leave it out to use the workflow\'s own size, rounded onto ' +
+          'the same grid. Width and height together decide the shape. The cap is on the picture as ' +
+          'drawn — a bigger request is scaled down to keep its shape, and `upscale` doubles it ' +
+          'afterwards.',
       },
       height: {
         type: 'integer',
         description:
-          'Pixels high: the same limits as the width, and the two together decide the shape. The ' +
-          '1.4 Mpx cap is on what is drawn, before any upscale; anything larger is scaled down to ' +
-          'keep the shape you asked for.',
+          'Pixels high: the same limits as the width — 1024 to 2560 on a side, about 1 to 4.2 Mpx in ' +
+          'total — and the two together decide the shape. The cap is on what is drawn, before any ' +
+          'upscale; anything larger is scaled down to keep the shape you asked for.',
       },
       seed: {
         type: 'integer',

@@ -68,16 +68,18 @@ does anything.
   switches are never consulted. If the template has more than one sampler the tool refuses
   rather than guess which one the prompt belongs to.
 - **How large, and how small.** Every side is a multiple of 16 — this model works in 16-pixel
-  patches, and a size that is not one leaves a half patch at the edge. Sides are clamped to
-  480–2048, and the area to 1440×960 (1,382,400 px, the largest this machine has been asked
-  for). The floor is a *side*, not an area: a 1024×256 banner is below it in height, and a
-  request that had to come up is raised in its short side. An oversized request is scaled
-  down keeping its shape. **The cap is on the picture as drawn, before any upscale** — that
-  distinction cost a model a turn on 8 Dec, when it could not tell from the tool text whether
-  1.4 Mpx was the input or the output, and guessed (correctly, as it happens) that the
-  upscaler doubles beyond it. Both the tool's words and the reply's note say so now. The
-  reply also says which way the size moved, and why. With no size asked for, the template's
-  own latent is put on the same grid — the current export's 720×1080 becomes 720×1088.
+  patches, and a size that is not one leaves a half patch at the edge. The bounds are **Krea
+  2's own**, measured on 8 Dec once the renderer stopped dying when its vision was
+  overloaded: an edge of **1024 to 2560**, and a total of **1024×1024 to 2048×2048** (1.05
+  to 4.19 Mpx). Sides may reach 2560 while the total stays inside — 2560×1600 is 4.1 Mpx and
+  fine. The floor is a *side*, not an area: a short edge below 1024 is what makes a picture
+  mush, and a request that comes up keeps its shape (720×1080 becomes 1024×1552, not a
+  square). An oversized request is scaled down keeping its shape. **The cap is on the
+  picture as drawn, before any upscale** — a distinction that cost a model a turn on 8 Dec,
+  when the tool's text left it unsure whether the megapixel figure was the input or the
+  output. Both the tool's words and the reply's note say which side of the upscaler it is
+  on. The reply also says which way the size moved, and why. With no size asked for, the
+  template's own latent is put on the same grid.
 - **A job prefix.** Every save node's `filename_prefix` becomes `Synapse/<project>_HH-MM-SS`
   — the project's folder name and the clock: `test_18-27-41_00001_.png`, and the project's
   own copy is `.project/art/test_18-27-41.png`. It was a base36 timestamp plus five random
@@ -139,7 +141,9 @@ does report (`SaveImage` and friends) would be simpler, and the tool works with 
 
 ## Measured on this machine
 
-Nine steps, cfg 1, 1080×720, Krea2 as `Q3_K_M` GGUF with the text encoder on the cpu:
+Nine steps, cfg 1, 1080×720, Krea2 as `Q3_K_M` GGUF with the text encoder on the cpu.
+The numbers below are from the old 720×1080 default; renders now start at 1024×1024 and may
+go to 4.2 Mpx, which the renderer handles by working slower rather than failing (8 Dec).
 
 | | cold (renderer unloaded) | warm (kept resident) |
 |---|---|---|
@@ -153,7 +157,8 @@ makes a loop of a few attempts per picture practical.
 ## Not measured here yet
 
 - **The x2 upscale at the ceiling.** The chain is wired and the reply reports the size the
-  file actually came out at, but what it costs the card at 1440×960 has not been measured.
+  file actually came out at, but what it costs the card at the new ceiling — 2048×2048 drawn,
+  4096×4096 after the upscaler, about 16.8 Mpx of PNG — has not been measured.
   The stage itself is built to survive: `ImageUpscaleWithModel` tiles at 512 with 32 px
   overlap and halves the tile on OOM down to 128. The unload pair now sits *before* it, so
   the unet is released first — that order is the operator's, and it is what makes it fit.

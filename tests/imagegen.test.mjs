@@ -132,35 +132,38 @@ test('a loaded stranger is a refusal, and it is named', () => {
   assert.match(bad.why, /imagegen/, 'and what would be allowed');
 });
 
-test('a size is snapped to 16, and bounded at both ends', () => {
-  assert.deepEqual(fitSize(1024, 768), { width: 1024, height: 768 });
-  assert.deepEqual(fitSize(1023, 767), { width: 1024, height: 768 }, 'rounded to a multiple of 16');
-  assert.deepEqual(fitSize(100, 4000), { width: 480, height: 2048 }, 'clamped to what a renderer can do');
+test('a size is snapped to 16, and kept inside the renderer\'s own range', () => {
+  // Krea 2's own range, measured 8 Dec: an edge of 1024 to 2560, and about 1 to 4.2 Mpx
+  // in total (1024×1024 to 2048×2048). The old 480–2048 / 1.4 Mpx bounds were a guess.
+  assert.deepEqual(fitSize(1024, 1024), { width: 1024, height: 1024 }, 'the floor is allowed');
+  assert.deepEqual(fitSize(2048, 2048), { width: 2048, height: 2048 }, 'and the ceiling is exactly the ceiling');
+  assert.deepEqual(fitSize(1023, 1023), { width: 1024, height: 1024 }, 'rounded to a multiple of 16');
   assert.equal(fitSize(0, 0), null);
   assert.equal(fitSize(undefined, undefined), null);
 
-  // Below ~480 on a side the model stops drawing a subject, so a small request comes up to
-  // the floor instead of rendering noise — a wide banner is raised in its height, because
-  // the floor is a side and not an area.
-  assert.deepEqual(fitSize(256, 256), { width: 480, height: 480 }, 'raised to the floor');
-  assert.deepEqual(fitSize(1024, 256), { width: 1024, height: 480 }, 'a thin request is raised in the short side');
-  const narrow = fitSize(500, 900);
-  assert.ok(narrow.width >= MIN_SIDE && narrow.height >= MIN_SIDE, `${narrow.width}x${narrow.height} must clear the floor`);
-  assert.ok(narrow.height > narrow.width, 'a tall request stays tall');
+  // Below the floor the request comes up *keeping its shape*: a 2:3 portrait is raised to
+  // 1024×1536, not squared. A thin request is raised in its short edge.
+  assert.deepEqual(fitSize(256, 256), { width: 1024, height: 1024 }, 'raised to the floor');
+  const portrait = fitSize(720, 1080);
+  assert.ok(portrait.height > portrait.width, 'a tall request stays tall');
+  assert.ok(portrait.width >= MIN_SIDE, `${portrait.width} is below the floor`);
+  assert.ok(Math.abs(portrait.height / portrait.width - 1.5) < 0.05, 'and keeps its 2:3 shape');
+  assert.ok(fitSize(1024, 256).width >= MIN_SIDE && fitSize(1024, 256).height >= MIN_SIDE);
 
-  // Area is the real ceiling: 2048 × 2048 is three times what was measured, and it fails as
-  // an allocation error that reads like a bug. The shape survives, scaled down.
-  const big = fitSize(2048, 2048);
-  assert.ok(big.width * big.height <= MAX_AREA, `${big.width}x${big.height} must fit the area`);
-  assert.equal(big.width, big.height, 'and stay square');
+  // The longest edge may reach 2560 while the total stays inside 4.2 Mpx.
+  assert.deepEqual(fitSize(2560, 1600), { width: 2560, height: 1600 }, '4.1 Mpx is inside the range');
+  assert.deepEqual(fitSize(4000, 4000), { width: 2048, height: 2048 }, 'the area cap wins, shape kept');
   const tall = fitSize(1200, 2400);
   assert.ok(tall.width * tall.height <= MAX_AREA);
   assert.ok(tall.height > tall.width, 'a tall request stays tall');
+
   // Every result is a multiple of 16, whatever it was asked for.
-  for (const [w, h] of [[513, 777], [3000, 100], [640, 480], [1440, 960]]) {
+  for (const [w, h] of [[513, 777], [3000, 100], [640, 480], [1440, 960], [1100, 1900]]) {
     const fit = fitSize(w, h);
     assert.equal(fit.width % 16, 0, `${w}x${h} width ${fit.width}`);
     assert.equal(fit.height % 16, 0, `${w}x${h} height ${fit.height}`);
+    assert.ok(fit.width >= MIN_SIDE && fit.height >= MIN_SIDE, `${w}x${h} -> ${fit.width}x${fit.height}`);
+    assert.ok(fit.width * fit.height <= MAX_AREA, `${w}x${h} -> ${fit.width}x${fit.height}`);
   }
 });
 
@@ -175,12 +178,12 @@ test('the placeholders still fill, for a template that uses them', () => {
 test('the prompt, seed and size are written where the sampler reads them', () => {
   // The export from the editor carries no placeholders at all: an empty prompt box and a
   // zero seed. The wire is the address, so nothing has to be remembered before exporting.
-  const g = buildGraph(liveTemplate(), { prompt: 'a brass compass', seed: 99, width: 960, height: 1440 });
+  const g = buildGraph(liveTemplate(), { prompt: 'a brass compass', seed: 99, width: 1024, height: 1536 });
   assert.equal(g['1114'].inputs.text, 'a brass compass', 'the node feeding `positive`');
   assert.equal(g['859'].inputs.text, '', 'the negative is the template\'s business and stays empty');
   assert.equal(g['1018'].inputs.seed, 99, 'the Seed node, not the sampler widget it overrides');
-  assert.equal(g['1132'].inputs.width, 960, 'the template\'s own latent, edited in place');
-  assert.equal(g['1132'].inputs.height, 1440);
+  assert.equal(g['1132'].inputs.width, 1024, 'the template\'s own latent, edited in place');
+  assert.equal(g['1132'].inputs.height, 1536);
   assert.deepEqual(g['58'].inputs.latent_image, ['1132', 0], 'no node added');
 });
 
@@ -195,18 +198,18 @@ test('with no size asked for, the template\'s own size is put on the grid too', 
   // default survives, one step onto the grid, rather than rendering at a size this model
   // does not work in.
   const g = buildGraph(liveTemplate(), { prompt: 'x' });
-  assert.equal(g['1132'].inputs.width, 720);
-  assert.equal(g['1132'].inputs.height, 1088);
+  assert.equal(g['1132'].inputs.width, 1024, 'raised to the floor');
+  assert.equal(g['1132'].inputs.height, 1552, 'and kept 2:3, on the grid');
 });
 
 test('a template whose latent is a chain gets one node of ours instead', () => {
   const t = template();
   t['5'] = { class_type: 'ComfySwitchNode', inputs: { switch: false } };
-  const g = buildGraph(t, { prompt: 'x', width: 960, height: 1440 });
+  const g = buildGraph(t, { prompt: 'x', width: 1024, height: 1536 });
   const latent = g.synapse_latent;
   assert.ok(latent, 'the injected latent exists');
   assert.equal(latent.class_type, 'EmptyLatentImage');
-  assert.deepEqual(latent.inputs, { width: 960, height: 1440, batch_size: 1 });
+  assert.deepEqual(latent.inputs, { width: 1024, height: 1536, batch_size: 1 });
   assert.deepEqual(g['6'].inputs.latent_image, ['synapse_latent', 0], 'the sampler points at it');
   assert.ok(g['5'], 'the template node is left alone, so the graph stays valid');
 });
@@ -502,26 +505,28 @@ test('a render makes both folders the brief talks about', () => {
 });
 
 test('the size cap is said to be before the upscale, because a model asked', () => {
-  // From the "test" project, 8 Dec: the model could not tell whether 1.4 Mpx was the
-  // drawn size or the output after upscaling, and reasoned its way through four numbers
-  // before guessing. The tool's own words now say which side of the upscaler the cap is on.
+  // From the "test" project, 8 Dec: the model could not tell whether the megapixel cap was
+  // the drawn size or the output after upscaling, and reasoned its way through four numbers
+  // before guessing. The tool's own words say which side of the upscaler the cap is on, and
+  // since 8 Dec the numbers are Krea 2's own range rather than this machine's guess.
   const src = fs.readFileSync(new URL('../src/mcp/imagegen-server.js', import.meta.url), 'utf8');
-  assert.match(src, /cap is on the picture as drawn/);
-  assert.match(src, /1\.4 Mpx cap is on what is drawn, before any upscale/);
-  assert.match(src, /drawn 1440×960 becomes 2880×1920/);
+  assert.match(src, /1024×1024 \(about 1 Mpx\)/);
+  assert.match(src, /2048×2048 \(about 4\.2 Mpx\)/);
+  assert.match(src, /2048×2048 becomes 4096×4096/);
+  assert.match(src, /cap applies to what is drawn/);
 });
 
 test('a size that had to move says why, in one line', () => {
   // Silently returning a different size reads as a bug, or as the model's own mistake, and
   // the next call re-asks. The two numbers together are the explanation.
-  assert.equal(sizeNote(1024, 768, fitSize(1024, 768)), '', 'nothing to say when it fits');
-  const capped = sizeNote(2048, 2048, fitSize(2048, 2048));
-  assert.match(capped, /2048×2048/, 'what was asked');
-  assert.match(capped, /1168×1168/, 'what was rendered');
-  assert.match(capped, /1440×960/, 'and the ceiling that did it');
+  assert.equal(sizeNote(1024, 1024, fitSize(1024, 1024)), '', 'nothing to say when it fits');
+  const capped = sizeNote(4000, 4000, fitSize(4000, 4000));
+  assert.match(capped, /4000×4000/, 'what was asked');
+  assert.match(capped, /2048×2048/, 'what was rendered');
+  assert.match(capped, /4\.2 Mpx/, 'and the ceiling that did it');
   const raised = sizeNote(256, 256, fitSize(256, 256));
-  assert.match(raised, /480×480/, 'and the floor, when it is the floor that moved it');
-  assert.match(raised, /480 px on each side/, 'said as a side, which is what it is');
+  assert.match(raised, /1024×1024/, 'and the floor, when it is the floor that moved it');
+  assert.match(raised, /native range starts at/, 'said as the range it is');
   assert.equal(sizeNote(undefined, undefined, fitSize(1024, 768)), '', 'no request, no note');
   assert.equal(sizeNote(0, 0, null), '');
 });

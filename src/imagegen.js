@@ -260,12 +260,12 @@ export function sizeNote(askedWidth, askedHeight, fitted) {
   if (fitted.width * fitted.height < w * h) {
     return (
       `Size capped to ${got}: you asked for ${w}×${h}, and the largest this renderer draws is ` +
-      `1440×960 (${MAX_AREA_LABEL}), before any upscale. It kept your shape and came down to fit.`
+      `2048×2048 (${MAX_AREA_LABEL}), before any upscale. It kept your shape and came down to fit.`
     );
   }
   return (
-    `Size raised to ${got}: you asked for ${w}×${h}, and this model needs at least ${MIN_SIDE} px on ` +
-    'each side to draw a subject at all.'
+    `Size raised to ${got}: you asked for ${w}×${h}, and this renderer's native range starts at ` +
+    `1024×1024 (${MIN_AREA_LABEL}) — below that it draws noise rather than a subject.`
   );
 }
 
@@ -275,29 +275,50 @@ export function sizeNote(askedWidth, askedHeight, fitted) {
  * Three bounds, and all three come from the model rather than the graph:
  *
  *  * **A multiple of 16.** This model works in 16-pixel patches, and a size that is not one
- *    leaves a half patch at the edge. Two of the operator's own sizes (1440×960) are.
- *  * **At least 480 on a side.** Below that the model stops drawing a subject — a 1024×256
- *    banner is below it in height, which is why the floor is a side rather than an area — so
- *    a small request is raised to the floor rather than rendered as noise.
- *  * **At most 1440×960** (1,382,400 pixels) and 2048 on a side. Larger is a resolution this
- *    machine has never been asked for, and its failure is an allocation error that reads
- *    like a bug rather than a request that was too big. Oversized requests are scaled down
- *    to the shape the caller asked for: the shape survives, the failure does not.
+ *    leaves a half patch at the edge. Every bound below is.
+ *  * **An edge between 1024 and 2560.** 1024×1024 is the smallest size this model draws
+ *    natively (about a megapixel) and 2560 the longest edge it renders best at. The floor
+ *    is a side rather than an area because a short edge is what makes a picture mush; a
+ *    small request is raised rather than drawn as noise.
+ *  * **An area between 1024×1024 and 2048×2048** (1,048,576 to 4,194,304 pixels). The
+ *    model's own documented range, in megapixels: about 1 to 4.2. Sides may reach 2560
+ *    while the total stays inside it — 2560×1600 is 4.1 Mpx and fine. Larger is a
+ *    resolution this machine was never asked for; it is scaled down keeping the caller's
+ *    shape, so the picture arrives instead of failing as an allocation error.
+ *
+ * What changed on 8 Dec: the renderer no longer dies when its vision is overloaded, it
+ * just works slower, and the operator measured this range as Krea 2's own. The old bounds
+ * — 480 to 2048 on a side, 1.4 Mpx — were this machine's guess.
  */
 export const STEP = 16;
-export const MIN_SIDE = 480;
-export const MAX_SIDE = 2048;
-export const MAX_AREA = 1440 * 960;
-/** "1.4 Mpx": the ceiling said the way a person would, for the tool's own words. */
+export const MIN_SIDE = 1024;
+export const MAX_SIDE = 2560;
+export const MIN_AREA = 1024 * 1024;
+export const MAX_AREA = 2048 * 2048;
+/** "4.2 Mpx": the ceiling said the way a person would, for the tool's own words. */
 export const MAX_AREA_LABEL = `${(MAX_AREA / 1e6).toFixed(1)} Mpx`;
+/** "1.0 Mpx": the floor, the same way. */
+export const MIN_AREA_LABEL = `${(MIN_AREA / 1e6).toFixed(1)} Mpx`;
 
 export function fitSize(width, height) {
   const asked = Number(width);
   const askedHeight = Number(height);
   if (!Number.isFinite(asked) || !Number.isFinite(askedHeight) || asked <= 0 || askedHeight <= 0) return null;
-  const nearest = (n) => Math.min(MAX_SIDE, Math.max(MIN_SIDE, Math.round(n / STEP) * STEP));
-  let w = nearest(asked);
-  let h = nearest(askedHeight);
+  const snap = (n) => Math.max(STEP, Math.round(n / STEP) * STEP);
+  let w = snap(asked);
+  let h = snap(askedHeight);
+
+  // Up to the floor *keeping the shape*: a 720×1080 request is below the range and becomes
+  // 1024×1536, not a square. An extreme shape (a 32:1 strip) then hits the longest-edge
+  // cap instead, because no size satisfies both.
+  const shortSide = Math.min(w, h);
+  if (shortSide < MIN_SIDE) {
+    const scale = MIN_SIDE / shortSide;
+    w = Math.ceil((w * scale) / STEP) * STEP;
+    h = Math.ceil((h * scale) / STEP) * STEP;
+  }
+  w = Math.min(MAX_SIDE, Math.max(MIN_SIDE, w));
+  h = Math.min(MAX_SIDE, Math.max(MIN_SIDE, h));
 
   if (w * h > MAX_AREA) {
     // Down, and rounded down for the same reason: rounding up from the scale lands back over
