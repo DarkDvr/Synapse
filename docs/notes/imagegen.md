@@ -96,11 +96,12 @@ does anything.
   file's PNG header, not from the graph, because the upscaler is somebody else's model. A
   template with no upscaler refuses the flag by name instead of quietly rendering smaller.
 - **LORAs.** The editor's "Toggle All" is a canvas button that flips each row's `on` flag;
-  the API has no button, but the flag is an input, so the same edit happens in the copy:
-  every `lora_N` row is off unless the call passed `loras: true`, and a row with no file
-  named is never switched on. The template's own on/off state is not trusted — a LORA left on
-  for the operator's own testing must not leak into a Synapse render. When the template had
-  one on, the reply says the render ran without it.
+  the API has no button, but the flag is an input, so `loras: true` is the same edit in the
+  copy: every row that names a file is switched on at its saved strength. Nothing is switched
+  off — a `synapse_` workflow is not used for anything else, so its rows are off in the file
+  until the operator turns one on, and the copy keeps that state. A row with no file named is
+  never switched on. The gate is one sentence in the tool description: use the flag only if
+  the operator asked.
 
 ## Finding the file
 

@@ -94,8 +94,8 @@ const liveTemplate = () => ({
     class_type: 'Power Lora Loader (rgthree)',
     inputs: {
       PowerLoraLoaderHeaderWidget: { type: 'PowerLoraLoaderHeaderWidget' },
-      lora_1: { on: true, lora: 'NS\\Krea2\\MysticXXX_KREA2_v2.safetensors', strength: 1 },
-      lora_2: { on: true, lora: '', strength: 0.6 },
+      lora_1: { on: false, lora: 'NS\\Krea2\\MysticXXX_KREA2_v2.safetensors', strength: 1 },
+      lora_2: { on: false, lora: '', strength: 0.6 },
     },
   },
   '1142': { class_type: 'PreviewImage', inputs: { images: ['1054', 0] } },
@@ -279,15 +279,25 @@ test('an upscale is the template\'s chain, used or not, never invented', () => {
   assert.throws(() => buildGraph(template(), { prompt: 'x', upscale: true }), /no upscaler/);
 });
 
-test('LORAs are off unless the render asks, and an empty row is never switched on', () => {
+test('the LORA flag is the editor\'s toggle-all, and nothing else', () => {
+  // The workflow is the operator's file and the rows are off in it. The flag is what turns
+  // them on — the same edit the button in the editor makes — and nothing switches them off
+  // behind the operator's back, because a `synapse_` workflow is not used for anything else.
   const off = buildGraph(liveTemplate(), { prompt: 'x' });
-  assert.equal(off['1137'].inputs.lora_1.on, false, 'the template had it on; the copy does not');
-  assert.equal(off['1137'].inputs.lora_2.on, false);
+  assert.equal(off['1137'].inputs.lora_1.on, false, 'the template\'s own state is kept');
 
   const on = buildGraph(liveTemplate(), { prompt: 'x', loras: true });
-  assert.equal(on['1137'].inputs.lora_1.on, true, 'asked for, so the named row comes back on');
+  assert.equal(on['1137'].inputs.lora_1.on, true, 'asked for, so the named row comes on');
   assert.equal(on['1137'].inputs.lora_2.on, false, 'but a row with no file is not something to load');
   assert.deepEqual(on['1137'].inputs.PowerLoraLoaderHeaderWidget, { type: 'PowerLoraLoaderHeaderWidget' });
+
+  const mine = liveTemplate();
+  mine['1137'].inputs.lora_1.on = true;
+  assert.equal(
+    buildGraph(mine, { prompt: 'x' })['1137'].inputs.lora_1.on,
+    true,
+    'a row the operator turned on is left alone',
+  );
 });
 
 test('a prompt that says "transparent" without the flag is noticed', () => {

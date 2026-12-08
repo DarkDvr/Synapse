@@ -490,15 +490,17 @@ export function buildGraph(template, opts = {}) {
     }
   }
 
-  // The editor's "Toggle All" is a button that flips each row's `on` flag, and the API has
-  // no button — but the flag is an input, so the same edit is available in the copy. Off
-  // unless this render asked, because a LORA is memory the operator did not spend on
-  // purpose, and a row with no file named is not something to switch on.
-  for (const node of Object.values(patched)) {
-    if (!node?.inputs) continue;
-    for (const [name, row] of Object.entries(node.inputs)) {
-      if (!/^lora_\d+$/i.test(name) || !row || typeof row !== 'object' || !('on' in row)) continue;
-      row.on = loras === true && String(row.lora || '').trim().length > 0;
+  // The editor's "Toggle All" is a canvas button that flips each row's `on` flag; the API has
+  // no button, but the flag is an input, so asking for LORAs is the same edit here. Nothing
+  // is switched off: the template is the operator's file and a workflow named for this tool
+  // has its rows off until they turn one on. A row with no file named is never switched on.
+  if (loras === true) {
+    for (const node of Object.values(patched)) {
+      if (!node?.inputs) continue;
+      for (const [name, row] of Object.entries(node.inputs)) {
+        if (!/^lora_\d+$/i.test(name) || !row || typeof row !== 'object' || !('on' in row)) continue;
+        if (String(row.lora || '').trim()) row.on = true;
+      }
     }
   }
 
@@ -655,17 +657,6 @@ export async function renderImage(cfg, call, { projectDir, templateFile }) {
   const size = fitSize(call.width, call.height);
   const job = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
   const prefix = jobPrefix(job);
-  // How many LORA rows the template had switched on. Counted before the copy is made,
-  // because after that they are all off and the truth is gone.
-  const forcedLoras =
-    call.loras === true
-      ? 0
-      : Object.values(template).reduce(
-          (n, node) =>
-            n +
-            Object.entries(node?.inputs || {}).filter(([k, v]) => /^lora_\d+$/i.test(k) && v && v.on === true).length,
-          0,
-        );
   const timeoutMs = Math.max(10, Number(cfg.timeoutSec) || 300) * 1000;
   const started = Date.now();
   // The seed is this run's own record: an attempt that came out well can be asked
@@ -764,8 +755,6 @@ export async function renderImage(cfg, call, { projectDir, templateFile }) {
     // What the picture actually is, and whether it is not what was asked for.
     size: actual ?? size,
     note: notes.filter(Boolean).join(' '),
-    // The template had these switched on and this render did not use them.
-    forcedLoras,
   };
 }
 

@@ -45,8 +45,8 @@ const TOOL = {
     'takes about half a minute per attempt, so decide what you want before you spend one. It makes ' +
     'a new picture from a prompt: it cannot edit or re-cut an image that already exists, so do not ' +
     'promise that. `transparent: true` keys out a plain background, and `key` names that colour; ' +
-    '`upscale: true` doubles the picture after it is drawn. LORAs are off unless the operator asked ' +
-    'for them for this render — never pass `loras` on your own initiative. Only the Architect and ' +
+    '`upscale: true` doubles the picture after it is drawn. Use the LORAs flag only if the operator ' +
+    'requested it. Only the Architect and ' +
     'the Designer are told this tool exists; if you are neither, leave it alone. The ' +
     '`image-prompting` skill carries the craft of writing these prompts; a thin prompt also gets ' +
     'the short version back in the reply.',
@@ -84,9 +84,8 @@ const TOOL = {
       loras: {
         type: 'boolean',
         description:
-          'Apply the LORAs saved in the workflow. They are off unless the operator asked for them for ' +
-          'this render; a LORA changes the look and costs memory, so do not pass this on your own ' +
-          'initiative.',
+          'Apply the LORAs saved in the workflow, every row at its saved strength. Use the LORAs flag ' +
+          'only if the operator requested it: one changes the look and costs memory.',
       },
       width: {
         type: 'integer',
@@ -233,7 +232,6 @@ async function handle(msg) {
         args.transparent === true && 'cut-out',
         args.transparent === true && args.key && `keying ${args.key}`,
         args.upscale === true && 'x2 upscale',
-        args.loras === true && 'LORAs on',
       ].filter(Boolean);
       let allowed = null;
       try {
@@ -288,12 +286,6 @@ async function handle(msg) {
       const transparentNote = missed ? `\n\n${TRANSPARENCY_NOTE}` : '';
       const keyNote =
         args.transparent === true && args.key && !askedForKey(prompt, args.key) ? `\n\n${KEY_COLOUR_NOTE}` : '';
-      // The template's own state, said out loud: a LORA switched on in the workflow and
-      // dropped by the tool is exactly the kind of difference that is silent otherwise.
-      const loraNote = out.forcedLoras
-        ? `\n\nThe workflow has ${out.forcedLoras} LORA${out.forcedLoras > 1 ? 's' : ''} switched on, and ` +
-          `this render ran without ${out.forcedLoras > 1 ? 'them' : 'it'}: LORAs are the operator's to ask for.`
-        : '';
       const sizeNote = out.note ? `\n${out.note}` : '';
       return toolText(
         id,
@@ -302,7 +294,6 @@ async function handle(msg) {
           'the parts you would change, not the whole thing — and call again.' +
           transparentNote +
           keyNote +
-          loraNote +
           coach,
       );
     }
