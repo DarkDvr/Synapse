@@ -194,6 +194,60 @@ export function repeatedReasoning(texts, {
 }
 
 /**
+ * How fast one step wrote, in tokens a second.
+ *
+ * The engine times every step itself — `firstToken` to `streamed` — and counts what it
+ * produced (`tokens.output` plus `tokens.reasoning`). A step still streaming has no
+ * `streamed` and is skipped; a short one proves nothing, so it is skipped too.
+ */
+export const RATE_MIN_TOKENS = 150;
+/** The line the operator measured on this machine (8 Dec): ~140 tok/s thinking, 300+ looping. */
+export const RATE_FACTOR = 2;
+export const RATE_BASELINE_STEPS = 3;
+
+export function stepRate(message) {
+  const raw = message?.raw || message || {};
+  const produced = (Number(raw?.tokens?.output) || 0) + (Number(raw?.tokens?.reasoning) || 0);
+  const from = Number(raw?.time?.firstToken) || 0;
+  const to = Number(raw?.time?.streamed) || 0;
+  if (produced < RATE_MIN_TOKENS || !(to > from)) return 0;
+  return produced / ((to - from) / 1000);
+}
+
+const medianOf = (values) => {
+  const list = values.filter((n) => Number.isFinite(n) && n > 0).sort((a, b) => a - b);
+  if (!list.length) return 0;
+  const mid = Math.floor(list.length / 2);
+  return list.length % 2 ? list[mid] : (list[mid - 1] + list[mid]) / 2;
+};
+
+/**
+ * Has this step started writing at twice the speed of the ones before it?
+ *
+ * A model that falls into repetition decodes faster, because the next token is obvious:
+ * the operator measured it here — about 140 tokens a second while it thinks, over 300
+ * when it loops (8 Dec). The baseline is the session's own recent median, so a fast model
+ * is not called a loop and a slow one is not excused; three steps of history, so one
+ * unusual step cannot set it.
+ */
+export function rateStrike(rates, { factor = RATE_FACTOR, baselineSteps = RATE_BASELINE_STEPS } = {}) {
+  const list = (Array.isArray(rates) ? rates : []).map(Number).filter((n) => Number.isFinite(n) && n > 0);
+  if (list.length < baselineSteps + 1) return null;
+  const current = list[list.length - 1];
+  const base = medianOf(list.slice(0, -1).slice(-baselineSteps * 2));
+  if (!base || current < base * factor) return null;
+  return { kind: 'rate', rate: current, baseline: base, factor: current / base };
+}
+
+/** What the model is told when its speed is the evidence. */
+export function rateNudge(rate, baseline) {
+  return (
+    `You are writing at ${Math.round(rate)} tokens a second, where your own pace in this chat is ` +
+    `${Math.round(baseline)}. That speed is repetition, not work: stop repeating it and do the next ` +
+    'real step.'
+  );
+}
+/**
  * What the model is told when it is nudged.
  *
  * It names the fault and says what not to do, because "try again" reads as "start over"

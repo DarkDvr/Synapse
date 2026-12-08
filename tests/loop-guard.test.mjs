@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { repeatedTailUnit, createLoopDetector } from '../src/runs.js';
+import { stepRate, rateStrike, rateNudge } from '../src/loop-detect.js';
 import { DEFAULTS, normalize } from '../src/config.js';
 
 const UNIT = 'Building the gauge layout... ';
@@ -79,4 +80,40 @@ test('every tool call is reported, whether or not the loop guard is on', () => {
     /toolSeen\.add\(tool\.id\);\r?\n\s+onTool\?\.\(tool\);\r?\n\s+if \(!loopGuard \|\| !tool\.target\) continue;/,
     'onTool fires before the guard checks the target',
   );
+});
+
+// ── the speed of a step ─────────────────────────────────────────
+// Measured 8 Dec: this model thinks at about 140 tokens a second and writes over 300
+// when it loops. Repetition decodes faster because the next token is obvious, so the
+// rate is evidence the transcript does not carry in its text.
+
+test('a step rate is what the engine timed, in tokens a second', () => {
+  const step = (output, firstToken, streamed, reasoning = 0) => ({
+    type: 'assistant',
+    raw: { tokens: { output, reasoning }, time: { firstToken, streamed } },
+  });
+  assert.equal(stepRate(step(1000, 0, 10_000, 200)), 120);
+  assert.equal(stepRate(step(3000, 1000, 11_000)), 300);
+  // A step still streaming has no end, and a short one proves nothing.
+  assert.equal(stepRate({ raw: { tokens: { output: 4000 }, time: { firstToken: 0 } } }), 0);
+  assert.equal(stepRate(step(100, 0, 1000)), 0);
+  assert.equal(stepRate(null), 0);
+});
+
+test('twice the pace of the last few steps is a strike; twice a fast pace is not', () => {
+  assert.equal(rateStrike([120, 118, 122, 300]).kind, 'rate');
+  assert.equal(rateStrike([120, 118, 122, 300]).baseline, 120);
+  assert.equal(rateStrike([120, 118, 122, 240]).kind, 'rate', '2x is the line');
+  assert.equal(rateStrike([120, 118, 122, 200]), null, 'a busy step is not a loop');
+  assert.equal(rateStrike([120, 300]), null, 'three steps of baseline are needed first');
+  assert.equal(rateStrike([0, 0, 0, 300]), null, 'no baseline, no claim');
+  // A model that is simply fast is not a loop: the baseline is its own.
+  assert.equal(rateStrike([300, 310, 295, 340]), null);
+});
+
+test('the nudge names both numbers, so the model can see the evidence', () => {
+  const said = rateNudge(312, 118);
+  assert.match(said, /312 tokens a second/);
+  assert.match(said, /118/);
+  assert.match(said, /repetition/);
 });

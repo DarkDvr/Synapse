@@ -1219,6 +1219,18 @@ Thresholds are high on purpose — four calls, three answers, twelve wide — be
 false one spends a model's attention. Outputs shorter than 240 characters are never evidence, and writes are
 never judged by their answer.
 
+**A fourth shape, and the one the transcript's text cannot show: the pace.** A model that
+falls into repetition decodes faster, because the next token is obvious — measured on this
+machine, Krea's neighbour Qwen4 thinks at about 140 tokens a second and writes over 300
+when it loops (8 Dec, the `router-vpn` chat: a write-fix-rerun cycle that the three rules
+above all read as work). The engine already times every step (`firstToken` to `streamed`)
+and counts what it produced (`tokens.output` + `tokens.reasoning`), so the rate is free:
+`stepRate` in `src/loop-detect.js`, and `rateStrike` compares the newest step with the
+**session's own** median of the three before it. Twice the pace is a strike; a model that
+is simply fast is not one, because the baseline is its own. Steps under 150 tokens are
+ignored — a short answer's rate is noise — and the nudge names both numbers, so the model
+can see the evidence rather than being told it is "looping". The chat's watcher
+(`src/turn-guard.js`) uses it; a delegated worker still runs on the three transcript shapes.
 **Two watchers use the one rule** (`src/loop-detect.js`):
 
 | watcher | covers | what a strike does |

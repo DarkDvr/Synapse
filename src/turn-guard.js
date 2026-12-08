@@ -25,7 +25,7 @@
 // The detection is the runner's own rule (`loop-detect.js`): the same call four times, or
 // the same answer three times, in a window of twelve. Nothing is invented here.
 
-import { toolSignature, loopStrike, LOOP_WINDOW, LOOP_NUDGE } from './loop-detect.js';
+import { toolSignature, loopStrike, LOOP_WINDOW, LOOP_NUDGE, stepRate, rateStrike, rateNudge } from './loop-detect.js';
 // One definition of a target: offsets and limits included, so paging a file is not a loop.
 import { toolTarget } from './runs.js';
 import { backgroundShells, mirrorShells, mirrorSteer } from './shell-mirror.js';
@@ -97,6 +97,9 @@ export function createTurnGuard({
   let discarded = false;
   let window = [];
   const seen = new Set();
+  // The speed series: every completed step's rate, and the ids already counted.
+  const rates = [];
+  const rateSeen = new Set();
   const toldShells = new Set();
   let strikes = 0;
   let lastNudge = 0;
@@ -274,6 +277,49 @@ export function createTurnGuard({
 
       if (!loops) return;
 
+      // The speed half: a model that repeats itself decodes faster, and the transcript
+      // carries the numbers — the engine times every step (`firstToken` to `streamed`) and
+      // counts what it produced. Measured on this machine: ~140 tokens a second thinking,
+      // over 300 when it loops (8 Dec). The baseline is the session's own recent median,
+      // so an older turn's pace is the yardstick rather than a guess about the model.
+      for (const message of messages) {
+        if (message?.type !== 'assistant' || !message.id || rateSeen.has(message.id)) continue;
+        if (!message.raw?.time?.streamed) continue;
+        rateSeen.add(message.id);
+        const rate = stepRate(message);
+        if (rate > 0) rates.push(rate);
+      }
+      if (rates.length > 20) rates.splice(0, rates.length - 20);
+      const fast = rateStrike(rates);
+      if (fast) {
+        // The step that struck is spent: the next one is compared against the baseline.
+        rates.pop();
+        const at = now();
+        if (at - lastNudge >= quietMs) {
+          lastNudge = at;
+          strikes += 1;
+          log.warn?.(
+            `loop guard: ${Math.round(fast.rate)} tok/s against ${Math.round(fast.baseline)} in ${sessionId} — nudging the turn`,
+          );
+          try {
+            await engine.prompt(sessionId, `[harness] ${rateNudge(fast.rate, fast.baseline)}`, { delivery: 'steer' });
+          } catch (err) {
+            log.warn?.(`loop guard: the speed nudge did not reach ${sessionId}: ${err.message}`);
+          }
+          if (!told && strikes >= strikesBeforeTelling) {
+            told = true;
+            notify?.({
+              kind: 'note',
+              title: 'This Looks Like A Loop',
+              body:
+                `The model is writing at ${Math.round(fast.rate)} tokens a second where its own pace here is ` +
+                `${Math.round(fast.baseline)} — that is repetition, not work. It has been nudged ${strikes} ` +
+                'times; Stop is in the composer if it does not recover.',
+              ts: at,
+            });
+          }
+        }
+      }
       for (const message of messages) {
         const created = Number(message?.created || 0);
         if (since && created && created < since) continue;
