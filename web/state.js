@@ -26,6 +26,10 @@ export const state = {
   projects: [],
   sessionId: null,
   messages: [],
+  // Steers the page has painted and the engine has not echoed yet. Kept apart from
+  // `messages` so they can only ever be drawn at the very end: a pending steer is an
+  // overlay under the live post, never a message that could be sorted or merged (9 Dec).
+  pendingSteers: [],
   // The cursor for the page before the oldest loaded message. `loadedEarlier`
   // says the transcript now holds more than the newest page, so a poll must merge
   // rather than replace it.

@@ -341,7 +341,9 @@ async function sendSteer(text, files, target) {
       files: chips,
       _files: files.map((f) => ({ name: f.name, mime: f.mime, data: f.data })),
     };
-    state.messages.push(post);
+    // Not a message: the transcript draws pending steers at the end itself, so a steer
+    // can never be sorted into the middle of a turn and then move (9 Dec).
+    state.pendingSteers.push(post);
   }
   renderTranscript();
   scrollChatToEnd();
@@ -395,7 +397,7 @@ async function sendSteer(text, files, target) {
       if (at >= 0) trace.notes.splice(at, 1);
     }
     if (post) {
-      state.messages = (state.messages || []).filter((m) => m !== post);
+      state.pendingSteers = (state.pendingSteers || []).filter((m) => m !== post);
     }
     renderTranscript();
     // Only restore if they have not typed or attached something new meanwhile.

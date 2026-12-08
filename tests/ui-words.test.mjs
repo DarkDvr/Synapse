@@ -192,7 +192,9 @@ contract('the attachment budget is total size, with a count sanity cap', () => {
 contract('a steer is on screen before the engine echoes it', () => {
   const js = ui();
   assert.match(js, /local-steer-/);
-  assert.match(js, /startsWith\('local-steer-'\)/);
+  // 9 Dec: the painted copy lives in its own overlay list, not in the message merge, so
+  // it can only ever be drawn at the end.
+  assert.match(js, /state\.pendingSteers\.push\(post\)/);
   // A file-only steer is the marker with no trailing sentence, which is the form
   // the engine echoes back; a spoken one keeps its words.
   // The marker carries the page's own clock; the server stamps its own when it sends, and

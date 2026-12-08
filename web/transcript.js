@@ -656,7 +656,7 @@ export function renderTranscript() {
     ? `1:${state.removeInfo.messageID || ''}:${state.removeInfo.notes || 0}`
     : '0';
   const sig = hasHistory
-    ? `${showable.map((m) => `${m.id}:${m.completed || 0}:${messageSig(m)}`).join(',')}|${pending.length}|${modeNote ? state.modeNote?.at || 1 : 0}|${waitPost ? 1 : 0}|${state.streaming}|${traceSig()}|${alarmsHere().length}|${state.decisionSeq}|${
+    ? `${showable.map((m) => `${m.id}:${m.completed || 0}:${messageSig(m)}`).join(',')}|${pending.length}|${(state.pendingSteers || []).map((m) => m.id).join(',')}|${modeNote ? state.modeNote?.at || 1 : 0}|${waitPost ? 1 : 0}|${state.streaming}|${traceSig()}|${alarmsHere().length}|${state.decisionSeq}|${
         compactPost ? `${compactPost.at}:${compactPost.summary.length}` : ''
       }|${state.earlierCursor ? 1 : 0}|${timerSig}|${powerSig}|${turnSig}|${removeSig}`
     : '';
@@ -837,7 +837,10 @@ export function renderTranscript() {
   const chat = String(currentProject()?.directory || '');
   const firstDraw = chat !== drawnFor;
   drawnFor = chat;
-  el.innerHTML = earlier + html + modeNote + waitPost + pending;
+  // A waiting steer is an overlay, not a message: drawn last but for the permission
+  // cards, so no merge can move it (9 Dec).
+  const steerPosts = (state.pendingSteers || []).map((m) => renderMessage(m)).join('');
+  el.innerHTML = earlier + html + modeNote + waitPost + steerPosts + pending;
   arrive(el, seenRows, firstDraw);
   // The live panel's slide is a transform on a node this rebuild just replaced, so
   // the offset has to be put back or the text snaps to its first line.

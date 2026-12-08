@@ -60,7 +60,8 @@ test('the page and the runner agree on the line, so one steer is one line', () =
   // One switch: the engine's echo. No heuristic, and nothing opened on a read — the
   // waiting copy is drawn after the live post and simply disappears when the engine's
   // own message arrives in its place (12 Dec).
-  assert.match(page, /state\.messages = \[\.\.\.earlier, \.\.\.loaded, \.\.\.live, \.\.\.keptPending\]/);
+  assert.match(page, /state\.messages = \[\.\.\.earlier, \.\.\.loaded, \.\.\.live\]/);
+  assert.match(page, /state\.pendingSteers = pending\.filter/, 'the painted copy is dropped in the same pass as the echo');
   assert.doesNotMatch(page, /ensureLivePost\(true\)/, 'the read does not open a post under the steer');
   const runs = read('web/live-runs.js');
   assert.match(runs, /const existing = trace\.notes\.find\(\(n\) => n\?\.steer && n\.text === line\)/, 'the runner pushes a duplicate');

@@ -463,7 +463,8 @@ test('a steer is painted before the request, and breathes until it is read', () 
   const css = fs.readFileSync(path.join(process.cwd(), 'web', 'synapse.css'), 'utf8');
   const steerStart = composer.indexOf('async function sendSteer');
   assert.ok(steerStart > 0, 'the steer function is there');
-  const paint = composer.indexOf('state.messages.push(post)', steerStart);
+  // 9 Dec: the painted copy goes to its own overlay list, not into the message merge.
+  const paint = composer.indexOf('state.pendingSteers.push(post)', steerStart);
   const request = composer.indexOf('const sent = await api(', steerStart);
   assert.ok(paint > 0, 'the Architect steer is given a post');
   assert.ok(request > 0, 'the steer is still sent to the server');
@@ -475,10 +476,12 @@ test('a steer is painted before the request, and breathes until it is read', () 
   // echoes it. The heuristic is what made the line move four times — down, up, down, up
   // (12 Dec).
   assert.doesNotMatch(page, /readSteer/, 'no read heuristic: the engine echo is the receipt');
-  assert.match(
-    page,
-    /state\.messages = \[\.\.\.earlier, \.\.\.loaded, \.\.\.live, \.\.\.keptPending\]/,
-    'a waiting steer is drawn last, below the pane, and nothing is inserted after it',
+  // 9 Dec: the waiting copy lives in its own list and is drawn as a tail overlay, so no
+  // merge can move it into the middle of a turn and back out again.
+  assert.match(page, /state\.messages = \[\.\.\.earlier, \.\.\.loaded, \.\.\.live\]/);
+  assert.ok(
+    page.includes('state.pendingSteers = pending.filter((m) => !echoed.has(marker(m)))'),
+    'the painted copy is dropped when the engine echoes it',
   );
   // The painted copy and the echo are matched on the sentence: the stamp differs by a
   // second when the two clocks tick over, and a steer that never matches breathes forever.

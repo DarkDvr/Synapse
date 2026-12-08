@@ -983,6 +983,8 @@ async function openSession(id, { keepDraft = false } = {}) {
   // chat until it lands — a Single project opened with the working project's ctx,
   // cache and timer on its Architect card (21 Nov).
   state.messages = [];
+  // A steer painted in the chat we are leaving is not this chat's overlay.
+  state.pendingSteers = [];
   state.archCtx = null;
   state.earlierCursor = null;
   state.loadedEarlier = false;
@@ -1265,6 +1267,8 @@ function showNothing() {
   state.view = 'none';
   state.sessionId = null;
   state.messages = [];
+  // A steer painted in the chat we are leaving is not this chat's overlay.
+  state.pendingSteers = [];
   state.earlierCursor = null;
   state.loadedEarlier = false;
   state.removeInfo = null;
@@ -1338,13 +1342,14 @@ async function loadMessages() {
     // The button is only meaningful while there is a page before the oldest one.
     // A poll does not move that cursor once earlier pages are loaded.
     if (!state.loadedEarlier) state.earlierCursor = answer.cursor?.older || null;
-    // A steer this page painted the moment it was sent is not in the engine's
-    // transcript until the model has read it. Dropping it here made the operator's
-    // own sentence vanish for minutes - the "no confirmation" they reported
-    // (4 Nov). One that is still wanted is kept beside the loaded transcript until
-    // the engine echoes the same text, or for ten minutes.
-    const pending = (state.messages || []).filter(
-      (m) => String(m?.id || '').startsWith('local-steer-') && Date.now() - Number(m.created || 0) < 10 * 60 * 1000,
+    // A steer this page painted the moment it was sent is not in the engine's transcript
+    // until the model has read it. It lives in `state.pendingSteers`, never in `messages`:
+    // the transcript draws that list itself, last, under the live post, so a waiting steer
+    // cannot be merged into the middle of a turn and then jump out of it (9 Dec — the
+    // operator: "the whole chat shifts and moves, the steer drops above, then moves below").
+    // Ten minutes is the shelf life of a painted sentence with no receipt.
+    const pending = (state.pendingSteers || []).filter(
+      (m) => Date.now() - Number(m.created || 0) < 10 * 60 * 1000,
     );
     // The post the page opened for a turn the engine has not written yet. It stays
     // until the transcript ends with an assistant message — the engine's own record
@@ -1358,9 +1363,8 @@ async function loadMessages() {
     // The marker carries the time the operator sent it (`[steer 13:02:11]`), and the page
     // paints its own copy before the server has stamped one. The sentence is the identity;
     // the stamp is not, or the two never match and the steer breathes forever.
-    // Case and trailing punctuation are not identity: the page paints the sentence the
-    // operator typed and the engine stores its own copy, so a capital letter or a full
-    // stop must not leave a delivered steer breathing below the pane (13 Dec).
+    // Case and trailing punctuation are not identity either: the page paints what the
+    // operator typed and the engine stores its own copy (13 Dec).
     const marker = (m) =>
       String(m?.text || '')
         .replace(/^\[steer[^\]]*\]/i, '[steer]')
@@ -1369,17 +1373,12 @@ async function loadMessages() {
         .replace(/[.!?]+$/, '')
         .toLowerCase();
     const echoed = new Set(loaded.map(marker));
-    const keptPending = pending.filter((m) => !echoed.has(marker(m)));
-    // Two states, and only two. A copy the engine has not echoed is *waiting*: drawn
-    // last, below the live post, breathing. The moment the echo appears the copy is gone
-    // and the engine's own message — placed where the model read it — is what the
-    // operator sees. One move, upward, and nothing after it. It used to move four times:
-    // a read-detection heuristic opened a second live post under the steer, a poll that
-    // arrived before the echo put the local copy back at the end, and the echo moved it
-    // again (12 Dec).
+    // The engine's copy is the receipt: the painted sentence goes in the same pass that
+    // draws it, so the operator sees one transition — waiting, then read — and never a
+    // steer that is both drawn above and still breathing (9 Dec).
+    state.pendingSteers = pending.filter((m) => !echoed.has(marker(m)));
     const live = localLive.filter((m) => !(tail && tail.type === 'assistant'));
-    state.messages = [...earlier, ...loaded, ...live, ...keptPending];
-    // The engine's own per-step record is the one speed a cloud provider can give:
+    state.messages = [...earlier, ...loaded, ...live];    // The engine's own per-step record is the one speed a cloud provider can give:
     // exact tokens over first-token-to-last-token, no provider endpoint needed.
     noteTranscriptRates(state.messages, { sessionId: id });
     // The engine's own `[steer]` message is the read receipt, and the only one: the
@@ -2453,9 +2452,10 @@ setInterval(() => { pollLiveRate().catch(() => {}); }, 1000);
     try {
       await api('DELETE', `/api/sessions/${encodeURIComponent(state.sessionId)}/steer/${encodeURIComponent(id)}`);
       await loadMessages();
-      const waiting = (state.messages || []).some((m) => m && m.inboxID === id);
+      // A waiting steer is an overlay, not a message: withdraw it from that list.
+      const waiting = (state.pendingSteers || []).some((m) => m && m.inboxID === id);
       if (waiting) {
-        state.messages = state.messages.filter((m) => m.inboxID !== id);
+        state.pendingSteers = state.pendingSteers.filter((m) => m.inboxID !== id);
         renderTranscript();
         toast('Steer Withdrawn', 'The model had not read it, and now it will not.');
       } else {

@@ -40,8 +40,9 @@ check(
   /last\.type === 'assistant' && !last\.completed\) \{\s*return false/.test(app),
 );
 check(
-  'a waiting steer is drawn last, so it sits below the pane until the engine echoes it',
-  /state\.messages = \[\.\.\.earlier, \.\.\.loaded, \.\.\.live, \.\.\.keptPending\]/.test(app),
+  'a waiting steer is an overlay drawn after the live post, so it sits below the pane',
+  /state\.messages = \[\.\.\.earlier, \.\.\.loaded, \.\.\.live\]/.test(app) &&
+    /state\.pendingSteers = pending\.filter/.test(app),
 );
 check(
   'the echo is the receipt and opens nothing: the steer moves once, by disappearing',

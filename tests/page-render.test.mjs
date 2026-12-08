@@ -33,6 +33,7 @@ transcriptWiring({
 const reset = (messages = []) => {
   const page = installPage();
   state.messages = messages;
+  state.pendingSteers = [];
   state.earlierCursor = null;
   state.loadedEarlier = false;
   state.sessionId = 'ses_test';
@@ -355,4 +356,31 @@ test('a cancelled timer stops counting, drops its chips, and the chat redraws it
   renderTranscript();
   assert.match(page.innerHTML, />woke</);
   assert.doesNotMatch(page.innerHTML, /data-timer-at=/);
+});
+
+test('a waiting steer is drawn under the turn, and a read one in its place', () => {
+  const page = reset([
+    { id: 'a1', type: 'assistant', completed: false, created: 1, parts: [{ type: 'text', text: 'Working on it.' }] },
+  ]);
+  state.pendingSteers = [
+    { id: 'local-steer-1', type: 'user', created: Date.now(), pending: true, text: '[steer 10:00:00] stop the wetness' },
+  ];
+  renderTranscript();
+  const html = page.innerHTML;
+  const worked = html.indexOf('Working on it.');
+  const waiting = html.indexOf('stop the wetness');
+  assert.ok(worked > -1 && waiting > worked, 'the waiting steer is not below the turn it interrupts');
+  assert.match(html, /is-steer is-pending/, 'the waiting steer does not breathe');
+
+  // Read: the engine's copy is a message in its own place, and the overlay is gone in the
+  // same draw — never a steer drawn above and breathing at once (9 Dec).
+  state.pendingSteers = [];
+  state.messages = [
+    { id: 's1', type: 'user', created: 2, text: '[steer 10:00:00] stop the wetness' },
+    { id: 'a2', type: 'assistant', completed: true, created: 3, parts: [{ type: 'text', text: 'Wetness is off.' }] },
+  ];
+  renderTranscript();
+  const after = page.innerHTML;
+  assert.ok(after.indexOf('stop the wetness') < after.indexOf('Wetness is off.'), 'the read steer sits above the answer');
+  assert.doesNotMatch(after, /is-steer is-pending/, 'a read steer still breathes');
 });
