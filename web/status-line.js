@@ -263,6 +263,13 @@ export async function renderComfyStatus() {
   // One word for the card, from facts the server measured: the renderer is not answering
   // yet, it has work queued behind another render, it is drawing, or it is up and idle.
   state.comfyPhase = !up ? 'starting' : busy ? 'generating' : Number(health.queued) > 0 ? 'queued' : 'idle';
+  // The imagegen card in the chat draws the same step, and a card only redraws when the
+  // transcript's signature moves. The row kept up on its own clock while the bar sat on the
+  // step it happened to be drawn at — "4 or 5 of 10, never lower or higher" (10 Dec). So the
+  // poll says whether anything moved, and the caller redraws the transcript when it did.
+  const stepNow = `${state.comfyPhase}:${step ? `${step.step}/${step.steps}` : ''}`;
+  const changed = stepNow !== state.comfyStepSig;
+  state.comfyStepSig = stepNow;
   if (!up) {
     paint('idle', 'not running', 'ComfyUI is not answering. A render asks to start it first.');
   } else if (busy) {
@@ -271,4 +278,5 @@ export async function renderComfyStatus() {
   } else {
     paint('ok', 'idle', 'ComfyUI is running and not drawing.');
   }
+  return changed;
 }
