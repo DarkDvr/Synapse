@@ -256,10 +256,15 @@ export async function renderComfyStatus() {
         : 'ComfyUI is not running';
     }
   };
+  // The renderer's own step, when its socket has said one. The card in the chat reads the
+  // same field, so the row and the card cannot disagree.
+  const step = health.progress && Number(health.progress.steps) > 0 ? health.progress : null;
+  state.comfyProgress = up && busy ? health.progress || null : null;
   if (!up) {
     paint('idle', 'not running', 'ComfyUI is not answering. A render asks to start it first.');
   } else if (busy) {
-    paint('live', 'generating', 'ComfyUI is drawing a picture right now.');
+    const what = step ? `drawing ${step.step} / ${step.steps}` : 'drawing';
+    paint('live', what, 'ComfyUI is drawing a picture right now.');
   } else {
     paint('ok', 'idle', 'ComfyUI is running and not drawing.');
   }

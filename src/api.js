@@ -19,6 +19,8 @@ import { PROJECTS_ROOT, SKILLS_DIR, ROOT, scratchDir, normDir, WEB_DIR, COMFY_LA
 import { mayRender, blockedNote } from './imagegen.js';
 import { configureImagegenAsks } from './imagegen/ask.js';
 import { launchComfy, comfyUp, comfyBusy, stopComfy, writeLauncher } from './imagegen/launch.js';
+import { openComfySocket } from './comfy-ws.js';
+import { applyComfyEvent, comfyProgress, clearComfyProgress } from './imagegen/progress.js';
 import { DEFAULT_MIN_FREE_GB, readFreeVram } from './imagegen/vram.js';
 import { EV, turnOver } from '../web/events.js';
 import { fail, refuseBusy } from './errors.js';
@@ -714,6 +716,8 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
   const healthCache = new Map();
   // ComfyUI's last answer, held for the same few seconds the row is polled on.
   let comfyHealth = null;
+  // The renderer's own socket, opened once and reconnecting on its own (src/comfy-ws.js).
+  let comfySocket = null;
 
   // Who started the work in each directory. Used only for the sentence a refused
   // sender reads — "started from laptop" — never to decide anything.
@@ -1965,7 +1969,16 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       // The queue is the renderer's own answer, asked every time: a render is the only
       // thing that makes it busy, and it lives in another process (9 Dec).
       const busy = comfyHealth.up ? await comfyBusy(box.url) : false;
-      return { enabled: true, up: comfyHealth.up, busy };
+      if (comfyHealth.up && !comfySocket) {
+        comfySocket = openComfySocket({
+          baseURL: box.url,
+          clientId: 'synapse-imagegen',
+          log: app,
+          onEvent: (event) => applyComfyEvent(event),
+        });
+      }
+      // The sampler's own step, from the socket. Null when nothing is drawing.
+      return { enabled: true, up: comfyHealth.up, busy, progress: comfyHealth.up ? comfyProgress() : null };
     },
 
     /**
@@ -1979,6 +1992,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       // The cache is a lie the moment the operator stops it: the row must go grey on the
       // next poll, not four seconds later.
       comfyHealth = { at: 0, up: false };
+      clearComfyProgress();
       return stopComfy({ home: box.home, launcher: COMFY_LAUNCH_FILE, log: app });
     },
     /**

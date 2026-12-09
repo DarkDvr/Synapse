@@ -3274,7 +3274,7 @@ setInterval(() => { pollLiveRate().catch(() => {}); }, 1000);
   // The renderer is the same kind of question — it changes without an event — and its
   // row also carries the chip that stops it. Five seconds, not fifteen: a render is half a
   // minute and the row is meant to be yellow for most of it (9 Dec).
-  setInterval(() => renderComfyStatus(), 5000);
+  setInterval(() => renderComfyStatus(), 2000);
   renderComfyStatus();
   // Belt and braces for the plan pane: the SSE event is the fast path, this
   // catches a tab that missed it.

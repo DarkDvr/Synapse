@@ -274,6 +274,23 @@ the selectors are the **folder** (`python.exe` whose executable path starts with
 `imagegen.home\`) and the generated launcher's own `cmd`, never a bare process name. The
 machine is shared; `python.exe` alone would be somebody else's work.
 
+### The step on the card (9 Dec)
+
+ComfyUI has no HTTP route that says how far a render has got: `/queue` knows *running* and
+*pending*, `/prompt` knows `queue_remaining`, and `/progress` is a 404. The step lives on its
+websocket, and this build sends `progress {value, max, node}` only to the client that queued
+the prompt — our renders queue with `client_id: "synapse-imagegen"`, so `src/comfy-ws.js`
+opens a socket with that same id (hand-rolled frames, no dependency) and
+`src/imagegen/progress.js` keeps the newest step.
+
+`GET /api/imagegen/health` returns it as `progress: {step, steps, node}` and both surfaces
+read the same field: the rail row says *drawing 3 / 9* and the tool card's pill says
+*Drawing 3 / 9* — the way a download says *Downloading*. Before the sampler reports it says
+*Drawing*, and `execution_success` (or a sampler with no total) clears it, so a number is
+never left on screen after the render. Measured on 0.37.4: 9 `progress` events for a 9-step
+sampler, `execution_start` → `executing` ×16 → `execution_success`, and a foreign client id
+receives only `status`.
+
 **Self-contained: the launcher travels, the install does not.** `scripts/comfy-launch.bat`
 ships with the app, carrying `@COMFY_HOME@` and `@COMFY_ARGS@`; on the first render that
 needs it, Synapse fills those from `imagegen.home` and `imagegen.args` and writes

@@ -30,6 +30,9 @@ export const state = {
   // `messages` so they can only ever be drawn at the very end: a pending steer is an
   // overlay under the live post, never a message that could be sorted or merged (9 Dec).
   pendingSteers: [],
+  // The renderer's own step while a picture is drawing, or null. The rail row and the
+  // imagegen card read this one field, so they cannot disagree (9 Dec).
+  comfyProgress: null,
   // The cursor for the page before the oldest loaded message. `loadedEarlier`
   // says the transcript now holds more than the newest page, so a poll must merge
   // rather than replace it.

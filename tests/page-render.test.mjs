@@ -387,3 +387,19 @@ test('a waiting steer is drawn above the pane, and a read one in its place', () 
   assert.ok(after.indexOf('stop the wetness') < after.indexOf('Wetness is off.'), 'the read steer sits above the answer');
   assert.doesNotMatch(after, /is-steer is-pending/, 'a read steer still breathes');
 });
+
+test('the imagegen card says the renderer’s step while it draws', () => {
+  const page = reset([
+    { id: 'a1', type: 'assistant', completed: false, created: 1, parts: [{ type: 'tool', id: 't1', name: 'imagegen', status: 'running', input: { prompt: 'a cat' } }] },
+  ]);
+  state.busy = true;
+  state.comfyProgress = null;
+  renderTranscript();
+  assert.match(page.innerHTML, /Drawing<\/span>/, 'a running render with no step says Drawing');
+  assert.doesNotMatch(page.innerHTML, /Drawing \d+ \/ \d+/, 'a step was invented with no counter');
+
+  state.comfyProgress = { step: 3, steps: 9, node: '58' };
+  renderTranscript();
+  assert.match(page.innerHTML, /Drawing 3 \/ 9/, 'the sampler step is not on the card');
+  assert.match(page.innerHTML, /state-pill warn/, 'a running call is not marked running');
+});

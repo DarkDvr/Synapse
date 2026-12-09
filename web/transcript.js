@@ -656,7 +656,7 @@ export function renderTranscript() {
     ? `1:${state.removeInfo.messageID || ''}:${state.removeInfo.notes || 0}`
     : '0';
   const sig = hasHistory
-    ? `${showable.map((m) => `${m.id}:${m.completed || 0}:${messageSig(m)}`).join(',')}|${pending.length}|${(state.pendingSteers || []).map((m) => m.id).join(',')}|${modeNote ? state.modeNote?.at || 1 : 0}|${waitPost ? 1 : 0}|${state.streaming}|${traceSig()}|${alarmsHere().length}|${state.decisionSeq}|${
+    ? `${showable.map((m) => `${m.id}:${m.completed || 0}:${messageSig(m)}`).join(',')}|${pending.length}|${(state.pendingSteers || []).map((m) => m.id).join(',')}|${modeNote ? state.modeNote?.at || 1 : 0}|${waitPost ? 1 : 0}|${state.streaming}|${traceSig()}|${alarmsHere().length}|${state.decisionSeq}|${state.comfyProgress ? `${state.comfyProgress.step}/${state.comfyProgress.steps}` : ''}|${
         compactPost ? `${compactPost.at}:${compactPost.summary.length}` : ''
       }|${state.earlierCursor ? 1 : 0}|${timerSig}|${powerSig}|${turnSig}|${removeSig}`
     : '';
@@ -1714,13 +1714,21 @@ export function renderTool(part) {  const status = String(part.status || 'unknow
   // and a percentage for the same file (30 Nov).
   const downloading = /(^|[_:])download$/i.test(String(part.name || ''));
   const downloadLabel = running ? 'Downloading' : /complet|ok|success/i.test(status) ? 'Downloaded' : '';
+  // The image tool draws in ComfyUI, and the renderer's own socket reports the sampler's
+  // step. The card says it while the call is open, the way a download says "Downloading";
+  // with no step yet it says "Drawing" rather than a number nobody measured (9 Dec).
+  const drawingCall = /(^|[_:])imagegen$/i.test(String(part.name || ''));
+  const drawing = drawingCall && running ? state.comfyProgress : null;
+  const drawingLabel = drawing && Number(drawing.steps) > 0 ? `Drawing ${drawing.step} / ${drawing.steps}` : 'Drawing';
   const label = stale
     ? 'Stopped'
     : failed
       ? (hasExit ? `Exit ${part.exitCode}` : 'Failed')
       : downloading && downloadLabel
         ? downloadLabel
-        : status;
+        : drawingCall && running
+          ? drawingLabel
+          : status;
   const detail = part.error || output || '(no output)';
 
   // A chip only when the call reached outside the project: green when the policy
