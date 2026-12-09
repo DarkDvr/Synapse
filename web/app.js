@@ -1143,22 +1143,35 @@ function currentModelName() {
   return String(model?.name || ref.split('/').pop() || '');
 }
 
+/**
+ * The local server's live counter, while a step is reading its prompt.
+ *
+ * Started for every step, not only for the turn's first: after a compaction the model
+ * reads the whole new prompt again, and a chat that said "Compacted" and then went quiet
+ * read as a freeze (9 Dec).
+ */
+function feedWait() {
+  const provider = architectProvider();
+  const local = Boolean(provider && isLocalServer(provider));
+  if (!local || !provider?.id) {
+    stopWaitMetrics();
+    return;
+  }
+  startWaitMetrics(provider.id, (metrics) => {
+    state.wait = waitMetrics(state.wait, metrics, serverNow());
+    // A metric can be the first thing to see generation begin; stop asking the
+    // server once the engine's own line is the right one.
+    if (state.wait?.phase === 'thinking' || state.wait?.phase === 'writing') stopWaitMetrics();
+    tickWait();
+  });
+}
+
 /** Start a turn's waiting state and, for a local server, its live feed. */
 function beginWait(sessionId) {
   const provider = architectProvider();
   const local = Boolean(provider && isLocalServer(provider));
   state.wait = waitBegin({ sessionId, at: serverNow(), local, model: currentModelName() });
-  if (local && provider?.id) {
-    startWaitMetrics(provider.id, (metrics) => {
-      state.wait = waitMetrics(state.wait, metrics, serverNow());
-      // A metric can be the first thing to see generation begin; stop asking the
-      // server once the engine's own line is the right one.
-      if (state.wait?.phase === 'thinking' || state.wait?.phase === 'writing') stopWaitMetrics();
-      tickWait();
-    });
-  } else {
-    stopWaitMetrics();
-  }
+  feedWait();
   tickWait();
 }
 
@@ -2149,6 +2162,15 @@ function connectStream() {
           // message can keep saying "running" while the model is already working, and
           // the clock then counted the wait instead of the compaction (6 Dec).
           settleCompaction(ev.type === EV.compactionFailed ? 'failed' : 'completed');
+          // The model reads the whole new prompt before it says anything. The card has
+          // just said "Compacted", and without this the chat is silent for however long
+          // that takes — which reads as a freeze (9 Dec).
+          if (state.busy && state.sessionId) {
+            if (!state.wait) beginWait(state.sessionId);
+            state.wait = waitStep(state.wait, serverNow());
+            feedWait();
+            tickWait();
+          }
         }
       }
     }
@@ -2205,6 +2227,8 @@ function connectStream() {
         // "Thinking"). The live feed keeps running: it is the only thing that knows how
         // far the reading has got.
         state.wait = waitStep(state.wait, serverNow());
+        // The feed runs again for this step: its prefill is its own read.
+        feedWait();
         // A steer is delivered at a step boundary. The echo is in the engine's
         // transcript now, and this is what moves the operator's line from "waiting,
         // below the pane" to "read, where the model read it" (13 Dec).
