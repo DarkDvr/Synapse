@@ -4052,10 +4052,13 @@ body { overflow-anchor: none; }
    a boxed ellipsis is the conventional mark for "there is more here". */
 /* A call that can measure itself draws a bar instead of a state pill: ten cells, in the
    mono the row already uses, filled by the sampler's step or the download's bytes. It sits
-   between the name and the target, where the operator reads the state. */
+   between the name and the target, where the operator reads the state.
+   ONE SIZE for the whole head (10 Nov): a 10px word in a 14px row left its baseline a
+   couple of pixels low, and the operator saw the yellow word sitting under the line. The
+   word inherits the row's size and is bold, exactly like the name. */
 .tool-live {
-  flex: none; font-family: var(--mono); font-size: 10px; line-height: 1.4;
-  color: var(--yellow); white-space: nowrap; letter-spacing: 0.02em;
+  flex: none; font-size: inherit; font-weight: 600;
+  color: var(--yellow); white-space: nowrap;
 }
 .console-open {
   align-self: center; margin-left: 1px;
