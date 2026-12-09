@@ -386,6 +386,7 @@ function arrive(el, before, firstDraw) {
 }
 
 export function renderTranscript() {
+  resetToolSlots();
   // A trace whose run is off the board is over, whatever its last event said. Closing it
   // here is what stops a finished worker's pane from sitting on screen saying "Thinking…"
   // about a turn that ended minutes ago (4 Dec).
@@ -1700,6 +1701,14 @@ function steerMarker(m) {
     .toLowerCase();
 }
 
+// One list of running imagegen calls per draw: the renderer runs one at a time, so the
+// first is the one it is drawing and the rest are waiting (10 Dec).
+let imagegenSlot = 0;
+
+/** Start a draw: the counter is per pass, not per page. */
+export function resetToolSlots() {
+  imagegenSlot = 0;
+}
 /** A ten-cell bar, the way a terminal draws one: "#" filled, "-" to come. */
 export function stepBar(ratio, cells = 10) {
   const share = Math.max(0, Math.min(1, Number(ratio) || 0));
@@ -1763,6 +1772,14 @@ export function renderTool(part) {  const status = String(part.status || 'unknow
         : 'Downloading';
     live = { word, ratio: bytes };
   } else if (drawingCall && running) {
+    // A model often sends several renders at once; the renderer runs one. The first card
+    // takes the renderer's number, and every card behind it says Queued — sharing one bar
+    // across two calls was a lie the operator caught (10 Dec).
+    const slot = imagegenSlot;
+    imagegenSlot += 1;
+    if (slot > 0) {
+      live = { word: 'Queued', ratio: null };
+    } else {
     // The renderer's own facts: not answering yet, work queued behind another render,
     // drawing with the sampler's step, or drawing something a step count cannot see
     // (loading weights, decoding).
@@ -1783,12 +1800,13 @@ export function renderTool(part) {  const status = String(part.status || 'unknow
               ? 'Rendering'
               : 'Drawing';
     live = { word, ratio: steps };
+    }
   }
   // The word sits between the name and the target, the way the operator reads a call:
   // what it is doing, then what it is doing it to. One element, one colour, whatever the
   // state: Starting, Queued, Rendering, Generating with a bar, Saving, Downloading.
   const liveHtml = running && !failed && live
-    ? `<span class="tool-live" data-live="${drawingCall ? 'imagegen' : downloading ? 'download' : ''}"${live.ratio !== null ? ` title="${esc(`${live.word} ${Math.round(live.ratio * 100)}%`)}"` : ''}>${esc(live.word)}${live.ratio !== null ? ` ${esc(stepBar(live.ratio))}` : ''}</span>`
+    ? `<span class="tool-live" data-live="${downloading ? 'download' : drawingCall && live.word !== 'Queued' ? 'imagegen' : ''}"${live.ratio !== null ? ` title="${esc(`${live.word} ${Math.round(live.ratio * 100)}%`)}"` : ''}>${esc(live.word)}${live.ratio !== null ? ` ${esc(stepBar(live.ratio))}` : ''}</span>`
     : '';
   // A finished call of either kind carries no pill: the dot is green and the target is the
   // news. Failures and a stale running call keep theirs.

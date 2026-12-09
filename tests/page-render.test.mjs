@@ -499,3 +499,27 @@ test('a download names the browser’s own states', () => {
   // truth, not an accident.
   assert.equal(card({ name: 'f.zip', received: 1000, total: 1000, state: 'saving' }), 'Saving [##########]');
 });
+
+test('a second render at the same time says Queued, not the first one’s progress', () => {
+  // 10 Dec: a model sent two renders; both cards wore the first one's bar. The renderer runs
+  // one at a time, so only the first card may hold the number.
+  const page = reset([
+    {
+      id: 'a1',
+      type: 'assistant',
+      completed: false,
+      created: Date.now(),
+      parts: [
+        { type: 'tool', id: 't1', name: 'imagegen', status: 'running', input: { prompt: 'the first' } },
+        { type: 'tool', id: 't2', name: 'imagegen', status: 'running', input: { prompt: 'the second' } },
+      ],
+    },
+  ]);
+  state.busy = true;
+  state.comfyPhase = 'generating';
+  state.comfyProgress = { step: 3, steps: 9, kind: 'generating' };
+  renderTranscript();
+  const html = page.innerHTML;
+  assert.equal((html.match(/Generating \[/g) || []).length, 1, 'two cards carry a bar');
+  assert.equal((html.match(/Queued/g) || []).length, 1, 'the second card does not say Queued');
+});
