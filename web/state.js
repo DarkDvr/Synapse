@@ -33,6 +33,9 @@ export const state = {
   // The renderer's own step while a picture is drawing, or null. The rail row and the
   // imagegen card read this one field, so they cannot disagree (9 Dec).
   comfyProgress: null,
+  // What the renderer is doing, from the health poll: 'starting' | 'queued' | 'generating' |
+  // 'idle' | null before the first answer. The imagegen card reads it (9 Dec).
+  comfyPhase: null,
   // The open project's running browser download, while one is fetching bytes: the tool
   // card draws its bar from here (9 Dec).
   downloadLive: null,

@@ -229,18 +229,25 @@ export async function stopComfy({ home, launcher = '', log = null } = {}) {
  * the MCP process, which is not this one), and a port says nothing about whether a picture
  * is being drawn — the row read `idle` through a whole render (9 Dec).
  */
-export async function comfyBusy(url, timeoutMs = 2500) {
+export async function comfyQueue(url, timeoutMs = 2500) {
   const base = String(url || '').replace(/\/+$/, '');
-  if (!base || !/^https?:\/\//i.test(base)) return false;
+  if (!base || !/^https?:\/\//i.test(base)) return { running: 0, pending: 0 };
   try {
     const res = await fetch(`${base}/queue`, { signal: AbortSignal.timeout(timeoutMs) });
-    if (!res.ok) return false;
+    if (!res.ok) return { running: 0, pending: 0 };
     const body = await res.json();
-    const running = Array.isArray(body?.queue_running) ? body.queue_running.length : 0;
-    return running > 0;
+    return {
+      running: Array.isArray(body?.queue_running) ? body.queue_running.length : 0,
+      pending: Array.isArray(body?.queue_pending) ? body.queue_pending.length : 0,
+    };
   } catch {
     // Nothing answering, or a body that is not the queue: both are "not drawing", which
     // is what the row says when the renderer is not up at all.
-    return false;
+    return { running: 0, pending: 0 };
   }
+}
+
+/** Is the renderer drawing? The node's own queue is the only honest answer. */
+export async function comfyBusy(url, timeoutMs = 2500) {
+  return (await comfyQueue(url, timeoutMs)).running > 0;
 }

@@ -458,3 +458,44 @@ test('a read steer keeps its place, without the breath, until a step follows it'
   assert.equal((after.match(/stop the wetness/g) || []).length, 1, 'the sentence is drawn twice after the handover');
   assert.ok(after.indexOf('stop the wetness') < after.indexOf('Then the config'), 'the read steer is not above the next step');
 });
+
+test('every renderer state is one yellow word, and only a step earns a bar', () => {
+  const card = (phase, progress) => {
+    const page = reset([
+      { id: 'a1', type: 'assistant', completed: false, created: 1, parts: [{ type: 'tool', id: 't1', name: 'imagegen', status: 'running', input: { prompt: 'a cat' } }] },
+    ]);
+    state.busy = true;
+    state.comfyPhase = phase;
+    state.comfyProgress = progress;
+    renderTranscript();
+    const html = page.innerHTML;
+    const word = (/class="tool-live"[^>]*>([^<]*)</.exec(html) || [])[1] || '';
+    return { html, word };
+  };
+  assert.equal(card('starting', null).word, 'Starting', 'a renderer coming up does not say Starting');
+  assert.equal(card('queued', null).word, 'Queued', 'a queued render does not say Queued');
+  assert.equal(card('generating', null).word, 'Rendering', 'a render with no step count does not say Rendering');
+  assert.equal(card('idle', null).word, 'Drawing', 'a running call on an idle renderer does not say Drawing');
+  // The bar appears only with a number, and it is the same element.
+  const bar = card('generating', { step: 3, steps: 9, node: '58' });
+  assert.match(bar.word, /Generating \[###-------\]/, 'the sampler step is not the bar');
+  assert.equal((bar.html.match(/tool-live/g) || []).length, 1, 'a second live element was drawn');
+});
+
+test('a download names the browser’s own states', () => {
+  const card = (download) => {
+    const page = reset([
+      { id: 'a1', type: 'assistant', completed: false, created: 1, parts: [{ type: 'tool', id: 't1', name: 'synabrowse_download', status: 'running', input: { url: 'https://example.com/f.zip' } }] },
+    ]);
+    state.busy = true;
+    state.downloadLive = download;
+    renderTranscript();
+    const html = page.innerHTML;
+    return (/class="tool-live"[^>]*>([^<]*)</.exec(html) || [])[1] || '';
+  };
+  assert.equal(card({ name: 'f.zip', received: 0, total: 0, state: 'starting' }), 'Starting');
+  assert.equal(card({ name: 'f.zip', received: 300, total: 1000, state: 'inProgress' }), 'Downloading [###-------]');
+  // The bytes are all in and the file is being written: a full bar beside Saving is the
+  // truth, not an accident.
+  assert.equal(card({ name: 'f.zip', received: 1000, total: 1000, state: 'saving' }), 'Saving [##########]');
+});

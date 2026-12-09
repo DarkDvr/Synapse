@@ -665,7 +665,7 @@ export function renderTranscript() {
     ? `1:${state.removeInfo.messageID || ''}:${state.removeInfo.notes || 0}`
     : '0';
   const sig = hasHistory
-    ? `${showable.map((m) => `${m.id}:${m.completed || 0}:${messageSig(m)}`).join(',')}|${pending.length}|${(state.pendingSteers || []).map((m) => `${m.id}:${m.pending === false ? 'read' : 'waiting'}`).join(',')}|${modeNote ? state.modeNote?.at || 1 : 0}|${waitPost ? 1 : 0}|${state.streaming}|${traceSig()}|${alarmsHere().length}|${state.decisionSeq}|${state.comfyProgress ? `${state.comfyProgress.step}/${state.comfyProgress.steps}` : ''}|${state.downloadLive ? `${state.downloadLive.received}/${state.downloadLive.total}` : ''}|${
+    ? `${showable.map((m) => `${m.id}:${m.completed || 0}:${messageSig(m)}`).join(',')}|${pending.length}|${(state.pendingSteers || []).map((m) => `${m.id}:${m.pending === false ? 'read' : 'waiting'}`).join(',')}|${modeNote ? state.modeNote?.at || 1 : 0}|${waitPost ? 1 : 0}|${state.streaming}|${traceSig()}|${alarmsHere().length}|${state.decisionSeq}|${state.comfyProgress ? `${state.comfyProgress.step}/${state.comfyProgress.steps}` : ''}|${state.comfyPhase || ''}|${state.downloadLive ? `${state.downloadLive.received}/${state.downloadLive.total}` : ''}|${
         compactPost ? `${compactPost.at}:${compactPost.summary.length}` : ''
       }|${state.earlierCursor ? 1 : 0}|${timerSig}|${powerSig}|${turnSig}|${removeSig}`
     : '';
@@ -1749,18 +1749,41 @@ export function renderTool(part) {  const status = String(part.status || 'unknow
   const drawing = drawingCall && running ? state.comfyProgress : null;
   // The bar's own number, and the word in front of it. A step or a byte count is the only
   // thing that earns a bar; with none, the row says the state it does know.
+  // One yellow element, and every state lives in it: a word, plus a bar when there is a
+  // number behind it. No second pill, no extra label.
   let live = null;
-  if (downloading && running && state.downloadLive && Number(state.downloadLive.total) > 0) {
-    live = { word: 'Downloading', ratio: Number(state.downloadLive.received) / Number(state.downloadLive.total) };
-  } else if (drawingCall && running && drawing && Number(drawing.steps) > 0) {
-    live = { word: 'Generating', ratio: drawing.step / drawing.steps };
+  if (downloading && running) {
+    const record = state.downloadLive || null;
+    const bytes = Number(record?.total) > 0 ? Number(record.received) / Number(record.total) : null;
+    // The browser's own four states for a download: starting, inProgress, saving, done.
+    const word = /saving/i.test(String(record?.state || ''))
+      ? 'Saving'
+      : /starting/i.test(String(record?.state || ''))
+        ? 'Starting'
+        : 'Downloading';
+    live = { word, ratio: bytes };
+  } else if (drawingCall && running) {
+    // The renderer's own facts: not answering yet, work queued behind another render,
+    // drawing with the sampler's step, or drawing something a step count cannot see
+    // (loading weights, decoding).
+    const phase = String(state.comfyPhase || '');
+    const steps = drawing && Number(drawing.steps) > 0 ? drawing.step / drawing.steps : null;
+    const word = phase === 'starting'
+      ? 'Starting'
+      : phase === 'queued'
+        ? 'Queued'
+        : steps !== null
+          ? 'Generating'
+          : phase === 'generating'
+            ? 'Rendering'
+            : 'Drawing';
+    live = { word, ratio: steps };
   }
   // The word sits between the name and the target, the way the operator reads a call:
-  // what it is doing, then what it is doing it to. With a bar the word is the measurable
-  // state ("Generating"); with none it is the state we do know ("Drawing").
-  const liveWord = drawingCall ? (live ? 'Generating' : 'Drawing') : downloading ? 'Downloading' : '';
-  const liveHtml = running && !failed && liveWord
-    ? `<span class="tool-live"${live ? ` title="${esc(`${liveWord} ${Math.round(live.ratio * 100)}%`)}"` : ''}>${esc(liveWord)}${live ? ` ${esc(stepBar(live.ratio))}` : ''}</span>`
+  // what it is doing, then what it is doing it to. One element, one colour, whatever the
+  // state: Starting, Queued, Rendering, Generating with a bar, Saving, Downloading.
+  const liveHtml = running && !failed && live
+    ? `<span class="tool-live"${live.ratio !== null ? ` title="${esc(`${live.word} ${Math.round(live.ratio * 100)}%`)}"` : ''}>${esc(live.word)}${live.ratio !== null ? ` ${esc(stepBar(live.ratio))}` : ''}</span>`
     : '';
   // A finished call of either kind carries no pill: the dot is green and the target is the
   // news. Failures and a stale running call keep theirs.

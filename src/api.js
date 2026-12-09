@@ -18,7 +18,7 @@ import { stopTargets, createStopper } from './stop.js';
 import { PROJECTS_ROOT, SKILLS_DIR, ROOT, scratchDir, normDir, WEB_DIR, COMFY_LAUNCH_TEMPLATE, COMFY_LAUNCH_FILE } from './paths.js';
 import { mayRender, blockedNote } from './imagegen.js';
 import { configureImagegenAsks } from './imagegen/ask.js';
-import { launchComfy, comfyUp, comfyBusy, stopComfy, writeLauncher } from './imagegen/launch.js';
+import { launchComfy, comfyUp, comfyQueue, comfyBusy, stopComfy, writeLauncher } from './imagegen/launch.js';
 import { openComfySocket } from './comfy-ws.js';
 import { applyComfyEvent, comfyProgress, clearComfyProgress } from './imagegen/progress.js';
 import { DEFAULT_MIN_FREE_GB, readFreeVram, requiredFreeGb } from './imagegen/vram.js';
@@ -1967,8 +1967,10 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
         comfyHealth = { at: now, up: await comfyUp(box.url) };
       }
       // The queue is the renderer's own answer, asked every time: a render is the only
-      // thing that makes it busy, and it lives in another process (9 Dec).
-      const busy = comfyHealth.up ? await comfyBusy(box.url) : false;
+      // thing that makes it busy, and it lives in another process (9 Dec). Pending is its
+      // own fact: a card whose render is queued behind another is not "starting".
+      const queue = comfyHealth.up ? await comfyQueue(box.url) : { running: 0, pending: 0 };
+      const busy = queue.running > 0;
       if (comfyHealth.up && !comfySocket) {
         comfySocket = openComfySocket({
           baseURL: box.url,
@@ -1978,7 +1980,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
         });
       }
       // The sampler's own step, from the socket. Null when nothing is drawing.
-      return { enabled: true, up: comfyHealth.up, busy, progress: comfyHealth.up ? comfyProgress() : null };
+      return { enabled: true, up: comfyHealth.up, busy, queued: queue.pending, progress: comfyHealth.up ? comfyProgress() : null };
     },
 
     /**
