@@ -86,7 +86,27 @@ export function parseModelLines(text, previous = []) {
 export function isLocalServer(p) {
   const type = String(p?.type || '').toLowerCase();
   if (type === 'local' || type === 'llamacpp') return true;
-  if (/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)(:|\/|$)/i.test(String(p?.baseURL || ''))) return true;
+  // Loopback or a private address: this machine, or this network (9 Dec). A server on
+  // 192.168.1.20 is hardware the operator owns, at no cost per token.
+  return isPrivateHost(p?.baseURL);
+}
+
+/** Loopback, 0.0.0.0, or a private address (10/8, 172.16/12, 192.168/16, 169.254/16). */
+export function isPrivateHost(url) {
+  const host = String(url || '')
+    .replace(/^[a-z]+:\/\//i, '')
+    .split(/[/:?#]/)[0]
+    .toLowerCase();
+  if (!host) return false;
+  if (host === 'localhost' || host === '0.0.0.0' || host === '[::1]' || host === '::1') return true;
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (!v4) return false;
+  const a = Number(v4[1]);
+  const b = Number(v4[2]);
+  if (a === 127 || a === 10) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 169 && b === 254) return true;
   return false;
 }
 

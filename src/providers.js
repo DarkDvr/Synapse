@@ -23,6 +23,25 @@ export function isLocalProvider(provider) {
   return providerType(provider) === 'local';
 }
 
+
+/** Loopback, 0.0.0.0, or a private address (10/8, 172.16/12, 192.168/16, 169.254/16). */
+export function isPrivateHost(url) {
+  const host = String(url || '')
+    .replace(/^[a-z]+:\/\//i, '')
+    .split(/[/:?#]/)[0]
+    .toLowerCase();
+  if (!host) return false;
+  if (host === 'localhost' || host === '0.0.0.0' || host === '[::1]' || host === '::1') return true;
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (!v4) return false;
+  const [a, b] = [Number(v4[1]), Number(v4[2])];
+  if (a === 127 || a === 10) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 169 && b === 254) return true;
+  return false;
+}
+
 /** What a provider *is*, from what it points at. A config written before types
  *  existed answers the same way the screen would, so nothing is lost by not
  *  having stored it. `llamacpp` is folded into `local`: every check downstream is
@@ -37,7 +56,10 @@ export function providerType(provider) {
   const declared = String(provider?.type || '').trim().toLowerCase();
   if (declared === 'llamacpp' || declared === 'local') return 'local';
   const url = String(provider?.baseURL || '');
-  if (/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)(:|\/|$)/i.test(url)) return 'local';
+  // This machine, or this network. A server on 192.168.1.20 is as much "yours" as one on
+  // 127.0.0.1: it runs on hardware you own, at no cost per token, and the operator said
+  // so plainly (9 Dec). Public addresses are cloud, whatever the row declares.
+  if (isPrivateHost(url)) return 'local';
   if (ADDABLE_PROVIDER_TYPES.includes(declared)) return declared;
   return 'openai';
 }

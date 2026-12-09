@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { providerApiKey, normalize } from '../src/config.js';
-import { fetchProviderModels, providerLoadedWindow, providerLoadedWindows, measureLocalWindows, providerType, declaredProviderType } from '../src/providers.js';
+import { fetchProviderModels, providerLoadedWindow, providerLoadedWindows, measureLocalWindows, providerType, declaredProviderType, isPrivateHost } from '../src/providers.js';
 
 const checks = [];
 const check = (name, ok, detail = '') => {
@@ -760,3 +760,19 @@ check(
 );
 check('a null context is not mistaken for a window', glia.models[1].context !== 0, String(glia.models[1].context));
 check('context alone is never used: null when unloaded means nothing to read', glia.models[3].context === 0, String(glia.models[3].context));
+
+// 9 Dec: a server on the LAN is hardware the operator owns, at no cost per token — local,
+// not cloud. The ranges are the private ones; anything public stays cloud.
+test('a private address is this machine’s network, a public one is not', () => {
+  assert.equal(isPrivateHost('http://127.0.0.1:8080/v1'), true);
+  assert.equal(isPrivateHost('http://localhost:11434/v1'), true);
+  assert.equal(isPrivateHost('http://192.168.1.20:11434/v1'), true);
+  assert.equal(isPrivateHost('http://10.1.2.3/v1'), true);
+  assert.equal(isPrivateHost('http://172.16.0.9/v1'), true);
+  assert.equal(isPrivateHost('http://172.32.0.9/v1'), false, '172.32 is outside the private block');
+  assert.equal(isPrivateHost('https://api.deepseek.com/v1'), false);
+  assert.equal(isPrivateHost('https://8.8.8.8/v1'), false);
+  // And that is what decides a provider's kind, whatever its row says.
+  assert.equal(providerType({ type: 'openai', baseURL: 'http://192.168.1.20:11434/v1' }), 'local');
+  assert.equal(providerType({ type: 'openai', baseURL: 'https://api.deepseek.com/v1' }), 'openai');
+});
