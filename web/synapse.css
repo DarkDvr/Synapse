@@ -2737,7 +2737,13 @@ details:not([open]) > [data-fold-body] { display: none; }
   field-sizing: content;
 }
 .composer textarea:focus-visible { outline: 2px solid var(--orange); outline-offset: 1px; }
-.composer textarea::placeholder { color: #6d717a; }
+/* The hint is not content: it was set in the typing size, and at 20px it read as loud
+   as a message. Four points down, with a floor so the 10px chat still has a legible
+   hint, and the colour is dimmer than it was. */
+.composer textarea::placeholder {
+  color: #62666e;
+  font-size: max(10px, calc(var(--chat-fs) - 4px));
+}
 .composer .icon-button { width: var(--composer-ctl); height: var(--composer-ctl); border-radius: 8px; flex: none; }
 /* The cog and the mode pill follow the row's size too. Without this the audit found the
    run button 2px shorter than Send at the smallest chat size — the same "not quite in a
