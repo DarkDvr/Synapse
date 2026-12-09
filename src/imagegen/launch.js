@@ -1,10 +1,10 @@
 // Getting the renderer up, and only when it is not already up.
 //
 // The order is the whole design: ask the renderer first, and if it answers there is no
-// permission, no window and no wait. A launch is the exception, and it is visible — a
-// console window the operator can watch, read and close, never a hidden process. A model
-// that started something invisible on someone's desktop would be a thing they cannot see
-// and did not agree to.
+// permission and no wait. A launch is the exception. It used to open a console window the
+// operator could watch; it is hidden now (9 Dec) and the rail's ComfyUI row is the thing
+// that says whether it is running — the permission card is still the agreement, so nothing
+// starts without it.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -63,12 +63,14 @@ export function launchComfy(script, { log = null } = {}) {
   }
   if (!stat.isFile()) return { ok: false, why: `${file} is not a file` };
   try {
-    const child = spawn('cmd.exe', ['/c', 'start', '', file], {
+    // No `start`: that was what opened the console window. `windowsHide` hides the one
+    // cmd makes for the script, and python inherits it, so the renderer runs unseen (9 Dec).
+    const child = spawn('cmd.exe', ['/c', file], {
       cwd: path.dirname(file),
       detached: true,
       stdio: 'ignore',
       windowsVerbatimArguments: true,
-      windowsHide: false,
+      windowsHide: true,
     });
     child.unref();
     log?.info?.(`image tool: started the renderer — ${file}`);
@@ -123,4 +125,65 @@ export function writeLauncher({ templateFile, target, home, args = '' } = {}) {
     return { ok: false, why: `the launcher could not be written: ${err.message}` };
   }
   return { ok: true, file: target };
+}
+
+/**
+ * The PowerShell that finds the renderer and stops it, built from the folder.
+ *
+ * Exported so a test can read the selector without running it: the point of the rule is
+ * that the folder *is* the identity, and a folder that is not an absolute path builds
+ * nothing. A trailing separator stops "C:\Comfy" matching "C:\ComfyOld"; a single quote
+ * is doubled, which is how PowerShell escapes one inside its literal.
+ */
+export function comfyStopScript(home) {
+  const dir = String(home || '').trim();
+  if (!dir || !/^[A-Za-z]:\\/.test(dir)) return '';
+  const prefix = (dir.endsWith('\\') ? dir : `${dir}\\`).replace(/'/g, "''");
+  return (
+    `$target = '${prefix}'` +
+    '; Get-CimInstance Win32_Process -Filter "Name=\'python.exe\'"' +
+    " | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($target, 'OrdinalIgnoreCase') }" +
+    ' | ForEach-Object { $procId = $_.ProcessId; Stop-Process -Id $procId -Force -ErrorAction SilentlyContinue;' +
+    ' if (-not (Get-Process -Id $procId -ErrorAction SilentlyContinue)) { $procId } }'
+  );
+}
+
+/**
+ * Stop the renderer, now, with no question.
+ *
+ * The selector is the install folder, not a process name: only a `python.exe` whose own
+ * executable lives inside the configured ComfyUI folder is the renderer (the portable
+ * build puts it at `<home>\python_embeded\python.exe`). Matching on "python" would kill
+ * somebody else's work — the machine is shared — so the path is the identity and the
+ * folder comes from the operator's own config.
+ */
+export async function stopComfy({ home, log = null } = {}) {
+  const dir = String(home || '').trim();
+  if (!dir || !/^[A-Za-z]:\\/.test(dir)) {
+    return { ok: false, why: 'No ComfyUI folder is configured, so there is nothing to stop.' };
+  }
+  const script = comfyStopScript(dir);
+  if (!script) return { ok: false, why: 'That is not a folder path, so nothing was stopped.' };
+  return new Promise((resolve) => {
+    let out = '';
+    let child;
+    try {
+      child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+        windowsHide: true,
+        stdio: ['ignore', 'pipe', 'ignore'],
+      });
+    } catch (err) {
+      resolve({ ok: false, why: err.message });
+      return;
+    }
+    child.stdout.on('data', (chunk) => {
+      out += String(chunk);
+    });
+    child.on('error', (err) => resolve({ ok: false, why: err.message }));
+    child.on('close', () => {
+      const killed = out.split(/\r?\n/).map((s) => s.trim()).filter((s) => /^\d+$/.test(s));
+      log?.info?.(`image tool: stopped the renderer — ${killed.length} process(es)`);
+      resolve({ ok: true, killed: killed.length, pids: killed.map(Number) });
+    });
+  });
 }

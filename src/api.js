@@ -18,7 +18,8 @@ import { stopTargets, createStopper } from './stop.js';
 import { PROJECTS_ROOT, SKILLS_DIR, ROOT, scratchDir, normDir, WEB_DIR, COMFY_LAUNCH_TEMPLATE, COMFY_LAUNCH_FILE } from './paths.js';
 import { mayRender, blockedNote } from './imagegen.js';
 import { configureImagegenAsks } from './imagegen/ask.js';
-import { launchComfy, comfyUp, writeLauncher } from './imagegen/launch.js';
+import { launchComfy, comfyUp, stopComfy, writeLauncher } from './imagegen/launch.js';
+import { renderBusy } from './imagegen/queue.js';
 import { DEFAULT_MIN_FREE_GB, readFreeVram } from './imagegen/vram.js';
 import { EV, turnOver } from '../web/events.js';
 import { fail, refuseBusy } from './errors.js';
@@ -712,6 +713,8 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
   // Is each local model server answering, and when did we last ask. Four seconds:
   // the sidebar polls, and a dead port must not be retried on every tick.
   const healthCache = new Map();
+  // ComfyUI's last answer, held for the same few seconds the row is polled on.
+  let comfyHealth = null;
 
   // Who started the work in each directory. Used only for the sentence a refused
   // sender reads — "started from laptop" — never to decide anything.
@@ -1944,6 +1947,38 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       return fetchProviderModels({ ...(body || {}), apiKey: key });
     },
 
+
+    /**
+     * Is the renderer up, and is it drawing?
+     *
+     * The rail's ComfyUI row asks this. `up` is ComfyUI's own answer (`system_stats`), not a
+     * port being open, and it is held for four seconds because the row is polled; `busy` is
+     * the render queue's own count, which is the only honest way to say "generating" — a
+     * port cannot tell a finished render from an idle one (9 Dec).
+     */
+    imagegenHealth: async () => {
+      const box = (getConfig() || {}).imagegen || {};
+      if (box.enabled !== true) return { enabled: false, up: false, busy: false };
+      const now = Date.now();
+      if (!comfyHealth || now - comfyHealth.at > 4000) {
+        comfyHealth = { at: now, up: await comfyUp(box.url) };
+      }
+      return { enabled: true, up: comfyHealth.up, busy: renderBusy() };
+    },
+
+    /**
+     * Stop the renderer now, no question asked.
+     *
+     * The row's chip is the operator's own hand; the selector is the configured folder, so
+     * only a python inside that install is stopped (see stopComfy).
+     */
+    imagegenStop: async () => {
+      const box = (getConfig() || {}).imagegen || {};
+      // The cache is a lie the moment the operator stops it: the row must go grey on the
+      // next poll, not four seconds later.
+      comfyHealth = { at: 0, up: false };
+      return stopComfy({ home: box.home, log: app });
+    },
     /**
      * What a local model server is doing right now.
      *

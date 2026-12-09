@@ -100,6 +100,14 @@
         <span class="status-dot idle"></span>Local LLM
         <span class="status-state" id="llmState">not set</span>
       </div>
+      <!-- The renderer the image tool uses. The same one dot and three colours as the
+           row above: grey is not running, green is running and idle, yellow is drawing.
+           The chip stops it on the spot - the operator's own hand, no confirmation. -->
+      <div class="status-row" id="comfyRow" title="The ComfyUI the image tool renders in" hidden>
+        <span class="status-dot idle"></span>ComfyUI
+        <button class="console-open stop-chip" id="comfyStop" type="button" disabled title="Stop ComfyUI - closes it now, no confirmation">STOP</button>
+        <span class="status-state" id="comfyState">not running</span>
+      </div>
       <!-- Which Synapse this is belongs in one place: the title bar's chip. A
            second copy at the foot of the rail said the same thing twice. -->
     </div>

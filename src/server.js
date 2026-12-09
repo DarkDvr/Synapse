@@ -389,6 +389,15 @@ export function createServer({ api, engine, logger, config, remote, onRemote }) 
     if (seg[0] === 'imagegen' && seg[1] === 'use' && method === 'POST') {
       return sendJson(res, 200, await api.imagegenUse(await readBody(req)));
     }
+    // GET /api/imagegen/health — is the renderer up, and is it drawing? The rail's
+    // ComfyUI row asks (9 Dec). POST /api/imagegen/stop is the row's chip: the operator's
+    // own hand, no question, and only the process inside the configured folder.
+    if (seg[0] === 'imagegen' && seg[1] === 'health' && method === 'GET') {
+      return sendJson(res, 200, await api.imagegenHealth());
+    }
+    if (seg[0] === 'imagegen' && seg[1] === 'stop' && method === 'POST') {
+      return sendJson(res, 200, await api.imagegenStop());
+    }
     if (seg[0] === 'browser' && seg[1] === 'signin' && method === 'POST') {
       return sendJson(res, 200, await api.browserSignin((await readBody(req))?.url));
     }

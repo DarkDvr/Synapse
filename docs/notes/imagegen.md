@@ -244,8 +244,8 @@ permission card — Allow, Reject, Reject With Reason, Stop Run — with scope `
 in the chat that asked:
 
 - renderer already running: *"wants to make a picture"* — half a minute of GPU, nothing opens;
-- renderer down: *"wants to start ComfyUI and make a picture"* — a console window on the
-  desktop, ~20 s of loading before the render starts.
+- renderer down: *"wants to start ComfyUI and make a picture"* — the renderer starts
+  hidden and loads for ~20 s before the render begins.
 
 Whether it is up is asked of ComfyUI itself (`/system_stats`), never inferred from a port
 being open.
@@ -258,9 +258,17 @@ Auto-Permissions arms this card on the same terms as the engine's own (`autoTerm
 gate), so it counts down and answers itself when the switch is on for the project. The screen
 card is still never armed: the mouse is not the GPU.
 
-`imagegen.launch` is the script it starts — a `.bat` in its own console window
-(`cmd /c start "" <bat>`), never a hidden process. Empty means Synapse will not start it, and
-a render with the renderer down is refused with that sentence.
+`imagegen.launch` is the script it starts — a `.bat` run with `cmd /c` and `windowsHide`,
+so no console window appears. It used to open one the operator could watch; the rail's
+ComfyUI row is what says whether it is running now, and the row's STOP chip closes it.
+
+The row sits under Local LLM and mirrors it: grey is not running, green is running and
+idle, yellow is a picture in flight. `GET /api/imagegen/health` answers with ComfyUI's own
+`/system_stats` (held four seconds, because the row is polled) and the render queue's
+in-flight count — a port cannot tell a finished render from an idle one. `POST
+/api/imagegen/stop` is the chip: no confirmation, and the selector is the **folder**
+(`python.exe` whose executable path starts with `imagegen.home\`), never a process name.
+The machine is shared; `python.exe` alone would be somebody else's work.
 
 **Self-contained: the launcher travels, the install does not.** `scripts/comfy-launch.bat`
 ships with the app, carrying `@COMFY_HOME@` and `@COMFY_ARGS@`; on the first render that

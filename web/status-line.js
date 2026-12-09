@@ -216,3 +216,51 @@ export async function renderLlmStatus() {
   );
   if (down.length && out) out.title = `${out.textContent} (${down.length} not answering)`;
 }
+
+/**
+ * The rail's ComfyUI row: is the renderer up, and is it drawing?
+ *
+ * The same dot and the same three colours the Local LLM row uses — grey is not running,
+ * green is running and idle, yellow is a picture in flight. The chip beside it stops the
+ * renderer on the spot, which is the operator's own hand: no confirmation, and only the
+ * python inside the configured ComfyUI folder (9 Dec).
+ */
+export async function renderComfyStatus() {
+  const row = $('comfyRow');
+  const out = $('comfyState');
+  const chip = $('comfyStop');
+  if (!row || !out) return;
+  const dot = row.querySelector('.status-dot');
+  let health = null;
+  try {
+    health = await api('GET', '/api/imagegen/health');
+  } catch {
+    health = null;
+  }
+  // Switched off is not "down": there is nothing to watch, so the row is not there.
+  if (!health || health.enabled === false) {
+    row.hidden = true;
+    return;
+  }
+  row.hidden = false;
+  const up = health.up === true;
+  const busy = health.busy === true;
+  const paint = (state, text, title) => {
+    if (dot) dot.className = `status-dot ${state}`;
+    if (out.textContent !== text) out.textContent = text;
+    if (row.title !== title) row.title = title;
+    if (chip) {
+      chip.disabled = !up;
+      chip.title = up
+        ? 'Stop ComfyUI - closes it now, no confirmation'
+        : 'ComfyUI is not running';
+    }
+  };
+  if (!up) {
+    paint('idle', 'not running', 'ComfyUI is not answering. A render asks to start it first.');
+  } else if (busy) {
+    paint('live', 'generating', 'ComfyUI is drawing a picture right now.');
+  } else {
+    paint('ok', 'idle', 'ComfyUI is running and not drawing.');
+  }
+}

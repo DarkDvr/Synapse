@@ -269,7 +269,7 @@ import {
 import { noteConnected, noteDisconnected } from './connection.js';
 import { canReach } from './link-guard.js';
 import { renderDesk, takeBackScreen } from './desk.js';
-import { renderStatus, renderLastEventAge, renderLlmStatus, refreshStatus } from './status-line.js';
+import { renderStatus, renderLastEventAge, renderLlmStatus, renderComfyStatus, refreshStatus } from './status-line.js';
 import {
   refreshUpdates,
   renderUpdateChip,
@@ -2466,7 +2466,29 @@ setInterval(() => { pollLiveRate().catch(() => {}); }, 1000);
       toast('Could Not Withdraw', err.message);
     }
   });
-  // A picture a model put in its answer: the chip is the sentence, the picture
+  // Stop the renderer. The row says whether it is running; the chip does the one thing
+  // the operator asked for and nothing else — no confirmation, no question.
+  $('comfyStop')?.addEventListener('click', async () => {
+    const chip = $('comfyStop');
+    if (chip) chip.disabled = true;
+    try {
+      const res = await api('POST', '/api/imagegen/stop', {});
+      await renderComfyStatus();
+      if (res?.ok === false) {
+        toast('Could Not Stop ComfyUI', String(res.why || 'It did not stop.'));
+        return;
+      }
+      const killed = Number(res?.killed) || 0;
+      toast(
+        'ComfyUI Stopped',
+        killed ? `Closed ${killed} process${killed === 1 ? '' : 'es'}.` : 'It was already closed.',
+      );
+    } catch (err) {
+      toast('Could Not Stop ComfyUI', err.message);
+      await renderComfyStatus();
+    }
+  });
+    // A picture a model put in its answer: the chip is the sentence, the picture
   // is what hovering it shows. Delegated, because the transcript re-renders.
   $('transcript')?.addEventListener('mouseover', (e) => {
     const remove = e.target.closest?.('[data-remove-msg]');
@@ -3249,6 +3271,10 @@ setInterval(() => { pollLiveRate().catch(() => {}); }, 1000);
   // it is polled. Fifteen seconds is often enough to see a server come up while
   // the operator is looking at the rail, and rare enough to be free.
   setInterval(() => renderLlmStatus(), 15000);
+  // The renderer is the same kind of question — it changes without an event — and its
+  // row also carries the chip that stops it (9 Dec).
+  setInterval(() => renderComfyStatus(), 15000);
+  renderComfyStatus();
   // Belt and braces for the plan pane: the SSE event is the fast path, this
   // catches a tab that missed it.
   setInterval(() => { if (state.view !== 'none') loadPlan(); }, 30000);

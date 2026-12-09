@@ -4061,6 +4061,17 @@ body { overflow-anchor: none; }
 .console-open:hover { border-color: #4a4f57; color: var(--text); }
 .console-open:focus-visible { outline: 1px solid var(--orange); outline-offset: 1px; }
 
+/* The ComfyUI row's chip: the Engine chip's box and border, wide enough for a word.
+   It is only live while the renderer is up — a button that does nothing must not look
+   like it will do something. */
+.status-row .stop-chip {
+  width: auto; height: 16px; padding: 0 5px;
+  font-family: var(--mono); font-size: 9px; line-height: 1; letter-spacing: 0.06em;
+  color: #9aa0a8;
+}
+.status-row .stop-chip:disabled { opacity: 0.4; cursor: default; border-color: var(--line); }
+.status-row .stop-chip:not(:disabled):hover { color: var(--orange); border-color: var(--orange); }
+
 /* Start, Restart, Stop: the same three things the tray menu offers, in the same
    order. Colour is the border and the label only — a filled button here would
    be louder than the dialog it sits in, and these are warnings about state, not
