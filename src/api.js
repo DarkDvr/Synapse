@@ -21,7 +21,7 @@ import { configureImagegenAsks } from './imagegen/ask.js';
 import { launchComfy, comfyUp, comfyBusy, stopComfy, writeLauncher } from './imagegen/launch.js';
 import { openComfySocket } from './comfy-ws.js';
 import { applyComfyEvent, comfyProgress, clearComfyProgress } from './imagegen/progress.js';
-import { DEFAULT_MIN_FREE_GB, readFreeVram } from './imagegen/vram.js';
+import { DEFAULT_MIN_FREE_GB, readFreeVram, requiredFreeGb } from './imagegen/vram.js';
 import { EV, turnOver } from '../web/events.js';
 import { fail, refuseBusy } from './errors.js';
 import { createTurnGuard } from './turn-guard.js';
@@ -4179,14 +4179,19 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       // a missing or nonsense value means the renderer's default, not "no check".
       const wantedGb = Number(box.minFreeGb);
       const minFreeGb = Number.isFinite(wantedGb) && wantedGb >= 0 ? wantedGb : DEFAULT_MIN_FREE_GB;
-      const vram = readFreeVram({ minFreeGb });
+      // A renderer that is already running holds its weights: the free memory it needs is
+      // smaller by that much, and counting the full number against a warm card refused a
+      // render that fit (9 Dec).
+      const neededGb = requiredFreeGb(minFreeGb, { running: up });
+      const vram = readFreeVram({ minFreeGb: neededGb });
       const answer = await imageAsks.ask({
         why: String(body?.why || ''),
         directory: underRoot ? askedIn : '',
         launch: up ? '' : script,
         running: up,
         freeGb: vram ? vram.freeGb : null,
-        minFreeGb,
+        minFreeGb: neededGb,
+        warm: up && neededGb < minFreeGb,
       });
       if (!answer.allow) {
         if (answer.expired) {
@@ -4196,7 +4201,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
             ok: false,
             allowed: false,
             blocked: true,
-            reason: blockedNote(answer.freeGb, minFreeGb),
+            reason: blockedNote(answer.freeGb, neededGb, { warm: up && neededGb < minFreeGb }),
           };
         }
         return {

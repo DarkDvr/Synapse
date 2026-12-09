@@ -372,3 +372,21 @@ test('the waiting post says how many turns are ahead', async () => {
   assert.match(html, /test - your message, then beta - your message/);
   assert.doesNotMatch(html, /starts when that turn ends/, 'only the next in line may say that');
 });
+
+test('a warm renderer says why the number is smaller', () => {
+  page();
+  state.permissions = [
+    {
+      requestId: 'p_warm',
+      sessionId: 'ses_a',
+      directory: A,
+      scope: 'imagegen',
+      action: 'image',
+      imagegenAsk: true,
+      imagegenBlocked: { freeGb: 5.6, minGb: 5, denyAt: Date.now() + 300_000, warm: true },
+    },
+  ];
+  const html = renderPermissionCards();
+  assert.match(html, /a render needs at least 5 GB/, 'the warm number is not the one shown');
+  assert.match(html, /the renderer is already running, so its weights are loaded/, 'the card does not say why');
+});

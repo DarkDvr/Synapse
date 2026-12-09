@@ -46,3 +46,24 @@ export function readFreeVram({ run = execFileSync, minFreeGb = DEFAULT_MIN_FREE_
   const need = Number.isFinite(Number(minFreeGb)) ? Number(minFreeGb) : DEFAULT_MIN_FREE_GB;
   return { freeGb: round(freeMib), totalGb: round(totalMib), enough: freeMib >= need * 1024 };
 }
+
+/** What a running renderer already holds: its weights are in memory, so a render that
+ *  reuses it needs that much less free. Two gigabytes is the measured gap between a cold
+ *  start and a warm one on this machine (Krea2 ~5.7 GB cold, ~3.7 GB when already loaded). */
+export const WARM_ALLOWANCE_GB = 2;
+
+/**
+ * The room this render actually needs.
+ *
+ * A renderer that is already running is not a renderer about to load: its weights are in
+ * the card, and counting the whole requirement against the *free* memory refused a render
+ * that had room for it (9 Dec — "Free VRAM 5.6 GB, a render needs at least 6 GB" while
+ * ComfyUI was the thing holding the difference). Zero turns the check off; a number below
+ * the allowance is zero, never negative.
+ */
+export function requiredFreeGb(minFreeGb, { running = false } = {}) {
+  const want = Number.isFinite(Number(minFreeGb)) ? Number(minFreeGb) : DEFAULT_MIN_FREE_GB;
+  if (want <= 0) return 0;
+  const need = running ? want - WARM_ALLOWANCE_GB : want;
+  return Math.max(0, Math.round(need * 10) / 10);
+}

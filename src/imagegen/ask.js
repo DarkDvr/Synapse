@@ -111,6 +111,9 @@ export function createImagegenAsks({
     running = false,
     freeGb = null,
     minFreeGb = DEFAULT_MIN_FREE_GB,
+    // The renderer is already running, so the number above is the warm one: the card says
+    // so, or it reads as a shortfall the operator can see is not there.
+    warm = false,
     at = Date.now(),
   } = {}) {
     const id = `imagegen_${at.toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
@@ -127,7 +130,7 @@ export function createImagegenAsks({
       timer: null,
       denyTimer: null,
       poll: null,
-      blocked: low ? { freeGb, minGb: need, denyAt: at + blockMs } : null,
+      blocked: low ? { freeGb, minGb: need, denyAt: at + blockMs, warm: Boolean(warm) } : null,
     };
     if (entry.directory && granted.has(entry.directory)) {
       log?.info?.(`image tool: allowed for this project already — ${entry.why}`);
@@ -236,7 +239,7 @@ export function createImagegenAsks({
       // A full card: the page disables the allows and shows what it is short of, and the
       // clock below is when the answer becomes a denial.
       imagegenBlocked: entry.blocked
-        ? { freeGb: entry.blocked.freeGb, minGb: entry.blocked.minGb, denyAt: entry.blocked.denyAt }
+        ? { freeGb: entry.blocked.freeGb, minGb: entry.blocked.minGb, denyAt: entry.blocked.denyAt, warm: Boolean(entry.blocked.warm) }
         : null,
       // Null while the card is full: Auto-Permissions would have to answer the same "no".
       autoPermissionsAt: entry.blocked ? null : entry.autoAt,

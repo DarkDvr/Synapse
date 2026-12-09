@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { readFreeVram, DEFAULT_MIN_FREE_GB } from '../src/imagegen/vram.js';
+import { readFreeVram, requiredFreeGb, DEFAULT_MIN_FREE_GB, WARM_ALLOWANCE_GB } from '../src/imagegen/vram.js';
 
 /** A runner that answers like the driver, without spawning anything. */
 const driver = (out) => ({ run: () => out });
@@ -50,4 +50,27 @@ test('the operator\'s own number decides, not the default', () => {
   assert.equal(readFreeVram({ run: () => '0, 16376', minFreeGb: 0 }).enough, true, 'zero means no check');
   // Junk is the default, not "no check": a typo must not quietly remove the safeguard.
   assert.equal(readFreeVram({ run: () => '5000, 16376', minFreeGb: 'nonsense' }).enough, false);
+});
+
+// 9 Dec: a warm renderer was refused. ComfyUI was already running and holding its weights,
+// so the free-memory reading was low by exactly what the render needed — and the check
+// counted the whole requirement against it.
+test('a running renderer needs less free memory than a cold one', () => {
+  assert.equal(requiredFreeGb(7), 7, 'a cold renderer keeps the whole requirement');
+  assert.equal(requiredFreeGb(7, { running: true }), 5, 'a warm renderer is not two gigabytes cheaper');
+  assert.equal(requiredFreeGb(7, { running: false }), 7);
+  // The operator's own number, and zero meaning "do not check".
+  assert.equal(requiredFreeGb(6, { running: true }), 4);
+  assert.equal(requiredFreeGb(0, { running: true }), 0);
+  assert.equal(requiredFreeGb(1, { running: true }), 0, 'a requirement below the allowance goes negative');
+  // Nonsense falls back to the renderer's default, never to "no check".
+  assert.equal(requiredFreeGb('nonsense', { running: true }), DEFAULT_MIN_FREE_GB - WARM_ALLOWANCE_GB);
+});
+
+test('the driver reading is judged against the warm number', () => {
+  const run = () => '5632, 16376\n';
+  const cold = readFreeVram({ run, minFreeGb: requiredFreeGb(7) });
+  const warm = readFreeVram({ run, minFreeGb: requiredFreeGb(7, { running: true }) });
+  assert.equal(cold.enough, false, 'a cold render was allowed on 5.5 GB');
+  assert.equal(warm.enough, true, 'a warm render was refused on 5.5 GB');
 });

@@ -149,10 +149,14 @@ export const KEY_COLOUR_NOTE =
  * which case the honest thing is to stop and say why. A denial that only says "no" leaves
  * the model to guess which, and a model that guesses keeps calling.
  */
-export function blockedNote(freeGb, minGb = DEFAULT_MIN_FREE_GB) {
+export function blockedNote(freeGb, minGb = DEFAULT_MIN_FREE_GB, { warm = false } = {}) {
+  // When the renderer is already running its weights are in the card, so the number the
+  // render is judged against is the smaller one — and the sentence says which, or the
+  // operator reads "6 GB needed, 5.6 free" beside a renderer that is already holding it.
+  const why = warm ? ' (the renderer is already running, so its weights are already loaded)' : '';
   return (
     `Image generation is not available right now: the card has ${freeGb} GB free and a render ` +
-    `needs ${minGb} GB. Use placeholders until the operator frees memory — describe the picture in ` +
+    `needs ${minGb} GB${why}. Use placeholders until the operator frees memory — describe the picture in ` +
     'words where it would go, or leave a note in the plan. If the picture is a direct blocker for ' +
     'the task, stop and say that is why.'
   );

@@ -159,7 +159,7 @@ export function renderPermissionCards() {
           blocked
             ? `<p class="perm-vram">Free VRAM ${esc(String(blocked.freeGb))} GB — a render needs at least ${esc(
                 String(blocked.minGb),
-              )} GB.</p>`
+              )} GB${blocked.warm ? ' (the renderer is already running, so its weights are loaded)' : ''}.</p>`
             : ''
         }
         ${paths.length ? `<pre class="perm-res">${esc(paths.join('\n'))}</pre>` : ''}
