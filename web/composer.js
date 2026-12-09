@@ -894,8 +894,15 @@ function previewFor(anchor, src, name) {
   previewAnchor = anchor;
   const frame = previewFrame();
   // The name line takes its own row under the picture, so the picture gets the rest.
-  const imageWidth = Math.max(160, frame.width - 16);
-  const imageHeight = Math.max(120, frame.height - 46);
+  //
+  // The inline size is also clamped to the box's own CSS cap (92vw, 1200px wide; 88vh
+  // tall). An inline `max-width` outranks the stylesheet, so a 1440p screenshot in a
+  // panel wider than 1200 got a 1400px image inside a 1200px box and spilled over the
+  // screen edge (9 Dec).
+  const vw = Math.max(320, window.innerWidth);
+  const vh = Math.max(240, window.innerHeight);
+  const imageWidth = Math.max(160, Math.min(frame.width - 16, Math.floor(vw * 0.92) - 18, 1182));
+  const imageHeight = Math.max(120, Math.min(frame.height - 46, Math.floor(vh * 0.88) - 18));
   img.style.maxWidth = `${imageWidth}px`;
   img.style.maxHeight = `${imageHeight}px`;
   label.textContent = name || '';
