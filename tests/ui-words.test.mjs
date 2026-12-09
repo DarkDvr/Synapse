@@ -734,12 +734,11 @@ contract('a refusal the operator opened stays open when the chat renders again',
 contract('a compaction is another tool card in the conversation', async () => {
   const { renderMessage } = await import('../web/transcript.js');
   const { state } = await import('../web/state.js');
-  const at = Date.now() - 10 * 60 * 1000;
-  state.messages = [{ id: 'a1', type: 'assistant', created: at, raw: { tokens: { input: 160000, cache: { read: 7193 } } } }];
+  state.messages = [{ id: 'a1', type: 'assistant', created: 1000, raw: { tokens: { input: 160000, cache: { read: 7193 } } } }];
   const done = renderMessage({
     id: 'c1',
     type: 'compaction',
-    created: at + 1000,
+    created: 2000,
     completed: false,
     raw: { status: 'completed', tokens: { input: 167193, output: 2338 } },
   });
@@ -750,8 +749,8 @@ contract('a compaction is another tool card in the conversation', async () => {
   assert.match(done, /data-tool-card="compact:c1"/, 'the card has a fold');
   // The transcript holds the first one by the time the second is written — that is what
   // makes it the second, and the count is the chat's, not this render's.
-  state.messages.push({ id: 'c1', type: 'compaction', created: at + 2000, raw: { status: 'completed', tokens: {} } });
-  const running = renderMessage({ id: 'c2', type: 'compaction', created: Date.now() - 2000, completed: false, raw: { status: 'running', tokens: {} } });
+  state.messages.push({ id: 'c1', type: 'compaction', created: 2000, raw: { status: 'completed', tokens: {} } });
+  const running = renderMessage({ id: 'c2', type: 'compaction', created: 3000, completed: false, raw: { status: 'running', tokens: {} } });
   assert.match(running, /Compacting ×2/, 'the second one, and in the present tense');
 });
 

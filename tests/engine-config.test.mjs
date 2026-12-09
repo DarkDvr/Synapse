@@ -40,7 +40,10 @@ const written = (dirs) => JSON.parse(fs.readFileSync(path.join(dirs.config, 'ope
   const engine = new OpenCodeEngine({ compactionKeepTokens: 0 }, { logger: silentLogger() });
   engine.ensureEngineConfig(dirs);
   const cfg = written(dirs);
-  check('0 writes nothing at all, so the engine keeps its own default', !('compaction' in cfg), JSON.stringify(cfg.compaction));
+  // 0 means "no keep budget of ours": the engine keeps its own. The background switch is
+  // not a budget and is always ours (9 Dec).
+  check('0 writes no keep budget, so the engine keeps its own', !cfg.compaction?.keep, JSON.stringify(cfg.compaction));
+  check('but the background switch is still pinned', cfg.compaction?.background === false, JSON.stringify(cfg.compaction));
 }
 
 // A provider limit is still written, and the two do not fight over the same keys.
@@ -57,6 +60,9 @@ const written = (dirs) => JSON.parse(fs.readFileSync(path.join(dirs.config, 'ope
   const cfg = written(dirs);
   check('the window is declared where the engine reads it', cfg.provider?.local?.models?.qwen?.limit?.context === 60160, JSON.stringify(cfg.provider?.local));
   check('the keep budget survives beside it', cfg.compaction?.keep?.tokens === 6000, JSON.stringify(cfg.compaction));
+  // 9 Dec: background summaries (opencode 2.3.1's default) publish started and ended a
+  // millisecond apart while the summary is written earlier, so a chat cannot trust them.
+  check('summaries are written inside the turn', cfg.compaction?.background === false, JSON.stringify(cfg.compaction));
   check('mcp servers are still registered', Boolean(cfg.mcp?.servers?.['synapse-search']), JSON.stringify(Object.keys(cfg.mcp?.servers || {})));
   check('SynaBrowse is always registered', Boolean(cfg.mcp?.servers?.['synapse-browser']), JSON.stringify(Object.keys(cfg.mcp?.servers || {})));
 }
@@ -110,6 +116,7 @@ const written = (dirs) => JSON.parse(fs.readFileSync(path.join(dirs.config, 'ope
   const cfg = written(dirs);
   check('an existing compaction setting is kept', cfg.compaction?.auto === false, JSON.stringify(cfg.compaction));
   check('and our budget joins it', cfg.compaction?.keep?.tokens === 3000, JSON.stringify(cfg.compaction));
+  check('and the background switch is ours to pin', cfg.compaction?.background === false, JSON.stringify(cfg.compaction));
   check('unknown keys survive', cfg.theme === 'dark', String(cfg.theme));
 }
 
