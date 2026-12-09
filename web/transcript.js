@@ -731,6 +731,11 @@ export function renderTranscript() {
   // watched at every step (14 Nov).
   const liveTail = renderSessionStream();
   const paneAt = panePostIndex(showable);
+  // The waiting steers, rendered as posts of their own: they are drawn inside the turn
+  // above the pane, never appended after it.
+  const steerHtml = (Array.isArray(state.pendingSteers) ? state.pendingSteers : [])
+    .map((m) => renderMessage({ ...m, pending: true }))
+    .join('');
   // A compaction message arrives while the pane is still open, and it is created
   // after the assistant step it belongs to — so drawing it in message order put it
   // *under* the thinking pane until the next step pushed it up. It belongs above the
@@ -791,7 +796,12 @@ export function renderTranscript() {
       : [];
     for (const n of here) n.placed = true;
     if (!movedCompactions.has(m)) {
-      html += renderMessage(m, i === paneAt ? paneTail : '', removeFrom >= 0 && i >= removeFrom, runs.get(m) || null, here);
+      // A steer that has not been read yet sits above the pane and inside the turn, which
+      // is where the engine's own copy appears once the model reads it: one position, and
+      // only the breath changes (9 Dec — the operator's rule). With no pane live it goes
+      // at the end of the last post, so nothing has to move when the pane opens.
+      const tailHere = i === paneAt ? steerHtml + paneTail : paneAt === -1 && i === showable.length - 1 ? steerHtml : '';
+      html += renderMessage(m, tailHere, removeFrom >= 0 && i >= removeFrom, runs.get(m) || null, here);
     }
   }
   while (next < items.length) {
@@ -837,10 +847,7 @@ export function renderTranscript() {
   const chat = String(currentProject()?.directory || '');
   const firstDraw = chat !== drawnFor;
   drawnFor = chat;
-  // A waiting steer is an overlay, not a message: drawn last but for the permission
-  // cards, so no merge can move it (9 Dec).
-  const steerPosts = (state.pendingSteers || []).map((m) => renderMessage(m)).join('');
-  el.innerHTML = earlier + html + modeNote + waitPost + steerPosts + pending;
+  el.innerHTML = earlier + html + modeNote + waitPost + pending;
   arrive(el, seenRows, firstDraw);
   // The live panel's slide is a transform on a node this rebuild just replaced, so
   // the offset has to be put back or the text snaps to its first line.

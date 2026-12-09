@@ -358,7 +358,7 @@ test('a cancelled timer stops counting, drops its chips, and the chat redraws it
   assert.doesNotMatch(page.innerHTML, /data-timer-at=/);
 });
 
-test('a waiting steer is drawn under the turn, and a read one in its place', () => {
+test('a waiting steer is drawn above the pane, and a read one in its place', () => {
   const page = reset([
     { id: 'a1', type: 'assistant', completed: false, created: 1, parts: [{ type: 'text', text: 'Working on it.' }] },
   ]);
@@ -369,7 +369,10 @@ test('a waiting steer is drawn under the turn, and a read one in its place', () 
   const html = page.innerHTML;
   const worked = html.indexOf('Working on it.');
   const waiting = html.indexOf('stop the wetness');
-  assert.ok(worked > -1 && waiting > worked, 'the waiting steer is not below the turn it interrupts');
+  assert.ok(worked > -1 && waiting > -1, 'one of the two is missing');
+  // Above the pane, inside the turn: the work it interrupted is above it, and the pane
+  // (whatever streams next) goes below it — the position it keeps when it is read.
+  assert.ok(worked < waiting, 'the waiting steer is not at the end of the turn, above the pane');
   assert.match(html, /is-steer is-pending/, 'the waiting steer does not breathe');
 
   // Read: the engine's copy is a message in its own place, and the overlay is gone in the

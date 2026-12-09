@@ -1801,6 +1801,9 @@ body[data-mode="single"] #runAuto { display: none; }
 }
 /* The tag also breathes and the rule goes faint until the model reaches the next
    step; then both stop, so the animation itself is the receipt. */
+/* A waiting steer is drawn inside the turn it interrupts, above the pane, so it needs
+   the gap a post break would have given it (9 Dec). */
+.msg.assistant .msg-body > .msg.user { margin-top: 18px; }
 .msg.user.is-steer.is-pending .msg-body { border-left-color: var(--violet-line); }
 .msg.user.is-steer.is-pending .msg-steer,
 .trace-line.is-steer.is-pending .msg-steer {

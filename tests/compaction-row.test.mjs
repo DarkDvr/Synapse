@@ -77,7 +77,7 @@ test('compaction messages after the pane are moved into the pane post', () => {
   const js = read('web/transcript.js');
   assert.match(js, /const movedCompactions = new Set\(\)/, 'no move is prepared');
   assert.match(js, /paneTail = lines\.join\(''\) \+ (powerRow \+ )?liveTail/, 'the line is not placed before the pane');
-  assert.match(js, /i === paneAt \? paneTail : ''/, 'the pane post does not use the moved tail');
+  assert.match(js, /i === paneAt \? steerHtml \+ paneTail/, 'the pane post does not use the moved tail');
   assert.match(js, /movedCompactions\.has\(m\)/, 'a moved message would be drawn twice');
 });
 

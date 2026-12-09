@@ -625,10 +625,16 @@ contract('the Architect’s live reasoning is drawn inside its own post', () => 
   assert.match(js, /const downloading = \/\(\^\|\[_:\]\)download\$\/i\.test/, 'the download call is recognised');
   assert.match(js, /\? 'Downloading' : \/complet\|ok\|success\/i\.test\(status\) \? 'Downloaded' : ''/, 'the call does not say Downloaded');
   assert.match(js, /const liveTail = renderSessionStream\(\);/, 'the live step is computed once');
+  // 9 Dec: the pane post also carries the waiting steer, drawn above the pane.
   assert.match(
     js,
-    /renderMessage\(m, i === paneAt \? paneTail : '', removeFrom >= 0 && i >= removeFrom(?:, runs\.get\(m\) \|\| null)?(?:, here)?\)/,
-    'and only the newest assistant message carries it',
+    /const tailHere = i === paneAt \? steerHtml \+ paneTail/,
+    'and only the newest assistant message carries the waiting steer above its pane',
+  );
+  assert.match(
+    js,
+    /renderMessage\(m, tailHere, removeFrom >= 0 && i >= removeFrom/,
+    'and only the newest assistant message carries the live step',
   );
   assert.doesNotMatch(js, /html \+ downloadCardsHtml\(\)/, 'the old end-of-chat strip is gone');
   assert.match(js, /panePostIndex\(showable\)/, 'the newest assistant, not "the last message" — a compaction line can follow it');
