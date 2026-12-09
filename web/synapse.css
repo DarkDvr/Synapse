@@ -2743,6 +2743,10 @@ details:not([open]) > [data-fold-body] { display: none; }
 .composer textarea::placeholder {
   color: #62666e;
   font-size: max(10px, calc(var(--chat-fs) - 4px));
+  /* The textarea's line box is 1.3 of the typing size; a smaller hint sits on that same
+     baseline, which reads a pixel or two low. Giving the hint that line box centres it
+     inside the box without moving the typed text (12 Dec). */
+  line-height: calc(var(--chat-fs) * 1.3);
 }
 .composer .icon-button { width: var(--composer-ctl); height: var(--composer-ctl); border-radius: 8px; flex: none; }
 /* The cog and the mode pill follow the row's size too. Without this the audit found the
