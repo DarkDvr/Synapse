@@ -18,8 +18,7 @@ import { stopTargets, createStopper } from './stop.js';
 import { PROJECTS_ROOT, SKILLS_DIR, ROOT, scratchDir, normDir, WEB_DIR, COMFY_LAUNCH_TEMPLATE, COMFY_LAUNCH_FILE } from './paths.js';
 import { mayRender, blockedNote } from './imagegen.js';
 import { configureImagegenAsks } from './imagegen/ask.js';
-import { launchComfy, comfyUp, stopComfy, writeLauncher } from './imagegen/launch.js';
-import { renderBusy } from './imagegen/queue.js';
+import { launchComfy, comfyUp, comfyBusy, stopComfy, writeLauncher } from './imagegen/launch.js';
 import { DEFAULT_MIN_FREE_GB, readFreeVram } from './imagegen/vram.js';
 import { EV, turnOver } from '../web/events.js';
 import { fail, refuseBusy } from './errors.js';
@@ -1963,7 +1962,10 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       if (!comfyHealth || now - comfyHealth.at > 4000) {
         comfyHealth = { at: now, up: await comfyUp(box.url) };
       }
-      return { enabled: true, up: comfyHealth.up, busy: renderBusy() };
+      // The queue is the renderer's own answer, asked every time: a render is the only
+      // thing that makes it busy, and it lives in another process (9 Dec).
+      const busy = comfyHealth.up ? await comfyBusy(box.url) : false;
+      return { enabled: true, up: comfyHealth.up, busy };
     },
 
     /**
@@ -1977,7 +1979,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       // The cache is a lie the moment the operator stops it: the row must go grey on the
       // next poll, not four seconds later.
       comfyHealth = { at: 0, up: false };
-      return stopComfy({ home: box.home, log: app });
+      return stopComfy({ home: box.home, launcher: COMFY_LAUNCH_FILE, log: app });
     },
     /**
      * What a local model server is doing right now.

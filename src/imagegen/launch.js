@@ -63,13 +63,14 @@ export function launchComfy(script, { log = null } = {}) {
   }
   if (!stat.isFile()) return { ok: false, why: `${file} is not a file` };
   try {
-    // No `start`: that was what opened the console window. `windowsHide` hides the one
-    // cmd makes for the script, and python inherits it, so the renderer runs unseen (9 Dec).
-    const child = spawn('cmd.exe', ['/c', file], {
+    // Start-Process, not `cmd /c`: only this sets the window style on the process it
+    // starts. `detached` here is the PowerShell, which exits at once; the renderer it
+    // starts is nobody's child and outlives Synapse (9 Dec).
+    const said = `Start-Process -FilePath '${file.replace(/'/g, "''")}' -WindowStyle Hidden`;
+    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', said], {
       cwd: path.dirname(file),
       detached: true,
       stdio: 'ignore',
-      windowsVerbatimArguments: true,
       windowsHide: true,
     });
     child.unref();
@@ -135,16 +136,30 @@ export function writeLauncher({ templateFile, target, home, args = '' } = {}) {
  * nothing. A trailing separator stops "C:\Comfy" matching "C:\ComfyOld"; a single quote
  * is doubled, which is how PowerShell escapes one inside its literal.
  */
-export function comfyStopScript(home) {
+export function comfyStopScript(home, launcher = '') {
   const dir = String(home || '').trim();
   if (!dir || !/^[A-Za-z]:\\/.test(dir)) return '';
   const prefix = (dir.endsWith('\\') ? dir : `${dir}\\`).replace(/'/g, "''");
+  // The launcher's own cmd is ours too: it runs the generated .bat, and an older copy of
+  // that file ends in `pause`, which would keep a console open after the renderer dies.
+  const bat = String(launcher || '').replace(/'/g, "''");
+  const kill = (list) =>
+    list +
+    ' | ForEach-Object { $procId = $_.ProcessId; Stop-Process -Id $procId -Force -ErrorAction SilentlyContinue;' +
+    ' if (-not (Get-Process -Id $procId -ErrorAction SilentlyContinue)) { $procId } }';
+  const python =
+    'Get-CimInstance Win32_Process -Filter "Name=\'python.exe\'"' +
+    " | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($target, 'OrdinalIgnoreCase') }";
+  const cmd = bat
+    ? 'Get-CimInstance Win32_Process -Filter "Name=\'cmd.exe\'"' +
+      ' | Where-Object { $_.CommandLine -and $_.CommandLine.IndexOf($launcher, \'OrdinalIgnoreCase\') -ge 0 }'
+    : '';
   return (
     `$target = '${prefix}'` +
-    '; Get-CimInstance Win32_Process -Filter "Name=\'python.exe\'"' +
-    " | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($target, 'OrdinalIgnoreCase') }" +
-    ' | ForEach-Object { $procId = $_.ProcessId; Stop-Process -Id $procId -Force -ErrorAction SilentlyContinue;' +
-    ' if (-not (Get-Process -Id $procId -ErrorAction SilentlyContinue)) { $procId } }'
+    (bat ? `; $launcher = '${bat}'` : '') +
+    '; ' +
+    kill(python) +
+    (cmd ? '; ' + kill(cmd) : '')
   );
 }
 
@@ -157,12 +172,12 @@ export function comfyStopScript(home) {
  * somebody else's work — the machine is shared — so the path is the identity and the
  * folder comes from the operator's own config.
  */
-export async function stopComfy({ home, log = null } = {}) {
+export async function stopComfy({ home, launcher = '', log = null } = {}) {
   const dir = String(home || '').trim();
   if (!dir || !/^[A-Za-z]:\\/.test(dir)) {
     return { ok: false, why: 'No ComfyUI folder is configured, so there is nothing to stop.' };
   }
-  const script = comfyStopScript(dir);
+  const script = comfyStopScript(dir, launcher);
   if (!script) return { ok: false, why: 'That is not a folder path, so nothing was stopped.' };
   return new Promise((resolve) => {
     let out = '';
@@ -186,4 +201,28 @@ export async function stopComfy({ home, log = null } = {}) {
       resolve({ ok: true, killed: killed.length, pids: killed.map(Number) });
     });
   });
+}
+
+/**
+ * Is the renderer drawing right now?
+ *
+ * ComfyUI answers this itself: `/queue` lists what is running and what is waiting. A
+ * render queue inside Synapse could not see the renders (the image tool's queue lives in
+ * the MCP process, which is not this one), and a port says nothing about whether a picture
+ * is being drawn — the row read `idle` through a whole render (9 Dec).
+ */
+export async function comfyBusy(url, timeoutMs = 2500) {
+  const base = String(url || '').replace(/\/+$/, '');
+  if (!base || !/^https?:\/\//i.test(base)) return false;
+  try {
+    const res = await fetch(`${base}/queue`, { signal: AbortSignal.timeout(timeoutMs) });
+    if (!res.ok) return false;
+    const body = await res.json();
+    const running = Array.isArray(body?.queue_running) ? body.queue_running.length : 0;
+    return running > 0;
+  } catch {
+    // Nothing answering, or a body that is not the queue: both are "not drawing", which
+    // is what the row says when the renderer is not up at all.
+    return false;
+  }
 }

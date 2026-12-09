@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { comfyStopScript, stopComfy } from '../src/imagegen/launch.js';
-import { createQueue, renderBusy } from '../src/imagegen/queue.js';
+import { comfyBusy } from '../src/imagegen/launch.js';
 
 const FOLDER = 'F:\\AI\\ComfyUI\\portable';
 const SELF = 'F:\\AI\\ComfyUI\\portable\\';
@@ -33,6 +33,16 @@ test('a folder that is not an absolute path builds nothing', () => {
   assert.equal(comfyStopScript('\\\\server\\share'), '');
 });
 
+test("the launcher's own cmd is stopped too, and only by its own path", () => {
+  const launcher = 'F:\\dev\\Synapse\\data\\comfy\\synapse-launch.bat';
+  const script = comfyStopScript(FOLDER, launcher);
+  assert.ok(script.includes(`$launcher = '${launcher}'`), 'the launcher is not named');
+  assert.ok(script.includes("Name='cmd.exe'"), 'the launcher cmd is not narrowed by name');
+  assert.ok(script.includes('CommandLine.IndexOf($launcher'), 'the launcher is not matched by its own path');
+  // Without a launcher the second pass is not there at all.
+  assert.equal(comfyStopScript(FOLDER).includes("Name='cmd.exe'"), false);
+});
+
 test('a quote in the folder is escaped the way PowerShell expects', () => {
   assert.ok(comfyStopScript("F:\\AI\\Comfy's").includes("Comfy''s"));
 });
@@ -43,22 +53,22 @@ test('stopping without a folder refuses instead of guessing', async () => {
   assert.match(said.why, /ComfyUI folder/);
 });
 
-test('the queue says when a render is in flight', async () => {
-  assert.equal(renderBusy(), false);
-  const enqueue = createQueue();
-  let release;
-  const gate = new Promise((resolve) => {
-    release = resolve;
-  });
-  const job = enqueue(async () => {
-    assert.equal(renderBusy(), true, 'a running render is not reported');
-    await gate;
-    return 'done';
-  });
-  // The microtask has to run before the counter moves.
-  await Promise.resolve();
-  assert.equal(renderBusy(), true);
-  release();
-  assert.equal(await job, 'done');
-  assert.equal(renderBusy(), false, 'a finished render still counts');
+test('the renderer’s own queue is what makes the row say generating', async () => {
+  const busy = (body, ok = true) => ({ ok, status: ok ? 200 : 500, json: async () => body });
+  const real = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => busy({ queue_running: [[1, 'p', {}, {}, []]], queue_pending: [] });
+    assert.equal(await comfyBusy('http://127.0.0.1:8188'), true, 'a running prompt is not a busy renderer');
+    globalThis.fetch = async () => busy({ queue_running: [], queue_pending: [[2, 'p']] });
+    assert.equal(await comfyBusy('http://127.0.0.1:8188'), false, 'a queued prompt is a render in flight');
+    globalThis.fetch = async () => busy({}, false);
+    assert.equal(await comfyBusy('http://127.0.0.1:8188'), false, 'an error answer is a busy renderer');
+    globalThis.fetch = async () => {
+      throw new Error('down');
+    };
+    assert.equal(await comfyBusy('http://127.0.0.1:8188'), false, 'an unreachable renderer is busy');
+    assert.equal(await comfyBusy(''), false);
+  } finally {
+    globalThis.fetch = real;
+  }
 });

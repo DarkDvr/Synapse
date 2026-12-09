@@ -258,17 +258,21 @@ Auto-Permissions arms this card on the same terms as the engine's own (`autoTerm
 gate), so it counts down and answers itself when the switch is on for the project. The screen
 card is still never armed: the mouse is not the GPU.
 
-`imagegen.launch` is the script it starts — a `.bat` run with `cmd /c` and `windowsHide`,
-so no console window appears. It used to open one the operator could watch; the rail's
-ComfyUI row is what says whether it is running now, and the row's STOP chip closes it.
+`imagegen.launch` is the script it starts — the generated `.bat` is started through
+`Start-Process -WindowStyle Hidden`, so no console window appears. `cmd /c` alone did not do
+it: with `detached` Windows gives that child its own console, and the window was on screen
+on 9 Dec even though the app's log said `windowsHide`. The bat has no `pause` any more — a
+hidden console with nothing to press would sit there for ever.
 
 The row sits under Local LLM and mirrors it: grey is not running, green is running and
 idle, yellow is a picture in flight. `GET /api/imagegen/health` answers with ComfyUI's own
-`/system_stats` (held four seconds, because the row is polled) and the render queue's
-in-flight count — a port cannot tell a finished render from an idle one. `POST
-/api/imagegen/stop` is the chip: no confirmation, and the selector is the **folder**
-(`python.exe` whose executable path starts with `imagegen.home\`), never a process name.
-The machine is shared; `python.exe` alone would be somebody else's work.
+`/system_stats` (held four seconds, because the row is polled) and its own `/queue` —
+`queue_running` is what makes a render busy. A counter inside Synapse could not see it: the
+image tool's queue lives in the MCP process, which is not the server's (9 Dec: the row read
+`idle` through a whole render). `POST /api/imagegen/stop` is the chip: no confirmation, and
+the selectors are the **folder** (`python.exe` whose executable path starts with
+`imagegen.home\`) and the generated launcher's own `cmd`, never a bare process name. The
+machine is shared; `python.exe` alone would be somebody else's work.
 
 **Self-contained: the launcher travels, the install does not.** `scripts/comfy-launch.bat`
 ships with the app, carrying `@COMFY_HOME@` and `@COMFY_ARGS@`; on the first render that
