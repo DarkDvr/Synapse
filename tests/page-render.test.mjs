@@ -573,3 +573,30 @@ test('a finished render says how long it took, in whole seconds', () => {
   renderTranscript();
   assert.doesNotMatch(page.innerHTML, /tool-took/, 'a running render claims a duration');
 });
+
+// 10 Dec: the download card carries the same timer a render does, read from the tool's own
+// sentence — "Downloaded f.zip (2 MB) to .project/downloads/f.zip in 4.2s."
+test('a finished download says how long it took, in whole seconds', () => {
+  const page = reset([
+    {
+      id: 'a1',
+      type: 'assistant',
+      completed: true,
+      created: Date.now(),
+      parts: [
+        {
+          type: 'tool',
+          id: 't1',
+          name: 'synabrowse_download',
+          status: 'completed',
+          input: { url: 'https://example.com/f.zip' },
+          output: 'Downloaded f.zip (2.0 MB) to .project/downloads/f.zip in 4.2s. In the chat, cite it as [f.zip](x).',
+        },
+      ],
+    },
+  ]);
+  state.busy = false;
+  renderTranscript();
+  assert.match(page.innerHTML, /\(4 sec\)/, 'the download has no duration on it');
+  assert.ok(page.innerHTML.indexOf('(4 sec)') < page.innerHTML.indexOf('https://example.com/f.zip'), 'the time is not beside the name');
+});

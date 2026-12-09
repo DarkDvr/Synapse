@@ -1812,9 +1812,11 @@ export function renderTool(part) {  const status = String(part.status || 'unknow
   // sentence carries it, and a finished card says it in one yellow word at the end of the
   // row (10 Dec).
   const took = (() => {
-    if (!drawingCall || running) return 0;
-    const said = /Rendered in ([\d.]+)s/i.exec(String(output || ''));
-    const seconds = said ? Math.round(Number(said[1])) : 0;
+    if (running || !(drawingCall || downloading)) return 0;
+    const said = String(output || '');
+    // A render says "Rendered in 77.6s", a download "Downloaded f.zip (2 MB) to x in 4.2s".
+    const match = /(?:Rendered|Downloaded)\b[\s\S]*?\bin ([\d.]+)s/i.exec(said);
+    const seconds = match ? Math.round(Number(match[1])) : 0;
     return Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
   })();
   const tookHtml = took ? `<span class="tool-took" title="the whole render, cleanup included">(${took} sec)</span>` : '';

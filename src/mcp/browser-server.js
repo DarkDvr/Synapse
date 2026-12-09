@@ -201,7 +201,11 @@ function downloadAnswer(rec) {  if (!rec) return '';
     ? path.relative(START_DIR, rec.path).replace(/\\/g, '/')
     : path.relative(START_DIR, path.join(DOWNLOADS || START_DIR, rec.name)).replace(/\\/g, '/');
   if (rec.state === 'completed') {
-    return `Downloaded ${rec.name} (${formatBytes(rec.received || rec.total)}) to ${rel}. ` +
+    // The seconds are the browser's own clock, from the record's start to the moment it
+    // finished: the card shows them, so it must not estimate (10 Dec).
+    const spent = Number(rec.endedAt) && Number(rec.startedAt) ? (Number(rec.endedAt) - Number(rec.startedAt)) / 1000 : 0;
+    const took = spent > 0 ? ` in ${spent.toFixed(1)}s` : '';
+    return `Downloaded ${rec.name} (${formatBytes(rec.received || rec.total)}) to ${rel}${took}. ` +
       `In the chat, cite it as [${rec.name}](${rel}).`;
   }
   if (rec.state === 'canceled' || rec.state === 'interrupted') {
