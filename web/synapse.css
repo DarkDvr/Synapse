@@ -4050,6 +4050,13 @@ body { overflow-anchor: none; }
 /* Ten pixels of type on a sixteen-pixel line: this is an affordance, not a
    label. The Engine row has no room for a fourth word and does not need one —
    a boxed ellipsis is the conventional mark for "there is more here". */
+/* A call that can measure itself draws a bar instead of a state pill: ten cells, in the
+   mono the row already uses, filled by the sampler's step or the download's bytes. It sits
+   between the name and the target, where the operator reads the state. */
+.tool-live {
+  flex: none; font-family: var(--mono); font-size: 10px; line-height: 1.4;
+  color: var(--yellow); white-space: nowrap; letter-spacing: 0.02em;
+}
 .console-open {
   align-self: center; margin-left: 1px;
   display: inline-grid; place-items: center;

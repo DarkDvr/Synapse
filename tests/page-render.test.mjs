@@ -395,11 +395,36 @@ test('the imagegen card says the renderer’s step while it draws', () => {
   state.busy = true;
   state.comfyProgress = null;
   renderTranscript();
-  assert.match(page.innerHTML, /Drawing<\/span>/, 'a running render with no step says Drawing');
-  assert.doesNotMatch(page.innerHTML, /Drawing \d+ \/ \d+/, 'a step was invented with no counter');
+  assert.match(page.innerHTML, /Drawing<\/span>/, 'a running render with no step does not say its state');
+  assert.doesNotMatch(page.innerHTML, /\[#/, 'a bar was drawn with no counter');
 
   state.comfyProgress = { step: 3, steps: 9, node: '58' };
   renderTranscript();
-  assert.match(page.innerHTML, /Drawing 3 \/ 9/, 'the sampler step is not on the card');
-  assert.match(page.innerHTML, /state-pill warn/, 'a running call is not marked running');
+  assert.match(page.innerHTML, /Generating \[###-------\]/, 'the bar is not the sampler step');
+  assert.doesNotMatch(page.innerHTML, /state-pill warn/, 'a bar and a pill were drawn together');
+});
+
+test('a finished imagegen call is the dot and the prompt, and nothing else', () => {
+  const page = reset([
+    { id: 'a1', type: 'assistant', completed: true, created: 1, parts: [{ type: 'tool', id: 't1', name: 'imagegen', status: 'completed', input: { prompt: 'a cat' } }] },
+  ]);
+  state.busy = false;
+  state.comfyProgress = null;
+  renderTranscript();
+  assert.doesNotMatch(page.innerHTML, /state-pill/, 'a finished call still wears a pill');
+  assert.match(page.innerHTML, /a cat/, 'the prompt is gone');
+});
+
+test('a download draws its bar from the bytes the browser reports', () => {
+  const page = reset([
+    { id: 'a1', type: 'assistant', completed: false, created: 1, parts: [{ type: 'tool', id: 't1', name: 'synabrowse_download', status: 'running', input: { url: 'https://example.com/file.zip' } }] },
+  ]);
+  state.busy = true;
+  state.downloadLive = { name: 'file.zip', received: 300, total: 1000, state: 'inProgress', at: Date.now() };
+  renderTranscript();
+  assert.match(page.innerHTML, /Downloading \[###-------\]/, 'the download bar is not the byte count');
+
+  state.downloadLive = null;
+  renderTranscript();
+  assert.match(page.innerHTML, /Downloading<\/span>/, 'a download with no bytes does not say its state');
 });

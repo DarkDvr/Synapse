@@ -2035,10 +2035,31 @@ function connectStream() {
       return;
     }
 
-    // A browser download's progress is the browser's own account now: the chat shows it
-    // on the call that fetched the file (Downloading, then Downloaded), so this frame has
-    // nothing to draw — it is stopped here rather than falling through the session cases.
-    if (ev.kind === 'browser-download') return;
+    // A browser download's progress, kept for the call that is fetching the file: the card
+    // draws its bar from here (9 Dec). Only the open project's newest one is kept — the
+    // card has no id to match against, and a bar on the wrong file would be a lie.
+    if (ev.kind === 'browser-download') {
+      const rec = ev.download || ev.raw?.download || null;
+      const dir = ev.dir || ev.raw?.dir || '';
+      const running = rec && /starting|inProgress|saving/i.test(String(rec.state || ''));
+      const before = state.downloadLive ? Math.round((state.downloadLive.received / (state.downloadLive.total || 1)) * 100) : -1;
+      if (running && samePath(dir, currentProject()?.directory || '')) {
+        state.downloadLive = {
+          name: String(rec.name || ''),
+          received: Number(rec.received) || 0,
+          total: Number(rec.total) || 0,
+          state: String(rec.state || ''),
+          at: Date.now(),
+        };
+      } else if (!running && state.downloadLive && rec && rec.name === state.downloadLive.name) {
+        state.downloadLive = null;
+      }
+      // The browser reports four times a second; a bar that moves a cell is worth a draw,
+      // a byte count that does not is not.
+      const after = state.downloadLive ? Math.round((state.downloadLive.received / (state.downloadLive.total || 1)) * 100) : -1;
+      if (after !== before) renderTranscript();
+      return;
+    }
     // A local model server takes one turn at a time. Its queue is news the moment a
     // run has to wait: without it the card just sits on the same task and the
     // operator reads "why is this slow" (20 Nov).

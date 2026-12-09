@@ -656,7 +656,7 @@ export function renderTranscript() {
     ? `1:${state.removeInfo.messageID || ''}:${state.removeInfo.notes || 0}`
     : '0';
   const sig = hasHistory
-    ? `${showable.map((m) => `${m.id}:${m.completed || 0}:${messageSig(m)}`).join(',')}|${pending.length}|${(state.pendingSteers || []).map((m) => m.id).join(',')}|${modeNote ? state.modeNote?.at || 1 : 0}|${waitPost ? 1 : 0}|${state.streaming}|${traceSig()}|${alarmsHere().length}|${state.decisionSeq}|${state.comfyProgress ? `${state.comfyProgress.step}/${state.comfyProgress.steps}` : ''}|${
+    ? `${showable.map((m) => `${m.id}:${m.completed || 0}:${messageSig(m)}`).join(',')}|${pending.length}|${(state.pendingSteers || []).map((m) => m.id).join(',')}|${modeNote ? state.modeNote?.at || 1 : 0}|${waitPost ? 1 : 0}|${state.streaming}|${traceSig()}|${alarmsHere().length}|${state.decisionSeq}|${state.comfyProgress ? `${state.comfyProgress.step}/${state.comfyProgress.steps}` : ''}|${state.downloadLive ? `${state.downloadLive.received}/${state.downloadLive.total}` : ''}|${
         compactPost ? `${compactPost.at}:${compactPost.summary.length}` : ''
       }|${state.earlierCursor ? 1 : 0}|${timerSig}|${powerSig}|${turnSig}|${removeSig}`
     : '';
@@ -1679,6 +1679,13 @@ function newestLeaseCallId() {
   return id;
 }
 
+/** A ten-cell bar, the way a terminal draws one: "#" filled, "-" to come. */
+export function stepBar(ratio, cells = 10) {
+  const share = Math.max(0, Math.min(1, Number(ratio) || 0));
+  const filled = Math.max(0, Math.min(cells, Math.round(share * cells)));
+  return `[${'#'.repeat(filled)}${'-'.repeat(cells - filled)}]`;
+}
+
 // A tool call is one line until you ask for the detail — you rarely need the
 // full payload, and a busy turn produces dozens of them.
 export function renderTool(part) {  const status = String(part.status || 'unknown').toLowerCase();
@@ -1719,7 +1726,26 @@ export function renderTool(part) {  const status = String(part.status || 'unknow
   // with no step yet it says "Drawing" rather than a number nobody measured (9 Dec).
   const drawingCall = /(^|[_:])imagegen$/i.test(String(part.name || ''));
   const drawing = drawingCall && running ? state.comfyProgress : null;
-  const drawingLabel = drawing && Number(drawing.steps) > 0 ? `Drawing ${drawing.step} / ${drawing.steps}` : 'Drawing';
+  // The bar's own number, and the word in front of it. A step or a byte count is the only
+  // thing that earns a bar; with none, the row says the state it does know.
+  let live = null;
+  if (downloading && running && state.downloadLive && Number(state.downloadLive.total) > 0) {
+    live = { word: 'Downloading', ratio: Number(state.downloadLive.received) / Number(state.downloadLive.total) };
+  } else if (drawingCall && running && drawing && Number(drawing.steps) > 0) {
+    live = { word: 'Generating', ratio: drawing.step / drawing.steps };
+  }
+  // The word sits between the name and the target, the way the operator reads a call:
+  // what it is doing, then what it is doing it to. With a bar the word is the measurable
+  // state ("Generating"); with none it is the state we do know ("Drawing").
+  const liveWord = drawingCall ? (live ? 'Generating' : 'Drawing') : downloading ? 'Downloading' : '';
+  const liveHtml = running && !failed && liveWord
+    ? `<span class="tool-live"${live ? ` title="${esc(`${liveWord} ${Math.round(live.ratio * 100)}%`)}"` : ''}>${esc(liveWord)}${live ? ` ${esc(stepBar(live.ratio))}` : ''}</span>`
+    : '';
+  // A finished call of either kind carries no pill: the dot is green and the target is the
+  // news. Failures and a stale running call keep theirs.
+  const quietWhenDone = (drawingCall || downloading) && !running && !failed && !stale;
+  // The bar carries the word, so it replaces the pill rather than standing beside it.
+  const quietPill = quietWhenDone || Boolean(liveHtml);
   const label = stale
     ? 'Stopped'
     : failed
@@ -1727,7 +1753,7 @@ export function renderTool(part) {  const status = String(part.status || 'unknow
       : downloading && downloadLabel
         ? downloadLabel
         : drawingCall && running
-          ? drawingLabel
+          ? 'Drawing'
           : status;
   const detail = part.error || output || '(no output)';
 
@@ -1751,9 +1777,10 @@ export function renderTool(part) {  const status = String(part.status || 'unknow
       ${callLeaseClock(part, leaseFor({ dir: currentProject()?.directory }) || sessionLease())}
       ${timerClock(part, timerFor(part), timerGone(part))}
       ${timerChips(part)}
+      ${liveHtml}
       <span class="tool-target" title="${esc(target)}">${esc(target)}</span>
       ${permChip}
-      <span class="tool-state state-pill ${cls}"${failNote ? ` title="${esc(failNote.slice(0, 240))}"` : ''}>${esc(label)}</span>
+      ${quietPill ? '' : `<span class="tool-state state-pill ${cls}"${failNote ? ` title="${esc(failNote.slice(0, 240))}"` : ''}>${esc(label)}</span>`}
       <span class="tool-chev" aria-hidden="true">›</span>
     </div>
     <div class="tool-detail" id="${esc(id)}-detail"${open ? '' : ' hidden'}>
