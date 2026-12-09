@@ -258,11 +258,13 @@ Auto-Permissions arms this card on the same terms as the engine's own (`autoTerm
 gate), so it counts down and answers itself when the switch is on for the project. The screen
 card is still never armed: the mouse is not the GPU.
 
-`imagegen.launch` is the script it starts — the generated `.bat` is started through
-`Start-Process -WindowStyle Hidden`, so no console window appears. `cmd /c` alone did not do
-it: with `detached` Windows gives that child its own console, and the window was on screen
-on 9 Dec even though the app's log said `windowsHide`. The bat has no `pause` any more — a
-hidden console with nothing to press would sit there for ever.
+`imagegen.launch` is the script it starts. It is started **with no window at all**, through a
+generated `.vbs` in `data\comfy` — `wscript //B` runs `sh.Run """<bat>""", 0, False`, which is
+SW_HIDE on a process that has no console of its own to show. Three other ways were measured
+on 9 Dec and each failed differently: `cmd /c start` opened a window; `cmd /c` under
+`detached` still opened one (a detached child gets its own console, whatever `windowsHide`
+says); and `powershell -Command Start-Process` reported success and started nothing. The bat
+has no `pause` — a hidden console with nothing to press would sit there for ever.
 
 The row sits under Local LLM and mirrors it: grey is not running, green is running and
 idle, yellow is a picture in flight. `GET /api/imagegen/health` answers with ComfyUI's own

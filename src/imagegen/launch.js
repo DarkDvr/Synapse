@@ -32,6 +32,17 @@ export async function comfyUp(url, timeoutMs = 2500) {
 }
 
 /**
+ * The VBScript that starts the launcher with no window at all.
+ *
+ * VBScript's literal for a quoted path is """<path>""": an escaped quote, the path, another
+ * escaped quote. That is fiddly enough to have produced a "Expected end of statement"
+ * dialog on the operator's screen once (9 Dec), so it is built in one place and tested.
+ */
+export function comfyHiddenVbs(file) {
+  return `Set sh = CreateObject("WScript.Shell")\r\nsh.Run """${file}""", 0, False\r\n`;
+}
+
+/**
  * Start ComfyUI in a window of its own.
  *
  * `start ""` gives the new console its own title and its own window; without the empty
@@ -62,12 +73,19 @@ export function launchComfy(script, { log = null } = {}) {
     return { ok: false, why: `${file} does not exist on this machine` };
   }
   if (!stat.isFile()) return { ok: false, why: `${file} is not a file` };
+  // Hiding a console needs a launcher that has no console of its own. `cmd /c` opened a
+  // window; `spawn(..., { detached, windowsHide })` opened one too, because a detached
+  // child gets its own console; and `powershell -Command Start-Process` started nothing
+  // visible at all — measured three times on 9 Dec. wscript is a GUI-subsystem process, so
+  // it has no console to show, and `Run path, 0, False` starts the batch with SW_HIDE.
+  const wrapper = path.join(path.dirname(file), 'synapse-hidden.vbs');
   try {
-    // Start-Process, not `cmd /c`: only this sets the window style on the process it
-    // starts. `detached` here is the PowerShell, which exits at once; the renderer it
-    // starts is nobody's child and outlives Synapse (9 Dec).
-    const said = `Start-Process -FilePath '${file.replace(/'/g, "''")}' -WindowStyle Hidden`;
-    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', said], {
+    fs.writeFileSync(wrapper, comfyHiddenVbs(file), 'utf8');
+  } catch (err) {
+    return { ok: false, why: `the hidden launcher could not be written: ${err.message}` };
+  }
+  try {
+    const child = spawn('wscript.exe', ['//B', '//nologo', wrapper], {
       cwd: path.dirname(file),
       detached: true,
       stdio: 'ignore',

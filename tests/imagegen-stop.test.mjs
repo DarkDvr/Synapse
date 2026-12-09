@@ -6,7 +6,7 @@
 // queue's own count, which is what makes "generating" a fact rather than a guess.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { comfyStopScript, stopComfy } from '../src/imagegen/launch.js';
+import { comfyStopScript, comfyHiddenVbs, stopComfy } from '../src/imagegen/launch.js';
 import { comfyBusy } from '../src/imagegen/launch.js';
 
 const FOLDER = 'F:\\AI\\ComfyUI\\portable';
@@ -71,4 +71,15 @@ test('the renderer’s own queue is what makes the row say generating', async ()
   } finally {
     globalThis.fetch = real;
   }
+});
+
+test('the hidden launcher is VBScript with an escaped, quoted path', () => {
+  const file = 'F:\\dev\\Synapse\\data\\comfy\\synapse-launch.bat';
+  const vbs = comfyHiddenVbs(file);
+  const lines = vbs.trimEnd().split('\r\n');
+  assert.equal(lines.length, 2, 'the script is not two lines');
+  assert.equal(lines[0], 'Set sh = CreateObject("WScript.Shell")');
+  // """<path>""" is an escaped quote, the path, another escaped quote: without it wscript
+  // answered "Expected end of statement" in a dialog on the operator's screen.
+  assert.equal(lines[1], `sh.Run """${file}""", 0, False`);
 });
