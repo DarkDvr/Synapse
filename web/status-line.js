@@ -9,6 +9,7 @@ import { $ } from './dom.js';
 import { api, serverNow } from './api.js';
 import { toast } from './toast.js';
 import { providerSyncNote } from './provider-sync-note.js';
+import { stepBar } from './transcript.js';
 import { providerLabel } from './provider-list.js';
 import { modelByRef, architectSelection, currentRun } from './run-view.js';
 import { isBusy } from './projects.js';
@@ -270,10 +271,27 @@ export async function renderComfyStatus() {
   const stepNow = `${state.comfyPhase}:${step ? `${step.step}/${step.steps}` : ''}`;
   const changed = stepNow !== state.comfyStepSig;
   state.comfyStepSig = stepNow;
+  // The imagegen card's own word, written here for the same reason the row is: a step has no
+  // message behind it, so the transcript's signature never moves and the bar sat still (10 Dec).
+  const cardWord = document.querySelector('[data-live="imagegen"]');
+  if (cardWord) {
+    if (up && busy) {
+      const cleaning = String(step?.kind || '') === 'cleanup';
+      const word = cleaning ? 'Cleanup' : 'Generating';
+      const text = step ? `${word} ${stepBar(step.step / step.steps)}` : word;
+      if (cardWord.textContent !== text) cardWord.textContent = text;
+      if (step) cardWord.title = `${word} ${Math.round((step.step / step.steps) * 100)}%`;
+    }
+  }
   if (!up) {
     paint('idle', 'not running', 'ComfyUI is not answering. A render asks to start it first.');
   } else if (busy) {
-    const what = step ? `drawing ${step.step} / ${step.steps}` : 'drawing';
+    const cleaning = String(step?.kind || '') === 'cleanup';
+    const what = step
+      ? cleaning
+        ? `cleanup ${Math.round((step.step / step.steps) * 100)}%`
+        : `drawing ${step.step} / ${step.steps}`
+      : 'drawing';
     paint('live', what, 'ComfyUI is drawing a picture right now.');
   } else {
     paint('ok', 'idle', 'ComfyUI is running and not drawing.');

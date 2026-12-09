@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { encodeFrame, decodeFrames } from '../src/comfy-ws.js';
-import { applyComfyEvent, comfyProgress, clearComfyProgress } from '../src/imagegen/progress.js';
+import { applyComfyEvent, comfyProgress, clearComfyProgress, progressKind } from '../src/imagegen/progress.js';
 
 const serverFrame = (text, { opcode = 0x1, fin = true } = {}) => {
   const payload = Buffer.from(text, 'utf8');
@@ -73,4 +73,19 @@ test('a progress event with no total is not a step', () => {
   applyComfyEvent({ type: 'progress', data: { value: 2, max: 0 } });
   const p = comfyProgress();
   assert.equal(p === null || p.steps === 0, true);
+});
+
+// 10 Dec: the cleanup pass reports itself as N/100, and it runs at the same resolution —
+// so the card says Cleanup with its percentage, never "Upscaling".
+test('the progress node is named for the work it does', () => {
+  const graph = {
+    '58': { class_type: 'KSamplerAdvanced' },
+    '1146:21': { class_type: 'SeedVR2VideoUpscaler' },
+    '1088': { class_type: 'SaveImageKJ' },
+  };
+  assert.equal(progressKind('58', graph), 'generating');
+  assert.equal(progressKind('1146:21', graph), 'cleanup');
+  assert.equal(progressKind('1088', graph), '', 'a saver is neither');
+  assert.equal(progressKind('missing', graph), '');
+  assert.equal(progressKind('58', null), '');
 });

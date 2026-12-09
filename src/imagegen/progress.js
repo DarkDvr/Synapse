@@ -54,3 +54,20 @@ export function clearComfyProgress() {
   progress = null;
   updatedAt = 0;
 }
+
+/**
+ * What the node that is reporting progress is doing.
+ *
+ * ComfyUI sends `progress` with the node's id; the queue carries the graph that id belongs
+ * to, so the class is one lookup away. The sampler draws; the cleanup pass — SeedVR2, which
+ * reports its own work as a percentage — cleans, at the same resolution it was given. It is
+ * not an upscale, and calling it one would be a lie, so the word is Cleanup (10 Dec).
+ */
+export function progressKind(node, graph) {
+  const id = String(node || '');
+  const cls = String(graph?.[id]?.class_type || '');
+  if (!cls) return '';
+  if (/upscal|seedvr|clean/i.test(cls)) return 'cleanup';
+  if (/sampler|ksampler/i.test(cls)) return 'generating';
+  return '';
+}

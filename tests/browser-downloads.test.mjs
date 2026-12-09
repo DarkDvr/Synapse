@@ -63,7 +63,7 @@ test('the download call says Downloading, then Downloaded', () => {
   assert.match(running, /class="tool-name">SynaBrowse · Download</, 'the call does not name the browser');
   // 9 Dec: the word moved between the name and the link, where the state is read — the
   // pill on the right is gone while the call is live.
-  assert.match(running, /tool-live">Downloading</, 'a live download does not say it is downloading');
+  assert.match(running, /tool-live" data-live="download">Downloading</, 'a live download does not say it is downloading');
   assert.doesNotMatch(running, /state-pill/, 'a live download still wears a pill beside its word');
   state.busy = false;
 

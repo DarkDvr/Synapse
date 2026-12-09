@@ -231,19 +231,23 @@ export async function stopComfy({ home, launcher = '', log = null } = {}) {
  */
 export async function comfyQueue(url, timeoutMs = 2500) {
   const base = String(url || '').replace(/\/+$/, '');
-  if (!base || !/^https?:\/\//i.test(base)) return { running: 0, pending: 0 };
+  if (!base || !/^https?:\/\//i.test(base)) return { running: 0, pending: 0, graph: null };
   try {
     const res = await fetch(`${base}/queue`, { signal: AbortSignal.timeout(timeoutMs) });
-    if (!res.ok) return { running: 0, pending: 0 };
+    if (!res.ok) return { running: 0, pending: 0, graph: null };
     const body = await res.json();
+    const runningList = Array.isArray(body?.queue_running) ? body.queue_running : [];
     return {
-      running: Array.isArray(body?.queue_running) ? body.queue_running.length : 0,
+      running: runningList.length,
       pending: Array.isArray(body?.queue_pending) ? body.queue_pending.length : 0,
+      // The graph of the render that is running, so a progress event's node id can be named
+      // for what it is ("this is the cleanup pass, not the sampler") — 10 Dec.
+      graph: runningList[0]?.[2] && typeof runningList[0][2] === 'object' ? runningList[0][2] : null,
     };
   } catch {
     // Nothing answering, or a body that is not the queue: both are "not drawing", which
     // is what the row says when the renderer is not up at all.
-    return { running: 0, pending: 0 };
+    return { running: 0, pending: 0, graph: null };
   }
 }
 

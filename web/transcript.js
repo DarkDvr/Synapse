@@ -1768,22 +1768,27 @@ export function renderTool(part) {  const status = String(part.status || 'unknow
     // (loading weights, decoding).
     const phase = String(state.comfyPhase || '');
     const steps = drawing && Number(drawing.steps) > 0 ? drawing.step / drawing.steps : null;
+    // The cleanup pass reports its own percentage, and it is not a scale: the word says what
+    // the work is (10 Dec).
+    const cleaning = String(drawing?.kind || '') === 'cleanup';
     const word = phase === 'starting'
       ? 'Starting'
       : phase === 'queued'
         ? 'Queued'
-        : steps !== null
-          ? 'Generating'
-          : phase === 'generating'
-            ? 'Rendering'
-            : 'Drawing';
+        : cleaning && steps !== null
+          ? 'Cleanup'
+          : steps !== null
+            ? 'Generating'
+            : phase === 'generating'
+              ? 'Rendering'
+              : 'Drawing';
     live = { word, ratio: steps };
   }
   // The word sits between the name and the target, the way the operator reads a call:
   // what it is doing, then what it is doing it to. One element, one colour, whatever the
   // state: Starting, Queued, Rendering, Generating with a bar, Saving, Downloading.
   const liveHtml = running && !failed && live
-    ? `<span class="tool-live"${live.ratio !== null ? ` title="${esc(`${live.word} ${Math.round(live.ratio * 100)}%`)}"` : ''}>${esc(live.word)}${live.ratio !== null ? ` ${esc(stepBar(live.ratio))}` : ''}</span>`
+    ? `<span class="tool-live" data-live="${drawingCall ? 'imagegen' : downloading ? 'download' : ''}"${live.ratio !== null ? ` title="${esc(`${live.word} ${Math.round(live.ratio * 100)}%`)}"` : ''}>${esc(live.word)}${live.ratio !== null ? ` ${esc(stepBar(live.ratio))}` : ''}</span>`
     : '';
   // A finished call of either kind carries no pill: the dot is green and the target is the
   // news. Failures and a stale running call keep theirs.

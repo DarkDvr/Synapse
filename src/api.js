@@ -20,7 +20,7 @@ import { mayRender, blockedNote } from './imagegen.js';
 import { configureImagegenAsks } from './imagegen/ask.js';
 import { launchComfy, comfyUp, comfyQueue, comfyBusy, stopComfy, writeLauncher } from './imagegen/launch.js';
 import { openComfySocket } from './comfy-ws.js';
-import { applyComfyEvent, comfyProgress, clearComfyProgress } from './imagegen/progress.js';
+import { applyComfyEvent, comfyProgress, clearComfyProgress, progressKind } from './imagegen/progress.js';
 import { DEFAULT_MIN_FREE_GB, readFreeVram, requiredFreeGb } from './imagegen/vram.js';
 import { EV, turnOver } from '../web/events.js';
 import { fail, refuseBusy } from './errors.js';
@@ -1980,7 +1980,11 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
         });
       }
       // The sampler's own step, from the socket. Null when nothing is drawing.
-      return { enabled: true, up: comfyHealth.up, busy, queued: queue.pending, progress: comfyHealth.up ? comfyProgress() : null };
+      const live = comfyHealth.up ? comfyProgress() : null;
+      // Which job the number belongs to, from the running graph's own class: the sampler's
+      // step or the cleanup pass's percentage (10 Dec).
+      const progress = live ? { ...live, kind: progressKind(live.node, queue.graph) } : null;
+      return { enabled: true, up: comfyHealth.up, busy, queued: queue.pending, progress };
     },
 
     /**
