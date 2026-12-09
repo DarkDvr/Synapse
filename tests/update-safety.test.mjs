@@ -64,4 +64,16 @@ test('a newer engine than this build expects is installed, with a warning', () =
   assert.match(repair, /newer than the \$\{want\} this build expects; leaving it/, 'and says so');
 });
 
-
+// 9 Dec: an engine update replaces the binary every model and tool runs on, and the
+// operator does not want to be offered it in the rail. The chip is Synapse's alone; the
+// engine is still offered where they go looking, in Settings > Check for Updates.
+test('the update chip is for Synapse only, never for the engine', () => {
+  const src = read('web/engine-updates.js');
+  const fn = /export function renderUpdateChip\(\) \{([\s\S]*?)\n\}/.exec(src);
+  assert.ok(fn, 'renderUpdateChip is gone');
+  assert.match(fn[1], /const synapse = state\.synapseUpdate/, 'the chip does not read the Synapse update');
+  assert.doesNotMatch(fn[1], /state\.update\b/, 'the chip still reads the engine update');
+  assert.match(fn[1], /Boolean\(synapse\?\.newer\)/, 'the chip is not gated on a Synapse update');
+  // And the engine card is still in the Settings page it belongs to.
+  assert.match(src, /engine/, 'the engine update left the app');
+});

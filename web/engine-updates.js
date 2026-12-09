@@ -45,15 +45,14 @@ export async function refreshUpdates() {
 export function renderUpdateChip() {
   const chip = $('updateChip');
   if (!chip) return;
-  const engine = state.update;
   const synapse = state.synapseUpdate;
-  const show = Boolean(engine?.newer || synapse?.newer) && !state.updateBusy;
+  // Synapse only. An engine update replaces the binary every model and tool runs on, and it
+  // is not a safe automatic thing — the operator asked for no chip for it, and Settings >
+  // Check for Updates still offers it when they go looking (9 Dec).
+  const show = Boolean(synapse?.newer) && !state.updateBusy;
   chip.hidden = !show;
   if (show) {
-    const parts = [];
-    if (synapse?.newer) parts.push(`Synapse ${synapse.current || ''} → ${synapse.latest}`);
-    if (engine?.newer) parts.push(`engine ${engine.current || '?'} → ${engine.latest}`);
-    chip.title = `Update available: ${parts.join('; ')}. Click to review.`;
+    chip.title = `Update available: Synapse ${synapse.current || ''} → ${synapse.latest}. Click to review.`;
   }
 }
 
