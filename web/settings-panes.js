@@ -172,11 +172,16 @@ function settingsEngine(c) {
     ),
     setGroup(
       'Compaction',
-      // One label, two boxes: the engine has one switch, but the answer depends on what
-      // the model IS, and the operator reads it that way (9 Dec).
-      `<p class="set-sub" title="The engine writes the summary while the session keeps working, then applies it instantly at the threshold. For a small local model that summary is a real generation on this card, in the middle of your turn; for a cloud model it costs no wall-clock at all. One engine has one switch, so the Architect's model decides which of the two the engine starts with.">Write summaries in the background</p>` +
-      setCheck(c, 'Local models', 'engine.opencode.compactionBackgroundLocal', 'A server on this machine or this network (loopback or a private address). Off means you wait at the threshold, and the compaction events and the card tell the truth.') +
-      setCheck(c, 'Cloud models', 'engine.opencode.compactionBackgroundCloud', 'Anything reached over the internet. On means no wait: the summary is written ahead and only applied.') +
+      setCheck(
+        c,
+        'Write summaries in the background',
+        'engine.opencode.compactionBackground',
+        'The engine writes the summary while the session keeps working, then applies it instantly at the threshold. ' +
+          'That is free on a cloud model and a real generation on your own card for a local one, which is why it is ' +
+          'off by default: with it off you wait at the threshold and the compaction events and the card tell the ' +
+          'truth. The engine has one switch for every model it serves, so Multi\'s mixed roles share this answer. ' +
+          'Applies when the engine starts.',
+      ) +
       setField(c, 'Keep after compacting (tokens, 0 = engine default)', 'engine.opencode.compactionKeepTokens', {
         type: 'number',
         restart: true,

@@ -7,7 +7,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { OpenCodeEngine } from '../src/engines/opencode.js';
-import { compactionBackgroundFor } from '../src/engines/index.js';
 import { normalize } from '../src/config.js';
 import { tmpdir } from './tmpdir.mjs';
 
@@ -181,22 +180,6 @@ const written = (dirs) => JSON.parse(fs.readFileSync(path.join(dirs.config, 'ope
 }
 
 const failed = checks.filter((c) => !c.ok);
-// The pair of switches is resolved per engine start: one engine cannot run a local model
-// and a cloud model under different compaction rules at the same time, so the model the
-// Architect is set to decides which of the two the engine gets (9 Dec).
-{
-  const providers = [
-    { id: 'glia', type: 'openai', baseURL: 'http://127.0.0.1:8080/v1' },
-    { id: 'deepseek', type: 'openai', baseURL: 'https://api.deepseek.com/v1' },
-  ];
-  const base = { engine: { opencode: { providers, compactionBackgroundLocal: false, compactionBackgroundCloud: true } } };
-  check('a local Architect gets the local answer', compactionBackgroundFor({ ...base, roles: { architect: { ref: 'glia/Qwen4' } } }, base.engine.opencode) === false, 'local');
-  check('a cloud Architect gets the cloud answer', compactionBackgroundFor({ ...base, roles: { architect: { ref: 'deepseek/deepseek-chat' } } }, base.engine.opencode) === true, 'cloud');
-  check('a model the list does not know is cloud', compactionBackgroundFor({ ...base, roles: { architect: { ref: 'opencode/some-model' } } }, base.engine.opencode) === true, 'unknown');
-  const flipped = { ...base.engine.opencode, compactionBackgroundLocal: true, compactionBackgroundCloud: false };
-  check('and the switches are the operator', compactionBackgroundFor({ ...base, roles: { architect: { ref: 'glia/Qwen4' } } }, flipped) === true, 'flipped local');
-}
-
 console.log(`\n${checks.length - failed.length}/${checks.length} passed`);
 process.exit(failed.length ? 1 : 0);
 
