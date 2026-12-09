@@ -16,6 +16,7 @@ import {
 } from './base.js';
 import { ROOT, TEMP_DIR, SEARCH_SERVER, DELEGATE_SERVER, LEASE_SERVER, TIMER_SERVER, SCREEN_SERVER, GIT_SERVER, PROCESS_SERVER, BROWSER_SERVER, SKILL_SERVER, IMAGEGEN_SERVER, ENGINE_PID_FILE, SKILLS_DIR, VENDOR_ENGINE } from '../paths.js';
 import { providerApiKey } from '../config.js';
+import { compactionBackgroundFor } from '../compaction-choice.js';
 import { vacuumStore } from '../engine-store.js';
 import { purgeProjectTraces } from '../engine-project-purge.js';
 
@@ -191,7 +192,18 @@ export class OpenCodeEngine extends Engine {
     // is fine for a cloud model and wrong for a small local one, which pays the summary on
     // its own card in the middle of a turn. Which of the two this engine gets is decided by
     // the Architect's model when it starts (compactionBackground, resolved in the factory).
-    const background = this.cfg.compactionBackground;
+    // Asked again at every start, from the config on disk: switching the Architect between
+    // a local and a cloud model takes effect when the engine next starts, not when the
+    // setting was saved (9 Dec).
+    let background = this.cfg.compactionBackground;
+    if (typeof background !== 'boolean' && typeof this.ctx?.configNow === 'function') {
+      // The harness hands in a live reader, so this is asked at every start rather than
+      // frozen when the server booted. An engine built without one (a test, a preview)
+      // writes nothing and keeps the engine's own default.
+      try {
+        background = compactionBackgroundFor(this.ctx.configNow(), this.cfg);
+      } catch { /* no config to read: the engine keeps its own default */ }
+    }
     if (typeof background === 'boolean') {
       cfg.compaction = {
         ...(cfg.compaction && typeof cfg.compaction === 'object' ? cfg.compaction : {}),

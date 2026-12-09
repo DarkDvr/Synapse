@@ -1,27 +1,15 @@
 // Engine registry. To replace the backend (e.g. LM Studio, Bionic, another
 // service), add an adapter module here and set engine.type in the config.
 import { OpenCodeEngine } from './opencode.js';
-import { isLocalProvider } from '../providers.js';
+import { compactionBackgroundFor } from '../compaction-choice.js';
+import { loadConfig } from '../config.js';
+export { compactionBackgroundFor };
 
 const REGISTRY = {
   opencode: (config, ctx) => new OpenCodeEngine(config, ctx),
 };
 
 const KNOWN_ENGINES = Object.keys(REGISTRY);
-
-/** The background-summary switch for the model the Architect is using right now. */
-export function compactionBackgroundFor(config, engineConfig = {}) {
-  const local = engineConfig.compactionBackgroundLocal === true;
-  const cloud = engineConfig.compactionBackgroundCloud !== false;
-  const ref = String(config?.roles?.architect?.ref || '');
-  const providerId = ref.split('/')[0];
-  const providers = Array.isArray(config?.engine?.opencode?.providers) ? config.engine.opencode.providers : [];
-  const provider = providers.find((p) => String(p?.id || '') === providerId) || null;
-  // No provider list, or a model the list does not know (the engine's own catalog): that
-  // is a cloud model unless the ref says otherwise.
-  const onThisMachine = provider ? isLocalProvider(provider) : false;
-  return onThisMachine ? local : cloud;
-}
 
 export function createEngine(config, ctx) {
   const type = config?.engine?.type || 'opencode';
@@ -30,12 +18,20 @@ export function createEngine(config, ctx) {
     throw new Error(`Unknown engine type "${type}". Known engines: ${KNOWN_ENGINES.join(', ')}`);
   }
   const engineConfig = { ...(config.engine?.[type] || {}) };
-  // One engine, one compaction switch, and two answers to choose from: the model the
-  // Architect is set to decides which one the engine is started with (see the settings
-  // hint). A model whose provider is on this machine pays its summary on this card.
-  engineConfig.compactionBackground = compactionBackgroundFor(config, engineConfig);
+  // The compaction choice is not resolved here: the engine asks compactionBackgroundFor at
+  // every start, from the config on disk, so a model switch takes effect on the next
+  // engine start (src/engines/opencode.js).
   // The adapter's own settings, plus the whole config under `whole`: a few decisions
   // belong to the harness, not the engine — whether SynaBrowse is switched on, for one —
   // and reaching back into a file to find that answer would be a second source of truth.
-  return factory(engineConfig, { ...ctx, whole: config });
+  // `configNow` is the live reader: the compaction choice is asked again at every engine
+  // start, so switching the Architect's model takes effect then (9 Dec).
+  return factory(engineConfig, {
+    ...ctx,
+    whole: config,
+    configNow: () => {
+      const read = loadConfig();
+      return (read && read.config) || read || null;
+    },
+  });
 }
