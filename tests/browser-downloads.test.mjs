@@ -81,8 +81,8 @@ test('the download call says Downloading, then Downloaded', () => {
       },
     ],
   });
-  // And a finished call is the dot and the link, nothing else.
-  assert.doesNotMatch(done, /state-pill/, 'a saved download still wears a pill');
+  // 10 Dec: a finished call wears the same green chip every other call does.
+  assert.match(done, /state-pill ok">Downloaded</, 'a saved download has no green chip');
   assert.match(done, /big\.zip/, 'the link is gone from a saved download');
   // The size and the path are in the answer behind the card, not in a second row.
   assert.doesNotMatch(done, /download-bar|download-body|data-download-card/, 'the old card is back');

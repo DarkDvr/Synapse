@@ -4074,10 +4074,10 @@ body { overflow-anchor: none; }
 /* The ComfyUI row's chip: the Engine chip's box and border, wide enough for a word.
    It is only live while the renderer is up — a button that does nothing must not look
    like it will do something. */
-/* How long a render took, end to end. Yellow, the same as the working word it replaces:
-   the number is the card's own, not a status. */
+/* The render's duration sits in the same yellow slot the working word uses, so a finished
+   card reads "imagegen (78 sec) a bunny" — no separate right-hand column. */
 .tool-took {
-  flex: none; margin-left: auto; font-family: var(--mono); font-size: 10px;
+  flex: none; font-family: var(--mono); font-size: inherit; font-weight: 600;
   color: var(--yellow); white-space: nowrap;
 }
 .status-row .stop-chip {

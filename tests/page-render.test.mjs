@@ -404,15 +404,33 @@ test('the imagegen card says the renderer’s step while it draws', () => {
   assert.doesNotMatch(page.innerHTML, /state-pill warn/, 'a bar and a pill were drawn together');
 });
 
-test('a finished imagegen call is the dot and the prompt, and nothing else', () => {
+test('a finished imagegen call wears the green chip, with its time beside the name', () => {
   const page = reset([
-    { id: 'a1', type: 'assistant', completed: true, created: 1, parts: [{ type: 'tool', id: 't1', name: 'imagegen', status: 'completed', input: { prompt: 'a cat' } }] },
+    {
+      id: 'a1',
+      type: 'assistant',
+      completed: true,
+      created: 1,
+      parts: [
+        {
+          type: 'tool',
+          id: 't1',
+          name: 'imagegen',
+          status: 'completed',
+          input: { prompt: 'a cat' },
+          output: 'Rendered in 77.6s at 1440×1440 and saved to .project/art/x.png (seed 1).',
+        },
+      ],
+    },
   ]);
   state.busy = false;
   state.comfyProgress = null;
   renderTranscript();
-  assert.doesNotMatch(page.innerHTML, /state-pill/, 'a finished call still wears a pill');
-  assert.match(page.innerHTML, /a cat/, 'the prompt is gone');
+  // 10 Dec: the green chip the tool calls wear, and the time in the same yellow slot the
+  // working word uses — "imagegen (78 sec) a cat".
+  assert.match(page.innerHTML, /state-pill ok/, 'a finished call has no green chip');
+  const html = page.innerHTML;
+  assert.ok(html.indexOf('(78 sec)') < html.indexOf('a cat'), 'the time is not beside the name');
 });
 
 test('a download draws its bar from the bytes the browser reports', () => {

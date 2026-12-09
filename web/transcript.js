@@ -1818,11 +1818,10 @@ export function renderTool(part) {  const status = String(part.status || 'unknow
     return Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
   })();
   const tookHtml = took ? `<span class="tool-took" title="the whole render, cleanup included">(${took} sec)</span>` : '';
-  // A finished call of either kind carries no pill: the dot is green and the target is the
-  // news. Failures and a stale running call keep theirs.
-  const quietWhenDone = (drawingCall || downloading) && !running && !failed && !stale;
-  // The bar carries the word, so it replaces the pill rather than standing beside it.
-  const quietPill = quietWhenDone || Boolean(liveHtml);
+  // A running call carries its word (and a render its time) in the yellow slot, so the pill
+  // would say the same thing twice; a finished call wears the ordinary green chip, like
+  // every other call (10 Dec).
+  const quietPill = Boolean(liveHtml);
   const label = stale
     ? 'Stopped'
     : failed
@@ -1854,10 +1853,9 @@ export function renderTool(part) {  const status = String(part.status || 'unknow
       ${callLeaseClock(part, leaseFor({ dir: currentProject()?.directory }) || sessionLease())}
       ${timerClock(part, timerFor(part), timerGone(part))}
       ${timerChips(part)}
-      ${liveHtml}
+      ${liveHtml}${tookHtml}
       <span class="tool-target" title="${esc(target)}">${esc(target)}</span>
       ${permChip}
-      ${tookHtml}
       ${quietPill ? '' : `<span class="tool-state state-pill ${cls}"${failNote ? ` title="${esc(failNote.slice(0, 240))}"` : ''}>${esc(label)}</span>`}
       <span class="tool-chev" aria-hidden="true">›</span>
     </div>
