@@ -185,17 +185,19 @@ export class OpenCodeEngine extends Engine {
     try { cfg = JSON.parse(fs.readFileSync(cfgFile, 'utf8') || '{}'); } catch { cfg = {}; }
     if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) cfg = {};
 
-    // Summaries are written inside the turn, not in the background (opencode 2.3.1 made
-    // background the default). The background path publishes `compaction.started` before
-    // any wait and `compaction.ended` when the already-written summary is applied, so the
-    // pair lands a millisecond apart and any client reading it says "Compacted" before
-    // anything was written — the engine's own design, not a bug in the event stream
-    // (measured 9 Dec: .021 and .022, against a summary of 769 tokens). Off, the engine
-    // summarises where the events say it does and a chat can trust them.
-    cfg.compaction = {
-      ...(cfg.compaction && typeof cfg.compaction === 'object' ? cfg.compaction : {}),
-      background: false,
-    };
+    // Summaries written ahead of time (opencode 2.3.1's default) publish
+    // `compaction.started` before any wait and `compaction.ended` when the already-written
+    // summary is applied — a millisecond apart, describing the apply and not the work. That
+    // is fine for a cloud model and wrong for a small local one, which pays the summary on
+    // its own card in the middle of a turn. Which of the two this engine gets is decided by
+    // the Architect's model when it starts (compactionBackground, resolved in the factory).
+    const background = this.cfg.compactionBackground;
+    if (typeof background === 'boolean') {
+      cfg.compaction = {
+        ...(cfg.compaction && typeof cfg.compaction === 'object' ? cfg.compaction : {}),
+        background,
+      };
+    }
 
     // Rebuild the parts we own, so an older shape written by a previous version
     // cannot linger alongside the new one.

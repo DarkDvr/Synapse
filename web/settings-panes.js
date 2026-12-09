@@ -172,7 +172,23 @@ function settingsEngine(c) {
     ),
     setGroup(
       'Compaction',
-      setField(c, 'Keep after compacting (tokens, 0 = engine default)', 'engine.opencode.compactionKeepTokens', {
+      setCheck(
+        c,
+        'Write summaries in the background — local models',
+        'engine.opencode.compactionBackgroundLocal',
+        'The engine summons the summary while the session keeps working, then applies it instantly at the boundary. ' +
+          'For a small local model that summary is a real generation on the same card, in the middle of your turn, and ' +
+          'a small context crosses the line often. Off means the summary is written where the compaction says it is: ' +
+          'you wait at the threshold, and the events and the card tell the truth.',
+      ) +
+      setCheck(
+        c,
+        'Write summaries in the background — cloud models',
+        'engine.opencode.compactionBackgroundCloud',
+        'A cloud model can write the summary for free in wall-clock terms: no wait, and the compaction is only the ' +
+          'apply. The engine has ONE switch, so this pair is resolved by the model the Architect is set to when the ' +
+          'engine starts; switching between a local and a cloud Architect applies on the next restart.',
+      ) +      setField(c, 'Keep after compacting (tokens, 0 = engine default)', 'engine.opencode.compactionKeepTokens', {
         type: 'number',
         restart: true,
         hint: 'When the engine compacts, it writes a summary and carries the last N tokens of the conversation over word for word. 15,000 by default. The summary itself is the engine\'s and cannot be shortened; this can, and it is most of the prompt afterwards. 0 leaves the engine alone.',

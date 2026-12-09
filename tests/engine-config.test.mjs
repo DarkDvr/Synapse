@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { OpenCodeEngine } from '../src/engines/opencode.js';
+import { compactionBackgroundFor } from '../src/engines/index.js';
 import { normalize } from '../src/config.js';
 import { tmpdir } from './tmpdir.mjs';
 
@@ -37,7 +38,7 @@ const written = (dirs) => JSON.parse(fs.readFileSync(path.join(dirs.config, 'ope
 
 {
   const dirs = home();
-  const engine = new OpenCodeEngine({ compactionKeepTokens: 0 }, { logger: silentLogger() });
+  const engine = new OpenCodeEngine({ compactionKeepTokens: 0, compactionBackground: false }, { logger: silentLogger() });
   engine.ensureEngineConfig(dirs);
   const cfg = written(dirs);
   // 0 means "no keep budget of ours": the engine keeps its own. The background switch is
@@ -52,6 +53,7 @@ const written = (dirs) => JSON.parse(fs.readFileSync(path.join(dirs.config, 'ope
   const engine = new OpenCodeEngine(
     {
       compactionKeepTokens: 6000,
+      compactionBackground: false,
       providers: [{ id: 'local', type: 'local', baseURL: 'http://localhost:1235/v1', models: [{ id: 'qwen', context: 60160, output: 8192 }] }],
     },
     { logger: silentLogger() },
@@ -111,7 +113,7 @@ const written = (dirs) => JSON.parse(fs.readFileSync(path.join(dirs.config, 'ope
 {
   const dirs = home();
   fs.writeFileSync(path.join(dirs.config, 'opencode', 'opencode.json'), JSON.stringify({ theme: 'dark', compaction: { auto: false } }), 'utf8');
-  const engine = new OpenCodeEngine({ compactionKeepTokens: 3000 }, { logger: silentLogger() });
+  const engine = new OpenCodeEngine({ compactionKeepTokens: 3000, compactionBackground: false }, { logger: silentLogger() });
   engine.ensureEngineConfig(dirs);
   const cfg = written(dirs);
   check('an existing compaction setting is kept', cfg.compaction?.auto === false, JSON.stringify(cfg.compaction));
@@ -179,5 +181,35 @@ const written = (dirs) => JSON.parse(fs.readFileSync(path.join(dirs.config, 'ope
 }
 
 const failed = checks.filter((c) => !c.ok);
+// The pair of switches is resolved per engine start: one engine cannot run a local model
+// and a cloud model under different compaction rules at the same time, so the model the
+// Architect is set to decides which of the two the engine gets (9 Dec).
+{
+  const providers = [
+    { id: 'glia', type: 'openai', baseURL: 'http://127.0.0.1:8080/v1' },
+    { id: 'deepseek', type: 'openai', baseURL: 'https://api.deepseek.com/v1' },
+  ];
+  const base = { engine: { opencode: { providers, compactionBackgroundLocal: false, compactionBackgroundCloud: true } } };
+  check('a local Architect gets the local answer', compactionBackgroundFor({ ...base, roles: { architect: { ref: 'glia/Qwen4' } } }, base.engine.opencode) === false, 'local');
+  check('a cloud Architect gets the cloud answer', compactionBackgroundFor({ ...base, roles: { architect: { ref: 'deepseek/deepseek-chat' } } }, base.engine.opencode) === true, 'cloud');
+  check('a model the list does not know is cloud', compactionBackgroundFor({ ...base, roles: { architect: { ref: 'opencode/some-model' } } }, base.engine.opencode) === true, 'unknown');
+  const flipped = { ...base.engine.opencode, compactionBackgroundLocal: true, compactionBackgroundCloud: false };
+  check('and the switches are the operator', compactionBackgroundFor({ ...base, roles: { architect: { ref: 'glia/Qwen4' } } }, flipped) === true, 'flipped local');
+}
+
 console.log(`\n${checks.length - failed.length}/${checks.length} passed`);
 process.exit(failed.length ? 1 : 0);
+
+
+// The switch is the harness's decision (src/engines/index.js resolves it from the
+// Architect's model), so an engine built without one writes nothing and keeps the engine's
+// own default — background summaries on, which is opencode 2.3.1's behaviour.
+{
+  const dirs = home();
+  const engine = new OpenCodeEngine({ compactionKeepTokens: 0 }, { logger: silentLogger() });
+  engine.ensureEngineConfig(dirs);
+  const cfg = written(dirs);
+  check('no switch from the harness writes no compaction block', !('compaction' in cfg), JSON.stringify(cfg.compaction));
+}
+
+

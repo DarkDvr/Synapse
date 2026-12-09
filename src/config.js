@@ -100,6 +100,12 @@ export const DEFAULTS = {
       // default, and the prompt after a compaction is (summary + this). 0 leaves
       // the engine's default alone. See docs/notes/models-and-tools.md.
       compactionKeepTokens: 0,
+    // Summaries written before they are needed (opencode 2.3.1+). One engine has one
+    // switch, so the pair is resolved by the Architect's model when the engine starts:
+    // a small local model pays the summary on its own card, a cloud model does not
+    // (9 Dec).
+    compactionBackgroundLocal: false,
+    compactionBackgroundCloud: true,
     },
   },
   // No global default directory: a conversation always belongs to a project, and
@@ -584,6 +590,8 @@ export function normalize(raw) {
   {
     const n = Number.parseInt(oc.compactionKeepTokens, 10);
     oc.compactionKeepTokens = Number.isFinite(n) && n > 0 ? n : 0;
+    oc.compactionBackgroundLocal = oc.compactionBackgroundLocal === true;
+    oc.compactionBackgroundCloud = oc.compactionBackgroundCloud !== false;
   }
 
   // Other model servers: [ { id, type, name, baseURL, apiKey?, models: [{id, name?, context?, output?}] } ].
