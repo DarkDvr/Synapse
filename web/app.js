@@ -1373,10 +1373,16 @@ async function loadMessages() {
         .replace(/[.!?]+$/, '')
         .toLowerCase();
     const echoed = new Set(loaded.map(marker));
-    // The engine's copy is the receipt: the painted sentence goes in the same pass that
-    // draws it, so the operator sees one transition — waiting, then read — and never a
-    // steer that is both drawn above and still breathing (9 Dec).
-    state.pendingSteers = pending.filter((m) => !echoed.has(marker(m)));
+    // The echo stops the breath — it does not move the line. The engine's copy arrives as a
+    // message *after* the step it interrupted, so drawn from `loaded` it sits below the pane
+    // until the next step starts and the pane moves under it: the operator saw exactly that
+    // (down, then up several seconds later). The painted copy therefore keeps its place,
+    // read and no longer breathing, until a step exists after it — then the engine's own
+    // message is drawn in that place and the copy goes. One swap, same pixels (9 Dec).
+    const newerStep = (m) => loaded.some((x) => x?.type === 'assistant' && Number(x.created) > Number(m.created));
+    state.pendingSteers = pending
+      .map((m) => (echoed.has(marker(m)) ? { ...m, pending: false, read: true } : m))
+      .filter((m) => !(m.read && newerStep(m)));
     const live = localLive.filter((m) => !(tail && tail.type === 'assistant'));
     state.messages = [...earlier, ...loaded, ...live];    // The engine's own per-step record is the one speed a cloud provider can give:
     // exact tokens over first-token-to-last-token, no provider endpoint needed.

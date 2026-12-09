@@ -428,3 +428,33 @@ test('a download draws its bar from the bytes the browser reports', () => {
   renderTranscript();
   assert.match(page.innerHTML, /Downloading<\/span>/, 'a download with no bytes does not say its state');
 });
+
+test('a read steer keeps its place, without the breath, until a step follows it', () => {
+  // The engine's copy arrives after the step it interrupted, so drawn from the transcript it
+  // sits below the pane until the next step starts and the pane moves under it — the jump
+  // the operator saw. While the page holds the copy, the engine's twin is skipped.
+  const page = reset([
+    { id: 'a1', type: 'assistant', completed: false, created: 1, parts: [{ type: 'text', text: 'Working on it.' }] },
+    { id: 's1', type: 'user', created: 2, text: '[steer 10:00:00] stop the wetness' },
+  ]);
+  state.pendingSteers = [
+    { id: 'local-steer-1', type: 'user', created: 3, pending: false, read: true, text: '[steer 10:00:00] stop the wetness' },
+  ];
+  renderTranscript();
+  const html = page.innerHTML;
+  assert.equal((html.match(/stop the wetness/g) || []).length, 1, 'the sentence is drawn twice');
+  assert.doesNotMatch(html, /is-steer is-pending/, 'a read steer still breathes');
+  assert.ok(html.indexOf('Working on it.') < html.indexOf('stop the wetness'), 'the held steer is not above the pane');
+
+  // The step after it lands: the page lets go, and the engine's message draws in that place.
+  state.pendingSteers = [];
+  state.messages = [
+    { id: 'a1', type: 'assistant', completed: true, created: 1, parts: [{ type: 'text', text: 'Working on it.' }] },
+    { id: 's1', type: 'user', created: 2, text: '[steer 10:00:00] stop the wetness' },
+    { id: 'a2', type: 'assistant', completed: false, created: 3, parts: [{ type: 'text', text: 'Then the config is the author\'s.' }] },
+  ];
+  renderTranscript();
+  const after = page.innerHTML;
+  assert.equal((after.match(/stop the wetness/g) || []).length, 1, 'the sentence is drawn twice after the handover');
+  assert.ok(after.indexOf('stop the wetness') < after.indexOf('Then the config'), 'the read steer is not above the next step');
+});

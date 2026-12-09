@@ -480,9 +480,10 @@ test('a steer is painted before the request, and breathes until it is read', () 
   // merge can move it into the middle of a turn and back out again.
   assert.match(page, /state\.messages = \[\.\.\.earlier, \.\.\.loaded, \.\.\.live\]/);
   assert.ok(
-    page.includes('state.pendingSteers = pending.filter((m) => !echoed.has(marker(m)))'),
-    'the painted copy is dropped when the engine echoes it',
+    page.includes('pending: false, read: true'),
+    'the echo stops the breath but does not move the line',
   );
+  assert.match(page, /m\.read && newerStep\(m\)/, 'the copy is handed back when a step follows it');
   // The painted copy and the echo are matched on the sentence: the stamp differs by a
   // second when the two clocks tick over, and a steer that never matches breathes forever.
   assert.ok(page.includes("'[steer]'"), 'the echo is matched without the stamp');

@@ -583,7 +583,16 @@ export function renderTranscript() {
     }
   }
   const turnNotes = tagged.filter((m) => interior.has(m));
-  const showable = groupTurns(tagged.filter((m) => !interior.has(m)));
+  // A steer the page is still holding (see loadMessages) is drawn from that copy, in the
+  // place the engine's own message would jump out of. Its engine message is skipped here,
+  // so the sentence appears once.
+  const held = new Set(
+    (Array.isArray(state.pendingSteers) ? state.pendingSteers : []).map((m) => steerMarker(m)),
+  );
+  const withoutHeld = tagged.filter(
+    (m) => !(held.size && m.type === 'user' && held.has(steerMarker(m))),
+  );
+  const showable = groupTurns(withoutHeld.filter((m) => !interior.has(m)));
   // The posts the delete chip would take: the last operator prompt and every post
   // after it. The server names the boundary, so the page never guesses which user
   // message is the last exchange.
@@ -656,7 +665,7 @@ export function renderTranscript() {
     ? `1:${state.removeInfo.messageID || ''}:${state.removeInfo.notes || 0}`
     : '0';
   const sig = hasHistory
-    ? `${showable.map((m) => `${m.id}:${m.completed || 0}:${messageSig(m)}`).join(',')}|${pending.length}|${(state.pendingSteers || []).map((m) => m.id).join(',')}|${modeNote ? state.modeNote?.at || 1 : 0}|${waitPost ? 1 : 0}|${state.streaming}|${traceSig()}|${alarmsHere().length}|${state.decisionSeq}|${state.comfyProgress ? `${state.comfyProgress.step}/${state.comfyProgress.steps}` : ''}|${state.downloadLive ? `${state.downloadLive.received}/${state.downloadLive.total}` : ''}|${
+    ? `${showable.map((m) => `${m.id}:${m.completed || 0}:${messageSig(m)}`).join(',')}|${pending.length}|${(state.pendingSteers || []).map((m) => `${m.id}:${m.pending === false ? 'read' : 'waiting'}`).join(',')}|${modeNote ? state.modeNote?.at || 1 : 0}|${waitPost ? 1 : 0}|${state.streaming}|${traceSig()}|${alarmsHere().length}|${state.decisionSeq}|${state.comfyProgress ? `${state.comfyProgress.step}/${state.comfyProgress.steps}` : ''}|${state.downloadLive ? `${state.downloadLive.received}/${state.downloadLive.total}` : ''}|${
         compactPost ? `${compactPost.at}:${compactPost.summary.length}` : ''
       }|${state.earlierCursor ? 1 : 0}|${timerSig}|${powerSig}|${turnSig}|${removeSig}`
     : '';
@@ -733,8 +742,10 @@ export function renderTranscript() {
   const paneAt = panePostIndex(showable);
   // The waiting steers, rendered as posts of their own: they are drawn inside the turn
   // above the pane, never appended after it.
+  // A waiting steer breathes; one that has been read keeps its place and stops. The engine's
+  // own message for a held copy is suppressed below, so the line is drawn once.
   const steerHtml = (Array.isArray(state.pendingSteers) ? state.pendingSteers : [])
-    .map((m) => renderMessage({ ...m, pending: true }))
+    .map((m) => renderMessage({ ...m, pending: m.pending !== false }))
     .join('');
   // A compaction message arrives while the pane is still open, and it is created
   // after the assistant step it belongs to — so drawing it in message order put it
@@ -1677,6 +1688,16 @@ function newestLeaseCallId() {
   }
   leaseCallCache = { sig, id };
   return id;
+}
+
+/** The same identity `app.js` uses for an echoed steer: the sentence, not the stamp. */
+function steerMarker(m) {
+  return String(m?.text || '')
+    .replace(/^\[steer[^\]]*\]/i, '[steer]')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/[.!?]+$/, '')
+    .toLowerCase();
 }
 
 /** A ten-cell bar, the way a terminal draws one: "#" filled, "-" to come. */
