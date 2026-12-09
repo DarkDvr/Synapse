@@ -523,3 +523,35 @@ test('a second render at the same time says Queued, not the first one’s progre
   assert.equal((html.match(/Generating \[/g) || []).length, 1, 'two cards carry a bar');
   assert.equal((html.match(/Queued/g) || []).length, 1, 'the second card does not say Queued');
 });
+
+test('a finished render says how long it took, in whole seconds', () => {
+  const page = reset([
+    {
+      id: 'a1',
+      type: 'assistant',
+      completed: true,
+      created: Date.now(),
+      parts: [
+        {
+          type: 'tool',
+          id: 't1',
+          name: 'imagegen',
+          status: 'completed',
+          input: { prompt: 'a bunny' },
+          output: 'Rendered in 77.6s at 1440×1440 and saved to .project/art/test_00-09-05.png (seed 1).',
+        },
+      ],
+    },
+  ]);
+  state.busy = false;
+  renderTranscript();
+  assert.match(page.innerHTML, /\(78 sec\)/, 'the render has no duration on it');
+  assert.match(page.innerHTML, /class="tool-took"/, 'the duration is not in its own element');
+
+  // A running render has no number yet, and no invented one.
+  state.messages[0].parts[0].status = 'running';
+  state.busy = true;
+  state.comfyPhase = 'generating';
+  renderTranscript();
+  assert.doesNotMatch(page.innerHTML, /tool-took/, 'a running render claims a duration');
+});

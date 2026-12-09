@@ -1808,6 +1808,16 @@ export function renderTool(part) {  const status = String(part.status || 'unknow
   const liveHtml = running && !failed && live
     ? `<span class="tool-live" data-live="${downloading ? 'download' : drawingCall && live.word !== 'Queued' ? 'imagegen' : ''}"${live.ratio !== null ? ` title="${esc(`${live.word} ${Math.round(live.ratio * 100)}%`)}"` : ''}>${esc(live.word)}${live.ratio !== null ? ` ${esc(stepBar(live.ratio))}` : ''}</span>`
     : '';
+  // How long the render took, from end to end (the cleanup pass included): the tool's own
+  // sentence carries it, and a finished card says it in one yellow word at the end of the
+  // row (10 Dec).
+  const took = (() => {
+    if (!drawingCall || running) return 0;
+    const said = /Rendered in ([\d.]+)s/i.exec(String(output || ''));
+    const seconds = said ? Math.round(Number(said[1])) : 0;
+    return Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
+  })();
+  const tookHtml = took ? `<span class="tool-took" title="the whole render, cleanup included">(${took} sec)</span>` : '';
   // A finished call of either kind carries no pill: the dot is green and the target is the
   // news. Failures and a stale running call keep theirs.
   const quietWhenDone = (drawingCall || downloading) && !running && !failed && !stale;
@@ -1847,6 +1857,7 @@ export function renderTool(part) {  const status = String(part.status || 'unknow
       ${liveHtml}
       <span class="tool-target" title="${esc(target)}">${esc(target)}</span>
       ${permChip}
+      ${tookHtml}
       ${quietPill ? '' : `<span class="tool-state state-pill ${cls}"${failNote ? ` title="${esc(failNote.slice(0, 240))}"` : ''}>${esc(label)}</span>`}
       <span class="tool-chev" aria-hidden="true">›</span>
     </div>

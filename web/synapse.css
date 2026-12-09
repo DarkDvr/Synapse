@@ -4074,6 +4074,12 @@ body { overflow-anchor: none; }
 /* The ComfyUI row's chip: the Engine chip's box and border, wide enough for a word.
    It is only live while the renderer is up — a button that does nothing must not look
    like it will do something. */
+/* How long a render took, end to end. Yellow, the same as the working word it replaces:
+   the number is the card's own, not a status. */
+.tool-took {
+  flex: none; margin-left: auto; font-family: var(--mono); font-size: 10px;
+  color: var(--yellow); white-space: nowrap;
+}
 .status-row .stop-chip {
   width: auto; height: 16px; padding: 0 5px;
   font-family: var(--mono); font-size: 9px; line-height: 1; letter-spacing: 0.06em;
