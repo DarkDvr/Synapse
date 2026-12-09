@@ -86,19 +86,17 @@ const TOOL = {
       width: {
         type: 'integer',
         description:
-          'Pixels wide: one edge, 1024 to 2560, a multiple of 16. The whole picture is then between ' +
-          '1024×1024 (about 1 Mpx) and 2048×2048 (about 4.2 Mpx) — this renderer\'s own range, and ' +
-          'what it draws best. A smaller request is raised, because below 1024 on a side it draws ' +
-          'noise rather than a subject. Leave it out to use the workflow\'s own size, rounded onto ' +
-          'the same grid. Width and height together decide the shape. The cap is on the picture as ' +
-          'drawn — a bigger request is scaled down to keep its shape.',
+          'Pixels wide, as a shape: this renderer draws only 1440×1440, 1440×1800, 1216×2160, ' +
+          '1440×2160 and their mirrors, because the cleanup model that follows every render ' +
+          'accepts no other sizes. Ask for the shape you want (say 1500×1900) and the nearest of ' +
+          'those is used, keeping your orientation — the reply names the size it actually drew.',
       },
       height: {
         type: 'integer',
         description:
-          'Pixels high: the same limits as the width — 1024 to 2560 on a side, about 1 to 4.2 Mpx in ' +
-          'total — and the two together decide the shape. Anything larger is scaled down to keep ' +
-          'the shape you asked for.',
+          'Pixels high, paired with the width to choose the shape: 1440×1440, 1440×1800, ' +
+          '1216×2160, 1440×2160 and their mirrors. Anything else is snapped to the nearest of ' +
+          'them, portrait to portrait.',
       },
       seed: {
         type: 'integer',
@@ -184,10 +182,9 @@ async function renderOne({ id, cfg, args, prompt }) {
   // The card is the operator's chance to see what this render is asking for beyond the
   // prompt itself — a cut-out is work they are paying for.
   //
-  // No upscale and no LORAs in `args`: the x2 flag is off until the operator has tested
-  // the new 1–4.2 Mpx range (8 Dec) — natural resolution is high enough — and the LORAs
-  // flag is the operator's alone. The upscaler node stays in the workflow and is simply
-  // never pointed at, which is how ComfyUI prunes it.
+  // No scale argument and no LORAs in `args`: the cleanup pass (SeedVR2) runs at the
+  // resolution drawn and is never optional, so there is nothing to expose (9 Dec), and the
+  // LORAs flag is the operator's alone.
   const marks = [
     args.transparent === true && 'cut-out',
     args.transparent === true && args.key && `keying ${args.key}`,

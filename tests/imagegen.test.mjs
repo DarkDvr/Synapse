@@ -31,8 +31,8 @@ import {
   KEY_COLOUR_NOTE,
   mayRender,
   blockedNote,
-  MAX_AREA,
-  MIN_SIDE,
+  SIZES,
+  SIZE_LABEL,
   sizeNote,
 } from '../src/imagegen.js';
 import { launchComfy, writeLauncher } from '../src/imagegen/launch.js';
@@ -74,26 +74,36 @@ const liveTemplate = () => ({
     },
   },
   '859': { class_type: 'CLIPTextEncode', inputs: { text: '', clip: ['1137', 1] } },
-  '873': { class_type: 'UpscaleModelLoader', inputs: { model_name: 'RealESRGAN_x2plus.pth' } },
-  '874': { class_type: 'ImageUpscaleWithModel', inputs: { upscale_model: ['873', 0], image: ['910:908', 0] } },
   '1014': { class_type: 'VAELoader', inputs: { vae_name: 'qwen_image_vae.safetensors' } },
   '1018': { class_type: 'SeedNode', inputs: { seed: 0 } },
   '1047': {
     class_type: 'PathchSageAttentionKJ',
     inputs: { sage_attention: 'sageattn_qk_int8_pv_fp8_cuda++', allow_compile: false, model: ['1137', 0] },
   },
-  '1054': { class_type: 'JoinImageWithAlpha', inputs: { image: ['874', 0], alpha: ['1056', 0] } },
-  '1056': {
-    class_type: 'MaskFromColor+',
-    inputs: { red: 255, green: 255, blue: 255, threshold: 20, image: ['874', 0] },
+  // 9 Dec: the size is asked for through two Int nodes, and the latent reads them.
+  '1132': { class_type: 'EmptyLatentImage', inputs: { width: ['1152', 0], height: ['1151', 0], batch_size: 1 } },
+  '1151': { class_type: 'Int', inputs: { Number: '1440' } },
+  '1152': { class_type: 'Int', inputs: { Number: '2160' } },
+  // The cleanup pass: VAE decode, VRAM handover, SeedVR2 at the same resolution.
+  '1149:1147': {
+    class_type: 'VRAM_Debug',
+    inputs: { empty_cache: true, gc_collect: true, unload_all_models: true, any_input: ['8', 0] },
   },
+  '1149:1148': { class_type: 'VRAMCleanup', inputs: { offload_model: true, offload_cache: true, anything: ['1149:1147', 0] } },
+  '1146:21': {
+    class_type: 'SeedVR2VideoUpscaler',
+    inputs: { seed: 1, resolution: ['1155:1153', 0], max_resolution: 2160, image: ['1149:1148', 0], dit: ['1146:22', 0], vae: ['1146:23', 0] },
+  },
+  '1146:22': { class_type: 'SeedVR2LoadDiTModel', inputs: { model: 'seedvr2.safetensors' } },
+  '1146:23': { class_type: 'SeedVR2LoadVAEModel', inputs: { model: 'ema_vae_fp16.safetensors' } },
+  '1155:1154': { class_type: 'easy compare', inputs: { comparison: 'a > b', a: ['1152', 0], b: ['1151', 0] } },
+  '1155:1153': { class_type: 'Basic data handling: IfElse', inputs: { condition: ['1155:1154', 0], if_true: ['1152', 0], if_false: ['1151', 0] } },
   '1088': {
     class_type: 'SaveImageKJ',
-    inputs: { filename_prefix: 'Synapse/imagegen', output_folder: '', caption_file_extension: '', images: ['1054', 0] },
+    inputs: { filename_prefix: 'Synapse/imagegen', output_folder: '', caption_file_extension: '', images: ['1146:21', 0] },
   },
   '1113': { class_type: 'GGUFLoaderKJ', inputs: { model_name: 't2i\\krea2.gguf' } },
   '1114': { class_type: 'CLIPTextEncode', inputs: { text: '', clip: ['1137', 1] } },
-  '1132': { class_type: 'EmptyLatentImage', inputs: { width: 720, height: 1080, batch_size: 1 } },
   '1137': {
     class_type: 'Power Lora Loader (rgthree)',
     inputs: {
@@ -102,12 +112,9 @@ const liveTemplate = () => ({
       lora_2: { on: false, lora: '', strength: 0.6 },
     },
   },
-  '1142': { class_type: 'PreviewImage', inputs: { images: ['1054', 0] } },
-  '910:907': {
-    class_type: 'VRAM_Debug',
-    inputs: { empty_cache: true, gc_collect: true, unload_all_models: true, any_input: ['8', 0] },
-  },
-  '910:908': { class_type: 'VRAMCleanup', inputs: { offload_model: true, offload_cache: true, anything: ['910:907', 0] } },
+  // Two previews: the picture as drawn, and after the cleanup pass.
+  '1142': { class_type: 'PreviewImage', inputs: { images: ['8', 0] } },
+  '1145': { class_type: 'PreviewImage', inputs: { images: ['1146:21', 0] } },
 });
 
 test('the marker is a convention, not a model name', () => {
@@ -132,39 +139,30 @@ test('a loaded stranger is a refusal, and it is named', () => {
   assert.match(bad.why, /imagegen/, 'and what would be allowed');
 });
 
-test('a size is snapped to 16, and kept inside the renderer\'s own range', () => {
-  // Krea 2's own range, measured 8 Dec: an edge of 1024 to 2560, and about 1 to 4.2 Mpx
-  // in total (1024×1024 to 2048×2048). The old 480–2048 / 1.4 Mpx bounds were a guess.
-  assert.deepEqual(fitSize(1024, 1024), { width: 1024, height: 1024 }, 'the floor is allowed');
-  assert.deepEqual(fitSize(2048, 2048), { width: 2048, height: 2048 }, 'and the ceiling is exactly the ceiling');
-  assert.deepEqual(fitSize(1023, 1023), { width: 1024, height: 1024 }, 'rounded to a multiple of 16');
+test('a size is snapped to one the cleanup model accepts', () => {
+  // 9 Dec: the renderer's sizes are the ones SeedVR2 takes — 1440×1440, 1440×1800,
+  // 1216×2160, 1440×2160 and their mirrors. Orientation is kept; the closest shape wins.
+  assert.deepEqual(fitSize(1440, 1440), { width: 1440, height: 1440 });
+  assert.deepEqual(fitSize(1024, 1024), { width: 1440, height: 1440 }, 'square stays square');
+  assert.deepEqual(fitSize(1400, 1900), { width: 1440, height: 1800 }, 'a 0.74 shape keeps its side');
+  assert.deepEqual(fitSize(1900, 1400), { width: 1800, height: 1440 }, 'and the mirror does too');
+  assert.deepEqual(fitSize(1000, 1800), { width: 1216, height: 2160 }, 'a tall shape finds the tall size');
+  assert.deepEqual(fitSize(1800, 1000), { width: 2160, height: 1216 }, 'and its mirror');
+  assert.deepEqual(fitSize(2000, 1200), { width: 2160, height: 1216 }, 'a wide shape finds the widest shape');
   assert.equal(fitSize(0, 0), null);
   assert.equal(fitSize(undefined, undefined), null);
 
-  // Below the floor the request comes up *keeping its shape*: a 2:3 portrait is raised to
-  // 1024×1536, not squared. A thin request is raised in its short edge.
-  assert.deepEqual(fitSize(256, 256), { width: 1024, height: 1024 }, 'raised to the floor');
-  const portrait = fitSize(720, 1080);
-  assert.ok(portrait.height > portrait.width, 'a tall request stays tall');
-  assert.ok(portrait.width >= MIN_SIDE, `${portrait.width} is below the floor`);
-  assert.ok(Math.abs(portrait.height / portrait.width - 1.5) < 0.05, 'and keeps its 2:3 shape');
-  assert.ok(fitSize(1024, 256).width >= MIN_SIDE && fitSize(1024, 256).height >= MIN_SIDE);
-
-  // The longest edge may reach 2560 while the total stays inside 4.2 Mpx.
-  assert.deepEqual(fitSize(2560, 1600), { width: 2560, height: 1600 }, '4.1 Mpx is inside the range');
-  assert.deepEqual(fitSize(4000, 4000), { width: 2048, height: 2048 }, 'the area cap wins, shape kept');
-  const tall = fitSize(1200, 2400);
-  assert.ok(tall.width * tall.height <= MAX_AREA);
-  assert.ok(tall.height > tall.width, 'a tall request stays tall');
-
-  // Every result is a multiple of 16, whatever it was asked for.
-  for (const [w, h] of [[513, 777], [3000, 100], [640, 480], [1440, 960], [1100, 1900]]) {
+  // Every answer is a size on the list, and it keeps the request's orientation.
+  for (const [w, h] of [[513, 777], [3000, 100], [640, 480], [1100, 1900], [1440, 960], [4000, 4000]]) {
     const fit = fitSize(w, h);
-    assert.equal(fit.width % 16, 0, `${w}x${h} width ${fit.width}`);
-    assert.equal(fit.height % 16, 0, `${w}x${h} height ${fit.height}`);
-    assert.ok(fit.width >= MIN_SIDE && fit.height >= MIN_SIDE, `${w}x${h} -> ${fit.width}x${fit.height}`);
-    assert.ok(fit.width * fit.height <= MAX_AREA, `${w}x${h} -> ${fit.width}x${fit.height}`);
+    assert.ok(SIZES.some(([sw, sh]) => sw === fit.width && sh === fit.height), `${w}x${h} -> ${fit.width}x${fit.height} is not a supported size`);
+    assert.equal(fit.width > fit.height, w > h, `${w}x${h} -> ${fit.width}x${fit.height} changed orientation`);
   }
+  // And the note names the list, so a model that was snapped knows what to ask for.
+  assert.match(sizeNote(1400, 1900, fitSize(1400, 1900)), /1440×1800/);
+  assert.match(sizeNote(1400, 1900, fitSize(1400, 1900)), /1440×1440, 1440×1800/);
+  assert.equal(sizeNote(1440, 1800, fitSize(1440, 1800)), '', 'a size that was already right says nothing');
+  assert.ok(SIZE_LABEL.includes('1216×2160'));
 });
 
 test('the placeholders still fill, for a template that uses them', () => {
@@ -182,8 +180,11 @@ test('the prompt, seed and size are written where the sampler reads them', () =>
   assert.equal(g['1114'].inputs.text, 'a brass compass', 'the node feeding `positive`');
   assert.equal(g['859'].inputs.text, '', 'the negative is the template\'s business and stays empty');
   assert.equal(g['1018'].inputs.seed, 99, 'the Seed node, not the sampler widget it overrides');
-  assert.equal(g['1132'].inputs.width, 1024, 'the template\'s own latent, edited in place');
-  assert.equal(g['1132'].inputs.height, 1536);
+  // The size is written on the two Int nodes the latent reads, not on the latent itself:
+  // a link wins over a literal, so a number there would be ignored (9 Dec).
+  assert.equal(g['1152'].inputs.Number, '1440', 'Output Width is the snapped width');
+  assert.equal(g['1151'].inputs.Number, '2160', 'Output Height is the snapped height');
+  assert.deepEqual(g['1132'].inputs, { width: ['1152', 0], height: ['1151', 0], batch_size: 1 }, 'the latent keeps its wires');
   assert.deepEqual(g['58'].inputs.latent_image, ['1132', 0], 'no node added');
 });
 
@@ -198,8 +199,9 @@ test('with no size asked for, the template\'s own size is put on the grid too', 
   // default survives, one step onto the grid, rather than rendering at a size this model
   // does not work in.
   const g = buildGraph(liveTemplate(), { prompt: 'x' });
-  assert.equal(g['1132'].inputs.width, 1024, 'raised to the floor');
-  assert.equal(g['1132'].inputs.height, 1552, 'and kept 2:3, on the grid');
+  // The template asks for 2160×1440, which is one of the supported shapes: it stands.
+  assert.equal(g['1152'].inputs.Number, '2160');
+  assert.equal(g['1151'].inputs.Number, '1440');
 });
 
 test('a template whose latent is a chain gets one node of ours instead', () => {
@@ -209,7 +211,8 @@ test('a template whose latent is a chain gets one node of ours instead', () => {
   const latent = g.synapse_latent;
   assert.ok(latent, 'the injected latent exists');
   assert.equal(latent.class_type, 'EmptyLatentImage');
-  assert.deepEqual(latent.inputs, { width: 1024, height: 1536, batch_size: 1 });
+  // 1024×1536 is a 2:3 request: the nearest supported shape is 1440×2160.
+  assert.deepEqual(latent.inputs, { width: 1440, height: 2160, batch_size: 1 });
   assert.deepEqual(g['6'].inputs.latent_image, ['synapse_latent', 0], 'the sampler points at it');
   assert.ok(g['5'], 'the template node is left alone, so the graph stays valid');
 });
@@ -254,17 +257,18 @@ test('warm keeps the renderer loaded, and says so by turning the switches off', 
   assert.equal(cold['9'].inputs.unload_all_models, true, 'the template is obeyed when asked');
 });
 
-test('the picture goes through the template\'s own mask and join, not another pair', () => {
+test('a transparent render keys the picture after the cleanup pass', () => {
+  // 9 Dec: the workflow's own mask group went with the new cleanup stage, so Synapse adds
+  // the pair — and adds it on the last picture, not the raw decode, or the cleanup would
+  // paint the keyed background back in.
   const g = buildGraph(liveTemplate(), { prompt: 'x', transparent: true });
-  assert.equal(g.synapse_key, undefined, 'no second mask node is invented');
-  assert.deepEqual(g['1056'].inputs.image, ['910:908', 0], 'the mask reads the picture as drawn');
-  assert.deepEqual(g['1054'].inputs.image, ['910:908', 0], 'and so does the join');
-  assert.deepEqual(g['1054'].inputs.alpha, ['1056', 0]);
-  assert.deepEqual(g['1088'].inputs.images, ['1054', 0], 'the save takes the joined one');
-  assert.deepEqual(g['1142'].inputs.images, ['1054', 0], 'and so does the preview');
-  // The operator's own tolerance stands; only the colour is ours to change.
-  assert.equal(g['1056'].inputs.red, 255);
-  assert.equal(g['1056'].inputs.threshold, 20);
+  assert.ok(g.synapse_key, 'the mask node is added');
+  assert.deepEqual(g.synapse_key.inputs.image, ['1146:21', 0], 'it reads the cleaned picture');
+  assert.deepEqual(g.synapse_alpha.inputs.image, ['1146:21', 0], 'and so does the join');
+  assert.deepEqual(g.synapse_alpha.inputs.alpha, ['synapse_key', 0]);
+  assert.deepEqual(g['1088'].inputs.images, ['synapse_alpha', 0], 'the save takes the joined one');
+  // The post-cleanup preview still shows the picture as drawn; the save is the alpha one.
+  assert.deepEqual(g['1145'].inputs.images, ['1146:21', 0]);
 });
 
 test('a transparent render with nothing asked for keys its background out anyway', () => {
@@ -289,37 +293,20 @@ test('a key colour is a word or hex, and it is written into the mask', () => {
   assert.equal(parseKeyColour(''), null, 'nothing asked for leaves the template\'s colour');
   assert.match(parseKeyColour('chartreuse-ish').error, /not a colour/);
 
-  const g = buildGraph(liveTemplate(), { prompt: 'x', transparent: true, key: 'black', upscale: true });
-  assert.deepEqual(g['1056'].inputs, { red: 0, green: 0, blue: 0, threshold: 20, image: ['874', 0] });
-  assert.deepEqual(g['1054'].inputs.image, ['874', 0], 'keyed after the upscale, so the edge is clean');
-  assert.deepEqual(g['1088'].inputs.images, ['1054', 0]);
+  const g = buildGraph(liveTemplate(), { prompt: 'x', transparent: true, key: 'black' });
+  assert.deepEqual(g.synapse_key.inputs, { image: ['1146:21', 0], red: 0, green: 0, blue: 0, threshold: 16 });
+  assert.deepEqual(g['1088'].inputs.images, ['synapse_alpha', 0]);
 
   assert.throws(() => buildGraph(liveTemplate(), { prompt: 'x', transparent: true, key: 'chartreuse-ish' }), /not a colour/);
 });
 
-test('the upscale flag is off, and the stage waits in the workflow', () => {
-  // 8 Dec: with Krea 2's own 1–4.2 Mpx range restored, natural resolution is high enough.
-  // The argument is gone from the tool; the node stays in the graph, unreachable.
+test('there is no upscale stage: the cleanup pass runs at the same size', () => {
+  // 9 Dec: Esgran was replaced by SeedVR2, which cleans at the resolution drawn. No argument
+  // offers it, and the graph code no longer carries a chain to switch on.
   const src = fs.readFileSync(new URL('../src/mcp/imagegen-server.js', import.meta.url), 'utf8');
-  assert.doesNotMatch(src, /name: 'upscale'|^\s+upscale: \{$/m, 'the tool does not offer the argument');
-  assert.match(src, /the x2 flag is off until the operator has tested/);
-  // The graph code still knows how — the chain is there for when it comes back.
-  const g = buildGraph(liveTemplate(), { prompt: 'x', upscale: true });
-  assert.deepEqual(g['1088'].inputs.images, ['874', 0]);
-});
-
-test('an upscale is the template\'s chain, used or not, never invented', () => {
-  const off = buildGraph(liveTemplate(), { prompt: 'x' });
-  assert.deepEqual(off['1088'].inputs.images, ['910:908', 0], 'straight to the drawn picture');
-  assert.deepEqual(off['1142'].inputs.images, ['910:908', 0]);
-  assert.ok(off['874'], 'the stage is left in the graph — nobody points at it, so it does not run');
-
-  const on = buildGraph(liveTemplate(), { prompt: 'x', upscale: true });
-  assert.deepEqual(on['874'].inputs.image, ['910:908', 0]);
-  assert.deepEqual(on['1088'].inputs.images, ['874', 0], 'the save takes the doubled one');
-  assert.deepEqual(on['1142'].inputs.images, ['874', 0], 'and the preview matches it');
-
-  assert.throws(() => buildGraph(template(), { prompt: 'x', upscale: true }), /no upscaler/);
+  assert.doesNotMatch(src, /upscale/, 'the tool still mentions an upscale');
+  const graph = fs.readFileSync(new URL('../src/imagegen.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(graph, /ImageUpscaleWithModel/, 'the upscaler path is still in the graph code');
 });
 
 test('the LORA flag is the editor\'s toggle-all, and nothing else', () => {
@@ -521,23 +508,19 @@ test('the size words are Krea 2\'s range, and the cap is on what is drawn', () =
   // before guessing. The tool's own words say which side of the upscaler the cap is on. The
   // upscale flag itself is off (8 Dec) until the operator has tested the new range.
   const src = fs.readFileSync(new URL('../src/mcp/imagegen-server.js', import.meta.url), 'utf8');
-  assert.match(src, /1024×1024 \(about 1 Mpx\)/);
-  assert.match(src, /2048×2048 \(about 4\.2 Mpx\)/);
-  assert.match(src, /cap is on the picture as/);
-  assert.match(src, /bigger request is scaled down to keep its shape/);
+  assert.match(src, /1440×1440, 1440×1800, 1216×2160/);
+  assert.match(src, /their mirrors/);
+  assert.match(src, /nearest of/);
 });
 
 test('a size that had to move says why, in one line', () => {
   // Silently returning a different size reads as a bug, or as the model's own mistake, and
   // the next call re-asks. The two numbers together are the explanation.
-  assert.equal(sizeNote(1024, 1024, fitSize(1024, 1024)), '', 'nothing to say when it fits');
-  const capped = sizeNote(4000, 4000, fitSize(4000, 4000));
-  assert.match(capped, /4000×4000/, 'what was asked');
-  assert.match(capped, /2048×2048/, 'what was rendered');
-  assert.match(capped, /4\.2 Mpx/, 'and the ceiling that did it');
-  const raised = sizeNote(256, 256, fitSize(256, 256));
-  assert.match(raised, /1024×1024/, 'and the floor, when it is the floor that moved it');
-  assert.match(raised, /native range starts at/, 'said as the range it is');
+  assert.equal(sizeNote(1440, 1440, fitSize(1440, 1440)), '', 'nothing to say when it fits');
+  const snapped = sizeNote(4000, 4000, fitSize(4000, 4000));
+  assert.match(snapped, /4000×4000/, 'what was asked');
+  assert.match(snapped, /1440×1440/, 'what was rendered');
+  assert.match(snapped, /this renderer draws only/, 'and the list that did it');
   assert.equal(sizeNote(undefined, undefined, fitSize(1024, 768)), '', 'no request, no note');
   assert.equal(sizeNote(0, 0, null), '');
 });

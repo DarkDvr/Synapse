@@ -23,7 +23,6 @@ const LATENT_ID = 'synapse_latent';
 const SAMPLERS = ['KSamplerAdvanced', 'KSampler'];
 const SAVERS = ['SaveImage', 'SaveImageKJ'];
 const PREVIEWS = ['PreviewImage'];
-const UPSCALERS = ['ImageUpscaleWithModel'];
 const JOINERS = ['JoinImageWithAlpha'];
 const MASKS = ['MaskFromColor+', 'MaskFromColor'];
 const UNLOAD_SWITCHES = ['unload_all_models', 'offload_model', 'offload_cache'];
@@ -248,11 +247,56 @@ export function cardVerdict(loaded, marker = 'imagegen') {
 }
 
 /**
- * The sentence a model gets when its size was reduced.
+ * The sizes this workflow draws at.
  *
- * A picture at a different size than the one asked for, with no explanation, reads as a
- * bug — or worse, as the model's own mistake, and it spends the next call re-asking. The
- * two numbers together say what happened and why in one line.
+ * Krea 2 draws at the latent size, and SeedVR2 — the cleanup pass that follows it at the
+ * same resolution — accepts only a fixed set of shapes. Any other request is snapped to
+ * the nearest of them by aspect ratio, so the model always gets the size it expects rather
+ * than one it refuses (9 Dec).
+ */
+export const SIZES = [
+  [1440, 1440],
+  [1440, 1800],
+  [1800, 1440],
+  [1216, 2160],
+  [2160, 1216],
+  [1440, 2160],
+  [2160, 1440],
+];
+
+/** The list, as a sentence, for the tool and the note a model reads. */
+export const SIZE_LABEL = '1440×1440, 1440×1800, 1216×2160, 1440×2160 and their mirrors';
+
+/**
+ * The size this renderer will accept for a request, or null when there is none to judge.
+ *
+ * Orientation is kept — a portrait request never comes back landscape — and the shape
+ * closest in ratio wins, so 1500×1900 is 1440×1800 and a 4:1 strip is 2160×1216, the widest
+ * shape supported. Requests within two percent of square are treated as square, because a
+ * 1024×1024 request and a 1020×1026 one are the same intention.
+ */
+export function fitSize(width, height) {
+  const asked = Number(width);
+  const askedHeight = Number(height);
+  if (!Number.isFinite(asked) || !Number.isFinite(askedHeight) || asked <= 0 || askedHeight <= 0) return null;
+  const want = Math.log(asked / askedHeight);
+  const square = Math.abs(want) < 0.02;
+  let best = null;
+  for (const [w, h] of SIZES) {
+    if (square !== (w === h)) continue;
+    if (!square && (w > h) !== (asked > askedHeight)) continue;
+    const score = Math.abs(Math.log(w / h) - want);
+    if (!best || score < best.score) best = { width: w, height: h, score };
+  }
+  if (!best) return null;
+  return { width: best.width, height: best.height };
+}
+
+/**
+ * The sentence a model gets when its size was snapped.
+ *
+ * A picture at a different size than the one asked for, with no explanation, reads as a bug
+ * — or worse, as the model's own mistake — so the note names both numbers and the list.
  */
 export function sizeNote(askedWidth, askedHeight, fitted) {
   if (!fitted) return '';
@@ -260,83 +304,10 @@ export function sizeNote(askedWidth, askedHeight, fitted) {
   const h = Number(askedHeight);
   if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return '';
   if (fitted.width === w && fitted.height === h) return '';
-  const got = `${fitted.width}×${fitted.height}`;
-  if (fitted.width * fitted.height < w * h) {
-    return (
-      `Size capped to ${got}: you asked for ${w}×${h}, and the largest this renderer draws is ` +
-      `2048×2048 (${MAX_AREA_LABEL}), before any upscale. It kept your shape and came down to fit.`
-    );
-  }
   return (
-    `Size raised to ${got}: you asked for ${w}×${h}, and this renderer's native range starts at ` +
-    `1024×1024 (${MIN_AREA_LABEL}) — below that it draws noise rather than a subject.`
+    `Size ${fitted.width}×${fitted.height}: you asked for ${w}×${h}, and this renderer draws only ` +
+    `${SIZE_LABEL}. The nearest shape was used.`
   );
-}
-
-/**
- * The size the sampler is asked for, or null when the template's own choice stands.
- *
- * Three bounds, and all three come from the model rather than the graph:
- *
- *  * **A multiple of 16.** This model works in 16-pixel patches, and a size that is not one
- *    leaves a half patch at the edge. Every bound below is.
- *  * **An edge between 1024 and 2560.** 1024×1024 is the smallest size this model draws
- *    natively (about a megapixel) and 2560 the longest edge it renders best at. The floor
- *    is a side rather than an area because a short edge is what makes a picture mush; a
- *    small request is raised rather than drawn as noise.
- *  * **An area between 1024×1024 and 2048×2048** (1,048,576 to 4,194,304 pixels). The
- *    model's own documented range, in megapixels: about 1 to 4.2. Sides may reach 2560
- *    while the total stays inside it — 2560×1600 is 4.1 Mpx and fine. Larger is a
- *    resolution this machine was never asked for; it is scaled down keeping the caller's
- *    shape, so the picture arrives instead of failing as an allocation error.
- *
- * What changed on 8 Dec: the renderer no longer dies when its vision is overloaded, it
- * just works slower, and the operator measured this range as Krea 2's own. The old bounds
- * — 480 to 2048 on a side, 1.4 Mpx — were this machine's guess.
- */
-export const STEP = 16;
-export const MIN_SIDE = 1024;
-export const MAX_SIDE = 2560;
-export const MIN_AREA = 1024 * 1024;
-export const MAX_AREA = 2048 * 2048;
-/** "4.2 Mpx": the ceiling said the way a person would, for the tool's own words. */
-export const MAX_AREA_LABEL = `${(MAX_AREA / 1e6).toFixed(1)} Mpx`;
-/** "1.0 Mpx": the floor, the same way. */
-export const MIN_AREA_LABEL = `${(MIN_AREA / 1e6).toFixed(1)} Mpx`;
-
-export function fitSize(width, height) {
-  const asked = Number(width);
-  const askedHeight = Number(height);
-  if (!Number.isFinite(asked) || !Number.isFinite(askedHeight) || asked <= 0 || askedHeight <= 0) return null;
-  const snap = (n) => Math.max(STEP, Math.round(n / STEP) * STEP);
-  let w = snap(asked);
-  let h = snap(askedHeight);
-
-  // Up to the floor *keeping the shape*: a 720×1080 request is below the range and becomes
-  // 1024×1536, not a square. An extreme shape (a 32:1 strip) then hits the longest-edge
-  // cap instead, because no size satisfies both.
-  const shortSide = Math.min(w, h);
-  if (shortSide < MIN_SIDE) {
-    const scale = MIN_SIDE / shortSide;
-    w = Math.ceil((w * scale) / STEP) * STEP;
-    h = Math.ceil((h * scale) / STEP) * STEP;
-  }
-  w = Math.min(MAX_SIDE, Math.max(MIN_SIDE, w));
-  h = Math.min(MAX_SIDE, Math.max(MIN_SIDE, h));
-
-  if (w * h > MAX_AREA) {
-    // Down, and rounded down for the same reason: rounding up from the scale lands back over
-    // the limit. The loop is the last few pixels of that.
-    const scale = Math.sqrt(MAX_AREA / (w * h));
-    w = Math.max(MIN_SIDE, Math.floor((w * scale) / STEP) * STEP);
-    h = Math.max(MIN_SIDE, Math.floor((h * scale) / STEP) * STEP);
-    while (w * h > MAX_AREA && (w > MIN_SIDE || h > MIN_SIDE)) {
-      if (w >= h && w > MIN_SIDE) w -= STEP;
-      else if (h > MIN_SIDE) h -= STEP;
-      else break;
-    }
-  }
-  return { width: w, height: h };
 }
 
 /** Follow a link `[nodeId, outputSlot]` to the node it names, or null when it is a literal. */
@@ -391,11 +362,28 @@ function writeSeed(graph, sampler, seed) {
  * through a chain of switches gets our node instead, and the chain is pruned — nothing is
  * mis-routed, it is simply never executed.
  */
+/**
+ * One side of the latent, written where the latent reads it.
+ *
+ * This workflow asks for its size through two Int nodes ("Output Width"/"Output Height"), so
+ * the number belongs on those nodes, not on the latent: writing it on the latent would be
+ * ignored, because the link wins (9 Dec).
+ */
+function writeSide(graph, inputs, key, value) {
+  const node = linked(graph, inputs?.[key]);
+  const holder = node && /int/i.test(String(node.class_type || '')) ? node : null;
+  if (holder && holder.inputs && 'Number' in holder.inputs) {
+    holder.inputs.Number = String(value);
+    return;
+  }
+  inputs[key] = value;
+}
+
 function writeSize(graph, sampler, size) {
   const source = linked(graph, sampler.inputs?.latent_image);
   if (source?.class_type === 'EmptyLatentImage' && source.inputs) {
-    source.inputs.width = size.width;
-    source.inputs.height = size.height;
+    writeSide(graph, source.inputs, 'width', size.width);
+    writeSide(graph, source.inputs, 'height', size.height);
     return;
   }
   const id = freeId(graph, LATENT_ID);
@@ -414,7 +402,6 @@ function writeSize(graph, sampler, size) {
  */
 function tailOf(graph, consumer) {
   let ref = consumer?.inputs?.images;
-  let upId = null;
   let joinId = null;
   let maskId = null;
   const seen = new Set();
@@ -431,14 +418,9 @@ function tailOf(graph, consumer) {
       ref = node.inputs?.image;
       continue;
     }
-    if (UPSCALERS.includes(node.class_type)) {
-      upId = id;
-      ref = node.inputs?.image;
-      continue;
-    }
     break;
   }
-  return { base: ref, upId, joinId, maskId };
+  return { base: ref, joinId, maskId };
 }
 
 /**
@@ -448,9 +430,8 @@ function tailOf(graph, consumer) {
  * here, and each is an edit to the copy rather than a rewrite of the graph:
  *
  *  * the prompt, seed and size are written where the sampler reads them;
- *  * the picture's tail is re-pointed at the stages this render asked for (upscale, the
- *    colour key), and the stages it did not ask for are left unreachable — ComfyUI runs only
- *    what the output needs, so an unused upscaler costs nothing;
+ *  * the picture's tail is re-pointed at the stage this render asked for (the colour key)
+ *    — nothing else rewires the picture; the cleanup pass is always in the chain;
  *  * every LORA row is turned off unless this render asked for them;
  *  * the save node is given a name only this attempt can have.
  */
@@ -464,7 +445,6 @@ export function buildGraph(template, opts = {}) {
     prefix,
     keepWarm = true,
     transparent = false,
-    upscale = false,
     loras = false,
     key,
   } = opts;
@@ -549,9 +529,14 @@ export function buildGraph(template, opts = {}) {
 
   // The picture's path: base -> [upscale] -> [key] -> the nodes that consume it. Rewiring
   // rather than removing is deliberate — a stage nobody is pointed at is never executed.
-  const consumers = Object.values(patched).filter(
-    (n) => n?.inputs && Array.isArray(n.inputs.images) && (SAVERS.includes(n.class_type) || PREVIEWS.includes(n.class_type)),
+  const withPicture = Object.values(patched).filter(
+    (n) => n?.inputs && Array.isArray(n.inputs.images),
   );
+  // The save node is the authority; a preview is a diagnostic. This workflow previews the
+  // picture *before* the cleanup pass as well as after it, and two bases would otherwise
+  // read as "two different pictures" and stop the render (9 Dec).
+  const savers = withPicture.filter((n) => SAVERS.includes(n.class_type));
+  const consumers = savers.length ? savers : withPicture.filter((n) => PREVIEWS.includes(n.class_type));
   if (consumers.length) {
     const tails = consumers.map((n) => tailOf(patched, n));
     const base = tails[0].base;
@@ -564,20 +549,8 @@ export function buildGraph(template, opts = {}) {
           'places), so Synapse will not guess which one to render.',
       );
     }
-    const { upId, joinId, maskId } = tails[0];
-    if (upscale && !upId) {
-      throw new Error(
-        'This workflow has no upscaler. Export it with the upscale group enabled, or call again ' +
-          'without `upscale`.',
-      );
-    }
-
+    const { joinId, maskId } = tails[0];
     let source = base;
-    if (upscale) {
-      patched[upId].inputs = patched[upId].inputs || {};
-      patched[upId].inputs.image = base;
-      source = [upId, 0];
-    }
     if (transparent) {
       const colour = parseKeyColour(key);
       if (colour?.error) throw new Error(colour.error);
