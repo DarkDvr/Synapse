@@ -250,3 +250,26 @@ test('a hard stop cancels the run as well, so a backoff sleep is cut short', asy
   assert.deepEqual(seen, [['cancel', DIR], ['requestStop', DIR]]);
   stopper.dispose();
 });
+
+test('a session the engine cannot place is still stopped, directly', async () => {
+  // 9 Dec: a permission card said "Could not stop — that session has no project" while the
+  // operator was pressing Stop. Stop means stop.
+  const state = { interrupts: 0, ids: [] };
+  const engine = {
+    getSession: async () => ({ id: SID, directory: null, title: '' }),
+    listActiveSessions: async () => [SID],
+    getMessages: async () => [],
+    listForms: async () => [],
+    listSessionPermissions: async () => [],
+    interrupt: async (id) => {
+      state.interrupts += 1;
+      state.ids.push(id);
+    },
+  };
+  const stopper = createStopper({ engine, log: { info() {}, warn() {} }, tickMs: 1 });
+  const said = await stopper.stop({ sessionId: SID, hard: true });
+  assert.equal(said.ok, true, 'the stop was refused');
+  assert.equal(said.direct, true, 'the session was not interrupted directly');
+  assert.equal(state.interrupts, 1);
+  assert.deepEqual(state.ids, [SID]);
+});

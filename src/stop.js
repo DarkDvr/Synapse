@@ -282,11 +282,19 @@ export function createStopper({
    */
   async function stop({ sessionId, hard = false } = {}) {
     const session = await engine.getSession(sessionId).catch(() => null);
-    const dir = session?.directory || null;
+    // A session the engine cannot place — a card whose ask came from a tool process, a
+    // session the engine has already forgotten — is still stoppable: Stop means Stop, and
+    // a refusal here is the one answer the operator must never get (9 Dec: a permission
+    // card said "Could not stop — that session has no project").
+    const dir = session?.directory || known.get(sessionId) || null;
     if (!dir) {
-      const err = new Error('That session has no project, so there is nothing to stop.');
-      err.status = 409;
-      throw err;
+      let sent = 0;
+      try {
+        await engine.interrupt(sessionId);
+        sent = 1;
+      } catch { /* already gone: the operator's answer is the same */ }
+      log?.info(`stop: ${sessionId} has no project — interrupted it directly`);
+      return { ok: true, stopping: true, phase: 'cutting', direct: true, sent };
     }
     known.set(sessionId, dir);
 
