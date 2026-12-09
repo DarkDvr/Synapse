@@ -1212,7 +1212,8 @@ export function briefSession({ dir, role = 'architect', auto = false, single = f
         `the operator sees it. Five attempts is the ceiling for one picture — keep the best and ` +
         `say which; when two fail the same way the fault is in the prompt, so change the words that ` +
         `caused it, not the seed. Look before remaking: hands and lettering first, then placement, ` +
-        `gaze, duplicates and straight lines. \`transparent: true\` cuts out a plain background: white unless ` +
+        `gaze, duplicates and straight lines. Pick the size from the list — 1440×1440, 1440×1800, ` +
+        `1216×2160, 1440×2160 or their mirrors — rather than inventing one it will snap. \`transparent: true\` cuts out a plain background: white unless ` +
         `\`key\` names another colour, which the prompt must ask for, and never the subject's own ` +
         `colour. LORAs stay off unless the operator asks. Read the ` +
         `\`image-prompting\` skill before your first prompt: this ` +

@@ -69,6 +69,12 @@ whether the change or the dice did it.
 **Don't put the size in the prompt.** Width and height are arguments to the tool; the prompt
 describes the picture, not the canvas.
 
+**Pick a resolution, don't invent one.** `width` and `height` take one of 1440×1440, 1440×1800,
+1216×2160, 1440×2160 — or its mirror when the picture is portrait. The cleanup pass after
+the render accepts no other shape, so anything else is snapped to the nearest and the reply
+says which. Choosing from the list is the difference between getting the shape you wanted and
+being told what you got.
+
 **Transparent backgrounds.** `transparent: true` keys out near-white by colour, so the
 prompt must ask for `plain, even, pure white background` **and** the subject must not be
 white — a white dial, a white shirt, a blank page will be cut out with the background. Ink

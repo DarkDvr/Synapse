@@ -86,17 +86,17 @@ const TOOL = {
       width: {
         type: 'integer',
         description:
-          'Pixels wide, as a shape: this renderer draws only 1440×1440, 1440×1800, 1216×2160, ' +
-          '1440×2160 and their mirrors, because the cleanup model that follows every render ' +
-          'accepts no other sizes. Ask for the shape you want (say 1500×1900) and the nearest of ' +
-          'those is used, keeping your orientation — the reply names the size it actually drew.',
+          'Pick one of these resolutions — or its mirror — and pass its width and height: ' +
+          '1440×1440, 1440×1800, 1216×2160, 1440×2160. The cleanup model that follows every ' +
+          'render accepts no other shape, so a size you invent is snapped to the nearest one ' +
+          '(the reply says which), and the work you did choosing it is wasted.',
       },
       height: {
         type: 'integer',
         description:
-          'Pixels high, paired with the width to choose the shape: 1440×1440, 1440×1800, ' +
-          '1216×2160, 1440×2160 and their mirrors. Anything else is snapped to the nearest of ' +
-          'them, portrait to portrait.',
+          'The height of the resolution you picked: 1440×1440, 1440×1800, 1216×2160, 1440×2160, ' +
+          'or the mirror that turns it portrait. Portrait stays portrait; anything else is ' +
+          'snapped to the nearest of these.',
       },
       seed: {
         type: 'integer',

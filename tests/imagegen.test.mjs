@@ -508,9 +508,10 @@ test('the size words are Krea 2\'s range, and the cap is on what is drawn', () =
   // before guessing. The tool's own words say which side of the upscaler the cap is on. The
   // upscale flag itself is off (8 Dec) until the operator has tested the new range.
   const src = fs.readFileSync(new URL('../src/mcp/imagegen-server.js', import.meta.url), 'utf8');
-  assert.match(src, /1440×1440, 1440×1800, 1216×2160/);
-  assert.match(src, /their mirrors/);
-  assert.match(src, /nearest of/);
+  assert.match(src, /Pick one of these resolutions/);
+  assert.match(src, /1440×1440, 1440×1800, 1216×2160, 1440×2160/);
+  assert.match(src, /or its mirror/);
+  assert.match(src, /is snapped to the nearest/);
 });
 
 test('a size that had to move says why, in one line', () => {
