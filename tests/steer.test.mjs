@@ -483,7 +483,7 @@ test('a steer is painted before the request, and breathes until it is read', () 
     page.includes('pending: false, read: true'),
     'the echo stops the breath but does not move the line',
   );
-  assert.match(page, /m\.read && newerStep\(m\)/, 'the copy is handed back when a step follows it');
+  assert.match(page, /m\.read && at\(m\) < loaded\.length - 1/, 'the copy is handed back when anything follows it');
   // The painted copy and the echo are matched on the sentence: the stamp differs by a
   // second when the two clocks tick over, and a steer that never matches breathes forever.
   assert.ok(page.includes("'[steer]'"), 'the echo is matched without the stamp');

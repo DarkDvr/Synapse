@@ -43,7 +43,7 @@ check(
   'a steer is an overlay, never a message, and it is held until a step follows it',
   /state\.messages = \[\.\.\.earlier, \.\.\.loaded, \.\.\.live\]/.test(app) &&
     /state\.pendingSteers = pending/.test(app) &&
-    /m\.read && newerStep\(m\)/.test(app),
+    /m\.read && at\(m\) < loaded\.length - 1/.test(app),
 );
 check(
   'the echo is the receipt and opens nothing: the steer moves once, by disappearing',

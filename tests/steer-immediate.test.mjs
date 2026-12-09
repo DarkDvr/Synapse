@@ -65,7 +65,7 @@ test('the page and the runner agree on the line, so one steer is one line', () =
   // after it — the engine's message would be drawn below the pane and jump up later.
   assert.match(page, /state\.pendingSteers = pending/, 'the painted copy is not kept across the echo');
   assert.match(page, /pending: false, read: true/, 'the echo does not stop the breath');
-  assert.match(page, /m\.read && newerStep\(m\)/, 'the copy is never handed back to the engine');
+  assert.match(page, /m\.read && at\(m\) < loaded\.length - 1/, 'the copy is never handed back to the engine');
   assert.doesNotMatch(page, /ensureLivePost\(true\)/, 'the read does not open a post under the steer');
   const runs = read('web/live-runs.js');
   assert.match(runs, /const existing = trace\.notes\.find\(\(n\) => n\?\.steer && n\.text === line\)/, 'the runner pushes a duplicate');
