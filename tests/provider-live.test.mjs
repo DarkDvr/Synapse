@@ -69,7 +69,11 @@ test('a slots answer is understood when metrics is absent', async () => {
   assert.equal(out.state, 'prefill');
   assert.equal(out.read, 10);
   assert.equal(out.total, 100);
+  // 9 Dec: the manager's live answer is asked first, and falls through here because it
+  // says nothing live; the old ladder is then unchanged.
   assert.deepEqual(calls, [
+    'http://127.0.0.1:8080/api/health',
+    'http://127.0.0.1:8080/health',
     'http://127.0.0.1:8080/metrics',
     'http://127.0.0.1:8080/api/metrics?since=0',
     'http://127.0.0.1:8080/slots',
@@ -305,4 +309,56 @@ test('the route exists and the API refuses a remote caller', () => {
   assert.match(api, /providerLive: async \(id, \{ remote = false \} = \{\}\)/);
   assert.match(api, /if \(remote\) return \{ ok: false, reachable: false, reason: 'local only' \}/);
   assert.match(api, /!isLocalProvider\(provider\)/);
+});
+
+// 9 Dec: Glia's new live answer for a llama.cpp engine — a phase, the tokens in the
+// slot, the reused prefix, and no total while reading. /metrics answers 501 for that
+// engine, so this route is the only place the count comes from.
+test('the manager’s live phase is preferred over the generic state, with no invented total', async () => {
+  clearProviderLiveCache();
+  const calls = [];
+  const out = await fetchProviderLive({ ...provider, id: 'glia-live' }, {
+    now: 9000,
+    fetchImpl: async (url) => {
+      calls.push(String(url));
+      if (String(url).endsWith('/api/health')) {
+        return response({
+          service: 'glia',
+          state: 'working',
+          model: 'Qwen4',
+          phase: 'reading the prompt',
+          prompt_read: 4096,
+          prompt_cached: 3000,
+          prompt_total: null,
+          progress: 'reading prompt 4,096 tokens',
+          age_s: 12,
+        });
+      }
+      if (String(url).includes('/api/metrics')) return response('', { ok: false, status: 501 });
+      return response('', { ok: false, status: 404 });
+    },
+  });
+  assert.equal(out.ok, true);
+  assert.equal(out.state, 'prefill');
+  assert.equal(out.read, 4096);
+  assert.equal(out.cached, 3000);
+  assert.equal(out.total, 0, 'a null total is invented');
+  assert.equal(out.elapsed, 12, 'the slot age is not carried');
+  assert.equal(calls[0].endsWith('/api/health'), true, 'health is not asked first');
+});
+
+test('a manager that says it is generating reads as thinking, not prefill', async () => {
+  clearProviderLiveCache();
+  const out = await fetchProviderLive({ ...provider, id: 'glia-gen' }, {
+    now: 9100,
+    fetchImpl: async (url) => {
+      if (String(url).endsWith('/api/health')) {
+        return response({ service: 'glia', state: 'working', phase: 'generating', prompt_read: 11010, prompt_total: 11010 });
+      }
+      return response('', { ok: false, status: 404 });
+    },
+  });
+  assert.equal(out.state, 'generating');
+  assert.equal(out.read, 11010);
+  assert.equal(out.total, 11010);
 });

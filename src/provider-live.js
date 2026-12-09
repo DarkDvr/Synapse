@@ -91,8 +91,8 @@ function phaseOf(state, { read = 0, total = 0, generated = 0 } = {}) {
   if (s && ERROR_STATE.test(s)) return 'error';
   if (s && LOAD_STATE.test(s)) return 'loading';
   if (s && QUEUE_STATE.test(s)) return 'queued';
+  if (s && /prefill|prompt|read/.test(s) && (read > 0 || total > 0)) return 'prefill';
   if (read > 0 && total > 0 && read < total) return 'prefill';
-  if (s && /prefill|prompt|read/.test(s) && total > 0) return 'prefill';
   // `working` is Glia's word for generating (its /api/health), beside the engines'
   // own "generating" and "decode".
   if ((s && /generat|think|decode|working/.test(s)) || generated > 0) return 'generating';
@@ -135,6 +135,8 @@ function normalise(body, at) {
   // `prompt_read`; it is never used as the read counter.
   const total = num(pick(live, ['prompt_total', 'promptTotal', 'prompt_tokens_total', 'prompt_tokens']));
   const generated = num(pick(live, ['generated', 'n_decoded', 'output_tokens', 'tokens_generated']));
+  // The reused prefix inside the read count: llama.cpp's n_prompt_tokens_cache.
+  const cached = num(pick(live, ['prompt_cached', 'promptCached', 'cache_n', 'prompt_tokens_cache']));
   const elapsed = num(pick(live, ['elapsed_s', 'elapsed', 'prompt_seconds', 'seconds']));
   const tokPerSec = num(pick(live, ['tok_s', 'tokens_per_second', 'tokPerSecond']));
 
@@ -219,17 +221,42 @@ async function healthLive(root, headers, at) {
     // the row names no model at all: nothing loaded is nothing loaded.
     const service = String(hit.body.service || '').trim().toLowerCase();
     const noModel = /^(?:idle|unloaded)$/i.test(said) && (service === 'glia' || !model);
-    const state = noModel ? 'reported' : phaseOf(said);
+    // The manager's new live answer (Glia 2.7.1 + llama.cpp b12977): a phase, how much
+    // of the prompt is in the slot, how much of that was a reused prefix, and how long
+    // the slot has been working. `prompt_total` is null while reading and settles to the
+    // whole prompt once generation starts — a denominator is never invented here.
+    const phase = cleanState(hit.body.phase);
+    const read = num(pick(hit.body, ['prompt_read', 'promptRead']));
+    const cached = num(pick(hit.body, ['prompt_cached', 'promptCached']));
+    const total = num(pick(hit.body, ['prompt_total', 'promptTotal']));
+    const progress = cleanState(hit.body.progress);
+    const ageS = num(pick(hit.body, ['age_s', 'age']));
+    // "reading the prompt" / "waiting for the engine" / "generating" are the manager's
+    // own three words; the engine's state word is `working` for all of them.
+    const phaseWord = /reading/i.test(phase)
+      ? 'reading the prompt'
+      : /waiting for the engine/i.test(phase)
+        ? 'loading'
+        : /generat/i.test(phase)
+          ? 'generating'
+          : '';
+    const live = Boolean(phaseWord || read > 0);
+    const state = noModel ? 'reported' : phaseOf(phaseWord || said, { read, total });
     return {
       ok: true,
       reachable: true,
+      // Is this the richer answer the ladder should prefer over /metrics? Only when the
+      // manager actually said something live; an older build keeps the old order.
+      live,
       state,
       detail: cleanState([said, model].filter(Boolean).join(' — ')),
       livePhase: '',
-      read: 0,
-      total: 0,
+      read,
+      cached,
+      total,
+      progress,
       generated: 0,
-      elapsed: 0,
+      elapsed: ageS,
       tokPerSec: 0,
       tokSource: '',
       at,
@@ -285,7 +312,20 @@ export async function fetchProviderLive(provider, { fetchImpl = fetch, timeoutMs
   const headers = { apiKey: String(provider?.apiKey || '').trim(), fetchImpl, timeoutMs };
   const attempts = [];
 
-  // The live shape first: it carries the read/total count while the prompt is
+  // The manager's own live answer is asked first (llamacpp.md, 9 Dec): it is the only
+  // route that reports a phase and a read count for a llama.cpp engine — /metrics answers
+  // 501 there and /slots never leaves the internal port. When it carries the live shape
+  // it wins; when it does not, the ladder below is exactly what it was.
+  const healthEarly = await healthLive(root, headers, now);
+  if (healthEarly && healthEarly.live) {
+    const finishedEarly = await lastFinished(root, headers, key);
+    const pick = pickTok({ live: 0, recent: 0, last: requestTok(finishedEarly) });
+    const answer = { ...healthEarly, ...pick, lastModel: String(finishedEarly?.model || '') };
+    cache.set(key, { at: now, value: answer });
+    return answer;
+  }
+
+  // The live shape next: it carries the read/total count while the prompt is
   // being processed. /slots is the llama.cpp-family fallback.
   const metrics = await getJson(`${root}/metrics`, headers);
   attempts.push(metrics);
@@ -324,7 +364,7 @@ export async function fetchProviderLive(provider, { fetchImpl = fetch, timeoutMs
   // The app's own readiness route. A local manager that says "loading model X" or
   // "cannot be loaded" is understood here, and nowhere else — this is the line,
   // not a gate.
-  const health = await healthLive(root, headers, now);
+  const health = healthEarly || (await healthLive(root, headers, now));
   if (health) {
     const pick = pickTok({ live: 0, recent: 0, last: requestTok(finished) });
     const answer = { ...health, ...pick, lastModel: String(finished?.model || '') };

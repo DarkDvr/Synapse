@@ -1234,6 +1234,27 @@ It is **off by default**, and the line is the operator's: `worker.loopRate` enab
 `worker.loopRateMax` (200) is the number, both in Settings → Workers. No model here
 sustains over 200; a loop goes well past it. The chat's watcher (`src/turn-guard.js`) is the
 one that reads it — a delegated worker still runs on the three transcript shapes.
+## What the waiting line says during prefill (9 Dec)
+
+llama.cpp publishes no `/metrics` (501) and no `/slots` on the door, so for a `llamacpp`
+engine Glia's `/api/health` is the only live source: `phase` (`reading the prompt`,
+`waiting for the engine`, `generating`), `prompt_read`, `prompt_cached`, `prompt_total`
+(**null while reading** — llama.cpp batches the prompt and `n_prompt_tokens` grows with the
+answer too, so a denominator taken from it is wrong twice), `progress` and `age_s`.
+
+`src/provider-live.js` now asks that route **first** and keeps those fields when it says
+something live; the old ladder (`/metrics`, then `/slots`, then health) is unchanged for
+servers that do not. `web/waiting.js` renders what it has and never invents the rest:
+
+| the server said | the line |
+|---|---|
+| read 4,096, no total | *Reading the prompt 4,096 tokens… 12s* |
+| read 11,010, cached 11,006 | *Reading the prompt 11,010 tokens (11,006 cached)… 2s* |
+| read 8,192 of 108,553 | *Reading the prompt 8,192 / 108,553… 30s* |
+| phase `generating` | *Thinking…* (the engine's own first token takes it from there) |
+| phase `waiting for the engine` | *Waiting for … to load…* |
+
+The cached count is named, not subtracted: it is part of the read, not a second read.
 **Two watchers use the one rule** (`src/loop-detect.js`):
 
 | watcher | covers | what a strike does |

@@ -200,3 +200,35 @@ test('the line never grows into a paragraph', () => {
   });
   assert.ok(waitingText(wait, now).length < 120, waitingText(wait, now));
 });
+
+// 9 Dec: a llama.cpp engine reports the tokens in the slot and *no* total while it
+// reads — its prompt grows in batches, so a denominator from n_prompt_tokens would be
+// wrong twice (Glia's llamacpp.md). The line says what it knows and never invents the
+// other half; the reused prefix is named beside the read count.
+test('a read count with no total says the tokens, not a fraction of nothing', () => {
+  const wait = waitMetrics(
+    waitStep(waitBegin({ sessionId: 's1', at, local: true, model: 'Qwen4' }), at),
+    { ok: true, state: 'prefill', read: 4096, cached: 0, total: 0, elapsed: 12 },
+    at,
+  );
+  assert.equal(wait.phase, WAIT.prefill);
+  assert.equal(waitingText(wait, at + 1000), 'Reading the prompt 4,096 tokens… 12s');
+});
+
+test('a reused prefix is named, and is not a second read', () => {
+  const wait = waitMetrics(
+    waitStep(waitBegin({ sessionId: 's1', at, local: true }), at),
+    { ok: true, state: 'prefill', read: 11010, cached: 11006, total: 0, elapsed: 2 },
+    at,
+  );
+  assert.equal(waitingText(wait, at + 1000), 'Reading the prompt 11,010 tokens (11,006 cached)… 2s');
+});
+
+test('a server that does report a total still shows the fraction', () => {
+  const wait = waitMetrics(
+    waitStep(waitBegin({ sessionId: 's1', at, local: true }), at),
+    { ok: true, state: 'prefill', read: 8192, total: 108553, elapsed: 30 },
+    at,
+  );
+  assert.equal(waitingText(wait, at + 1000), 'Reading the prompt 8,192 / 108,553… 30s');
+});

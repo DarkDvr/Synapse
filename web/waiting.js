@@ -64,6 +64,7 @@ export function waitBegin({ sessionId = '', at = Date.now(), local = false, mode
     attempt: 0,
     retryAt: 0,
     read: 0,
+    cached: 0,
     total: 0,
     elapsed: 0,
   };
@@ -87,6 +88,7 @@ export function waitStep(wait, at = Date.now()) {
     detail: '',
     retryAt: 0,
     read: 0,
+    cached: 0,
     total: 0,
     elapsed: 0,
   };
@@ -153,6 +155,7 @@ export function waitMetrics(wait, metrics, at = Date.now()) {
   const state = String(metrics.state || '').toLowerCase();
   const detail = clean(metrics.detail);
   const read = num(metrics.read);
+  const cached = num(metrics.cached);
   const total = num(metrics.total);
   const generated = num(metrics.generated);
   let phase;
@@ -162,8 +165,9 @@ export function waitMetrics(wait, metrics, at = Date.now()) {
   else if (state === 'reported') phase = WAIT.reported;
   else if (/load/.test(state)) phase = WAIT.loading;
   else if (/queue|wait/.test(state)) phase = WAIT.queued;
+  else if (/prefill|prompt|read/.test(state) && (read > 0 || total > 0)) phase = WAIT.prefill;
+  else if (read > 0) phase = WAIT.prefill;
   else if (read > 0 && total > 0 && read < total) phase = WAIT.prefill;
-  else if (/prefill|prompt|read/.test(state) && total > 0) phase = WAIT.prefill;
   else if (/generat|think|decode/.test(state) || generated > 0) phase = WAIT.thinking;
   else if (read > 0 && total > 0) phase = WAIT.prefill;
   else phase = WAIT.connected;
@@ -177,6 +181,7 @@ export function waitMetrics(wait, metrics, at = Date.now()) {
     at: phase === wait.phase ? wait.at : at,
     detail: phase === WAIT.error || phase === WAIT.reported ? detail : '',
     read,
+    cached,
     total,
     elapsed: num(metrics.elapsed),
   };
@@ -209,12 +214,20 @@ export function waitingText(wait, now = Date.now()) {
     case WAIT.queued:
       return model ? `${model} is queued…${elapsed}` : `Queued…${elapsed}`;
     case WAIT.prefill: {
-      // The server's own count while it is reading; the step's generic words until then.
+      // The server's own count while it is reading. llama.cpp reports the tokens in the
+      // slot and *no* total while it reads — its prompt grows in batches, so a
+      // denominator taken from it would be wrong twice (llamacpp.md, 9 Dec). The reused
+      // prefix is part of the read count, not a second read, so it is named beside it.
       const read = num(wait.read);
+      const cached = num(wait.cached);
       const total = num(wait.total);
-      const progress = read > 0 && total > 0 ? ` ${count(read)} / ${count(total)}` : '';
       const took = seconds(wait.elapsed || age);
-      return `Reading the prompt${progress}…${took}`;
+      if (read > 0 && total > 0) return `Reading the prompt ${count(read)} / ${count(total)}…${took}`;
+      if (read > 0) {
+        const reuse = cached > 0 ? ` (${count(cached)} cached)` : '';
+        return `Reading the prompt ${count(read)} tokens${reuse}…${took}`;
+      }
+      return `Reading the prompt…${took}`;
     }
     case WAIT.retry: {
       const left = Number(wait.retryAt) > now ? Math.ceil((Number(wait.retryAt) - now) / 1000) : 0;
