@@ -2128,7 +2128,10 @@ function connectStream() {
     // Only work moves the clock. A `session.deleted` or `session.named` is about
     // the rail, and the chip is about what a model is doing.
     if (WORK_EVENT.test(shortEvent(ev.type))) setEventChip(ev.type, ev.sessionId);
-    // A compaction is the engine's own decision, and the chip has always said so
+    // When each session's compaction was announced, so an end that lands in the same tick
+  // can be told from a real finish (9 Dec).
+  const compactionStartAt = new Map();
+  // A compaction is the engine's own decision, and the chip has always said so
     // (`session.compaction.started`) while the chat said nothing at all. Taking it
     // from here is the honest source: whatever asked for it — the engine's rule or
     // our watchdog — this is the one event that proves one is happening.
@@ -2142,13 +2145,23 @@ function connectStream() {
       // longer true, and says what is happening instead (13 Nov).
       if (ev.sessionId === state.sessionId) {
         if (ev.type === EV.compactionStarted) {
+          compactionStartAt.set(ev.sessionId, Date.now());
           noteArchitectCompaction(ev.sessionId, 'start');
         } else {
           noteArchitectCompaction(ev.sessionId, 'end');
-          // The row is settled from the event, not from the transcript message: that
-          // message can keep saying "running" while the model is already working, and
-          // the clock then counted the wait instead of the compaction (6 Dec).
-          settleCompaction(ev.type === EV.compactionFailed ? 'failed' : 'completed');
+          // Settle the row only when the engine's end means something. opencode 2.4.5 fires
+          // `compaction.started` and `compaction.ended` a millisecond apart (measured 9 Dec),
+          // and settling on that pair printed "Compacted" while the summary was still being
+          // written. An end inside two seconds of the start is the engine's marker, not a
+          // finish: the row then waits for the transcript to move on.
+          const began = compactionStartAt.get(ev.sessionId) || 0;
+          const instant = began && Date.now() - began < 2_000;
+          compactionStartAt.delete(ev.sessionId);
+          if (!instant || ev.type === EV.compactionFailed) {
+            settleCompaction(ev.type === EV.compactionFailed ? 'failed' : 'completed');
+          }
+          // Otherwise the pair is the engine's marker, not a finish: the row waits for the
+          // transcript to move on (see compactionLine).
         }
       }
     }

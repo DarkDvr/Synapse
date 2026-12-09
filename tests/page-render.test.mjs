@@ -197,14 +197,20 @@ test('a worker trace renders its steer, its permission and one window', async ()
   assert.match(html, /outside the project/, 'the refusal reason is not in the tooltip');
 });
 
-test('a compaction status change redraws the card as Compacted', () => {
+test('a compaction settles when the model speaks after it, not when a status changes', () => {
   const page = reset([
     { id: 'a1', type: 'assistant', completed: true, created: 1, parts: [{ type: 'text', text: 'Before.' }] },
     { id: 'c1', type: 'compaction', created: 2, raw: { status: 'running' } },
   ]);
   renderTranscript();
   assert.match(page.innerHTML, /Compacting ×1/);
+  // The engine's own status is not the finish line: it says completed while the summary is
+  // still being written (9 Dec).
   state.messages[1].raw.status = 'completed';
+  renderTranscript();
+  assert.match(page.innerHTML, /Compacting ×1/);
+  // The next step of the turn is.
+  state.messages.push({ id: 'a2', type: 'assistant', completed: false, created: Date.now(), parts: [{ type: 'text', text: 'After.' }] });
   renderTranscript();
   assert.match(page.innerHTML, /Compacted ×1/);
   assert.doesNotMatch(page.innerHTML, /Compacting ×1/);

@@ -66,11 +66,24 @@ test('a completed card reports its duration and the context after it', () => {
   assert.match(done, /completed/);
 });
 
-test('a status arriving after the card was drawn changes it to Compacted', () => {
+// 9 Dec: opencode 2.4.5 fires compaction.started and compaction.ended a millisecond apart,
+// so neither the event pair nor the message's own status says whether the summary is still
+// being written. The transcript decides: a compaction nothing follows is in force, and the
+// moment the model speaks again it is over.
+test('a compaction nothing follows says Compacting, whatever its status claims', () => {
   state.messages = [{ type: 'compaction', id: 'c1', created: 1, raw: { status: 'running' } }];
   assert.match(renderMessage(state.messages[0]), /Compacting ×1/);
   state.messages[0].raw.status = 'completed';
+  assert.match(renderMessage(state.messages[0]), /Compacting ×1/);
+});
+
+test('the model speaking after it is what makes it Compacted', () => {
+  state.messages = [
+    { type: 'compaction', id: 'c1', created: 1, raw: { status: 'running' } },
+    { type: 'assistant', id: 'a1', created: 2, completed: true, parts: [{ type: 'text', text: 'After.' }] },
+  ];
   assert.match(renderMessage(state.messages[0]), /Compacted ×1/);
+  assert.doesNotMatch(renderMessage(state.messages[0]), /Compacting ×1/);
 });
 
 test('compaction messages after the pane are moved into the pane post', () => {

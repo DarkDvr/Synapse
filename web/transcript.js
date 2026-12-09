@@ -106,6 +106,9 @@ function interruptRow(part, line = '') {
 }
 
 /** One compaction, in the same tool-shaped row a worker's trace uses. */
+/** How long a compaction nothing follows may still say it is running. */
+const COMPACT_WATCH_MS = 180_000;
+
 function compactionLine(m, line = '') {  const list = state.messages || [];
   // The count is this compaction's place in the chat. The transcript normally holds
   // the message being rendered; a direct call (a test, a preview) does not, and then
@@ -131,14 +134,33 @@ function compactionLine(m, line = '') {  const list = state.messages || [];
   // card the page actually watched; a compaction first seen already complete has
   // no honest duration.
   const status = String(m.raw?.status || '');
-  // Once the engine's end event has settled this compaction, a stale transcript
-  // reload must not put the row back to "Compacting": the message can keep saying
-  // "running" after the model has resumed (6 Dec).
-  const running = status === 'running' && !state.compactionDone.has(m.id);
-  const startedAt = Number(m.raw?.time?.created) || Number(m.created) || 0;
-  if (running && m.id && !state.compactionStarted.has(m.id)) {
-    state.compactionStarted.set(m.id, startedAt || Date.now());
+  // Two facts decide whether this is still happening, and neither is the engine's word
+  // alone. The transcript is the story: a compaction nothing follows is the one in force,
+  // and the moment the model speaks again it is over. The engine's own event pair cannot
+  // be trusted for it — opencode 2.4.5 fires `compaction.started` and `compaction.ended`
+  // one millisecond apart on 9 Dec, so a row settled from that pair said "Compacted" while
+  // the summary was still being written.
+  const afterIt = list.some(
+    (x) => x && x !== m && Number(x.created) > Number(m.created) && x.type !== 'compaction',
+  );
+  // The clock starts when the page first saw this compaction. A message with a real
+  // timestamp keeps it (an old chat's compaction is not "running" on reload); a message
+  // without one — a test, a page that has no clock — starts now.
+  if (m.id && !state.compactionStarted.has(m.id) && !state.compactionDone.has(m.id) && !afterIt) {
+    const given = Number(m.created) || 0;
+    state.compactionStarted.set(m.id, given > 1e12 ? given : Date.now());
   }
+  const seenAt = (m.id && state.compactionStarted.get(m.id)) || 0;
+  const watched = seenAt ? Date.now() - seenAt : 0;
+  // Three minutes is the backstop: a compaction nothing ever follows (a turn that died)
+  // must not say "Compacting" for the rest of the day.
+  const running =
+    !afterIt && watched < COMPACT_WATCH_MS && status !== 'failed' && !state.compactionDone.has(m.id);
+  if (running && m.id && !state.compactionStarted.has(m.id)) {
+    state.compactionStarted.set(m.id, Number(m.created) || Date.now());
+  }
+  const startedAt = Number(m.raw?.time?.created) || Number(m.created) || 0;
+
   if (!running && m.id && !state.compactionDone.has(m.id) && state.compactionStarted.has(m.id)) {
     state.compactionDone.set(m.id, Math.max(0, Date.now() - state.compactionStarted.get(m.id)));
     state.compactionStarted.delete(m.id);
