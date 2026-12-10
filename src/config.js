@@ -159,7 +159,10 @@ export const DEFAULTS = {
     // Let a model that is not on this machine render too — a cloud model costs the card
     // nothing but the render itself. Off, only the marked local models are told.
     remote: false,
-    timeoutSec: 300,
+    // How long a render may take before the tool gives up waiting. 100–143 s is a full
+    // 1440×2160 with the cleanup pass, and a cold start adds loading on top; five minutes
+    // reported a render that was still working as a failure (10 Dec).
+    timeoutSec: 480,
     // The ComfyUI install: the folder holding `python_embeded` and `ComfyUI`. The launcher
     // itself travels with the app, but this path cannot — Synapse generates its own script
     // from this. Blank means Synapse will not start ComfyUI.

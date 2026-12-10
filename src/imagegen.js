@@ -710,7 +710,11 @@ export async function renderImage(cfg, call, { projectDir, templateFile }) {
   const size = fitSize(call.width, call.height);
   const job = jobName(projectDir);
   const prefix = jobPrefix(job);
-  const timeoutMs = Math.max(10, Number(cfg.timeoutSec) || 300) * 1000;
+  // Eight minutes, not five: a full 1440×2160 render with the cleanup pass has measured
+  // 100–143 s here, and a cold start adds ~25 s of loading before the first step. A render
+  // that is merely slow was reported as "no result in 300s" while ComfyUI went on and
+  // finished it — the worst kind of answer (10 Dec).
+  const timeoutMs = Math.max(10, Number(cfg.timeoutSec) || 480) * 1000;
   const started = Date.now();
   // The seed is this run's own record: an attempt that came out well can be asked
   // for again by number, and two attempts that share a seed are the same picture.
