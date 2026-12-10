@@ -25,6 +25,7 @@ import { DEFAULT_MIN_FREE_GB, readFreeVram, requiredFreeGb } from './imagegen/vr
 import { EV, turnOver } from '../web/events.js';
 import { fail, refuseBusy } from './errors.js';
 import { createTurnGuard } from './turn-guard.js';
+import { createIdleCompactor } from './idle-compact.js';
 import { createSilentRescue, refusedStop } from './silent-turn.js';
 import { setRefusalHandler } from './refusal-watch.js';
 import { braveEntries, entryBlockingWrite, protectionEntries, protectionFor } from './protection.js';
@@ -530,7 +531,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       activityAt: () => lastEventAt.get(sessionId) || 0,
       // The end of the turn: a silent one is asked to carry on, and any other one is
       // proof the chat is healthy again.
-      onTurnEnd: ({ silent, refused }) => {
+      onTurnEnd: ({ silent, refused, messages }) => {
         // A turn that stopped on the harness's own refusal gets the same rescue, with the
         // note that names the policy and offers the operator's hands (5 Dec).
         if (refused && !silent) {
@@ -547,6 +548,14 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
         }
         if (!silent) {
           silentTurns.reset(sessionId);
+          // The turn is over and the answer is on screen: the one moment a
+          // compaction costs nobody anything. The decision is the module's, and it
+          // may well say no — most turns end nowhere near the engine's ceiling.
+          idleCompactor.consider(sessionId, dir, messages).catch((err) => {
+            app.warn(
+              `${path.basename(String(dir || '')) || sessionId}: could not consider an idle compaction: ${err.message}`,
+            );
+          });
           return;
         }
         // A live delegation owns the Architect: the runner wakes it when a worker
@@ -711,6 +720,168 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
     return true;
   }
 
+  /**
+   * Compact in place: the engine writes a handover and condenses the model's
+   * context, while the chat keeps its history.
+   *
+   * This is the manual form of what the engine already does automatically, and the
+   * quiet form of it too (`quiet`: started by the harness at the end of a turn, so
+   * the wait happens while the operator reads the answer — src/idle-compact.js).
+   * The difference between the two is what the page is told, not what is written:
+   * both leave the same handover in the project document and the same card in the
+   * chat.
+   *
+   * It is refused while anything is running (a chapter cannot close mid-turn) and
+   * while another compact on the same chat is in flight. Nothing is written to the
+   * project document unless the engine produced a handover: a failed compaction
+   * leaves everything exactly as it was.
+   *
+   * There is no replacement session. The conversation, its session metadata, its
+   * permissions and the operator's scroll position stay; the compaction appears
+   * as one more card in the transcript. The project document's `## Handover`
+   * carries the durable summary.
+   */
+  async function compactInPlace(sessionId, { timeoutMs = 180000, quiet = false } = {}) {
+    requireReady();
+    if (compacting.has(sessionId)) {
+      throw fail(409, 'this conversation is already being compacted');
+    }
+    const busy = await busyFor(sessionId);
+    if (busy.busy) throw refuseBusy(busy);
+    const session = await engine.getSession(sessionId);
+    if (!session?.directory) {
+      throw fail(400, 'this conversation is not in a project folder');
+    }
+    const before = await engine.getMessages(sessionId).catch(() => []);
+    if (!before.length) {
+      throw fail(400, 'there is nothing to compact yet');
+    }
+    compacting.add(sessionId);
+    compactCancels.delete(sessionId);
+    // The page hears about a quiet one the moment it starts, so the Compact chip can
+    // say what is happening while the chat itself stays idle (it is not a turn the
+    // operator started, and nothing of it is drawn).
+    if (quiet) {
+      notify?.({
+        kind: 'project',
+        type: 'project.compacting',
+        quiet: true,
+        sessionId,
+        directory: session.directory,
+        at: Date.now(),
+      });
+    }
+    const cancelled = () => {
+      const err = new Error('the compaction was cancelled; nothing was deleted');
+      err.status = 409;
+      return err;
+    };
+    try {
+      try {
+        await engine.compact(sessionId);
+      } catch (err) {
+        const wrapped = new Error(`the engine could not compact: ${err.message}`);
+        wrapped.status = 502;
+        throw wrapped;
+      }
+      const handover = await waitForHandover(sessionId, before, timeoutMs, compactCancels);
+      if (compactCancels.has(sessionId)) throw cancelled();
+      if (!handover) {
+        throw fail(504, 'the engine did not write a handover in time; nothing was deleted');
+      }
+      if (handover.failed) {
+        const err = new Error(`${handover.reason || 'the compaction failed'}; nothing was deleted`);
+        err.status = handover.cancelled ? 409 : 502;
+        throw err;
+      }
+      const at = handover.at || Date.now();
+      if (!setHandover(session.directory, handover.text, { at })) {
+        throw fail(500, 'the handover could not be written to the project document; nothing was deleted');
+      }
+      if (compactCancels.has(sessionId)) throw cancelled();
+      const marker = appendEntry(
+        session.directory,
+        'compact',
+        `The conversation was compacted in place after ${handover.messages} messages; the handover is in this document.`,
+        { at },
+      );
+      if (marker && marker.ok === false) app.warn(`could not mark the compact in the project document: ${marker.error}`);
+      app.info(
+        `compacted ${sessionId} in place${quiet ? ' while the answer is read' : ''}: ` +
+          `${handover.messages} messages, handover ${handover.text.length} chars`,
+      );
+      notify?.({
+        kind: 'project',
+        type: 'project.compacted',
+        inPlace: true,
+        quiet,
+        oldSessionId: sessionId,
+        sessionId,
+        directory: session.directory,
+        at,
+      });
+      return {
+        ok: true,
+        inPlace: true,
+        sessionId,
+        oldSessionId: sessionId,
+        at,
+        messages: handover.messages,
+        summary: handover.text,
+      };
+    } finally {
+      compacting.delete(sessionId);
+      compactCancels.delete(sessionId);
+    }
+  }
+
+  /**
+   * Compacting at the end of a turn, while the operator reads the answer.
+   *
+   * The decision is `src/idle-compact.js`; this is the harness's answer to "may it
+   * run now", which is about everything *else* that could be using this machine.
+   */
+  const idleCompactor = createIdleCompactor({
+    log: app,
+    enabled: () => {
+      const oc = getConfig()?.engine?.opencode || {};
+      // The engine's own background summaries already write the summary during the
+      // turn and apply it at the threshold, so there is nothing left for this to
+      // save — and a second summary would be paid for twice.
+      return oc.compactionIdle !== false && oc.compactionBackground !== true;
+    },
+    compact: (sessionId) => compactInPlace(sessionId, { quiet: true }),
+    readMessages: (sessionId) => engine.getMessages(sessionId),
+    readSession: (sessionId) => engine.getSession(sessionId),
+    contextFor: (session) => windows.knownWindow(getConfig() || {}, String(session?.model || ''), { cache: modelCache }).context,
+    blocked: async (sessionId, dir, session) => {
+      // A live run anywhere is work the operator is watching: a compaction is a
+      // model call, and it must never compete with a task or land between two
+      // briefs. In Multi this is the whole rule — with Keep Building on, the next
+      // task starts in seconds and there is no idle moment to use.
+      if ((runs?.active?.() || []).length) return 'a run is live';
+      if (session.single !== true && session.automation?.keepBuilding === true) {
+        return 'Keep Building is on, so the workflow will carry on';
+      }
+      // A local server takes one turn at a time. Another chat's message waiting in
+      // the queue is the operator waiting; the compaction can happen later.
+      const server = localServer(getConfig() || {}, String(session.model || ''));
+      if (server && localLease?.holderOf?.(server.key)) return `the local server is busy with ${localLease.holderOf(server.key).holder || 'another turn'}`;
+      const busy = await busyFor(sessionId);
+      if (busy.busy) return 'the chat is busy';
+      return null;
+    },
+  });
+
+  /**
+   * The idle compactor, for the server's event relay and the busy answers.
+   *
+   * One accessor rather than a second copy of the rule: a session the harness is
+   * quietly compacting is not a chat that is working, and the page must not be told
+   * it is (see `busyFor`).
+   */
+  const quietlyCompacting = (sessionId) => idleCompactor.quietlyCompacting(sessionId);
+
   // Is each local model server answering, and when did we last ask. Four seconds:
   // the sidebar polls, and a dead port must not be retried on every tick.
   const healthCache = new Map();
@@ -761,15 +932,22 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       })
       .filter(Boolean);
     const forms = await safe(() => engine.listForms(sessionId), []);
-    return busyInfo({
+    // A chat the harness is compacting in the background is not a chat that is
+    // working. The engine lists that compaction as a turn, so without this the
+    // composer was taken away — and a message sent then was steered into the
+    // summary — while the operator was reading the answer (src/idle-compact.js).
+    const live = (active || []).filter((id) => !quietlyCompacting(id));
+    const compactingQuietly = live.length !== (active || []).length;
+    const info = busyInfo({
       directory,
-      active,
+      active: live,
       sessions,
       runs: runs?.active?.() || [],
       permissions: waiting,
       forms: (forms || []).map((f) => ({ ...f, directory })),
       driver: drivers.get(sessionId) || drivers.get(normDir(directory)) || null,
     });
+    return compactingQuietly ? { ...info, compacting: true } : info;
   }
 
   /**
@@ -3523,6 +3701,12 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       if (!text && !attachments.length) {
         throw fail(400, 'message text is required');
       }
+      // A message sent while the harness is compacting this chat waits for the
+      // compaction to finish. The engine's compaction is a turn of its own, so a
+      // prompt sent into it joins the summary instead of starting the next turn —
+      // and the wait is the one the compaction was moved here to save: it now
+      // happens while the operator was reading, not after they pressed Send.
+      await idleCompactor.settled(sessionId);
       // One project, one conversation. The rule is the same for both views — a
       // second prompt into a working project would interleave with a plan that is
       // already in flight, whoever sends it. Cards and Stop stay open.
@@ -3904,98 +4088,13 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
     },
 
     /**
-     * Compact in place: the engine writes a handover and condenses the model's
-     * context, while the chat keeps its history.
-     *
-     * This is the manual form of what the engine already does automatically. It is
-     * refused while anything is running (a chapter cannot close mid-turn) and while
-     * another compact on the same chat is in flight. Nothing is written to the
-     * project document unless the engine produced a handover: a failed compaction
-     * leaves everything exactly as it was.
-     *
-     * There is no replacement session. The conversation, its session metadata, its
-     * permissions and the operator's scroll position stay; the compaction appears
-     * as one more card in the transcript. The project document's `## Handover`
-     * carries the durable summary.
+     * Compact in place, from the operator's own click. The work is `compactInPlace`
+     * above, which the idle compactor calls too; the difference is only `quiet`.
      */
-    compactSession: async (sessionId, { timeoutMs = 180000 } = {}) => {
-      requireReady();
-      if (compacting.has(sessionId)) {
-        throw fail(409, 'this conversation is already being compacted');
-      }
-      const busy = await busyFor(sessionId);
-      if (busy.busy) throw refuseBusy(busy);
-      const session = await engine.getSession(sessionId);
-      if (!session?.directory) {
-        throw fail(400, 'this conversation is not in a project folder');
-      }
-      const before = await engine.getMessages(sessionId).catch(() => []);
-      if (!before.length) {
-        throw fail(400, 'there is nothing to compact yet');
-      }
-      compacting.add(sessionId);
-      compactCancels.delete(sessionId);
-      const cancelled = () => {
-        const err = new Error('the compaction was cancelled; nothing was deleted');
-        err.status = 409;
-        return err;
-      };
-      try {
-        try {
-          await engine.compact(sessionId);
-        } catch (err) {
-          const wrapped = new Error(`the engine could not compact: ${err.message}`);
-          wrapped.status = 502;
-          throw wrapped;
-        }
-        const handover = await waitForHandover(sessionId, before, timeoutMs, compactCancels);
-        if (compactCancels.has(sessionId)) throw cancelled();
-        if (!handover) {
-          throw fail(504, 'the engine did not write a handover in time; nothing was deleted');
-        }
-        if (handover.failed) {
-          const err = new Error(`${handover.reason || 'the compaction failed'}; nothing was deleted`);
-          err.status = handover.cancelled ? 409 : 502;
-          throw err;
-        }
-        const at = handover.at || Date.now();
-        if (!setHandover(session.directory, handover.text, { at })) {
-          throw fail(500, 'the handover could not be written to the project document; nothing was deleted');
-        }
-        if (compactCancels.has(sessionId)) throw cancelled();
-        const marker = appendEntry(
-          session.directory,
-          'compact',
-          `The conversation was compacted in place after ${handover.messages} messages; the handover is in this document.`,
-          { at },
-        );
-        if (marker && marker.ok === false) app.warn(`could not mark the compact in the project document: ${marker.error}`);
-        app.info(
-          `compacted ${sessionId} in place: ${handover.messages} messages, handover ${handover.text.length} chars`,
-        );
-        notify?.({
-          kind: 'project',
-          type: 'project.compacted',
-          inPlace: true,
-          oldSessionId: sessionId,
-          sessionId,
-          directory: session.directory,
-          at,
-        });
-        return {
-          ok: true,
-          inPlace: true,
-          sessionId,
-          oldSessionId: sessionId,
-          at,
-          messages: handover.messages,
-          summary: handover.text,
-        };
-      } finally {
-        compacting.delete(sessionId);
-        compactCancels.delete(sessionId);
-      }
-    },
+    compactSession: (sessionId, options = {}) => compactInPlace(sessionId, options),
+
+    /** Is the harness compacting this chat in the background? (src/idle-compact.js) */
+    quietlyCompacting: (sessionId) => quietlyCompacting(sessionId),
 
     /**
      * The four automation switches, per project. The body carries a `patch`, so the
@@ -4400,10 +4499,17 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       // the project name, so it is dropped with the rest (21 Nov, the queue's private
       // path).
       if (remote && focusSessionId && privateSessions.has(focusSessionId)) focusSessionId = null;
-      const [permissions, active] = await Promise.all([
+      const [permissions, listed] = await Promise.all([
         safe(() => engine.listPendingPermissions(), []),
         safe(() => engine.listActiveSessions(), []),
       ]);
+      // The harness's own compaction is not work the operator can see, stop or wait
+      // on: it is the chat being tidied while they read. Everything below — the
+      // rail's working mark, Stop, the composer's lock — reads this list, so it is
+      // filtered once, here (src/idle-compact.js).
+      const active = (listed || []).filter(
+        (id) => !quietlyCompacting(typeof id === 'string' ? id : id?.id),
+      );
 
       // Can Stop do anything for the session on screen? A hidden worker in the
       // same project counts, and it is the case the operator cannot see: the

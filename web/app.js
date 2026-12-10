@@ -13,7 +13,7 @@ import { EV, turnEnded, turnOver, shortEvent } from './events.js';
 import { busyNow, endedOnCut } from './turn-live.js';
 import { state } from './state.js';
 import { stashDraft, readDraft } from './drafts.js';
-import { waitBegin, waitStep, waitReasoning, waitWriting, waitRetry, waitMetrics, waitEnd, waitingText } from './waiting.js';
+import { waitBegin, waitStep, waitReasoning, waitWriting, waitRetry, waitMetrics, waitHolding, waitEnd, waitingText } from './waiting.js';
 import { startWaitMetrics, stopWaitMetrics } from './wait-metrics.js';
 import { loadPersona, clearPersonaState, renderPersonaCard } from './persona.js';
 import { setModeNote, clearModeNote } from './mode-note.js';
@@ -1166,6 +1166,28 @@ function feedWait() {
   });
 }
 
+/**
+ * The line while a message waits for a compaction the harness started itself.
+ *
+ * The compaction runs at the end of the last turn, while the operator reads the
+ * answer, and a message sent during it is held by the server until the new context
+ * exists (src/idle-compact.js). Without this the chat showed the operator's own
+ * words and then nothing at all for as long as a summary takes — which is exactly
+ * the wait the compaction was moved here to avoid.
+ */
+function holdWait(sessionId) {
+  if (!state.sessionId || (sessionId && sessionId !== state.sessionId)) return;
+  if (state.wait?.phase === 'holding') return;
+  state.wait = waitHolding(
+    state.wait || waitBegin({ sessionId: state.sessionId, at: serverNow(), model: currentModelName() }),
+    serverNow(),
+  );
+  // The post the line lives in. A send has already painted the operator's words, so
+  // the post is opened under them, exactly as the engine's own first event would.
+  if (ensureLivePost()) renderTranscript();
+  tickWait();
+}
+
 /** Start a turn's waiting state and, for a local server, its live feed. */
 function beginWait(sessionId) {
   const provider = architectProvider();
@@ -1946,12 +1968,34 @@ function connectStream() {
       return;
     }
 
+    // The harness started a compaction of its own at the end of a turn (it runs while
+    // the answer is read). The chat is not working and must not look like it: the
+    // server's answer to "is this chat busy" is the truth, and this only asks for it
+    // now instead of up to eight seconds later.
+    if (ev.kind === 'project' && ev.type === 'project.compacting') {
+      if (ev.sessionId === state.sessionId) {
+        schedulePendingRefresh();
+        renderCompactChip();
+      }
+      return;
+    }
+
     // A conversation was compacted. Modern compactions happen in place: the chat,
     // its folds and its alarms stay, and the transcript just gains a card. Older
     // events (from a session replacement) still follow the replacement path.
     if (ev.kind === 'project' && ev.type === 'project.compacted') {
       const inPlace = ev.inPlace === true || ev.sessionId === ev.oldSessionId;
       if (inPlace) {
+        if (ev.quiet === true) {
+          // It happened below an answer the operator is reading, and reloading the
+          // transcript would move the page under them. The compaction row is history:
+          // it arrives with the next natural load (a send, a switch, a reload). What
+          // changes now is only what is waiting — the chip and the composer.
+          schedulePendingRefresh();
+          renderCompactChip();
+          renderComposer();
+          return;
+        }
         if (ev.sessionId === state.sessionId) loadMessages();
         else reloadProjects();
         return;
@@ -3410,7 +3454,7 @@ async function bootPage() {
   });
   // The dock asks the app to reload the conversation, the cards that are waiting, the
   // compact chip and the rail.
-  composerWiring({ loadMessages, refreshPending, renderCompactChip, renderTree });
+  composerWiring({ loadMessages, refreshPending, renderCompactChip, renderTree, holdWait });
   // The question post asks the app how long an answer waits, and tells it to refresh
   // the waiting cards and the rail.
   askPanelWiring({ answerWaitSec, refreshPending, renderTree, loadMessages });
@@ -3444,7 +3488,7 @@ async function bootPage() {
   // The run's cards need their layout (they move with the stage) and the desk badge.
   liveRunsWiring({ applyRoleCardsLayout, renderDesk });
   // The poll for waiting cards needs the chime's answer and the status chip.
-  pendingWiring({ noteWorking, settleEventChip, playSound, blinkTaskbar });
+  pendingWiring({ noteWorking, settleEventChip, playSound, blinkTaskbar, holdWait });
   // The Settings window asks for the update actions, the model reload, the skills read,
   // the dialog, the status line and the preview sound.
   settingsWindowWiring({

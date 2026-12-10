@@ -105,6 +105,12 @@ export const DEFAULTS = {
     // model Multi can run. Off: you wait at the threshold and the compaction events and
     // the card tell the truth (9 Dec).
     compactionBackground: false,
+    // Compact while the answer is being read, instead of at the start of the next
+    // turn (src/idle-compact.js). On: a turn that ends with the next one likely to
+    // cross the engine's own compaction point is compacted while the chat is idle,
+    // so the operator reads the answer instead of waiting for the summary. Off: the
+    // engine's own trigger stays the only one, and the wait lands on the next turn.
+    compactionIdle: true,
     },
   },
   // No global default directory: a conversation always belongs to a project, and
@@ -593,6 +599,9 @@ export function normalize(raw) {
     const n = Number.parseInt(oc.compactionKeepTokens, 10);
     oc.compactionKeepTokens = Number.isFinite(n) && n > 0 ? n : 0;
     oc.compactionBackground = oc.compactionBackground === true;
+    // On unless it was switched off: an old config has no key, and the feature is
+    // what the operator asked for.
+    oc.compactionIdle = oc.compactionIdle !== false;
   }
 
   // Other model servers: [ { id, type, name, baseURL, apiKey?, models: [{id, name?, context?, output?}] } ].

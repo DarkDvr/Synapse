@@ -92,6 +92,76 @@ There is no new session and no `synapse.compacted` post for this path. Legacy ch
 created by the old replacement compact still show their start post from metadata; the
 handover lives in `project.md` for the brief.
 
+## Compacting while you read (10 Dec)
+
+The engine compacts when a prompt crosses its own ceiling, and that is always the
+first request of a turn the operator just started: they press Send and wait 30–120
+seconds for a summary they did not ask for. The turn's **end** is the moment to pay
+for it instead — the answer is on screen, the chat is idle, and nobody is waiting on
+the model.
+
+**The rule.** At the end of a normal turn, look at the chat's own recent turns: if
+the newest one added more tokens than are left before `engineCompactAt` (the
+engine's own trigger, `src/runs.js`), the next turn of that shape cannot fit, so
+compact now. Growth is read from the transcript's token counts, never guessed, and
+the ceiling is the engine's own number — nothing here is a percentage of a window or
+a figure copied from a model.
+
+- The figure is the largest growth of the last three finished turns. The last turn
+  alone is not enough: a chat one tool-heavy turn from the ceiling can end on a
+  two-line reply.
+- A turn is the stretch between two `idle` markers, and its growth is its newest
+  prompt minus the one it started from.
+- **A turn is not measured** when it is the first in the chat (nothing to compare
+  with) or when the engine compacted inside it (the two prompts belong to different
+  contexts). A compaction newer than the last step reports no size at all, so the
+  chat is left alone until the next turn.
+- Every shape of "we cannot see it" is a no: no finished turn, no prompt size, no
+  window for the model.
+
+**The two modes.** Single: the chat is the whole thing, so a turn that ends is a
+chat that is idle. Multi: only when no run is live and **Keep Building is off** — with
+it on, the next task starts within seconds and there is no idle moment to use; the
+rule is the operator's, and it is written here so it can be widened with evidence
+rather than by accident. Both modes also require no live run anywhere, no chat
+holding the local server, and nothing else busy in the project.
+
+**When it runs.** The check is scheduled 4 s, 15 s and 40 s after the turn ends, and
+the decision is taken again each time: the operator may have sent a message, the
+engine may have compacted on its own, or a run may have started. Three no's and it is
+left alone; the next turn end asks again.
+
+**What the chat shows — the point of the feature.** Nothing happens on screen while
+it runs:
+
+- The engine's frames for that session are not relayed (`src/server.js`). Without
+  that, a page draws the compaction as a turn: the rail marks the project working,
+  Stop lights up, the composer locks, the waiting line counts a turn nobody started.
+- `/api/pending` and `/api/busy` leave the session out of the active list and answer
+  `compacting: true` instead, so the composer, the mode switch and the rail all stay
+  idle. The Compact chip reads `Compacting…` — the one control that says what is
+  happening.
+- A message sent meanwhile is **held by the server** until the summary is in
+  (`sendMessage` waits on `settled`). The engine's compaction is a turn of its own, so
+  a prompt sent into it joins the summary; the wait is the one the compaction was
+  moved here to save. The line says `Compacting the context before your message…`.
+- The compaction row is **not pushed** under the reader: `project.compacted` carries
+  `quiet: true` and the page skips the transcript reload. The row is history and
+  arrives with the next natural load — the next send, a switch, a reload.
+
+**When it fails** nothing is written and nothing is lost: the engine refusing, a
+compaction with no handover, or Stop pressed during the hold all end with the chat
+exactly as it was, one log line, and the next turn compacting where it always did.
+
+**The switch** is Settings → Engine → Compaction → *Compact while you read the
+answer* (`engine.opencode.compactionIdle`, on by default). Off, the engine's own
+trigger is the only one and the wait lands on the next turn. It does nothing while
+*Write summaries in the background* is on: the engine has already written that
+summary, and a second one would be paid for twice.
+
+`tests/idle-compact.test.mjs` pins the decision (including every "cannot see it"
+shape) and the scheduler; `tests/waiting.test.mjs` pins the hold line.
+
 ## The state folder
 
 Every project has one folder for everything the harness keeps about it: `.project`.

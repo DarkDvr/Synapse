@@ -5,7 +5,7 @@
 // missing fact falls back, and no state invents a connection or a token count.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { WAIT, waitBegin, waitStep, waitReasoning, waitWriting, waitRetry, waitMetrics, waitEnd, waitingText } from '../web/waiting.js';
+import { WAIT, waitBegin, waitStep, waitReasoning, waitWriting, waitRetry, waitMetrics, waitHolding, waitEnd, waitingText } from '../web/waiting.js';
 
 const at = 1_700_000_000_000;
 const now = at;
@@ -283,4 +283,29 @@ test('a rate is not claimed from a clock that has barely ticked', () => {
     at,
   );
   assert.equal(waitingText(wait, at + 1000), 'Reading the prompt 2,048 tokens… 1s');
+});
+// A compaction the harness starts itself at the end of a turn (src/idle-compact.js)
+// holds the operator's next message until the new context exists. The model has not
+// been asked anything yet, so the line must not read as a prefill.
+test('a message held for a compaction says what it is waiting for', () => {
+  const started = waitBegin({ sessionId: 's1', at, local: true, model: 'Qwen4' });
+  const held = waitHolding(started, at);
+  assert.equal(held.phase, WAIT.holding);
+  assert.equal(waitingText(held, at), 'Compacting the context before your message…');
+  assert.equal(waitingText(held, at + 12_000), 'Compacting the context before your message… 12s');
+  assert.ok(waitingText(held, at + 119_000).length < 120);
+});
+
+test('the hold carries no counts, because nothing has been read', () => {
+  const held = waitHolding(waitBegin({ sessionId: 's1', at, local: true }), at);
+  assert.equal(held.read, 0);
+  assert.equal(held.total, 0);
+  assert.equal(held.prefillPct, 0);
+});
+
+test('the engine starting the turn replaces the hold with the real prefill', () => {
+  const held = waitHolding(waitBegin({ sessionId: 's1', at, local: true }), at);
+  const reading = waitStep(held, at + 3000);
+  assert.equal(reading.phase, WAIT.prefill);
+  assert.match(waitingText(reading, at + 4000), /^Reading the prompt/);
 });

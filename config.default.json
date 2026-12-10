@@ -259,7 +259,8 @@
           ]
         }
       ],
-      "compactionKeepTokens": 0
+      "compactionKeepTokens": 0,
+      "compactionIdle": true
     }
   },
   "roles": {

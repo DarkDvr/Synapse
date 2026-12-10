@@ -24,6 +24,7 @@ export const WAIT = {
   thinking: 'thinking',
   writing: 'writing',
   retry: 'retry',
+  holding: 'holding',
   error: 'error',
   reported: 'reported',
 };
@@ -194,6 +195,31 @@ export function waitMetrics(wait, metrics, at = Date.now()) {
   };
 }
 
+/**
+ * The message is sent, and waiting for a compaction the harness started itself at
+ * the end of the last turn (src/idle-compact.js).
+ *
+ * Nothing has been asked of the engine yet, so this is not "reading the prompt" and
+ * must not be dressed as it: the operator's words are on screen and the model has
+ * not seen them. The server holds the message until the new context exists, which is
+ * the wait the compaction was moved out of the next turn to pay for.
+ */
+export function waitHolding(wait, at = Date.now()) {
+  if (!wait || wait.phase === WAIT.idle) return wait || null;
+  return {
+    ...wait,
+    phase: WAIT.holding,
+    at,
+    detail: '',
+    retryAt: 0,
+    read: 0,
+    cached: 0,
+    total: 0,
+    prefillPct: 0,
+    elapsed: 0,
+  };
+}
+
 /** The turn ended; nothing may survive into the next one. */
 export function waitEnd() {
   return null;
@@ -273,6 +299,11 @@ export function waitingText(wait, now = Date.now()) {
     }
     case WAIT.thinking:
       return `Thinking…${elapsed}`;
+    case WAIT.holding:
+      // The harness's own compaction, which runs while the answer is read. The
+      // message is with the server, not with the model, so the line says what it is
+      // waiting for rather than counting a prefill that has not started.
+      return `Compacting the context before your message…${elapsed}`;
     case WAIT.writing:
       return `Writing the answer…${elapsed}`;
     case WAIT.waiting:

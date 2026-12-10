@@ -68,6 +68,17 @@ export function renderCompactChip() {
     btn.title = 'The engine is writing the handover. The chat stays; a compaction card appears when it is done.';
     return;
   }
+  // The harness compacted this chat at the end of the last turn, while the answer
+  // was being read (src/idle-compact.js). Nothing is blocked — a message sent now
+  // waits for it — but this is the one control that says what is happening.
+  if (state.busyInfo?.compacting === true) {
+    btn.hidden = false;
+    btn.disabled = true;
+    btn.classList.remove('is-confirm');
+    btn.textContent = 'Compacting…';
+    btn.title = 'The context is being compacted while you read. A message sent now starts as soon as it is done.';
+    return;
+  }
   const ready =
     state.view === 'session' &&
     Boolean(state.sessionId) &&

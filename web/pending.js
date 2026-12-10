@@ -26,6 +26,7 @@ const missing = (name) => () => {
 const wired = {
   noteWorking: missing('noteWorking'),
   settleEventChip: missing('settleEventChip'),
+  holdWait: missing('holdWait'),
 };
 
 /** Hand this module the two things that live in app.js. Called once, at boot. */
@@ -127,6 +128,13 @@ export async function refreshPending() {
     if (asked === state.sessionId) {
       state.busyInfo = info;
       state.busyInfoSession = asked;
+      // A message that left before the page knew the chat was being compacted: the
+      // line appears with this poll rather than after the summary. `compacting` is
+      // the server's answer, so it cannot be stale in the direction that matters —
+      // it is only ever true while a compaction really is in flight.
+      if (info?.compacting === true && state.streaming && !state.wait) {
+        wired.holdWait(asked);
+      }
     }
   } else {
     state.busyInfo = null;

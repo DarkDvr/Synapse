@@ -95,7 +95,17 @@ export function createServer({ api, engine, logger, config, remote, onRemote }) 
     return { id: null, name: isLoopback(address) ? presence.hostname : address, local: isLoopback(address) };
   };
 
-  engine.on('event', broadcast);
+  // The engine's compaction of a chat is a turn of its own, and every page would
+  // draw it as one: the rail marks the project working, Stop lights up, the composer
+  // locks and the waiting line counts a turn the operator never started. A quiet
+  // compaction is not work they can see (src/idle-compact.js), so its frames do not
+  // go out at all. The page is told when it starts and when it is done, and the
+  // compaction card arrives with the next natural transcript load — which is what
+  // "you did not feel it" means in a chat.
+  engine.on('event', (ev) => {
+    if (ev?.sessionId && api.quietlyCompacting?.(ev.sessionId)) return;
+    broadcast(ev);
+  });
 
   const sendJson = (res, code, obj) => {
     const body = JSON.stringify(obj);

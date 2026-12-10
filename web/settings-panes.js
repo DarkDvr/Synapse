@@ -186,7 +186,17 @@ function settingsEngine(c) {
         type: 'number',
         restart: true,
         hint: 'When the engine compacts, it writes a summary and carries the last N tokens of the conversation over word for word. 15,000 by default. The summary itself is the engine\'s and cannot be shortened; this can, and it is most of the prompt afterwards. 0 leaves the engine alone.',
-      }),
+      }) +
+      setCheck(
+        c,
+        'Compact while you read the answer',
+        'engine.opencode.compactionIdle',
+        'When a turn ends and the next one is likely to cross the engine\'s own compaction point, the summary is written ' +
+          'then — while you are reading the answer — instead of at the start of your next message. The chat stays ' +
+          'exactly as it is: no new post, no working mark, and a message you send meanwhile starts as soon as the ' +
+          'summary is done. Off: the engine compacts when it always did, and the wait lands on the next turn. ' +
+          'Not used while background summaries are on: the engine has already written that one.',
+      ),
       undefined,
       'The engine compacts at its own ceiling and keeps the last N tokens word for word; a smaller number means less to re-read after each compaction.',
     ),

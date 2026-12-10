@@ -29,9 +29,10 @@ const wired = {
   refreshPending: missing('refreshPending'),
   renderCompactChip: missing('renderCompactChip'),
   renderTree: missing('renderTree'),
+  holdWait: missing('holdWait'),
 };
 
-/** Hand this module the four things that live in app.js. Called once, at boot. */
+/** Hand this module the five things that live in app.js. Called once, at boot. */
 export function composerWiring(fns) {
   Object.assign(wired, fns);
 }
@@ -223,6 +224,10 @@ export async function send() {
     // Sending is a statement of intent to read the answer: put the newest message
     // in view, and again after the turn's messages land.
     scrollChatToEnd();
+    // The harness is compacting this chat in the background, so the server will hold
+    // this message until the new context exists. The line says so; without it the
+    // chat showed the operator's own words and then nothing for a minute.
+    if (state.busyInfo?.compacting) wired.holdWait(state.sessionId);
     const sent = await api('POST', `/api/sessions/${encodeURIComponent(state.sessionId)}/messages`, {
       text,
       // The mode is this message's, applied by the server before the prompt, so
