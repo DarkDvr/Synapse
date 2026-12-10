@@ -659,6 +659,7 @@ test('a worker’s image call opens like the chat card, and names the picture it
   // 11 Dec: the worker's row repeated the raw tool id as the target and had no body. Now the
   // target is what the call is about, the time rides the head, and the card opens.
   assert.match(html, /base\.png \+ 1 reference/, 'the row does not name the picture it edits');
+  assert.match(html, />imagegen_edit</, 'the head still shows the wire name with its server prefix');
   assert.match(html, /\(119 sec\)/, 'the render time is missing from a worker card');
   assert.match(html, /data-tool-card="[^"]+"/, 'the card cannot be opened');
   assert.match(html, /keep &lt;image1&gt; as it is/, 'the prompt is not in the body');

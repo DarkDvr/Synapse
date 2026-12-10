@@ -119,6 +119,10 @@ export function toolFile(part) {
 export function toolNameLabel(name) {
   const raw = String(name || 'tool');
   if (/(^|[_:])lease$/i.test(raw)) return 'Lease';
+  // The image tools arrive as `synapse-imagegen_imagegen_edit`: the server prefix is a
+  // wire detail, and the operator reads the tool's own name (11 Dec).
+  const image = /(^|[_:])(imagegen_(?:create|edit))$/i.exec(raw);
+  if (image) return image[2].toLowerCase();
   return raw;
 }
 
