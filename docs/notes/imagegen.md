@@ -121,6 +121,12 @@ An edit is a second workflow (`imagegen.editWorkflow`, default
 `data\comfy\synapse_image_edit_api.json`) and a second tool, `imagegen_edit`. The graph is
 the operator's, in the same API format; the reference images are the interface.
 
+**Say what changes, not what stays (11 Dec, from the operator's own test).** A model listed the
+chair, the table and the walls — everything it wanted kept — and the render was no better for
+it: anything unnamed is kept as the baseline has it. The one exception is **style and light**,
+because an object taken from another picture arrives with its own: without "the pendant from
+`<image2>`, lit by `<image1>`'s light and in its palette" the edit looks stitched in. Both the
+tool text and the brief say this now.
 **The images are numbered in angle brackets, and those tokens are the contract.** Path one is
 the baseline — the picture that changes. Every path after it is a reference the prompt names
 `<image2>`, `<image3>`, one per file in the order they were passed; `<image1>` is the
@@ -149,14 +155,23 @@ a stale picture.
 side — the operator's own logic, and correct. So the size is written on those Ints rather
 than on the latent: one number, read by both. A size nobody asked for keeps the template's.
 
-**A shape that came out 8 px short, and the wrong explanation for it.** A 1440×1800 edit came
-back 1440×1792 on 10 Dec, and the reply said 1792 because the file is the authority. The
-first explanation — that SeedVR2 needs multiples of 16 — is **wrong**: its own resize
-(`src/data/image/transforms/side_resize.py`) sets the shortest edge to `resolution`, scales
-the other edge by plain aspect arithmetic and clamps the long edge at `max_resolution`;
-there is no multiple rule anywhere in it. So 1792 has a cause nobody has established yet,
-and the honest state is "measured, unexplained". One controlled render at 1440×1800 settles
-whether it is the latent, the VAE or the cleanup pass — until then, do not claim a rule.
+**An edge of 1800 comes back 1792: the edit pipeline floors to 16 (measured 10–11 Dec).** Four
+edits that asked for 1440×1800 came back 1440×1792, and two that asked for 1800×1440 came back
+1792×1440 — in both directions, always the 1800 edge. 1440×2160 came back exact. So the rule
+is real and applies to this workflow; what is **wrong** is the explanation this note carried
+first: SeedVR2's own resize (`src/data/image/transforms/side_resize.py`) sets the shortest
+edge to `resolution`, scales the other side by plain aspect arithmetic and clamps the long edge
+at `max_resolution` — there is no multiple rule in it. The floor is upstream (the latent or the
+edit model's VAE). Since the pixels are thrown away either way, `snapToGrid` puts the request
+on the 16-pixel grid *before* the graph is built and the reply says what moved, so the request
+and the file agree.
+
+**With no size, an edit follows the baseline's own shape (11 Dec).** A model that described a
+wide landscape and passed no width or height got the template's portrait default — 1440×2160 —
+and then complained the picture was the wrong way round. `imageSize` reads the first file's
+PNG, JPEG or WebP header and the edit is fitted to the baseline's own aspect, then snapped to
+the grid. Three of the six edits in that test passed no size at all, which is what made the
+trap worth removing instead of documenting.
 
 **Two inputs called `resolution`, and they mean different things.** The text encoder's
 `resolution` is a **pixel budget** per reference (0 = keep each at its own size, rounded to

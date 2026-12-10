@@ -130,10 +130,14 @@ const EDIT_TOOL = {
     'second file you passed, `<image3>` the third — because those tokens are what the renderer reads. A ' +
     'prompt that says "the snail" when the snail is in the second picture is asking it to invent one. ' +
     'Compose freely: "the dress from <image2>, the shoes from <image3>, the room from <image4>" is one edit. ' +
-    'Say what changes and what must stay: an edit keeps the baseline\'s framing and style unless you ' +
-    'describe a change, which is why it is cheaper than a fresh render for "same picture, one thing ' +
-    'different". Choose a size close to the baseline\'s own shape — a large change of shape shifts the ' +
-    'composition — and leave it out to keep the workflow\'s default. One call is one attempt: open the file ' +
+    'Say what changes, and nothing else: everything you do not mention is kept exactly as `<image1>` has it, ' +
+    'so listing the chair, the table and the walls costs words and buys nothing. The one thing worth naming ' +
+    'is style and light — an object brought in from another picture arrives with its own, and an edit that ' +
+    'does not say otherwise lands it under the baseline\'s shadow looking pasted in. So say it: "the pendant ' +
+    'from <image2>, lit by <image1>\'s light and in its palette" is the sentence that makes one picture out ' +
+    'of two. That is also why an edit beats a fresh render for "same picture, one thing different". Choose ' +
+    'a size close to the baseline\'s own shape — a large change of shape shifts the composition — and with ' +
+    'no size the edit follows the baseline\'s shape itself. One call is one attempt: open the file ' +
     'it returns and look at the picture before deciding anything, and change the prompt rather than the ' +
     'seed when it is wrong. A render takes a few minutes — more with several references — and renders run one at a time. Only the Architect and ' +
     'the Designer are told this tool exists; if you are neither, leave it alone.',
@@ -153,17 +157,18 @@ const EDIT_TOOL = {
       prompt: {
         type: 'string',
         description:
-          'What to change, in plain prose, naming every picture by its bracketed number: "Keep <image1>\'s ' +
-          'layout and make it widescreen. Put the snail from <image2> at the right edge." Anything you do ' +
-          'not mention is left as the baseline has it, so say what must stay when it matters.',
+          'What to change, in plain prose, naming every picture by its bracketed number: "Put the snail ' +
+          'from <image2> at the right edge, lit by <image1>\'s light and in its palette." Say nothing about ' +
+          'what should stay — unmentioned is kept — except the style and the light, which you name so that ' +
+          'anything brought in from another picture is not pasted in under its own lighting.',
       },
       width: {
         type: 'integer',
         description:
           'The output width, from the same list a render uses — 1440×1440, 1440×1800, 1216×2160, ' +
           '1440×2160 — or its mirror. Choose the shape nearest the baseline\'s own; a big change of shape ' +
-          'shifts the composition. Leave it out to keep the workflow\'s own size. A size you invent is ' +
-          'snapped to the nearest one, and the reply says which.',
+          'shifts the composition. Leave it out and the edit follows the baseline\'s own shape. A size you ' +
+          'invent is snapped to the nearest one, and the reply says which.',
       },
       height: {
         type: 'integer',

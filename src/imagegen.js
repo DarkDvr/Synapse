@@ -784,9 +784,15 @@ export function buildEditGraph(template, opts = {}) {
     if (m && Number(m[1]) > references.length) delete encoder.inputs[input];
   }
 
+  // The size the caller decided, written as given: it has already been fitted to the list and
+  // snapped to the pipeline's 16-pixel grid, and re-fitting it here would undo that — 1440×1792
+  // snaps straight back to 1440×1800, which is the size that cannot come out whole (11 Dec).
+  const askedWidth = Number(width);
+  const askedHeight = Number(height);
+  const asked = askedWidth > 0 && askedHeight > 0 ? { width: askedWidth, height: askedHeight } : null;
   const own = latentSource(graph, sampler.inputs.latent_image);
   const size =
-    fitSize(width, height) ??
+    asked ??
     (own ? fitSize(sideValue(graph, own.inputs, 'width'), sideValue(graph, own.inputs, 'height')) : null);
   if (size) writeSize(graph, sampler, size);
 
@@ -1059,6 +1065,95 @@ function dropIfEmpty(dir, stopAt) {
   }
 }
 
+/**
+ * The pixel size of any picture the renderer reads, from its own header.
+ *
+ * PNG is in the first 24 bytes; JPEG keeps an SOF marker with the two dimensions, behind
+ * whatever metadata the camera wrote; WebP has three flavours. Nothing is decoded and no
+ * library is used — this only ever answers "how big is the picture I was handed", which is
+ * what an edit needs to keep the baseline's shape when no size was asked for (11 Dec).
+ */
+export function imageSize(file) {
+  let fd;
+  try {
+    fd = fs.openSync(file, 'r');
+    const head = Buffer.alloc(65536);
+    const read = fs.readSync(fd, head, 0, head.length, 0);
+    const buf = head.subarray(0, read);
+    if (buf.length >= 24 && buf.toString('ascii', 1, 4) === 'PNG') {
+      return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
+    }
+    if (buf.length >= 4 && buf[0] === 0xff && buf[1] === 0xd8) return jpegSize(buf);
+    if (buf.length >= 30 && buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP') {
+      return webpSize(buf);
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    if (fd !== undefined) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        // Already closed, or never opened.
+      }
+    }
+  }
+}
+
+/** JPEG: walk the markers to the frame header, which carries the height then the width. */
+function jpegSize(buf) {
+  let i = 2;
+  while (i + 9 < buf.length) {
+    if (buf[i] !== 0xff) {
+      i += 1;
+      continue;
+    }
+    const marker = buf[i + 1];
+    // Stand-alone markers carry no length, and 0xff is padding between segments.
+    if (marker === 0xff || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd9)) {
+      i += 2;
+      continue;
+    }
+    const length = buf.readUInt16BE(i + 2);
+    const isFrame = marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc;
+    if (isFrame) return { width: buf.readUInt16BE(i + 7), height: buf.readUInt16BE(i + 5) };
+    if (length < 2) return null;
+    i += 2 + length;
+  }
+  return null;
+}
+
+/** WebP: lossy (VP8), lossless (VP8L) and extended (VP8X) put the size in three shapes. */
+function webpSize(buf) {
+  const kind = buf.toString('ascii', 12, 16);
+  if (kind === 'VP8X') return { width: 1 + buf.readUIntLE(24, 3), height: 1 + buf.readUIntLE(27, 3) };
+  if (kind === 'VP8 ' && buf.length >= 30) {
+    return { width: buf.readUInt16LE(26) & 0x3fff, height: buf.readUInt16LE(28) & 0x3fff };
+  }
+  if (kind === 'VP8L' && buf.length >= 25) {
+    const bits = buf.readUInt32LE(21);
+    return { width: (bits & 0x3fff) + 1, height: ((bits >> 14) & 0x3fff) + 1 };
+  }
+  return null;
+}
+
+/**
+ * The size the pixel grid of the edit model allows.
+ *
+ * Measured on 10–11 Dec: every edit whose longest edge was 1800 came back 1792, in both
+ * directions, while 1440×2160 came back exact — the edit pipeline floors an edge to a
+ * multiple of 16. Rather than draw 8 pixels that are then thrown away, the request is put on
+ * that grid first, and the reply says what moved.
+ */
+export function snapToGrid(size, block = 16) {
+  if (!size) return null;
+  const floor = (value) => Math.max(block, Math.floor(Number(value) / block) * block);
+  const width = floor(size.width);
+  const height = floor(size.height);
+  return width === size.width && height === size.height ? size : { width, height };
+}
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /**
@@ -1087,7 +1182,32 @@ export async function renderImage(cfg, call, { projectDir, templateFile }) {
     };
   }
 
-  const size = fitSize(call.width, call.height);
+  // An edit is a different graph and a different question, and the same renderer, queue and
+  // copy into the project behind it.
+  const edit = call.mode === 'edit' || (Array.isArray(call.images) && call.images.length > 0);
+  // The shape, and where it comes from. A creation asks for one of the list; an edit that
+  // asks for none follows the baseline's own picture — a model that described a wide scene
+  // and passed no size used to get the template's portrait default and then complain the
+  // result was the wrong way round (11 Dec). And the edit pipeline floors an edge to a
+  // multiple of 16, so the request goes onto that grid first instead of losing 8 pixels
+  // after the cleanup pass (measured 1800 → 1792 in both directions).
+  let size = fitSize(call.width, call.height);
+  const notes = [];
+  if (edit && !size && Array.isArray(call.images) && call.images.length) {
+    const own = imageSize(String(call.images[0]));
+    const fitted = own ? fitSize(own.width, own.height) : null;
+    if (fitted) {
+      size = fitted;
+      notes.push(`Size ${fitted.width}×${fitted.height}: no size was asked for, so it follows the baseline (${own.width}×${own.height}).`);
+    }
+  }
+  if (edit && size) {
+    const snapped = snapToGrid(size);
+    if (snapped !== size) {
+      notes.push(`Size ${snapped.width}×${snapped.height}: the edit pipeline works in 16-pixel blocks, so ${size.width}×${size.height} is drawn on the nearest grid.`);
+      size = snapped;
+    }
+  }
   const job = jobName(projectDir);
   // Where the picture will be written. A save node that takes a folder is pointed at the
   // project itself, so ComfyUI writes the picture where the model reads it and there is
@@ -1111,7 +1231,6 @@ export async function renderImage(cfg, call, { projectDir, templateFile }) {
 
   // An edit is a different graph and a different question, and the same renderer, queue and
   // copy into the project behind it.
-  const edit = call.mode === 'edit' || (Array.isArray(call.images) && call.images.length > 0);
   const uploadFolder = `synapse-${job}`;
   const uploaded = [];
   /** The copies this attempt put in ComfyUI's input folder, and the folder itself if it is
@@ -1249,7 +1368,7 @@ export async function renderImage(cfg, call, { projectDir, templateFile }) {
     // else's upscaler. Read after the move: the project holds the only copy now.
     const actual = pngSize(dest);
 
-    const notes = [sizeNote(call.width, call.height, size)];
+    notes.push(sizeNote(call.width, call.height, size));
     if (call.upscale === true) {
       notes.push(actual ? `The upscaler doubled it to ${actual.width}×${actual.height}.` : 'The upscaler ran.');
     }

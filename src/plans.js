@@ -1218,8 +1218,11 @@ export function briefSession({ dir, role = 'architect', auto = false, single = f
         `colour. LORAs stay off unless the operator asks. To change a picture instead of drawing one, ` +
         `\`imagegen_edit\` takes the images and a prompt: the first image is the baseline that changes, up ` +
         `to four more are references, and the prompt names them in angle brackets — \`<image1>\` is the ` +
-        `baseline, \`<image2>\` the next file — because those tokens are what the renderer reads. It saves ` +
-        `the changed picture the same way. Read the ` +
+        `baseline, \`<image2>\` the next file — because those tokens are what the renderer reads. Say what ` +
+        `changes and nothing else: anything unnamed is kept as it is, and listing the things that stay ` +
+        `costs words for nothing. The exception is style and light — name them, so that whatever comes ` +
+        `from another picture is lit by the baseline and not pasted in. It saves the changed picture the ` +
+        `same way. Read the ` +
         `\`image-prompting\` skill before your first prompt: this ` +
         `renderer explores whatever you leave open, so a bare subject comes back as whatever it felt ` +
         `like drawing.`,

@@ -10,7 +10,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 
-import { buildEditGraph, renderImage, resolveReferences, MAX_IMAGES } from '../src/imagegen.js';
+import { buildEditGraph, renderImage, resolveReferences, imageSize, snapToGrid, MAX_IMAGES } from '../src/imagegen.js';
 
 const editTemplate = (extra = {}) => ({
   '470': { class_type: 'LoadImage', inputs: { image: 'baseline.png' } },
@@ -282,14 +282,18 @@ test('an edit uploads its references, copies the picture in, and leaves nothing 
         mode: 'edit',
         prompt: 'image 1 in widescreen, add the snail from image 2',
         images: [path.join(project, 'one.png'), path.join(project, 'two.png')],
-        width: 1440,
-        height: 1800,
       },
       { projectDir: project, templateFile },
     );
 
     assert.equal(out.ok, true, out.why);
     assert.equal(out.size.width, 1440, 'the size came from the file');
+    // No size was asked for, so the edit followed the baseline (1440x1800) and floored it to
+    // the pipeline's 16-pixel grid -- the trap that made a landscape prompt come back portrait.
+    assert.equal(seen.graph['1161'].inputs.Number, '1440');
+    assert.equal(seen.graph['1162'].inputs.Number, '1792');
+    assert.match(out.note, /follows the baseline/);
+    assert.match(out.note, /16-pixel blocks/);
     assert.equal(seen.uploads.length, 2);
     assert.equal(seen.uploads[0].name, '1-one.png');
     assert.equal(seen.uploads[1].subfolder, seen.uploads[0].subfolder);
@@ -311,4 +315,51 @@ test('an edit uploads its references, copies the picture in, and leaves nothing 
     fs.rmSync(project, { recursive: true, force: true });
     fs.rmSync(comfy, { recursive: true, force: true });
   }
+});
+
+test('a picture size is read from the PNG, JPEG or WebP header', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'synapse-sizes-'));
+  try {
+    const png = path.join(dir, 'a.png');
+    fs.writeFileSync(png, fakePng());
+    assert.deepEqual(imageSize(png), { width: 1440, height: 1800 });
+
+    // JPEG: SOI, an APP0 segment, then SOF0 with the frame's height and width.
+    const jpeg = Buffer.alloc(2 + 18 + 19);
+    jpeg.writeUInt16BE(0xffd8, 0);
+    jpeg.writeUInt16BE(0xffe0, 2);
+    jpeg.writeUInt16BE(16, 4);
+    jpeg.write('JFIF\0', 6, 'latin1');
+    let at = 2 + 18;
+    jpeg.writeUInt16BE(0xffc0, at);
+    jpeg.writeUInt16BE(11, at + 2);
+    jpeg[at + 4] = 8; // precision
+    jpeg.writeUInt16BE(900, at + 5); // height
+    jpeg.writeUInt16BE(1600, at + 7); // width
+    const jpg = path.join(dir, 'b.jpg');
+    fs.writeFileSync(jpg, jpeg);
+    assert.deepEqual(imageSize(jpg), { width: 1600, height: 900 });
+
+    // WebP extended: the size is 24-bit little-endian, minus one.
+    const webp = Buffer.alloc(30);
+    webp.write('RIFF', 0, 'latin1');
+    webp.write('WEBP', 8, 'latin1');
+    webp.write('VP8X', 12, 'latin1');
+    webp.writeUIntLE(1439, 24, 3);
+    webp.writeUIntLE(899, 27, 3);
+    const webpf = path.join(dir, 'c.webp');
+    fs.writeFileSync(webpf, webp);
+    assert.deepEqual(imageSize(webpf), { width: 1440, height: 900 });
+
+    assert.equal(imageSize(path.join(dir, 'missing.png')), null);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('an edit request is put on the 16-pixel grid the pipeline floors to', () => {
+  assert.deepEqual(snapToGrid({ width: 1440, height: 1800 }), { width: 1440, height: 1792 });
+  assert.deepEqual(snapToGrid({ width: 1800, height: 1440 }), { width: 1792, height: 1440 });
+  const exact = { width: 1440, height: 2160 };
+  assert.equal(snapToGrid(exact), exact, 'a size already on the grid is left alone');
 });
