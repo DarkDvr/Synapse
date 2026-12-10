@@ -89,9 +89,9 @@ const TOOL = {
         type: 'integer',
         description:
           'Pick one of these resolutions — or its mirror — and pass its width and height: ' +
-          '1440×1440, 1440×1800, 1216×2160, 1440×2160. The cleanup model that follows every ' +
-          'render accepts no other shape, so a size you invent is snapped to the nearest one ' +
-          '(the reply says which), and the work you did choosing it is wasted.',
+          '1440×1440, 1440×1800, 1216×2160, 1440×2160. These are the shapes this workflow is built ' +
+          'for, so a size you invent is snapped to the nearest one (the reply says which) and the ' +
+          'work you did choosing it is wasted.',
       },
       height: {
         type: 'integer',
