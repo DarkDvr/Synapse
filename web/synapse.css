@@ -2086,8 +2086,14 @@ body[data-mode="single"] #runAuto { display: none; }
   border-left: 2px solid var(--violet); color: #b9bdc4;
 }
 .msg-answer hr { border: 0; border-top: 1px solid var(--line); margin: 9px 0; }
+/* A table is as wide as its widest cell, not as wide as the chat (10 Dec). At 100% every
+   column shared out the whole column, so a table of four short numbers was drawn 900px
+   wide with the numbers marooned in it. `width: auto` is the whole fix: an auto-width
+   table is shrink-to-fit, so each column takes its widest cell and the table stops there.
+   `max-width` keeps the old behaviour where it is right — a cell full of prose still
+   wraps at the chat's edge rather than running off it. */
 .msg-answer table.md-table {
-  width: 100%; border-collapse: collapse;
+  width: auto; max-width: 100%; border-collapse: collapse;
   margin: 0 0 7px; font-size: calc(var(--chat-fs) * 0.96);
 }
 .msg-answer table.md-table th,

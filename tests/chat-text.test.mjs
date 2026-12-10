@@ -75,6 +75,20 @@ test('a table in the conversation takes the size of the conversation', () => {
   );
 });
 
+// A table is as wide as its widest cell, not as wide as the chat (10 Dec). `width: 100%`
+// shared the whole column out between the columns, so four short numbers were drawn across
+// the chat. The width is `auto` and the cap is `max-width`, and both are load-bearing: a
+// literal `width: 100%` back in the rule undoes the fix, and no `max-width` would let a
+// prose table run off the edge instead of wrapping.
+test('a table is as wide as its widest cell', () => {
+  const css = read('web/synapse.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  const rule = /\.msg-answer table\.md-table\s*\{[^}]*\}/.exec(css);
+  assert.ok(rule, 'the chat table rule is gone');
+  assert.match(rule[0], /width:\s*auto/, 'the table is still stretched to the chat');
+  assert.doesNotMatch(rule[0], /(?<![-\w])width:\s*100%/, 'a full-width table is back');
+  assert.match(rule[0], /max-width:\s*100%/, 'nothing caps a table wider than the chat');
+});
+
 // A fold is a line of the conversation, not a label in a different typeface. The
 // compacted post was monospace, letter-spaced and 0.8 of the chat, with a chevron at
 // 0.8 that read as a speck; the operator asked for the type and the marker the

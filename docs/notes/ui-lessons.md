@@ -873,6 +873,14 @@ run — so they get `Allow Screen` / `Allow Sign-In` and **no Always Allow**.
   `td { font-size: 10px }`, and a direct element rule beats an inherited size, so a chat
   table stayed at 9 and 10px while the prose scaled. `#transcript th, #transcript td
   { font-size: inherit }`, held by the same test.
+- **A table is as wide as its widest cell, not as wide as the chat.** `width: 100%` made
+  every column share out the whole chat column, so four short numbers were drawn across
+  900px with the numbers marooned in it (10 Dec). `width: auto` is the whole fix: an
+  auto-width table is shrink-to-fit, so each column takes its widest cell — header
+  included — and the table stops there. `max-width: 100%` keeps the old behaviour where it
+  is right: a cell full of prose wraps at the chat's edge instead of running off it, and a
+  table whose content is wider than the chat looks exactly as it did. Nothing else moved;
+  `table-layout: auto` was already in place, and a `width` in px on a cell would fight it.
 - **A chip inside a text slot inherits its line-height, and that is what de-centres it.**
   `Done` sits in a slot whose `line-height` is 1.45, so its box was the *line box*
   (13.775px) plus padding while its text is 9.5px. `line-height: 1` gives it a box the size
