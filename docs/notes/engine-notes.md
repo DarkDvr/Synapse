@@ -1234,27 +1234,47 @@ It is **off by default**, and the line is the operator's: `worker.loopRate` enab
 `worker.loopRateMax` (200) is the number, both in Settings → Workers. No model here
 sustains over 200; a loop goes well past it. The chat's watcher (`src/turn-guard.js`) is the
 one that reads it — a delegated worker still runs on the three transcript shapes.
-## What the waiting line says during prefill (9 Dec)
+## What the waiting line says during prefill (9 Dec, re-measured 10 Dec)
 
-llama.cpp publishes no `/metrics` (501) and no `/slots` on the door, so for a `llamacpp`
-engine Glia's `/api/health` is the only live source: `phase` (`reading the prompt`,
-`waiting for the engine`, `generating`), `prompt_read`, `prompt_cached`, `prompt_total`
-(**null while reading** — llama.cpp batches the prompt and `n_prompt_tokens` grows with the
-answer too, so a denominator taken from it is wrong twice), `progress` and `age_s`.
+For a `llamacpp` engine Glia's `/api/health` is the live source: `phase` (`reading the
+prompt`, `waiting for the engine`, `generating`), `prompt_read`, `prompt_cached`,
+`prompt_total` (**null while reading** — llama.cpp batches the prompt and
+`n_prompt_tokens` grows with the read, so a denominator taken from it is wrong twice),
+`progress` and `age_s`.
 
-`src/provider-live.js` now asks that route **first** and keeps those fields when it says
+`src/provider-live.js` asks that route **first** and keeps those fields when it says
 something live; the old ladder (`/metrics`, then `/slots`, then health) is unchanged for
 servers that do not. `web/waiting.js` renders what it has and never invents the rest:
 
 | the server said | the line |
 |---|---|
-| read 4,096, no total | *Reading the prompt 4,096 tokens… 12s* |
-| read 11,010, cached 11,006 | *Reading the prompt 11,010 tokens (11,006 cached)… 2s* |
-| read 8,192 of 108,553 | *Reading the prompt 8,192 / 108,553… 30s* |
+| read 4,096, elapsed 20 s, no total | *Reading the prompt 4,096 tokens, 205 tok/s… 20s* |
+| read 11,010, cached 11,006 | *Reading the prompt 11,010 tokens (11,006 cached), 918 tok/s… 12s* |
+| read 8,400 of 19,500 | *Reading the prompt 43% (8,400 / 19,500 tokens, 420 tok/s)… 20s* |
 | phase `generating` | *Thinking…* (the engine's own first token takes it from there) |
 | phase `waiting for the engine` | *Waiting for … to load…* |
 
 The cached count is named, not subtracted: it is part of the read, not a second read.
+
+**The rate is the read divided by this phase's own clock**, and the clock is the page's,
+never the manager's. `age_s` is the age of Glia's *slot*: measured on 2.8.1 it climbed 274
+→ 380 through twenty seconds in which nothing was running, so it was showing a number that
+had nothing to do with the read, and a line built on it counted the engine's idle time.
+`wait.elapsed` is therefore not carried from the health row at all.
+
+**The percent needs a total, and nothing sends one while reading.** The two places a total
+could come from, both checked on 10 Dec:
+
+- `GET /slots` *is* on the door in Glia 2.8.1, proxied through to llama.cpp, and carries
+  `n_prompt_tokens_processed` (read), `n_prompt_tokens_cache` (the reused prefix) and
+  `n_prompt_tokens` (**what has arrived so far**, one 2,048-token batch ahead of the read,
+  landing on the real total only at the end). Measured on a 8,924-token prompt: 13 → 2,061
+  → 4,109 → … → 8,927, with the read one batch behind. A percent drawn from those two
+  sits near 50–90% for the whole read and jumps backwards, which is why it is not drawn.
+- llama.cpp itself knows the whole prompt — its own `/completion` stream emits
+  `prompt_progress` with `{total, processed, time_ms}` — and Glia drops it. One field,
+  `prompt_total`, filled while reading would light up the percent line above with no change
+  here. That fix belongs in Glia, where the tokenizer is.
 **Two watchers use the one rule** (`src/loop-detect.js`):
 
 | watcher | covers | what a strike does |

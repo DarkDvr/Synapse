@@ -34,7 +34,7 @@ test('a live prefill count wins over the generic wait', () => {
     elapsed: 10,
   }, now);
   assert.equal(wait.phase, WAIT.prefill);
-  assert.equal(waitingText(wait, now), 'Reading the prompt 8,192 / 108,553… 10s');
+  assert.equal(waitingText(wait, now), 'Reading the prompt 8% (8,192 / 108,553 tokens)…');
 });
 
 test('a reachable server with no prompt count is simply connected', () => {
@@ -142,10 +142,10 @@ test('a step means the prompt is being read, not that the model is thinking', ()
 
   const counted = waitMetrics(step, { ok: true, reachable: true, state: 'prefill', read: 8192, total: 45370 }, now + 9000);
   assert.equal(counted.phase, WAIT.prefill);
-  assert.equal(waitingText(counted, now + 9000), 'Reading the prompt 8,192 / 45,370… 9s');
+  assert.equal(waitingText(counted, now + 9000), 'Reading the prompt 18% (8,192 / 45,370 tokens, 910 tok/s)… 9s');
   // The clock keeps the phase's own start: a poll every second is not a new beginning.
   const later = waitMetrics(counted, { ok: true, reachable: true, state: 'prefill', read: 12000, total: 45370 }, now + 12_000);
-  assert.equal(waitingText(later, now + 12_000), 'Reading the prompt 12,000 / 45,370… 12s');
+  assert.equal(waitingText(later, now + 12_000), 'Reading the prompt 26% (12,000 / 45,370 tokens, 1,000 tok/s)… 12s');
 
   // The first reasoning token, and only that, is thinking.
   const thinking = waitReasoning(later, now + 20_000);
@@ -205,14 +205,14 @@ test('the line never grows into a paragraph', () => {
 // reads — its prompt grows in batches, so a denominator from n_prompt_tokens would be
 // wrong twice (Glia's llamacpp.md). The line says what it knows and never invents the
 // other half; the reused prefix is named beside the read count.
-test('a read count with no total says the tokens, not a fraction of nothing', () => {
+test('a read count with no total says the tokens and how fast, not a fraction of nothing', () => {
   const wait = waitMetrics(
     waitStep(waitBegin({ sessionId: 's1', at, local: true, model: 'Qwen4' }), at),
     { ok: true, state: 'prefill', read: 4096, cached: 0, total: 0, elapsed: 12 },
     at,
   );
   assert.equal(wait.phase, WAIT.prefill);
-  assert.equal(waitingText(wait, at + 1000), 'Reading the prompt 4,096 tokens… 12s');
+  assert.equal(waitingText(wait, at + 20_000), 'Reading the prompt 4,096 tokens, 205 tok/s… 20s');
 });
 
 test('a reused prefix is named, and is not a second read', () => {
@@ -221,14 +221,45 @@ test('a reused prefix is named, and is not a second read', () => {
     { ok: true, state: 'prefill', read: 11010, cached: 11006, total: 0, elapsed: 2 },
     at,
   );
-  assert.equal(waitingText(wait, at + 1000), 'Reading the prompt 11,010 tokens (11,006 cached)… 2s');
+  assert.equal(waitingText(wait, at + 12_000), 'Reading the prompt 11,010 tokens (11,006 cached), 918 tok/s… 12s');
 });
 
-test('a server that does report a total still shows the fraction', () => {
+// 10 Dec: the operator asked for "percent (read/total tokens, tok/s)… seconds". The
+// percent needs a denominator, and a manager that sends one gets the whole line.
+test('a server that does report a total gets the percent, the fraction and the rate', () => {
   const wait = waitMetrics(
     waitStep(waitBegin({ sessionId: 's1', at, local: true }), at),
-    { ok: true, state: 'prefill', read: 8192, total: 108553, elapsed: 30 },
+    { ok: true, state: 'prefill', read: 8400, total: 19500, elapsed: 30 },
     at,
   );
-  assert.equal(waitingText(wait, at + 1000), 'Reading the prompt 8,192 / 108,553… 30s');
+  assert.equal(waitingText(wait, at + 20_000), 'Reading the prompt 43% (8,400 / 19,500 tokens, 420 tok/s)… 20s');
+});
+
+test('the percent never passes a hundred when the read reaches the total', () => {
+  const wait = waitMetrics(
+    waitStep(waitBegin({ sessionId: 's1', at, local: true }), at),
+    { ok: true, state: 'prefill', read: 8924, total: 8927, elapsed: 15 },
+    at,
+  );
+  assert.match(waitingText(wait, at + 15_000), /Reading the prompt 100% \(8,924 \/ 8,927 tokens/);
+});
+
+// The manager's own age is its slot's, not this request's: it climbs while nothing is
+// running (10 Dec), so a line that trusted it counted the engine's idle time.
+test('the seconds are the turn’s clock, never the server’s slot age', () => {
+  const wait = waitMetrics(
+    waitStep(waitBegin({ sessionId: 's1', at, local: true }), at),
+    { ok: true, state: 'prefill', read: 2048, total: 0, elapsed: 999 },
+    at,
+  );
+  assert.equal(waitingText(wait, at + 4000), 'Reading the prompt 2,048 tokens, 512 tok/s… 4s');
+});
+
+test('a rate is not claimed from a clock that has barely ticked', () => {
+  const wait = waitMetrics(
+    waitStep(waitBegin({ sessionId: 's1', at, local: true }), at),
+    { ok: true, state: 'prefill', read: 2048, total: 0, elapsed: 0 },
+    at,
+  );
+  assert.equal(waitingText(wait, at + 1000), 'Reading the prompt 2,048 tokens… 1s');
 });

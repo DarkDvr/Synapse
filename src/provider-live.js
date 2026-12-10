@@ -222,15 +222,19 @@ async function healthLive(root, headers, at) {
     const service = String(hit.body.service || '').trim().toLowerCase();
     const noModel = /^(?:idle|unloaded)$/i.test(said) && (service === 'glia' || !model);
     // The manager's new live answer (Glia 2.7.1 + llama.cpp b12977): a phase, how much
-    // of the prompt is in the slot, how much of that was a reused prefix, and how long
-    // the slot has been working. `prompt_total` is null while reading and settles to the
-    // whole prompt once generation starts — a denominator is never invented here.
+    // of the prompt is in the slot, how much of that was a reused prefix, and a progress
+    // string of its own. `prompt_total` is null while reading and settles to the whole
+    // prompt once generation starts — a denominator is never invented here.
+    //
+    // `age_s` is deliberately not carried: it is the age of the manager's slot, not of
+    // this request, and it climbs while nothing is running (10 Dec: 274 → 380 with the
+    // engine idle through the whole twenty seconds). The line's seconds come from the
+    // page's own clock, which starts when the phase does.
     const phase = cleanState(hit.body.phase);
     const read = num(pick(hit.body, ['prompt_read', 'promptRead']));
     const cached = num(pick(hit.body, ['prompt_cached', 'promptCached']));
     const total = num(pick(hit.body, ['prompt_total', 'promptTotal']));
     const progress = cleanState(hit.body.progress);
-    const ageS = num(pick(hit.body, ['age_s', 'age']));
     // "reading the prompt" / "waiting for the engine" / "generating" are the manager's
     // own three words; the engine's state word is `working` for all of them.
     const phaseWord = /reading/i.test(phase)
@@ -256,7 +260,7 @@ async function healthLive(root, headers, at) {
       total,
       progress,
       generated: 0,
-      elapsed: ageS,
+      elapsed: 0,
       tokPerSec: 0,
       tokSource: '',
       at,

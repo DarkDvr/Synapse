@@ -343,7 +343,10 @@ test('the manager’s live phase is preferred over the generic state, with no in
   assert.equal(out.read, 4096);
   assert.equal(out.cached, 3000);
   assert.equal(out.total, 0, 'a null total is invented');
-  assert.equal(out.elapsed, 12, 'the slot age is not carried');
+  // 10 Dec: `age_s` is the age of the manager's slot, not of this request — it climbed
+  // from 274 to 380 while nothing was running at all. The line's seconds come from the
+  // page's own clock instead, so this reading carries no elapsed time.
+  assert.equal(out.elapsed, 0, 'the slot age was carried as the request’s duration');
   assert.equal(calls[0].endsWith('/api/health'), true, 'health is not asked first');
 });
 

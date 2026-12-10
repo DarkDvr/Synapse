@@ -21,7 +21,7 @@ test('the live placeholder is the resolver line, with a hook for the timer', () 
   state.wait = { phase: 'prefill', at: Date.now() - 10_000, read: 8192, total: 108553, elapsed: 10 };
   const html = renderMessage(livePost(), '');
   assert.match(html, /data-wait/);
-  assert.match(html, /Reading the prompt 8,192 \/ 108,553/);
+  assert.match(html, /Reading the prompt 8% \(8,192 \/ 108,553 tokens/);
   assert.doesNotMatch(html, />Thinking…</);
 });
 
@@ -49,7 +49,7 @@ test('the engine’s own empty unfinished message wears the same line', () => {
     parts: [],
   }, '');
   assert.match(html, /data-wait/);
-  assert.match(html, /Reading the prompt 8,192 \/ 108,553/);
+  assert.match(html, /Reading the prompt 8% \(8,192 \/ 108,553 tokens/);
   assert.doesNotMatch(html, /<span class="msg-text">…<\/span>/);
 });
 

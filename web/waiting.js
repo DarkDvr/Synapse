@@ -218,14 +218,27 @@ export function waitingText(wait, now = Date.now()) {
       // slot and *no* total while it reads — its prompt grows in batches, so a
       // denominator taken from it would be wrong twice (llamacpp.md, 9 Dec). The reused
       // prefix is part of the read count, not a second read, so it is named beside it.
+      //
+      // The clock is the turn's own, never the manager's: Glia's `age_s` is the age of
+      // its slot and climbs while nothing is running at all (measured 10 Dec — 274 to
+      // 380 in twenty seconds of idle), so it was showing a number that had nothing to
+      // do with the read. `age` is the time this phase has been on screen.
       const read = num(wait.read);
       const cached = num(wait.cached);
       const total = num(wait.total);
-      const took = seconds(wait.elapsed || age);
-      if (read > 0 && total > 0) return `Reading the prompt ${count(read)} / ${count(total)}…${took}`;
+      const took = seconds(age);
+      // Tokens a second is the read divided by the time it took: the average of this
+      // read, which is the only rate this line can honestly claim. Nothing is divided
+      // by a clock that has not ticked twice.
+      const rate = read > 0 && age >= 2 ? Math.round(read / age) : 0;
+      const speed = rate > 0 ? `, ${count(rate)} tok/s` : '';
+      if (read > 0 && total > 0) {
+        const pct = Math.min(100, Math.round((read / total) * 100));
+        return `Reading the prompt ${pct}% (${count(read)} / ${count(total)} tokens${speed})…${took}`;
+      }
       if (read > 0) {
         const reuse = cached > 0 ? ` (${count(cached)} cached)` : '';
-        return `Reading the prompt ${count(read)} tokens${reuse}…${took}`;
+        return `Reading the prompt ${count(read)} tokens${reuse}${speed}…${took}`;
       }
       return `Reading the prompt…${took}`;
     }
