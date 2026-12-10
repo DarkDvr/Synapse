@@ -540,6 +540,9 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
     // with the absolute line they chose (8 Dec).
     const rateGuard = getConfig()?.worker?.loopRate === true;
     const rateMax = Number(getConfig()?.worker?.loopRateMax) || 200;
+    // The reasoning loop has its own switch and is on unless it was turned off: eight
+    // verbatim copies of a line is not a judgement call (10 Dec).
+    const reasoningLoop = getConfig()?.worker?.reasoningGuard !== false;
     turnGuards.get(sessionId)?.stop?.();
     const guard = createTurnGuard({
       engine,
@@ -549,6 +552,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       notify,
       since,
       loops,
+      reasoningLoop,
       rateGuard,
       rateMax,
       // A local model loads in three minutes or it does not; a cloud provider is a
@@ -558,7 +562,14 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       activityAt: () => lastEventAt.get(sessionId) || 0,
       // The end of the turn: a silent one is asked to carry on, and any other one is
       // proof the chat is healthy again.
-      onTurnEnd: ({ silent, refused }) => {
+      onTurnEnd: ({ silent, refused, looped }) => {
+        // A turn the reasoning guard already stopped and nudged has had its rescue: a
+        // second one on top of it would be two voices in one turn, and the first one was
+        // the answer to the loop (10 Dec).
+        if (looped) {
+          silentTurns.reset(sessionId);
+          return;
+        }
         // A turn that stopped on the harness's own refusal gets the same rescue, with the
         // note that names the policy and offers the operator's hands (5 Dec).
         if (refused && !silent) {
@@ -4292,6 +4303,10 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       // The turn guard reads this: a retry the engine scheduled, or a step it
       // started, is work even when the transcript has not changed yet.
       if (ev?.sessionId && ACTIVITY_EVENTS.has(ev.type)) lastEventAt.set(ev.sessionId, Date.now());
+      // A reasoning loop is only visible while it streams (10 Dec): the step that repeats
+      // one sentence for two minutes has no tool call, and its message is not in the
+      // transcript until it ends — which is the thing that was not happening.
+      if (ev?.sessionId) turnGuards.get(ev.sessionId)?.observe?.(ev);
       // A turn ended: the image tool's permission was for that turn only, so the next
       // render asks again (8 Dec — a batch of three, one card). A session nobody has
       // told us the directory of clears every grant, which is the safe direction.

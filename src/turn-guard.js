@@ -26,6 +26,10 @@
 // the same answer three times, in a window of twelve. Nothing is invented here.
 
 import { toolSignature, loopStrike, LOOP_WINDOW, LOOP_NUDGE, stepRate, rateStrike, rateNudge } from './loop-detect.js';
+// The loop that never calls a tool: one whole sentence, copied many times, inside a step
+// that keeps streaming. See src/reasoning-loop.js for why this is not "repetition".
+import { createReasoningLoop, loopNote } from './reasoning-loop.js';
+import { EV } from '../web/events.js';
 // One definition of a target: offsets and limits included, so paging a file is not a loop.
 import { toolTarget } from './runs.js';
 import { backgroundShells, mirrorShells, mirrorSteer } from './shell-mirror.js';
@@ -70,6 +74,11 @@ export function createTurnGuard({
   // guard — it is the copy of a file the model cannot read (17 Nov), and every mode needs
   // it, including the operator's own chat.
   loops = true,
+  // The reasoning half: a step that copies one whole sentence and never calls a tool. It is
+  // not part of `loops` — that half is a judgement call and this one is not, so it has its
+  // own switch (`worker.reasoningGuard`). `false` turns it off; an object overrides its
+  // thresholds (a test uses its own).
+  reasoningLoop = true,
   // The pace half: off unless the operator switched it on, with its own absolute line.
   rateGuard = false,
   rateMax = 200,
@@ -110,6 +119,12 @@ export function createTurnGuard({
   let toldLong = false;
   // Ticks spent waiting for the `idle` that closes a turn the engine says is over.
   let closingTicks = 0;
+  // The reasoning loop: its buffer, whether it has already stopped this turn, and how many
+  // times it has had to. Its switch is its own (`worker.reasoningGuard`): the shapes the
+  // other half watches are a judgement call, and this one is not.
+  const reasoning = reasoningLoop ? createReasoningLoop(reasoningLoop === true ? {} : reasoningLoop) : null;
+  let looped = false;
+  let loopStops = 0;
   // When this guard started watching, and whether the silence has already been reported.
   const startedAt = now();
   let toldNoResponse = false;
@@ -159,7 +174,7 @@ export function createTurnGuard({
         stop();
         if (onTurnEnd && !discarded) {
           try {
-            onTurnEnd({ sessionId, dir, silent, refused, messages: list });
+            onTurnEnd({ sessionId, dir, silent, refused, looped, messages: list });
           } catch (err) {
             log.warn?.(`the end of the turn in ${sessionId} could not be read: ${err.message}`);
           }
@@ -373,6 +388,72 @@ export function createTurnGuard({
     }
   };
 
+  /**
+   * Stop a step that is only repeating itself, and give the model one chance to move.
+   *
+   * It cannot be nudged the way a tool loop is: a steer joins the turn at its *next* step,
+   * and a reasoning loop is one step that will not end. So the step is interrupted first —
+   * the operator's Stop, pressed for them — and the nudge is a synthetic message after it,
+   * which is a fresh step with the same conversation in front of it. Once per turn: a
+   * second loop in the same turn is told to the operator and left alone, because the nudge
+   * is the idea and repeating it is not a second idea.
+   */
+  const act = async (hit, chars) => {
+    const at = now();
+    loopStops += 1;
+    const first = loopStops === 1;
+    const what = loopNote(hit);
+    log.warn?.(
+      `reasoning loop in ${sessionId}: ${what} — ${chars} characters of thinking and no tool call; stopping the step`,
+    );
+    const stopped = await Promise.race([
+      Promise.resolve(engine.interrupt?.(sessionId)).then(() => true).catch(() => false),
+      new Promise((resolve) => {
+        const timer = setTimeout(() => resolve(false), 5000);
+        timer.unref?.();
+      }),
+    ]);
+    let carried = false;
+    if (first) {
+      try {
+        await engine.synthetic?.(sessionId, `[harness] ${LOOP_NUDGE}`, { description: 'loop' });
+        carried = true;
+      } catch (err) {
+        log.warn?.(`reasoning loop: the nudge did not reach ${sessionId}: ${err.message}`);
+      }
+    }
+    // Two notes at most: the first says what was done, the second says it did not help. A
+    // third would be the harness repeating itself, which is the fault it is reporting.
+    if (loopStops > 2) return;
+    notify?.({
+      kind: 'note',
+      title: first && carried ? 'Stopped A Reasoning Loop' : 'A Reasoning Loop Would Not Stop',
+      body:
+        `The model ${what} without calling a tool, after ${Math.round(chars / 1000)}k characters of thinking. ` +
+        (stopped
+          ? 'The step was stopped'
+          : 'Synapse could not stop it — press Stop in the composer') +
+        (carried ? ', and it has been told to carry on from where the work stands.' : '.'),
+      ts: at,
+    });
+  };
+
+  /**
+   * One reasoning delta from the engine, while this turn runs.
+   *
+   * Deltas are the only place a loop is visible before it ends: the transcript carries the
+   * reasoning of a *finished* step, and this loop's step is the one that never finishes.
+   */
+  const observe = (ev) => {
+    if (!reasoning || stopped || !ev || ev.type !== EV.reasoningDelta) return;
+    const hit = reasoning.push(ev?.raw?.data?.delta);
+    if (!hit) return;
+    const chars = reasoning.length;
+    reasoning.reset();
+    looped = true;
+    act(hit, chars).catch((err) => log.warn?.(`reasoning loop: ${err.message}`));
+  };
+
   return {
     start() {
       if (timer || stopped) return this;
@@ -384,8 +465,10 @@ export function createTurnGuard({
     stop,
     /** The turn was ended on purpose: stop, and do not report its end. */
     discard,
+    /** One engine event for this session: the reasoning loop is read here (10 Dec). */
+    observe,
     /** For a test: run one poll now. */
     poll: tick,
-    state: () => ({ strikes, window: window.length, stopped, discarded }),
+    state: () => ({ strikes, window: window.length, stopped, discarded, looped }),
   };
 }

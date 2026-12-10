@@ -88,9 +88,15 @@ test('the guard reports it and the API rescues it', async () => {
   const fs = await import('node:fs');
   const guard = fs.readFileSync('src/turn-guard.js', 'utf8');
   assert.match(guard, /refusedStop\(list, \{ since \}\)/, 'the guard asks the detector');
-  assert.match(guard, /onTurnEnd\(\{ sessionId, dir, silent, refused, messages: list \}\)/, 'and hands it on');
+  // `looped` joined the payload on 10 Dec: a turn the reasoning guard already stopped must
+  // not also be rescued here, or the harness answers one loop twice.
+  assert.match(
+    guard,
+    /onTurnEnd\(\{ sessionId, dir, silent, refused, looped, messages: list \}\)/,
+    'and hands it on',
+  );
   const api = fs.readFileSync('src/api.js', 'utf8');
-  assert.match(api, /onTurnEnd: \(\{ silent, refused \}\) =>/, 'the API reads both verdicts');
+  assert.match(api, /onTurnEnd: \(\{ silent, refused, looped \}\) =>/, 'the API reads every verdict');
   assert.match(api, /carryOn\(\{ sessionId, dir, refused \}\)/, 'and rescues a refused turn');
   const silent = fs.readFileSync('src/silent-turn.js', 'utf8');
   assert.match(silent, /const text = refused \? refusedNudge\(\) : silentNudge\(\)/, 'with the right words');

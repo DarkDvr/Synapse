@@ -1244,6 +1244,41 @@ It is **off by default**, and the line is the operator's: `worker.loopRate` enab
 `worker.loopRateMax` (200) is the number, both in Settings → Workers. No model here
 sustains over 200; a loop goes well past it. The chat's watcher (`src/turn-guard.js`) is the
 one that reads it — a delegated worker still runs on the three transcript shapes.
+
+**A fifth shape, and the one no transcript could show: a step that copies itself.** On
+10 Dec a local model streamed **79,568 characters of reasoning in 152 seconds**, made no
+tool call at all, and had to be stopped by hand: *"Let me start by updating
+System_recovery.md."* **35 times**, *"OK, I'm going to write the docs now."* over and over.
+Every rule above is blind to it — the tail check wants one phrase unchanged in the last 320
+characters and the repetition was spread across the whole step, the tool checks want calls,
+and the pace line wants speed (it decoded at about 520 characters a second, fast but not
+past the line).
+
+The signal is a **whole sentence** — 24 characters or more — back unchanged **eight** times
+inside the newest **40,000 characters** of reasoning. It is deliberately narrower than
+"repetition", because healthy thinking repeats its *intent* — "let me check the config",
+"ok, now the docs", "actually, let me look at that" — and a cloud model at full effort does
+it constantly. That must never be interrupted, so `tests/reasoning-loop.test.mjs` is built
+from a passage of exactly that: sixteen lines of self-persuasion, nothing stopped. A short
+phrase is never evidence ("Let me do it." twenty times is a model thinking, not looping),
+and the copies are counted after folding case and a trailing full stop.
+
+The response is different from the other four, because they are nudges **by steer** and a
+steer joins the turn at its next step — and this loop is one step that will not end. So the
+step is **interrupted** first (the operator's Stop, pressed for them), and only then is the
+model given one `LOOP_NUDGE` as a synthetic message, which is a fresh step with the same
+conversation in front of it. One nudge per turn: a second loop is stopped again and
+reported as *would not stop*, never nudged twice. The silent-turn rescue is told `looped`
+and stands down, or the harness would answer one loop twice.
+
+It reads the **delta stream** (`session.reasoning.delta`), not the transcript: a loop's step
+is the one that never finishes, so its reasoning is not in the transcript until it ends —
+which is the thing that was not happening. `src/reasoning-loop.js` is the rule,
+`src/turn-guard.js` (`observe`) is the watcher, `api.onEngineEvent` is the one line that
+feeds it. It has its **own switch** — `worker.reasoningGuard`, **on by default** — because
+the other four shapes are a judgement call and this one is not; the beta guard stays off
+until it earns trust, and this one does not need to wait for it.
+
 ## What the waiting line says during prefill (9 Dec, re-measured on Glia 2.9.1, 10 Dec)
 
 Glia's `/api/health` is the live source, and **the fields are the same for every engine

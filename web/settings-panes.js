@@ -212,6 +212,16 @@ function settingsWorkers(c) {
         `<span>Detect looping (beta, experimental)</span></label>` +
       setCheck(
         c,
+        'Stop a step that repeats itself',
+        'worker.reasoningGuard',
+        'On by default. A model can go round in circles without repeating a tool call: on 10 Dec one streamed 79,568 ' +
+          'characters of thinking in 152 seconds, said "Let me start by updating System_recovery.md." 35 times and ' +
+          'never called a tool, until Stop was pressed by hand. This watches the thinking as it streams and stops a ' +
+          'step that copies one whole sentence eight times. A short phrase is never enough, so a model persuading ' +
+          'itself ("let me do it") is left alone. It stops the step, then tells the model once to carry on.',
+      ) +
+      setCheck(
+        c,
         'Detect looping by its pace',
         'worker.loopRate',
         'A model that falls into repetition decodes faster, because the next token is obvious. Measured here: ' +

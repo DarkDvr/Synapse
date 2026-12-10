@@ -306,6 +306,13 @@ export const DEFAULTS = {
   // switch stays in Settings, and docs/notes/engine-notes.md records what it does and what
   // it got wrong.
   loopGuard: false,
+    // The reasoning half, and it has its own switch because it is a different rule with a
+    // different risk: a step that copies one whole sentence eight times and never calls a
+    // tool. Eight verbatim copies of a line 24 characters or longer is not a judgement
+    // call — healthy thinking repeats its intent, not its sentences — so this one is ON by
+    // default, and it is the one that interrupts (a steer cannot reach a step that never
+    // ends). See src/reasoning-loop.js and docs/notes/engine-notes.md (10 Dec).
+    reasoningGuard: true,
     // The pace half of the guard, off until the operator turns it on: a model that
     // repeats itself decodes faster, but a model that is merely fast is not a loop, so
     // the switch is theirs. `loopRateMax` is the absolute line — no model on this machine
@@ -551,6 +558,9 @@ export function normalize(raw) {
   cfg.worker.retryBaseSec = clampInt(cfg.worker.retryBaseSec, 5, 300, DEFAULTS.worker.retryBaseSec);
   cfg.worker.retryCapSec = clampInt(cfg.worker.retryCapSec, 10, 3600, DEFAULTS.worker.retryCapSec);
   cfg.worker.loopGuard = cfg.worker.loopGuard !== false;
+  // On unless the operator says otherwise: a file that predates the key gets the guard,
+  // because the thing it stops has no upside at all (10 Dec).
+  cfg.worker.reasoningGuard = cfg.worker.reasoningGuard !== false;
   cfg.worker.loopRate = cfg.worker.loopRate === true;
   cfg.worker.loopRateMax = clampInt(cfg.worker.loopRateMax, 20, 2000, DEFAULTS.worker.loopRateMax);
   cfg.worker.loopLimit = clampInt(cfg.worker.loopLimit, 1, 20, DEFAULTS.worker.loopLimit);

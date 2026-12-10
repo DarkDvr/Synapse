@@ -62,6 +62,16 @@ test('the guard is off by default, with three loops to a work order', () => {
   assert.equal(DEFAULTS.worker.loopLimit, 3);
 });
 
+// The reasoning half is a different rule with a different risk, so it has its own switch
+// and its own default: eight verbatim copies of a sentence is not a judgement call, and the
+// failure it stops has no upside (10 Dec).
+test('the reasoning guard is on by default, and its own switch turns it off', () => {
+  assert.equal(DEFAULTS.worker.reasoningGuard, true);
+  assert.equal(normalize({ worker: {} }).worker.reasoningGuard, true, 'a file without the key gets the guard');
+  assert.equal(normalize({ worker: { reasoningGuard: false } }).worker.reasoningGuard, false);
+  assert.equal(normalize({ worker: { reasoningGuard: 'no' } }).worker.reasoningGuard, true, 'only false turns it off');
+});
+
 test('the loop limit is clamped to 1–20', () => {
   assert.equal(normalize({ worker: { loopLimit: 99 } }).worker.loopLimit, 20);
   assert.equal(normalize({ worker: { loopLimit: 0 } }).worker.loopLimit, 1);
