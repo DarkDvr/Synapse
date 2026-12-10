@@ -156,6 +156,67 @@ So a warm attempt is ~25 s of rendering, and roughly 2.6 GB of the card is free 
 At that size an iteration — render, look, rewrite — is about half a minute, which is what
 makes a loop of a few attempts per picture practical.
 
+## Squeezing a render (10 Dec)
+
+The render at the ceiling is 1440×2160: nine steps of Krea2 as a `Q3_K_M` GGUF, then the
+SeedVR2 pass. Three settings in the workflow were costing more than the drawing:
+
+| what | where it was | what it cost |
+|---|---|---|
+| the text encoder on the cpu | `CLIPLoader.device` was `cpu` | 13.7 s for the two encodes; 0.9 s on the card |
+| the SeedVR2 DiT read from disk on every render | `SeedVR2LoadDiTModel.cache_model` off | 6 s warm, 18 s with a cold file cache |
+| the renderer dropped after every render | `keepWarm` off | the 16 s GGUF read and the DiT read again |
+
+One prompt, one seed, 1440×2160, with the 35B imagegen model loaded and holding its context
+(9.9 GB of the card):
+
+| | whole call | sampling | SeedVR2 |
+|---|---|---|---|
+| as it was | 81.5 s | 48.3 s | 16.8 s |
+| text encoder on the card | 67.0 s | 48.9 s | 13.4 s |
+| …and the DiT cached | 66.9 s | 49.2 s | 13.2 s |
+| through the tool, submit to file in the project | 62.3 s | | |
+
+With the model unloaded the same graph measured 84.3 s before and 66.8 s after, and the
+second run with everything cached 64.7 s. The per-node split comes from ComfyUI's own log,
+which prints `⚡ Total execution` and a table of phases for every prompt
+(`ComfyUI\user\comfyui.log`), so any of these can be re-read there afterwards.
+
+The text encoder is the one that matters, and it is the one nobody looks at: `device: "cpu"`
+on the `CLIPLoader` is a widget the editor sets and never shows. The same two encodes take
+0.9 s on the card instead of 13.7 s. The picture changes — the cpu and the card round fp16
+differently, so one seed draws a different picture — but not its quality: side by side at
+1:1 the skin, the beard and the knit carry the same detail, and every render already has a
+fresh seed, so nothing an operator recognises is lost.
+
+`cache_model` needs somewhere to keep the model and says so: with `offload_device: "none"`
+it throws `Model caching (cache_model=True) requires offload_device to be set`. Set to
+`cpu`, the 7.9 GB DiT waits in system memory and the next render reads nothing — for
+7.9 GB of RAM held between renders.
+
+**What is left is the sampling: 48–49 s of the 67, and it is not the workflow's to give.**
+Nine steps at 5.2 s each, because `--reserve-vram 8` in the launch arguments leaves the
+sampler 4.6 GB of a 5.7 GB model: 1090 MB stays on the cpu and crosses the bus for every
+step (`loaded partially; 4642.60 MB usable, 4588.07 MB loaded, 1097.76 MB offloaded`).
+Lowering the reservation would speed those steps up and take the room the 35B model needs.
+That trade is the operator's, and it is one restart of ComfyUI away.
+
+Two traps for the next session:
+
+- **The first render after a model load can stall.** Loaded into an idle card the 35B model
+  holds 9.9 GB, and the old graph's render then reported no step for ten minutes (interrupted
+  at 654 s). With the text encoder on the card the same state finished in 81.5 s: the render
+  asks for 5 GB, the driver moves the model aside, and everything after that fits. One
+  observation each way — treat the first render after a model load as the expensive one.
+- **`keepWarm` is a RAM trade, not a free win.** It holds the GGUF, the text encoder and the
+  cached DiT — about 18 GB — for the next render. It is worth it when the file cache is cold,
+  which is where the 105–120 s came from (16 s and 18.35 s of reads in one log); it is not
+  worth it beside a large model on a full machine.
+- **All three live in the workflow file, not in Synapse.** A fresh export from the editor puts
+  them back as the editor had them, so the operator's own copy needs the same three widgets
+  (`CLIPLoader.device = default`, DiT `offload_device = cpu` and `cache_model = on`, VAE
+  `cache_model = on`) or the next export silently costs 13 s a render again.
+
 ## Not measured here yet
 
 - **The x2 upscale at the ceiling — parked.** The flag is off (see above), so nothing has
