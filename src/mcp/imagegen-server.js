@@ -36,7 +36,7 @@ const PROJECT_ROOT = path.resolve(process.cwd());
 const IN_PROJECT = PROJECT_ROOT.toLowerCase().startsWith(`${path.resolve(PROJECTS_ROOT).toLowerCase()}${path.sep}`);
 
 const TOOL = {
-  name: 'imagegen',
+  name: 'imagegen_create',
   description:
     'Render one image from a written prompt with the local image model, and save it into this ' +
     "project's .project/art/ folder. The chat shows a picture from a markdown link, so to show " +
@@ -48,9 +48,10 @@ const TOOL = {
     'same seed differ: pass a new seed, or leave it out, to get a different picture. Rendering ' +
     'takes a minute or two per attempt, so decide what you want before you spend one, and note ' +
     'that renders run one at a time in the order they were asked for: three calls are three waits. It makes ' +
-    'a new picture from a prompt: it cannot edit or re-cut an image that already exists, so do not ' +
-    'promise that. `transparent: true` keys out a plain background, and `key` names that colour; ' +
-    'requested it. Only the Architect and ' +
+    'a new picture from a prompt: it cannot change a picture that already exists — that is ' +
+    '`imagegen_edit`, which takes the pictures and a prompt. `transparent: true` keys out a plain ' +
+    'background, and `key` names that colour; the prompt must ask for that colour, and never the ' +
+    "subject's own. Use either of those only when the operator asked for a cut-out. Only the Architect and " +
     'the Designer are told this tool exists; if you are neither, leave it alone. The ' +
     '`image-prompting` skill carries the craft of writing these prompts; a thin prompt also gets ' +
     'the short version back in the reply.',

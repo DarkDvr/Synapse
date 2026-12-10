@@ -186,12 +186,19 @@ two levels apart (`portable\ComfyUI\input` beside `portable\ComfyUI\output`), so
 landed and the cleanup looked in a folder that is not there. It was caught because a live
 edit left `synapse-<job>` behind; `imagegen.input` overrides the guess.
 
-**The picture is moved out of the renderer's folder (10 Dec).** ComfyUI's output folder is
-the operator's own work area and Synapse has no business browsing it: the tool reads the one
-folder its own prefix names, and then **moves** the file into the project — a rename on one
-drive, a copy and a delete across two. The model is only ever handed a path inside the
-project. Nothing of ours stays in `output\`, and nothing of the operator's beside it is
-touched.
+**The save node is told the project itself, so nothing is ever written to `output\` (10 Dec).**
+`SaveImageKJ` takes an absolute `output_folder` and creates it, so the tool points the save
+node at `<project>\.project\art` and gives it the attempt's own name; ComfyUI writes the
+picture where the model reads it, and no file is copied or moved afterwards. The counter the
+node appends (`<job>_00001_.png`) is renamed away inside that folder, so the name a model
+sees is still `<project>_HH-MM-SS.png`. The model is only ever handed a path inside the
+project, and Synapse never browses `output\` for anything.
+
+**The fallback is a plain `SaveImage`.** A template whose save node has no `output_folder`
+input cannot be told a folder, so the older path stands: the prefix names a subfolder of
+`output`, the tool finds the newest file by that name, and moves it in — a rename on one
+drive, a copy and a delete across two. That is the only case in which Synapse reads
+`output\` at all.
 
 ## One render at a time
 
@@ -513,7 +520,7 @@ learns a tool is there, that line *is* the access.
 
 The scoping limit worth knowing: the engine's MCP servers and skill paths are written
 engine-wide (`ensureEngineConfig`), so there is no per-model tool or skill list to hide
-behind. What keeps a designer out is the call-time gate, not the catalog — the `imagegen`
+behind. What keeps a designer out is the call-time gate, not the catalog — the `imagegen_create`
 tool is visible to every session, and only the marker models can use it.
 
 ## On a machine that has none of this

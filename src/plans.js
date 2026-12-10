@@ -1205,7 +1205,7 @@ export function briefSession({ dir, role = 'architect', auto = false, single = f
   // itself is offered engine-wide, so the line that says it exists is the access.
   if (imagegen && (role === 'architect' || role === 'designer')) {
     lines.push(
-      `You can make pictures: the \`imagegen\` tool takes a written prompt and saves a PNG in ` +
+      `You can make pictures: the \`imagegen_create\` tool takes a written prompt and saves a PNG in ` +
         `.project/art/. A render takes a minute or two — several with references — so write the whole prompt before calling ` +
         `it, then open the file and look at it — the picture is the only feedback that counts. Change ` +
         `whatever is wrong and call again, and post every picture in the chat with a markdown link so ` +

@@ -249,12 +249,15 @@ test('an edit uploads its references, copies the picture in, and leaves nothing 
       req.on('data', (c) => (body += c));
       req.on('end', () => {
         seen.graph = JSON.parse(body).prompt;
-        // Write the file the save node would have written, under the prefix it was given.
+        // Write the file the save node would have written: in the folder it was told, under
+        // the prefix it was given, with ComfyUI's counter.
         const saver = Object.values(seen.graph).find((n) => /SaveImage/.test(n.class_type));
         const prefix = saver.inputs.filename_prefix;
-        const file = path.join(output, `${prefix}_00001_.png`);
+        const folder = saver.inputs.output_folder || output;
+        const file = path.join(folder, `${prefix}_00001_.png`);
         fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.writeFileSync(file, fakePng());
+        seen.saver = saver;
         seen.saved = file;
         res.setHeader('content-type', 'application/json');
         res.end(JSON.stringify({ prompt_id: 'p1' }));
@@ -297,7 +300,9 @@ test('an edit uploads its references, copies the picture in, and leaves nothing 
     assert.ok(Array.isArray(wired['images.image_2']), 'the second reference reached the encoder');
 
     assert.ok(fs.existsSync(out.file), 'the picture is in the project');
-    assert.equal(fs.existsSync(seen.saved), false, 'the renderer keeps no copy');
+    assert.doesNotMatch(path.basename(out.file), /_00001_/, 'the project copy has the clean name');
+    assert.equal(seen.saver.inputs.output_folder, path.join(project, '.project', 'art'), 'the save node was told the project');
+    assert.equal(fs.existsSync(seen.saved), false, 'the counter-named file is gone');
     assert.equal(fs.existsSync(path.join(input, seen.uploads[0].subfolder)), false, 'the upload folder is gone');
     const left = path.join(output, 'Synapse');
     assert.equal(fs.existsSync(left) ? fs.readdirSync(left).length : 0, 0, 'nothing of ours stays in the renderer folder');

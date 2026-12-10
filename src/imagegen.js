@@ -487,6 +487,7 @@ export function buildGraph(template, opts = {}) {
     width,
     height,
     prefix,
+    folder = '',
     keepWarm = true,
     transparent = false,
     loras = false,
@@ -549,7 +550,7 @@ export function buildGraph(template, opts = {}) {
     }
   }
 
-  if (prefix) applyPrefix(patched, prefix);
+  if (prefix) applySave(patched, { prefix, folder });
 
   // The editor's "Toggle All" is a canvas button that flips each row's `on` flag; the API has
   // no button, but the flag is an input, so asking for LORAs is the same edit here. Nothing
@@ -628,14 +629,30 @@ export function buildGraph(template, opts = {}) {
   return patched;
 }
 
-/** Point every save node's prefix at this attempt's own name. */
-function applyPrefix(graph, prefix) {
-  if (!prefix) return;
+/**
+ * Point every save node at this attempt: its own name, and — when the node can be told one
+ * — the project folder itself.
+ *
+ * A save node with an `output_folder` input (KJNodes' takes an absolute path and creates it)
+ * writes the picture straight into `.project/art`. That is the whole rule the operator asked
+ * for (10 Dec): ComfyUI is never asked to keep a copy, and Synapse never browses output. A
+ * plain `SaveImage` has no such input, so the older path stands for those templates — the
+ * prefix names a folder under output, and the tool moves the file afterwards.
+ */
+function applySave(graph, { prefix = '', folder = '' } = {}) {
   for (const node of Object.values(graph)) {
     if (!SAVERS.includes(node?.class_type) || !node.inputs) continue;
     const field = Object.keys(node.inputs).find((k) => /prefix/i.test(k));
-    if (field) node.inputs[field] = prefix;
+    if (field && prefix) node.inputs[field] = prefix;
+    if (folder && 'output_folder' in node.inputs) node.inputs.output_folder = folder;
   }
+}
+
+/** Can this template's save node be told where to write? */
+export function savesInto(graph) {
+  return Object.values(graph).some(
+    (node) => SAVERS.includes(node?.class_type) && node?.inputs && 'output_folder' in node.inputs,
+  );
 }
 
 /** Keep the renderer resident: the template's own cleanup nodes are what would drop it. */
@@ -706,7 +723,7 @@ function referenceChain(graph, ref) {
  * order the model gave them: first is the baseline.
  */
 export function buildEditGraph(template, opts = {}) {
-  const { prompt = '', seed, width, height, prefix, references = [], keepWarm = true } = opts;
+  const { prompt = '', seed, width, height, prefix, folder = '', references = [], keepWarm = true } = opts;
   const graph = clone(template);
   const taken = Number.isFinite(seed) ? seed : Math.floor(Math.random() * 2 ** 48);
 
@@ -773,7 +790,7 @@ export function buildEditGraph(template, opts = {}) {
     (own ? fitSize(sideValue(graph, own.inputs, 'width'), sideValue(graph, own.inputs, 'height')) : null);
   if (size) writeSize(graph, sampler, size);
 
-  applyPrefix(graph, prefix);
+  applySave(graph, { prefix, folder });
   applyWarm(graph, keepWarm);
   return graph;
 }
@@ -1072,7 +1089,15 @@ export async function renderImage(cfg, call, { projectDir, templateFile }) {
 
   const size = fitSize(call.width, call.height);
   const job = jobName(projectDir);
-  const prefix = jobPrefix(job);
+  // Where the picture will be written. A save node that takes a folder is pointed at the
+  // project itself, so ComfyUI writes the picture where the model reads it and there is
+  // nothing to move afterwards; the prefix is then just the attempt's name inside it. A
+  // template whose save node cannot be told a folder keeps the older naming, and the file is
+  // found under output and moved (10 Dec).
+  const art = ensureArt(projectDir);
+  const direct = savesInto(template);
+  const prefix = direct ? job : jobPrefix(job);
+  const folder = direct ? art : '';
   // Eight minutes, not five: a full 1440×2160 render with the cleanup pass has measured
   // 100–143 s here, and a cold start adds ~25 s of loading before the first step. A render
   // that is merely slow was reported as "no result in 300s" while ComfyUI went on and
@@ -1132,6 +1157,7 @@ export async function renderImage(cfg, call, { projectDir, templateFile }) {
             width: size?.width,
             height: size?.height,
             prefix,
+            folder,
             references,
             keepWarm: cfg.keepWarm !== false,
           })
@@ -1142,6 +1168,7 @@ export async function renderImage(cfg, call, { projectDir, templateFile }) {
             width: size?.width,
             height: size?.height,
             prefix,
+            folder,
             keepWarm: cfg.keepWarm !== false,
             transparent: call.transparent === true,
             upscale: call.upscale === true,
@@ -1185,28 +1212,36 @@ export async function renderImage(cfg, call, { projectDir, templateFile }) {
       return { ok: false, why: `The render failed in ComfyUI: ${said || 'no reason given'}`, elapsedMs };
     }
 
-    const saved = findSaved(cfg, prefix);
+    // The picture is already in the project when the save node could be told a folder; when
+    // it could not, it is under output and gets moved in. One sentence either way: the file
+    // that came out is the answer, and which folder it woke up in is not the model's problem.
+    const saved = direct ? findInProject(art, job) : findSaved(cfg, prefix);
     if (!saved) {
       return {
         ok: false,
-        why:
-          `The graph ran, but no file appeared for "${prefix}*". Point the image tool at ComfyUI's output ` +
-          'folder, or give the save node a filename prefix the tool can set.',
+        why: direct
+          ? `The graph ran, but nothing appeared in .project/art for "${job}*". The save node must be given ` +
+            'its output folder and prefix by the tool — check that it still has them.'
+          : `The graph ran, but no file appeared for "${prefix}*". Point the image tool at ComfyUI's output ` +
+            'folder, or give the save node a filename prefix the tool can set.',
         elapsedMs,
       };
     }
 
-    // Into the project, where the model is allowed to read and the operator expects it.
+    // The final name: the job's own, in the project, without the save node's counter. A
+    // rename inside one folder — the picture does not move again.
     let dest = '';
     try {
-      const art = ensureArt(projectDir);
       dest = freePath(art, job);
-      // A move, not a copy: the project is where a picture lives, and the renderer's folder
-      // is the operator's own. A rename is a move on one drive; across two it falls back to
-      // a copy and a delete, which is the same thing with one more step.
-      moveOut(saved.file, dest);
+      if (saved.file === dest) {
+        // Nothing to do: a previous attempt already used the exact name.
+      } else if (direct) {
+        fs.renameSync(saved.file, dest);
+      } else {
+        moveOut(saved.file, dest);
+      }
     } catch (err) {
-      return { ok: false, why: `The picture was made but could not be moved into the project: ${err.message}`, elapsedMs };
+      return { ok: false, why: `The picture was made but could not be put into the project: ${err.message}`, elapsedMs };
     }
 
     // The file is the authority on the size: after an upscale the graph's model decides how
@@ -1249,11 +1284,37 @@ export function ensureArt(projectDir) {
 }
 
 /**
- * The newest file this attempt wrote.
+ * The file this attempt wrote into the project, by the name it was given.
  *
- * Some save nodes report their output in /history and some report nothing at all,
- * so the name is the record: every attempt carries its own prefix, which makes the
- * folder scan unambiguous even while other renders are landing beside it.
+ * The save node adds its own counter (`<job>_00001_.png`), which is why this looks for the
+ * stem rather than the exact name: our own folder, our own prefix, so the only file that can
+ * match is this attempt's. Nothing outside `.project/art` is ever read.
+ */
+export function findInProject(dir, job) {
+  let entries = [];
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return null;
+  }
+  const found = entries
+    .filter((d) => d.isFile() && d.name.startsWith(`${job}_`) && /\.(png|jpe?g|webp)$/i.test(d.name))
+    .map((d) => {
+      const file = path.join(dir, d.name);
+      const s = fs.statSync(file);
+      return { file, bytes: s.size, at: s.mtimeMs };
+    })
+    .sort((a, b) => b.at - a.at);
+  return found[0] ?? null;
+}
+
+/**
+ * The newest file this attempt wrote, found under ComfyUI's output folder.
+ *
+ * The fallback for a template whose save node cannot be told a folder: some save nodes report
+ * their output in /history and some report nothing at all, so the name is the record — every
+ * attempt carries its own prefix, which makes the scan unambiguous even while other renders
+ * are landing beside it.
  */
 export function findSaved(cfg, prefix) {
   const root = String(cfg.output || '').trim();
