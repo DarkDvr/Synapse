@@ -46,7 +46,7 @@ const TOOL = {
     'is usually the prompt, not the model — change what the prompt says, call again, and look ' +
     'again. Do not describe an image you have not opened, and do not assume two attempts with the ' +
     'same seed differ: pass a new seed, or leave it out, to get a different picture. Rendering ' +
-    'takes about half a minute per attempt, so decide what you want before you spend one, and note ' +
+    'takes a minute or two per attempt, so decide what you want before you spend one, and note ' +
     'that renders run one at a time in the order they were asked for: three calls are three waits. It makes ' +
     'a new picture from a prompt: it cannot edit or re-cut an image that already exists, so do not ' +
     'promise that. `transparent: true` keys out a plain background, and `key` names that colour; ' +
@@ -123,16 +123,19 @@ const EDIT_TOOL = {
   name: 'imagegen_edit',
   description:
     'Change a picture that already exists, and save the result into this project\'s .project/art/ folder. ' +
-    'The FIRST path is the baseline — the picture being changed, always. Every path after it is a ' +
-    'reference: another picture whose look, subject or material should be borrowed. The prompt refers to ' +
-    'them by number, and only by number: "image 1" is the baseline, "image 2" is the second file you ' +
-    'passed, and so on. Never say "the snail" when the snail is in image 2 — the renderer is looking at ' +
-    'images, not at your file list. Say what should change and what must stay: an edit keeps the ' +
-    'baseline\'s composition, framing and style unless you describe a change, which is why an edit is ' +
-    'cheaper than a fresh render for "same picture, this one thing different". One call is one attempt: ' +
-    'open the file it returns and look at the picture before deciding anything, and change the prompt ' +
-    'rather than the seed when it is wrong. Renders take about half a minute and run one at a time. Only ' +
-    'the Architect and the Designer are told this tool exists; if you are neither, leave it alone.',
+    'The FIRST path is the baseline — the picture being changed, always. Up to four paths after it are ' +
+    'references: other pictures whose subject, material or setting should be borrowed, one thing each. ' +
+    'The prompt names them by their number in angle brackets — `<image1>` is the baseline, `<image2>` the ' +
+    'second file you passed, `<image3>` the third — because those tokens are what the renderer reads. A ' +
+    'prompt that says "the snail" when the snail is in the second picture is asking it to invent one. ' +
+    'Compose freely: "the dress from <image2>, the shoes from <image3>, the room from <image4>" is one edit. ' +
+    'Say what changes and what must stay: an edit keeps the baseline\'s framing and style unless you ' +
+    'describe a change, which is why it is cheaper than a fresh render for "same picture, one thing ' +
+    'different". Choose a size close to the baseline\'s own shape — a large change of shape shifts the ' +
+    'composition — and leave it out to keep the workflow\'s default. One call is one attempt: open the file ' +
+    'it returns and look at the picture before deciding anything, and change the prompt rather than the ' +
+    'seed when it is wrong. A render takes a few minutes — more with several references — and renders run one at a time. Only the Architect and ' +
+    'the Designer are told this tool exists; if you are neither, leave it alone.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -140,25 +143,26 @@ const EDIT_TOOL = {
         type: 'array',
         items: { type: 'string' },
         minItems: 1,
-        maxItems: 7,
+        maxItems: 5,
         description:
-          'The pictures this edit may use, as paths inside this project (relative to it). The first is ' +
-          'the baseline — the one that changes. Each one after it is a reference the prompt may name by ' +
-          'number, image 2, image 3, and so on.',
+          'The pictures this edit may use, as paths inside this project (relative to it): the first is the ' +
+          'baseline that changes, then up to four references. Each one after the first is named <image2>, ' +
+          '<image3>, and so on, in the order you pass it.',
       },
       prompt: {
         type: 'string',
         description:
-          'What to change, in plain prose, naming the pictures by number: "Image 1: keep the layout, ' +
-          'make it widescreen. Add the snail from image 2 at the right side." Anything you do not mention ' +
-          'is left as the baseline has it, so say what must stay when it matters.',
+          'What to change, in plain prose, naming every picture by its bracketed number: "Keep <image1>\'s ' +
+          'layout and make it widescreen. Put the snail from <image2> at the right edge." Anything you do ' +
+          'not mention is left as the baseline has it, so say what must stay when it matters.',
       },
       width: {
         type: 'integer',
         description:
           'The output width, from the same list a render uses — 1440×1440, 1440×1800, 1216×2160, ' +
-          '1440×2160 — or its mirror. Leave it out to keep the workflow\'s own size. A size you invent ' +
-          'is snapped to the nearest one, and the reply says which.',
+          '1440×2160 — or its mirror. Choose the shape nearest the baseline\'s own; a big change of shape ' +
+          'shifts the composition. Leave it out to keep the workflow\'s own size. A size you invent is ' +
+          'snapped to the nearest one, and the reply says which.',
       },
       height: {
         type: 'integer',

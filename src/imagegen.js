@@ -648,8 +648,17 @@ function applyWarm(graph, keepWarm) {
   }
 }
 
-/** How many references one edit may take: the encoder offers seven groups. */
-export const MAX_REFERENCES = 7;
+/**
+ * How many pictures one edit may carry, baseline included.
+ *
+ * Four references beside the baseline, not the encoder's own ten: every reference is a
+ * picture latched into the text encoder's sequence, and five is what fits on this card
+ * beside the 7B cleanup pass (10 Dec — the operator's own call, to be raised only when a
+ * five-image edit has been measured to fit).
+ */
+export const MAX_IMAGES = 5;
+/** The references alone: what is left of the cap once the baseline is counted. */
+export const MAX_REFERENCES = MAX_IMAGES - 1;
 
 /**
  * The chain from a reference image to the input the text encoder reads.
@@ -868,11 +877,11 @@ export function resolveReferences(projectDir, list) {
       error: 'An edit needs at least one image: pass the file to change first, then any pictures it should borrow from.',
     };
   }
-  if (asked.length > MAX_REFERENCES) {
+  if (asked.length > MAX_IMAGES) {
     return {
       error:
-        `An edit takes up to ${MAX_REFERENCES} images: the first is the picture being changed and the rest are ` +
-        'references it borrows from.',
+        `An edit takes up to ${MAX_IMAGES} pictures: the first is the picture being changed and the other ` +
+        `${MAX_REFERENCES} are references it borrows from. Pick the ones that matter.`,
     };
   }
   const files = [];
@@ -906,16 +915,32 @@ export function resolveReferences(projectDir, list) {
 /**
  * Where ComfyUI keeps the files its `LoadImage` nodes are allowed to read.
  *
- * It is the `input` folder beside the `output` one, which is why it is derived rather than
- * configured: `imagegen.output` already points into this ComfyUI, and a second setting for
- * its neighbour would be one more thing to get wrong. An explicit `imagegen.input` wins,
- * for an install that separates them.
+ * There is no route that answers this, so it is worked out from what the config already
+ * says, and only a folder that exists is believed: `input` beside `output` (the same install),
+ * then `ComfyUI\input` under the portable home, then `input` under it. The first guess stands
+ * when none of them exists — an upload still works, and only the cleanup is lost — but a
+ * guess that happens to exist somewhere else is never used.
+ *
+ * Measured on this machine (10 Dec): the portable install keeps its folders two levels apart
+ * (`portable\ComfyUI\input` beside `portable\ComfyUI\output`), so the sibling rule alone
+ * missed it and the uploads were left behind.
  */
 export function comfyInputDir(cfg) {
   const set = String(cfg?.input || '').trim();
   if (set) return set;
+  const candidates = [];
   const out = String(cfg?.output || '').trim();
-  return out ? path.join(path.dirname(out), 'input') : '';
+  if (out) candidates.push(path.join(path.dirname(out), 'input'));
+  const home = String(cfg?.home || '').trim();
+  if (home) candidates.push(path.join(home, 'ComfyUI', 'input'), path.join(home, 'input'));
+  const isDir = (target) => {
+    try {
+      return fs.statSync(target).isDirectory();
+    } catch {
+      return false;
+    }
+  };
+  return candidates.find(isDir) || candidates[0] || '';
 }
 
 const MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };

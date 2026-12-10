@@ -10,7 +10,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 
-import { buildEditGraph, renderImage, resolveReferences, MAX_REFERENCES } from '../src/imagegen.js';
+import { buildEditGraph, renderImage, resolveReferences, MAX_IMAGES } from '../src/imagegen.js';
 
 const editTemplate = (extra = {}) => ({
   '470': { class_type: 'LoadImage', inputs: { image: 'baseline.png' } },
@@ -197,8 +197,8 @@ test('a single path counts as one image, and more than the cap is refused', () =
   try {
     fs.writeFileSync(path.join(root, 'one.png'), 'x');
     assert.equal(resolveReferences(root, 'one.png').files.length, 1);
-    const many = Array.from({ length: MAX_REFERENCES + 1 }, () => 'one.png');
-    assert.match(resolveReferences(root, many).error, new RegExp(`up to ${MAX_REFERENCES}`));
+    const many = Array.from({ length: MAX_IMAGES + 1 }, () => 'one.png');
+    assert.match(resolveReferences(root, many).error, new RegExp(`up to ${MAX_IMAGES} pictures`));
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

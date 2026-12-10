@@ -226,10 +226,10 @@ export function createImagegenAsks({
       resources: entry.launch ? [entry.launch] : [],
       reason: entry.running
         ? `The renderer is already running, so nothing is opened and nothing new is started. This is ` +
-          `your GPU for about half a minute to make one image${entry.why ? ` — ${entry.why}` : ''}. ` +
+          `your GPU for a minute or two to make one image${entry.why ? ` — ${entry.why}` : ''}. ` +
           `Stop Run ends it the same as any other work.`
         : `Starting ComfyUI opens a console window on your desktop and loads the image model, which takes ` +
-          `about twenty seconds before the render even begins, and then about half a minute for the ` +
+          `about twenty seconds before the render even begins, and then a minute or two for the ` +
           `picture${entry.why ? ` — ${entry.why}` : ''}. The window is yours to close.`,
       // The card names "a model", not the Architect: a worker can ask for this too, and a
       // tool call does not carry the session that made it (7 Dec, the screen card's lesson).

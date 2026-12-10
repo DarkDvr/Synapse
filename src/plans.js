@@ -1206,7 +1206,7 @@ export function briefSession({ dir, role = 'architect', auto = false, single = f
   if (imagegen && (role === 'architect' || role === 'designer')) {
     lines.push(
       `You can make pictures: the \`imagegen\` tool takes a written prompt and saves a PNG in ` +
-        `.project/art/. A render takes about half a minute, so write the whole prompt before calling ` +
+        `.project/art/. A render takes a minute or two — several with references — so write the whole prompt before calling ` +
         `it, then open the file and look at it — the picture is the only feedback that counts. Change ` +
         `whatever is wrong and call again, and post every picture in the chat with a markdown link so ` +
         `the operator sees it. Five attempts is the ceiling for one picture — keep the best and ` +
@@ -1216,9 +1216,10 @@ export function briefSession({ dir, role = 'architect', auto = false, single = f
         `1216×2160, 1440×2160 or their mirrors — rather than inventing one it will snap. \`transparent: true\` cuts out a plain background: white unless ` +
         `\`key\` names another colour, which the prompt must ask for, and never the subject's own ` +
         `colour. LORAs stay off unless the operator asks. To change a picture instead of drawing one, ` +
-        `\`imagegen_edit\` takes the images and a prompt: the first image is the baseline that changes, ` +
-        `the rest are references the prompt must name by number — "image 1" is the baseline, "image 2" ` +
-        `the next file — and it saves the changed picture the same way. Read the ` +
+        `\`imagegen_edit\` takes the images and a prompt: the first image is the baseline that changes, up ` +
+        `to four more are references, and the prompt names them in angle brackets — \`<image1>\` is the ` +
+        `baseline, \`<image2>\` the next file — because those tokens are what the renderer reads. It saves ` +
+        `the changed picture the same way. Read the ` +
         `\`image-prompting\` skill before your first prompt: this ` +
         `renderer explores whatever you leave open, so a bare subject comes back as whatever it felt ` +
         `like drawing.`,

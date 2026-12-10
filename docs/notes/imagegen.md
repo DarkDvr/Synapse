@@ -121,23 +121,43 @@ An edit is a second workflow (`imagegen.editWorkflow`, default
 `data\comfy\synapse_image_edit_api.json`) and a second tool, `imagegen_edit`. The graph is
 the operator's, in the same API format; the reference images are the interface.
 
-**The images are numbered, and the numbers are the contract.** Path one is the baseline —
-the picture that changes. Every path after it is a reference the prompt may name: "image 1"
-is the baseline, "image 2" the second file. A model that writes "the snail" instead of
-"the snail from image 2" is asking the renderer to invent one. The tool's own text says so,
-and the card names the baseline and how many references it borrows.
+**The images are numbered in angle brackets, and those tokens are the contract.** Path one is
+the baseline — the picture that changes. Every path after it is a reference the prompt names
+`<image2>`, `<image3>`, one per file in the order they were passed; `<image1>` is the
+baseline. The encoder reads those tokens and splices that picture into the sequence, so a
+prompt that writes "the pilot" instead of "the pilot from `<image2>`" is asking the renderer
+to invent one. Proved on 10 Dec: a cover with `<image1>` as the frame and a portrait as
+`<image2>` came back as the frame with the portrait's pilot standing in it — the letters
+"image 2" in prose would not have done that. The tool's own text teaches the tokens, and the
+card names the baseline and how many references the attempt borrows.
+
+**Up to five pictures: the baseline and four references.** The encoder offers more and the
+node's own note says ten, but every reference is latched into the text encoder beside the 7B
+cleanup pass, and the operator's card has 16 GB. Five is the start, not the ceiling.
 
 **One group is wired; the rest are ours to add.** The editor's Fast Groups Bypasser has no
-API form, so an export taken with groups 2–7 switched off carries only image 1. Synapse
-walks that one back to its `LoadImage` — through the resize the operator put in front of it
-— and copies that chain per extra reference, so image 3 is treated exactly like image 1. A
-reference input nobody gave is deleted rather than left pointing at a stale picture.
+API form, so an export taken with the other groups switched off carries only image 1.
+Synapse walks that one back to its `LoadImage` — through the resize the operator put in front
+of it — and copies that chain per extra reference, so image 3 is treated exactly like image
+1. That chain caps what a reference costs: the resize is what keeps a 12 MP phone photo from
+arriving at full size. A reference input nobody gave is deleted rather than left pointing at
+a stale picture.
 
 **The size leaves the graph twice here too, and both must agree.** The latent hangs off a
 `ComfySwitchNode` (`switch: true` is "use the size we were given"), and SeedVR2's
 `resolution` reads the same two `Int` nodes through an `IfElse` that picks the shorter
 side — the operator's own logic, and correct. So the size is written on those Ints rather
 than on the latent: one number, read by both. A size nobody asked for keeps the template's.
+
+**A shape that cannot come out whole: 1440×1800 is 1440×1792.** SeedVR2 works on multiples
+of 16, and 1800 is not one, so the cleanup pass returns the nearest size below (measured on
+this machine, 10 Dec: a 1440×1800 edit came back 1440×1792, and the reply said 1792 because
+the file is the authority). Every other shape in the list is a multiple of 16.
+
+**What an edit costs (10 Dec, measured here).** Five references at 2160×1216: 194 s and
+8.1 GB of 16 GB at the peak, with a 35B model still resident — no eviction, no out-of-memory.
+Two references at 1440×1800: 246 s. A creation render measured 100–143 s; the difference is
+the encoder's pass over the references, not the cleanup.
 
 **The prompt is one link past the sampler.** The encoder's `prompt` input is wired to a
 `PrimitiveStringMultiline`, so writing the encoder's own input would replace the wire with
@@ -148,6 +168,14 @@ at. The seed is a `KSampler`'s `seed` here, not `noise_seed`: same answer, diffe
 from ComfyUI's own `input` folder, so each image is posted to `/upload/image` in a
 `synapse-<job>` subfolder and the name that comes back is what the node is given. That
 subfolder is deleted when the attempt ends, success or failure.
+
+**Finding that folder is the one thing the config does not say (10 Dec).** No route answers
+it, so it is guessed from what is configured — `input` beside `output`, then `ComfyUI\input`
+under the portable home, then `input` under it — and only a folder that exists is believed.
+The first guess was wrong on this machine: the portable install keeps `input` and `output`
+two levels apart (`portable\ComfyUI\input` beside `portable\ComfyUI\output`), so the upload
+landed and the cleanup looked in a folder that is not there. It was caught because a live
+edit left `synapse-<job>` behind; `imagegen.input` overrides the guess.
 
 **The renderer's own copy is deleted too (10 Dec).** The picture lives in the project: when
 the copy lands, the file under `output\Synapse\` is removed — and the folder with it when
