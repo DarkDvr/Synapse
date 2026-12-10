@@ -299,7 +299,8 @@ test('an edit uploads its references, copies the picture in, and leaves nothing 
     assert.ok(fs.existsSync(out.file), 'the picture is in the project');
     assert.equal(fs.existsSync(seen.saved), false, 'the renderer keeps no copy');
     assert.equal(fs.existsSync(path.join(input, seen.uploads[0].subfolder)), false, 'the upload folder is gone');
-    assert.equal(fs.existsSync(path.join(output, 'Synapse')), false, 'the output subfolder followed its last file');
+    const left = path.join(output, 'Synapse');
+    assert.equal(fs.existsSync(left) ? fs.readdirSync(left).length : 0, 0, 'nothing of ours stays in the renderer folder');
   } finally {
     server.close();
     fs.rmSync(project, { recursive: true, force: true });

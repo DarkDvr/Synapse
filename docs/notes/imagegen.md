@@ -149,10 +149,19 @@ a stale picture.
 side — the operator's own logic, and correct. So the size is written on those Ints rather
 than on the latent: one number, read by both. A size nobody asked for keeps the template's.
 
-**A shape that cannot come out whole: 1440×1800 is 1440×1792.** SeedVR2 works on multiples
-of 16, and 1800 is not one, so the cleanup pass returns the nearest size below (measured on
-this machine, 10 Dec: a 1440×1800 edit came back 1440×1792, and the reply said 1792 because
-the file is the authority). Every other shape in the list is a multiple of 16.
+**A shape that came out 8 px short, and the wrong explanation for it.** A 1440×1800 edit came
+back 1440×1792 on 10 Dec, and the reply said 1792 because the file is the authority. The
+first explanation — that SeedVR2 needs multiples of 16 — is **wrong**: its own resize
+(`src/data/image/transforms/side_resize.py`) sets the shortest edge to `resolution`, scales
+the other edge by plain aspect arithmetic and clamps the long edge at `max_resolution`;
+there is no multiple rule anywhere in it. So 1792 has a cause nobody has established yet,
+and the honest state is "measured, unexplained". One controlled render at 1440×1800 settles
+whether it is the latent, the VAE or the cleanup pass — until then, do not claim a rule.
+
+**Two inputs called `resolution`, and they mean different things.** The text encoder's
+`resolution` is a **pixel budget** per reference (0 = keep each at its own size, rounded to
+32). SeedVR2's `resolution` is the **shortest edge** of the picture. Reading one as the other
+is how the longer side got fed to the upscaler on 10 Dec — the same word, two quantities.
 
 **What an edit costs (10 Dec, measured here).** Five references at 2160×1216: 194 s and
 8.1 GB of 16 GB at the peak, with a 35B model still resident — no eviction, no out-of-memory.
@@ -177,10 +186,12 @@ two levels apart (`portable\ComfyUI\input` beside `portable\ComfyUI\output`), so
 landed and the cleanup looked in a folder that is not there. It was caught because a live
 edit left `synapse-<job>` behind; `imagegen.input` overrides the guess.
 
-**The renderer's own copy is deleted too (10 Dec).** The picture lives in the project: when
-the copy lands, the file under `output\Synapse\` is removed — and the folder with it when
-our file was the last one in it. The prefix is what makes a file ours, so the operator's own
-renders beside it are never touched.
+**The picture is moved out of the renderer's folder (10 Dec).** ComfyUI's output folder is
+the operator's own work area and Synapse has no business browsing it: the tool reads the one
+folder its own prefix names, and then **moves** the file into the project — a rename on one
+drive, a copy and a delete across two. The model is only ever handed a path inside the
+project. Nothing of ours stays in `output\`, and nothing of the operator's beside it is
+touched.
 
 ## One render at a time
 

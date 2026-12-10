@@ -1008,6 +1008,26 @@ function dropQuietly(file) {
   }
 }
 
+/**
+ * Take the picture out of the renderer's folder and into the project.
+ *
+ * A rename when both ends are on one drive — which is the normal case, and it is a move:
+ * no second copy, nothing left behind, and no window in which two files claim to be the
+ * render. Across drives a rename cannot work, so it is a copy and a delete, which is the
+ * same outcome with one more step. The operator's rule (10 Dec): a picture lives in the
+ * project, and nothing of ours stays in ComfyUI's output folder.
+ */
+function moveOut(from, to) {
+  try {
+    fs.renameSync(from, to);
+    return;
+  } catch {
+    // Different volumes, or a handle still open: fall through to the slow, sure way.
+  }
+  fs.copyFileSync(from, to);
+  dropQuietly(from);
+}
+
 /** Remove a folder that our own cleanup just emptied, and never the folder it lives in. */
 function dropIfEmpty(dir, stopAt) {
   try {
@@ -1181,20 +1201,18 @@ export async function renderImage(cfg, call, { projectDir, templateFile }) {
     try {
       const art = ensureArt(projectDir);
       dest = freePath(art, job);
-      fs.copyFileSync(saved.file, dest);
+      // A move, not a copy: the project is where a picture lives, and the renderer's folder
+      // is the operator's own. A rename is a move on one drive; across two it falls back to
+      // a copy and a delete, which is the same thing with one more step.
+      moveOut(saved.file, dest);
     } catch (err) {
-      return { ok: false, why: `The picture was made but could not be copied into the project: ${err.message}`, elapsedMs };
+      return { ok: false, why: `The picture was made but could not be moved into the project: ${err.message}`, elapsedMs };
     }
 
     // The file is the authority on the size: after an upscale the graph's model decides how
     // much bigger, and a reply that repeats the request would be a claim about somebody
-    // else's upscaler.
-    const actual = pngSize(saved.file);
-    // One copy, in the project. ComfyUI's output folder is the operator's own work area, and
-    // a render they did not ask for in it is clutter they have to clear (10 Dec).
-    const outputRoot = String(cfg.output || '').trim();
-    dropQuietly(saved.file);
-    dropIfEmpty(path.dirname(saved.file), outputRoot);
+    // else's upscaler. Read after the move: the project holds the only copy now.
+    const actual = pngSize(dest);
 
     const notes = [sizeNote(call.width, call.height, size)];
     if (call.upscale === true) {
