@@ -276,6 +276,15 @@ the selectors are the **folder** (`python.exe` whose executable path starts with
 `imagegen.home\`) and the generated launcher's own `cmd`, never a bare process name. The
 machine is shared; `python.exe` alone would be somebody else's work.
 
+**The size leaves the graph twice, and both must agree.** `EmptyLatentImage` takes the two
+`Int` nodes (`Output Width`/`Output Height`), and SeedVR2 takes `if(width > height ? width :
+height)` as its `resolution`. That input means **the shortest edge** — the node's own
+docstring says so — so feeding it the longer side scaled every non-square picture up until
+its short edge matched the long one, then clamped it at `max_resolution` 2160: a 1440×1800
+request came back 1728×2160 and took 460 s (10 Dec). Both copies now pass the **shorter**
+side: our `data\comfy\synapse_imagegen_api.json`, and the operator's editor workflow
+`Synapse_ImageGen2.json` (the group node's two sides swapped, backup beside it). A fresh
+export from ComfyUI will undo the fix, so check that wire after every re-export.
 ### The step on the card (9 Dec)
 
 ComfyUI has no HTTP route that says how far a render has got: `/queue` knows *running* and
