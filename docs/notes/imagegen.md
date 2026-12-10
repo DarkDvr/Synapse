@@ -351,10 +351,20 @@ it spends the card, and that is a different question from "may this window open"
 height)` as its `resolution`. That input means **the shortest edge** — the node's own
 docstring says so — so feeding it the longer side scaled every non-square picture up until
 its short edge matched the long one, then clamped it at `max_resolution` 2160: a 1440×1800
-request came back 1728×2160 and took 460 s (10 Dec). Both copies now pass the **shorter**
-side: our `data\comfy\synapse_imagegen_api.json`, and the operator's editor workflow
-`Synapse_ImageGen2.json` (the group node's two sides swapped, backup beside it). A fresh
-export from ComfyUI will undo the fix, so check that wire after every re-export.
+request came back 1728×2160 and took 460 s (10 Dec). Our `data\comfy\synapse_imagegen_api.json`
+passes the shorter side, and the operator's editor workflow must too.
+
+**The editor copy is the one that drifts, and it drifted again (10 Dec, 22:35).** The
+editor file was still reading the *taller* side — its `easy compare` had the two Int nodes
+the other way round — so an export from it would have rebuilt the slow path, and it also
+carried the pre-cache SeedVR2 loaders and `CLIPLoader.device: cpu`. It was brought to
+parity with the API graph: the comparator walked both graphs edge by edge and found the
+compare swap as the only structural difference, the rest being four settings. The subgraph
+is now **Pick Shorter Side** (it was Pick Bigger Side), the two SeedVR2 loaders cache like
+ours, and the copy before the change is `data\comfy\Synapse_ImageGen2.backup-20261210-2238.json`.
+**A fresh export from ComfyUI will undo the fix again**, so after any re-export check that
+wire — `.project\compare-workflow.mjs <editor.json> data\comfy\synapse_imagegen_api.json`
+prints every edge that disagrees and is silent when the two graphs match.
 ### The step on the card (9 Dec)
 
 ComfyUI has no HTTP route that says how far a render has got: `/queue` knows *running* and
