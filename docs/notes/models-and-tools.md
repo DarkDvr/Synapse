@@ -39,6 +39,16 @@ The card says `120k/262k ctx (92% cache)`. The prompt is `input + cache.read` fr
   reporting `cache.read` as a running session total (a 27B reported five million against
   a 262K window on 12 Nov). A percentage built on that would be fiction.
 
+**The second "cache hit" on the same machine is a different cache (10 Dec).** A local
+manager's own window can show a cache hit beside ours that disagrees, and both are right:
+on one step, 139,160 prompt tokens with 113,814 reused is 81.8% here, while its `CACHE
+HIT` read 64.7% — that is `expert_hit`, the MoE expert lookups served from the expert
+store, not the prefix the prompt reused. Its own `cached / prompt_tokens` for the same
+request was 81.8%, to the token, so the two figures agree as soon as they are named. Its
+"context in use" also runs ahead of our `ctx`, for the same reason: it is the prompt
+**plus** what has been generated since (163,748 against our 139,160), because the KV
+cache holds both.
+
 The Architect's card takes that pair from the transcript (`lastPromptOf`: the newest
 assistant message's `raw.tokens`); a worker's from `promptParts()` through `run.progress`.
 
