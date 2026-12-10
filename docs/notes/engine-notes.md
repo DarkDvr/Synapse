@@ -317,6 +317,16 @@ records the evidence, and wakes the Architect.
   `user` timestamp with the newest `synthetic` — unless the delegation is for **the task just reported**,
   which is a retry. The refusal is logged, recorded as `outcome: 'keep-building-off'`, shown as a toast, and
   does **not** wake the Architect.
+- **It has two forms, and only one of them is a decision.** `session.automation.keepBuilding` is what the
+  operator set (the cog), kept even in Single so a mode switch does not throw the choice away.
+  `session.auto` is the **effective** answer — always `false` in Single, whatever the switch says
+  (`normalizeSession`, src/engines/base.js). Every decision about carrying on reads `auto`: the delegation
+  gate, the plan reminder, the brief, the report's "keep building is ON/OFF" line, and the idle compaction
+  (src/idle-compact.js), which reads it and nothing else to know whether the workflow has stopped. Reading
+  `automation.keepBuilding` for a decision is the bug this split exists to prevent: on 10 Dec a compaction was
+  refused because the stored switch said on in a chat where it could never apply, and the engine compacted
+  mid-turn instead. `applyAutomation` refuses `keepBuilding: true` on a Single chat, and `createSession`
+  writes it off for one.
 - **A worker is never killed for taking a long time.** There is no wall-clock ceiling: a designer turn of
   forty minutes is normal. What is stopped is a turn that produces *nothing at all* — `waitForIdle` compares
   a **signature of the transcript** (message and part counts, timestamps, text length) on every poll, and

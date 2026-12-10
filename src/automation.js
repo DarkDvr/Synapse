@@ -7,6 +7,21 @@
 // the session metadata (`synapse.automation`) so they survive a restart and
 // travel with the chat.
 //
+// **Keep Building is the project's one answer to "may this chat carry on by
+// itself?"** — after a worker's report, and whenever Synapse is about to tell the
+// Architect to keep executing the plan. It has two forms and they are not the
+// same thing:
+//
+//   * `session.automation.keepBuilding` is what the operator set (the cog), and it
+//     is kept as-is even in Single so a mode switch does not silently throw the
+//     choice away;
+//   * `session.auto` is the **effective** answer, and it is always `false` in
+//     Single (src/engines/base.js, `normalizeSession`).
+//
+// Every decision reads `auto`. Reading `automation.keepBuilding` for a decision is
+// the bug this split exists to prevent: a Single chat would carry on by itself, or
+// a compaction would refuse to run because a switch that cannot apply said "on".
+//
 // The delays are NOT here: those are one global set in Settings → Automation,
 // because they describe how patient the harness is, not what one project wants.
 //

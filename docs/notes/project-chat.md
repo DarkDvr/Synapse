@@ -123,20 +123,22 @@ ceiling costs the operator a minute at the keyboard.
   window for the model.
 
 **The two modes.** Single: the chat is the whole thing, so a turn that ends is a
-chat that is idle. Multi: only when no run is live and **Keep Building is off** — with
-it on, the next task starts within seconds and there is no idle moment to use; the
-rule is the operator's, and it is written here so it can be widened with evidence
-rather than by accident. Both modes also require no live run anywhere, no chat
-holding the local server, and nothing else busy in the project.
+chat that is idle. Multi: **Keep Building is the answer** — on, the Architect is told
+to keep executing the plan and there is no idle moment to use; off, the turn that
+just ended is the end of the work until the operator speaks. It is read as
+`session.auto`, the effective value, which is always `false` in Single
+(`docs/notes/engine-notes.md`). No other evidence is gathered: a second opinion on a
+fact the runner owns is where the bugs came from (10 Dec). The only other wait is the
+machine — a local server takes one turn at a time, and another chat's message in its
+queue is the operator waiting.
 
 **When it runs — the moment, not a timer.** The runner is the one thing that knows
-whether the workflow has stopped: it has just read the turn for delegation requests
-and started, or refused, every one of them. So `handleTurn` tells the API when a
-chat turn ends and nothing was handed to a worker (`runs.setWorkIdle`), and the API
-asks the decision once, there. A delegation registered in that same turn is a live
-run by the time the hook is called (`run()` registers before its first await), so
-the answer is "a run is live" and nothing happens. No schedule, no retries: a no is
-a no, and the next turn end asks again.
+whether a turn handed work to anyone: it has just read the turn for delegation
+requests and started, or refused, every one of them. So `handleTurn` tells the API
+when a chat turn ends **with no delegation request at all** (`runs.setWorkIdle`), and
+the API asks the decision once, there. A turn that delegated offers nothing, so a run
+that just started is never compacted around. No schedule, no retries: a no is a no,
+and the next turn end asks again.
 
 **What the chat shows — the point of the feature.** Nothing happens on screen while
 it runs:

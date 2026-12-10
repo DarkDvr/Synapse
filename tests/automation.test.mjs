@@ -231,3 +231,42 @@ test('a cancel starts the whole wait again, rather than re-arming on the next ti
   await h.tick();
   assert.equal(h.calls.armed, 2, 'arms again only after a full idle window');
 });
+
+// ── Keep Building: the project's one answer ─────────────────────
+//
+// It has two forms and they are not the same thing. `automation.keepBuilding` is
+// what the operator set; `auto` is the effective answer, and Single is always no.
+// Every decision about carrying on reads `auto` — a Single chat that carried on by
+// itself, or a compaction refused because a switch that cannot apply said "on", is
+// exactly what this split exists to prevent.
+import { normalizeSession } from '../src/engines/base.js';
+
+const rawSession = ({ keepBuilding = true, single = false } = {}) => ({
+  id: 'ses_1',
+  location: { directory: 'F:/p' },
+  model: { providerID: 'p', id: 'm' },
+  permissions: single ? [{ action: 'subagent', resource: '*', effect: 'deny' }] : [],
+  metadata: { synapse: { automation: { keepBuilding, autoPermissions: false, autoAnswer: false, autoShutdown: false } } },
+});
+
+test('Keep Building is on in Multi and off in Single, whatever is stored', () => {
+  const multi = normalizeSession(rawSession({ keepBuilding: true, single: false }));
+  assert.equal(multi.automation.keepBuilding, true, 'the operator’s choice is kept');
+  assert.equal(multi.auto, true, 'and it applies');
+
+  const single = normalizeSession(rawSession({ keepBuilding: true, single: true }));
+  assert.equal(single.automation.keepBuilding, true, 'the stored choice survives a mode switch');
+  assert.equal(single.auto, false, 'but a Single chat never carries on by itself');
+  assert.equal(single.single, true);
+});
+
+test('a Single chat with the switch off is off in both forms', () => {
+  const s = normalizeSession(rawSession({ keepBuilding: false, single: true }));
+  assert.equal(s.automation.keepBuilding, false);
+  assert.equal(s.auto, false);
+});
+
+test('a chat from before the four switches has Keep Building off', () => {
+  const old = normalizeSession({ id: 'ses_2', location: { directory: 'F:/p' }, permissions: [] });
+  assert.equal(old.auto, false);
+});

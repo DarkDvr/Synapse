@@ -1180,11 +1180,14 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
           });
         }
         // Single has no team, so a turn that ended is a chat that is idle — the same
-        // moment Multi reaches when the Architect asks for nothing.
-        try {
-          workIdle?.(sessionId);
-        } catch (err) {
-          log.warn(`could not offer an idle compaction for ${sessionId}: ${err.message}`);
+        // moment Multi reaches when the Architect asks for nothing. A turn that did
+        // ask for something is being woken to be told no, so it is not idle.
+        if (!requests.length) {
+          try {
+            workIdle?.(sessionId);
+          } catch (err) {
+            log.warn(`could not offer an idle compaction for ${sessionId}: ${err.message}`);
+          }
         }
         return;
       }
@@ -1308,17 +1311,20 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
       // ever start: t16 and t19 were both planned, never asked for, and left the
       // project one task short of finished with nothing running.
       if (!requests.length) await remindSkippedWork(session, messages);
+      // Nothing was handed to a worker this turn: the workflow has stopped and the
+      // operator is reading, which is the one moment a compaction costs nobody
+      // anything (src/idle-compact.js). Whether it *will* carry on is Keep
+      // Building's answer, and the compactor reads that; this is only the moment.
+      // A turn that did delegate is a run that just started, so it offers nothing.
+      if (!requests.length) {
+        try {
+          workIdle?.(sessionId);
+        } catch (err) {
+          log.warn(`could not offer an idle compaction for ${sessionId}: ${err.message}`);
+        }
+      }
     } catch (err) {
       log.warn(`could not look for delegation requests in ${sessionId}: ${err.message}`);
-    }
-    // The turn is over and nothing was handed to a worker: this is the moment the
-    // workflow has stopped and the operator is reading, which is the one moment a
-    // compaction costs nobody anything (src/idle-compact.js). Not a timer: a
-    // delegation registered above is a run, and the hook is told, not guessed at.
-    try {
-      workIdle?.(sessionId);
-    } catch (err) {
-      log.warn(`could not offer an idle compaction for ${sessionId}: ${err.message}`);
     }
   }
 
@@ -2965,13 +2971,15 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
     // worker runs takes effect on the very next judgement. This read is an
     // optimisation, not the report: a stuck engine request here used to hold the
     // wake as well, which is the same silent shape as the transcript read above.
-    let automation = { ...AUTOMATION_DEFAULTS };
+    // Keep Building as the project answers it. `session.auto` is the effective
+    // value — Single folded in — so a Single chat never carries on by itself
+    // however the switch is stored (src/automation.js).
+    let auto = false;
     try {
       const session = await within(10_000, engine.getSession(architectId), null);
-      if (session) automation = readAutomation(session);
-      else out.warn(`run ${request.task}: the Architect's session did not answer in 10s; using the default automation`);
-    } catch { /* session gone; treat every switch as off */ }
-    const auto = automation.keepBuilding;
+      if (session) auto = session.auto === true;
+      else out.warn(`run ${request.task}: the Architect's session did not answer in 10s; it is not carrying on by itself`);
+    } catch { /* session gone: a chat that cannot answer is not carrying on by itself */ }
     // The pause between a worker's report and the Architect being told to carry
     // on. It exists because the next task starts the moment the report lands, and
     // a five-second breath keeps a fast plan from feeling like a runaway — the

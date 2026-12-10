@@ -188,6 +188,7 @@ function isSingleSession(raw) {
 export function normalizeSession(raw) {
   // Read once: the legacy names below are mirrors of this, not a second source.
   const automation = readAutomation(raw);
+  const single = isSingleSession(raw);
   return {
     id: raw?.id || '',
     title: raw?.title || null,
@@ -198,12 +199,14 @@ export function normalizeSession(raw) {
     // advertised variants, so keep it as-is rather than inventing a level.
     variant: raw?.model?.variant || null,
     agent: raw?.agent || null,
-    single: isSingleSession(raw),
-    // Synapse's own per-session switches. `automation` is the record; `auto` and
-    // `fullAuto` are read as the legacy names so a chat saved before the four
-    // switches existed keeps its behaviour (src/automation.js).
+    single,
+    // Synapse's own per-session switches. `automation` is the record of what the
+    // operator set; `auto` is the **effective** answer to "may this chat carry on by
+    // itself?" — and that is always no in Single, whatever the switch says. Every
+    // decision about continuing work reads `auto`, and none of them reads
+    // `automation.keepBuilding` (src/automation.js).
     automation,
-    auto: automation.keepBuilding,
+    auto: single ? false : automation.keepBuilding,
     fullAuto: automation.autoPermissions && automation.autoAnswer,
     // Synapse marks its own scaffolding sessions here (worker sessions, which
     // run in the project directory but must not appear as the operator's work).

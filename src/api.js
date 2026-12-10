@@ -847,16 +847,16 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
     readSession: (sessionId) => engine.getSession(sessionId),
     contextFor: (session) => windows.knownWindow(getConfig() || {}, String(session?.model || ''), { cache: modelCache }).context,
     blocked: async (sessionId, session) => {
-      // A live run is work the operator is watching: a compaction is a model call,
-      // and it must never compete with a task or land between two briefs. This is
-      // also the whole Multi rule — with Keep Building on, the next task starts in
-      // seconds and there is no idle moment to use.
-      if ((runs?.active?.() || []).length) return 'a run is live';
-      if (session.single !== true && session.automation?.keepBuilding === true) {
-        return 'Keep Building is on, so the workflow will carry on';
-      }
-      // A local server takes one turn at a time. Another chat's message waiting in
-      // the queue is the operator waiting; the compaction can happen later.
+      // The one question, asked of the one answer: does this project carry on by
+      // itself? `session.auto` is Keep Building with Single folded in, so a Single
+      // chat is always false and a Multi one is whatever the cog says. On means the
+      // Architect will be told to keep executing the plan, so there is no idle
+      // moment to use. No other evidence is gathered here — a second opinion on a
+      // fact the runner owns is how the last round of bugs started (src/automation.js).
+      if (session.auto === true) return 'Keep Building is on, so the workflow will carry on';
+      // The only other thing worth waiting for is the machine: a local server takes
+      // one turn at a time, and another chat's message in the queue is the operator
+      // waiting. That is a fact about the hardware, not a guess about the workflow.
       const server = localServer(getConfig() || {}, String(session.model || ''));
       const held = server ? localLease?.holderOf?.(server.key) : null;
       if (held) return `the local server is busy with ${held.holder || 'another turn'}`;
@@ -1528,12 +1528,22 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
     }
     const session = await engine.getSession(sessionId);
     const meta = session?.metadata && typeof session.metadata === 'object' ? session.metadata : {};
-    const next = nextSynapse(meta.synapse, patch && typeof patch === 'object' ? patch : {});
+    // Keep Building cannot be on in a Single conversation: there is no team, and the
+    // chat carries on by itself nowhere. The page disables the toggle; this is the
+    // server saying the same thing, so no caller can set a value that cannot apply
+    // (src/automation.js).
+    const asked = patch && typeof patch === 'object' ? { ...patch } : {};
+    if (asked.keepBuilding === true && session?.single === true) {
+      asked.keepBuilding = false;
+      app.info(`keep building stays off for ${sessionId}: this conversation is Single`);
+    }
+    const next = nextSynapse(meta.synapse, asked);
     await engine.updateSessionMetadata(sessionId, { ...meta, synapse: next });
     const automation = cleanAutomation(next.automation);
     // The brief carries Keep Building, so the Architect hears about it on the very
-    // next message rather than discovering it mid-run.
-    await brief(sessionId, session?.directory, 'architect', automation.keepBuilding);
+    // next message rather than discovering it mid-run. `session.auto` is the
+    // effective answer — false in Single whatever the switch now says.
+    await brief(sessionId, session?.directory, 'architect', session?.single === true ? false : automation.keepBuilding);
     // Open cards and forms follow their two switches at once — and it is the
     // project's switch, not this session's: a worker's card is in the same
     // directory.
@@ -1541,7 +1551,9 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
     formAuto.setAutomation(sessionId, automation, session?.directory || '');
     // Turning Keep Building on is the operator saying "carry on", so a project they
     // stopped may run again.
-    if (automation.keepBuilding && session?.directory) runs?.resume?.(session.directory);
+    // Turning Keep Building on is the operator saying "carry on", so a project they
+    // stopped may run again. Only where it can apply: a Single chat never carries on.
+    if (session?.single !== true && automation.keepBuilding && session?.directory) runs?.resume?.(session.directory);
     const on = AUTOMATION_KEYS.filter((key) => automation[key]);
     app.info(`automation ${on.length ? on.join(', ') : 'all off'} for ${sessionId}`);
     notify?.({ kind: 'sessions', type: EV.automation, sessionId, automation });
@@ -3445,9 +3457,15 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       // left to be inferred: Keep Building on, the other three off. Writing them
       // here means the cog has real values to show before anything is toggled, and
       // a later change to the defaults cannot move a project that already exists.
+      // A Single chat is written with Keep Building **off**, because there it can
+      // never be on (src/automation.js).
       try {
         await engine.updateSessionMetadata(session.id, {
-          synapse: { automation: { ...AUTOMATION_DEFAULTS }, auto: AUTOMATION_DEFAULTS.keepBuilding, fullAuto: false },
+          synapse: {
+            automation: { ...AUTOMATION_DEFAULTS, keepBuilding: singleChat ? false : AUTOMATION_DEFAULTS.keepBuilding },
+            auto: singleChat ? false : AUTOMATION_DEFAULTS.keepBuilding,
+            fullAuto: false,
+          },
         });
       } catch (err) {
         app.warn(`could not write the automation defaults for ${session.id}: ${err.message}`);
@@ -3773,7 +3791,10 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
             app.warn(`could not close the round: ${err.message}`);
           }
         }
-        await brief(sessionId, directory, 'architect', session?.automation?.keepBuilding === true, { single, remote });
+        // Keep Building is the project's one answer to "may this chat carry on by
+        // itself", and it is the mode applied to *this* message that decides
+        // whether it applies at all: a Single send never continues by itself.
+        await brief(sessionId, directory, 'architect', single ? false : session?.auto === true, { single, remote });
       } catch (err) {
         app.warn(`brief skipped for ${sessionId}: ${err.message}`);
       }
