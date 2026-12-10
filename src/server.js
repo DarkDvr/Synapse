@@ -400,10 +400,14 @@ export function createServer({ api, engine, logger, config, remote, onRemote }) 
       return sendJson(res, 200, await api.imagegenUse(await readBody(req)));
     }
     // GET /api/imagegen/health — is the renderer up, and is it drawing? The rail's
-    // ComfyUI row asks (9 Dec). POST /api/imagegen/stop is the row's chip: the operator's
-    // own hand, no question, and only the process inside the configured folder.
+    // ComfyUI row asks (9 Dec). POST /api/imagegen/stop and /start are the row's chip:
+    // the operator's own hand, no question, and only the process inside the configured
+    // folder. START brings the renderer up and nothing else — no render, no card.
     if (seg[0] === 'imagegen' && seg[1] === 'health' && method === 'GET') {
       return sendJson(res, 200, await api.imagegenHealth());
+    }
+    if (seg[0] === 'imagegen' && seg[1] === 'start' && method === 'POST') {
+      return sendJson(res, 200, await api.imagegenStart());
     }
     if (seg[0] === 'imagegen' && seg[1] === 'stop' && method === 'POST') {
       return sendJson(res, 200, await api.imagegenStop());

@@ -337,6 +337,15 @@ the selectors are the **folder** (`python.exe` whose executable path starts with
 `imagegen.home\`) and the generated launcher's own `cmd`, never a bare process name. The
 machine is shared; `python.exe` alone would be somebody else's work.
 
+**The chip is the operator's hand in both directions (10 Dec).** While the renderer is down
+the same chip reads START, and `POST /api/imagegen/start` brings it up through the same
+launcher a render would use — no picture, no model loaded, no permission card, because
+starting costs the desktop nothing and the click is the operator's own. That is how ComfyUI
+can be started from Synapse and then used in a browser. While it is coming up the chip is
+disabled and the row says *starting*; ComfyUI's own answer turns the row green, and a start
+that never answers gives the chip back after a minute. A render still asks (`imagegenUse`):
+it spends the card, and that is a different question from "may this window open".
+
 **The size leaves the graph twice, and both must agree.** `EmptyLatentImage` takes the two
 `Int` nodes (`Output Width`/`Output Height`), and SeedVR2 takes `if(width > height ? width :
 height)` as its `resolution`. That input means **the shortest edge** — the node's own

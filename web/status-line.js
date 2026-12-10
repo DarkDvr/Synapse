@@ -222,14 +222,15 @@ export async function renderLlmStatus() {
  * The rail's ComfyUI row: is the renderer up, and is it drawing?
  *
  * The same dot and the same three colours the Local LLM row uses — grey is not running,
- * green is running and idle, yellow is a picture in flight. The chip beside it stops the
- * renderer on the spot, which is the operator's own hand: no confirmation, and only the
- * python inside the configured ComfyUI folder (9 Dec).
+ * green is running and idle, yellow is a picture in flight. The chip is the operator's own
+ * hand in both directions: STOP closes the renderer on the spot, START brings it up, and
+ * neither asks (9 Dec, and START on 10 Dec). Only the python inside the configured ComfyUI
+ * folder is ever started or stopped.
  */
 export async function renderComfyStatus() {
   const row = $('comfyRow');
   const out = $('comfyState');
-  const chip = $('comfyStop');
+  const chip = $('comfyChip');
   if (!row || !out) return;
   const dot = row.querySelector('.status-dot');
   let health = null;
@@ -246,16 +247,35 @@ export async function renderComfyStatus() {
   row.hidden = false;
   const up = health.up === true;
   const busy = health.busy === true;
+  // A start the operator asked for, still coming up. The chip says so and stays unclickable
+  // until ComfyUI answers, so a second click cannot look like the first one did nothing.
+  let starting = !up && state.comfyStarting === true;
+  if (up) state.comfyStarting = false;
+  // A start that never answers gives the chip back: a flag left on would keep a dead
+  // STARTING on the rail for ever. ComfyUI boots in about twenty seconds; a minute is
+  // generous, and a green row clears the flag long before this.
+  if (starting && Date.now() - Number(state.comfyStartingAt || 0) > 60000) {
+    state.comfyStarting = false;
+    starting = false;
+  }
+  if (chip) {
+    // The word is the state, not a progress bar: START while the renderer is down and
+    // STOP while it runs. A start in flight is a disabled START and a row that says
+    // "starting" — a wider STARTING pushed "not running" out of the rail's column.
+    const word = up ? 'STOP' : 'START';
+    const title = up
+      ? 'Stop ComfyUI - closes it now, no confirmation'
+      : starting
+        ? 'ComfyUI is starting - the row turns green when it answers'
+        : 'Start ComfyUI - starts the renderer and nothing else';
+    chip.disabled = starting;
+    if (chip.textContent !== word) chip.textContent = word;
+    if (chip.title !== title) chip.title = title;
+  }
   const paint = (state, text, title) => {
     if (dot) dot.className = `status-dot ${state}`;
     if (out.textContent !== text) out.textContent = text;
     if (row.title !== title) row.title = title;
-    if (chip) {
-      chip.disabled = !up;
-      chip.title = up
-        ? 'Stop ComfyUI - closes it now, no confirmation'
-        : 'ComfyUI is not running';
-    }
   };
   // The renderer's own step, when its socket has said one. The card in the chat reads the
   // same field, so the row and the card cannot disagree.
@@ -284,7 +304,13 @@ export async function renderComfyStatus() {
     }
   }
   if (!up) {
-    paint('idle', 'not running', 'ComfyUI is not answering. A render asks to start it first.');
+    paint(
+      'idle',
+      starting ? 'starting' : 'not running',
+      starting
+        ? 'ComfyUI is starting. The row turns green when it answers.'
+        : 'ComfyUI is not answering. START launches it; a render asks first.',
+    );
   } else if (busy) {
     const cleaning = String(step?.kind || '') === 'cleanup';
     const what = step

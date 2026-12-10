@@ -36,6 +36,11 @@ export const state = {
   // What the renderer is doing, from the health poll: 'starting' | 'queued' | 'generating' |
   // 'idle' | null before the first answer. The imagegen card reads it (9 Dec).
   comfyPhase: null,
+  // A start the operator asked for from the rail, while ComfyUI is still coming up. The
+  // chip is disabled and the row says "starting" until it answers, and the flag gives up
+  // after a minute so a start that died does not leave a dead disabled chip (10 Dec).
+  comfyStarting: false,
+  comfyStartingAt: 0,
   // The open project's running browser download, while one is fetching bytes: the tool
   // card draws its bar from here (9 Dec).
   downloadLive: null,

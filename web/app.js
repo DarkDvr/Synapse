@@ -2568,12 +2568,38 @@ setInterval(() => { pollLiveRate().catch(() => {}); }, 1000);
       toast('Could Not Withdraw', err.message);
     }
   });
-  // Stop the renderer. The row says whether it is running; the chip does the one thing
-  // the operator asked for and nothing else — no confirmation, no question.
-  $('comfyStop')?.addEventListener('click', async () => {
-    const chip = $('comfyStop');
+  // The renderer's chip: STOP while it runs, START while it is down. Both are the
+  // operator's own hand, so neither asks — START brings ComfyUI up and nothing else: no
+  // picture, no model loaded, no permission card. That is also how it can be started here
+  // and then used from a browser.
+  $('comfyChip')?.addEventListener('click', async () => {
+    const chip = $('comfyChip');
+    const stopping = String(chip?.textContent || '').trim() === 'STOP';
     if (chip) chip.disabled = true;
     try {
+      if (!stopping) {
+        // The row says "starting" from the click, not from the answer: ComfyUI takes about
+        // twenty seconds, and a chip that still looks idle for that long gets clicked again.
+        state.comfyStarting = true;
+        state.comfyStartingAt = Date.now();
+        await renderComfyStatus();
+        const res = await api('POST', '/api/imagegen/start', {});
+        if (res?.ok === false) {
+          state.comfyStarting = false;
+          await renderComfyStatus();
+          toast('Could Not Start ComfyUI', String(res.why || 'It did not start.'));
+          return;
+        }
+        await renderComfyStatus();
+        const already = res?.started === false;
+        toast(
+          already ? 'ComfyUI Is Already Running' : 'Starting ComfyUI',
+          already
+            ? 'It answered, so nothing was started.'
+            : 'It runs on its own from here — the row turns green when it answers.',
+        );
+        return;
+      }
       const res = await api('POST', '/api/imagegen/stop', {});
       await renderComfyStatus();
       if (res?.ok === false) {
@@ -2586,7 +2612,8 @@ setInterval(() => { pollLiveRate().catch(() => {}); }, 1000);
         killed ? `Closed ${killed} process${killed === 1 ? '' : 'es'}.` : 'It was already closed.',
       );
     } catch (err) {
-      toast('Could Not Stop ComfyUI', err.message);
+      state.comfyStarting = false;
+      toast(stopping ? 'Could Not Stop ComfyUI' : 'Could Not Start ComfyUI', err.message);
       await renderComfyStatus();
     }
   });

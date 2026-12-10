@@ -393,6 +393,33 @@ export function folderNameProblem(folder) {
   return null;
 }
 
+/**
+ * Start the renderer: the operator's own launcher if they pointed at one, otherwise
+ * Synapse's generated copy of the shipped template.
+ *
+ * Two callers want exactly this — a render that found the renderer down, and the rail's
+ * START chip — so they share one path and cannot drift. Starting loads nothing and draws
+ * nothing: ComfyUI comes up idle, which is why it can be started from here and then used
+ * in a browser.
+ */
+function startRenderer({ box = {}, log = null } = {}) {
+  const script = String(box.launch || '').trim();
+  let file = script;
+  if (!file) {
+    const made = writeLauncher({
+      templateFile: COMFY_LAUNCH_TEMPLATE,
+      target: COMFY_LAUNCH_FILE,
+      home: String(box.home || '').trim(),
+      args: box.args,
+    });
+    if (!made.ok) return { ok: false, why: made.why };
+    file = made.file;
+  }
+  const started = launchComfy(file, { log });
+  if (!started.ok) return { ok: false, why: started.why };
+  return { ok: true, file: started.file };
+}
+
 export function createApi({ getConfig, applyConfig, power, engine, logger, getBootError, projects, toolStats, probe, modelCache, traceReasons, inspectModel: inspectRef, probeDir, runs, desk, localLease, engineUpdate, synapseUpdate, restart, stopSelf, pcShutdown, notify, providerSync, permissionLog, permissionGate, permissionMemory,
   // The folder a wipe may delete from, how long it waits for Windows to let go, and
   // the note a deleted project leaves for the engine's next start. All three are the
@@ -2177,6 +2204,37 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       // step or the cleanup pass's percentage (10 Dec).
       const progress = live ? { ...live, kind: progressKind(live.node, queue.graph) } : null;
       return { enabled: true, up: comfyHealth.up, busy, queued: queue.pending, progress };
+    },
+
+    /**
+     * Start the renderer from the rail, and nothing else.
+     *
+     * The chip says STOP while ComfyUI runs and START while it does not, so the renderer
+     * can be brought up from Synapse and then used in a browser — no picture, no model
+     * loaded, no permission card. A click is the answer to "may this start", and it was
+     * the operator's own; a render still asks (imagegenUse), because that spends the card.
+     */
+    imagegenStart: async () => {
+      const box = (getConfig() || {}).imagegen || {};
+      if (box.enabled !== true) return { ok: false, why: 'the image tool is switched off' };
+      // Its own answer first: a second click while it is coming up must not start a
+      // second renderer.
+      if (await comfyUp(box.url)) return { ok: true, started: false, up: true };
+      if (!String(box.launch || '').trim() && !String(box.home || '').trim()) {
+        return {
+          ok: false,
+          why:
+            'No ComfyUI folder is configured, so there is nothing to start. Set it in ' +
+            'Settings → Tools.',
+        };
+      }
+      const started = startRenderer({ box, log: app });
+      // The health cache is a lie the moment it is asked to start: the row must ask again
+      // on its next poll rather than sit out four seconds of "not running".
+      comfyHealth = null;
+      if (!started.ok) return { ok: false, why: `ComfyUI could not be started: ${started.why}` };
+      app.info(`image tool: the renderer was started from the rail — ${started.file}`);
+      return { ok: true, started: true, file: started.file };
     },
 
     /**
@@ -4342,19 +4400,8 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       }
       if (up) return { ok: true, allowed: true, started: false };
       // Synapse's own launcher, generated from the shipped template, unless the operator
-      // pointed at a script of their own.
-      let launchScript = script;
-      if (!launchScript) {
-        const made = writeLauncher({
-          templateFile: COMFY_LAUNCH_TEMPLATE,
-          target: COMFY_LAUNCH_FILE,
-          home,
-          args: box.args,
-        });
-        if (!made.ok) return { ok: false, allowed: true, started: false, reason: made.why };
-        launchScript = made.file;
-      }
-      const started = launchComfy(launchScript, { log: app });
+      // pointed at a script of their own — the same path the rail's START chip takes.
+      const started = startRenderer({ box, log: app });
       if (!started.ok) {
         return { ok: false, allowed: true, started: false, reason: `ComfyUI could not be started: ${started.why}` };
       }

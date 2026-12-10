@@ -4072,8 +4072,8 @@ body { overflow-anchor: none; }
 .console-open:focus-visible { outline: 1px solid var(--orange); outline-offset: 1px; }
 
 /* The ComfyUI row's chip: the Engine chip's box and border, wide enough for a word.
-   It is only live while the renderer is up — a button that does nothing must not look
-   like it will do something. */
+   It is live in both directions now — STOP while the renderer runs, START while it is
+   down — and says which in its own label, so a button that does nothing is never shown. */
 /* The render's duration sits in the same yellow slot the working word uses, so a finished
    card reads "imagegen (78 sec) a bunny" — no separate right-hand column. */
 .tool-took {
