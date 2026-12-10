@@ -98,6 +98,11 @@ export function runPhrase(tool) {
   const target = String(tool?.target || '');
   const file = target.split(/[\\/]/).filter(Boolean).pop() || '';
   const cut = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+  // The image tools are ours, and their names arrive with the MCP server's prefix:
+  // `synapse-imagegen_imagegen_edit`. Match the suffix, or the card reads as a raw id —
+  // which is exactly what the operator saw, twice, on one line (11 Dec).
+  if (/(^|[_:])imagegen_create$/i.test(name)) return 'rendering an image';
+  if (/(^|[_:])imagegen_edit$/i.test(name)) return target ? `editing ${cut(target, 60)}` : 'editing a picture';
   switch (name) {
     case 'write': return file ? `writing ${file}` : 'writing a file';
     case 'edit': return file ? `editing ${file}` : 'editing a file';
@@ -740,21 +745,32 @@ export function handleRunEvent(ev) {
       // A shell note carries the whole command, quotes and all. One line of the
       // trace is not the place to read it; the card's tooltip and the report are.
       const line = said.length > 300 ? `${said.slice(0, 299)}…` : said;
-      const seen = trace.notes.some((n) => (typeof n === 'string' ? n : n?.text) === line);
+      // The call's own id is what says "this is the same call again" — the runner repeats
+      // it on every progress tick. Matching on the text instead swallowed a *second*
+      // identical call: two image edits in a row produced one line, and the operator saw
+      // the run stall with no node for the second (11 Dec).
+      const callId = String(run.tool.id || '');
+      const seen = callId
+        ? trace.notes.some((n) => (typeof n === 'object' ? String(n?.tool?.id || '') === callId : false))
+        : trace.notes.some((n) => (typeof n === 'string' ? n : n?.text) === line);
       if (!repeated && !seen) {
         // The tool object rides the note so the trace can draw the Architect's
         // one-line card; `text` is the floor when the operator turns the cards off
         // (ui.workerCards), and the archive/fold helpers read it either way.
         trace.notes.push({
-          at: Date.now(),
+          at: Number(run.tool.at) || Date.now(),
           text: line,
           // The file the call named rides the note too: the card's right-click menu
           // needs it for Open File and Open Folder, and a worker's card had only a
-          // name and a target (29 Nov).
+          // name and a target (29 Nov). The arguments and the result ride along so
+          // the card opens like the Architect's does (11 Dec).
           tool: {
+            id: callId,
             name: String(run.tool.name || ''),
             target: String(run.tool.target || ''),
             file: String(run.tool.file || ''),
+            input: String(run.tool.input || ''),
+            output: String(run.tool.output || ''),
           },
         });
         if (trace.notes.length > 60) trace.notes.splice(0, trace.notes.length - 60);

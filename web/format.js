@@ -293,3 +293,11 @@ export function reasoningGist(text) {
   return `Reasoning • ${end > 0 ? flat.slice(0, end + 1) : flat}`;
 }
 
+
+/** A ten-cell bar, the way a terminal draws one: "#" filled, "-" to come.
+ *  Shared by the chat's tool card and a worker's trace, which draw the same step. */
+export function stepBar(ratio, cells = 10) {
+  const share = Math.max(0, Math.min(1, Number(ratio) || 0));
+  const filled = Math.max(0, Math.min(cells, Math.round(share * cells)));
+  return `[${'#'.repeat(filled)}${'-'.repeat(cells - filled)}]`;
+}

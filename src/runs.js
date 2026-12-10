@@ -3746,9 +3746,17 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
       // carries the path. The trace is polled as name-and-target, so the path would
       // otherwise never reach the page (29 Nov).
       file: toolFilePath(input),
+      // When the call started, in the engine's own clock: the trace places a note by its
+      // moment, and a note stamped when the poll saw it lands after the reasoning that
+      // asked for it (11 Dec).
+      at: Number(part.time?.created) || 0,
+      // The arguments, so a worker's card can open and show the prompt it ran — the
+      // Architect's card has had that body since the beginning, and a worker's was a bare
+      // head (11 Dec). Capped: this rides every progress poll.
+      input: Object.keys(input).length ? JSON.stringify(input).slice(0, 2000) : '',
       // The engine's own copy of the result: the digest rule compares answers, and it
       // needs no extra call to get one (13 Nov).
-      output: String(part.output ?? ''),
+      output: String(part.output ?? '').slice(0, 2000),
     };
   }
 

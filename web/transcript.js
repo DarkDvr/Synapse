@@ -12,7 +12,7 @@
 import { state } from './state.js';
 import { turnLive } from './turn-live.js';
 import { $ } from './dom.js';
-import { esc, hhmm, hhmmss, toolTarget, toolFile, toolNameLabel, fileChip, shortName, reasoningGist } from './format.js';
+import { esc, hhmm, hhmmss, toolTarget, toolFile, toolNameLabel, fileChip, shortName, reasoningGist, stepBar } from './format.js';
 import { renderMarkdown } from './md.js';
 import { waitPostHtml } from './wait-post.js';
 import { modeNoteHtml } from './mode-note.js';
@@ -1709,12 +1709,10 @@ let imagegenSlot = 0;
 export function resetToolSlots() {
   imagegenSlot = 0;
 }
-/** A ten-cell bar, the way a terminal draws one: "#" filled, "-" to come. */
-export function stepBar(ratio, cells = 10) {
-  const share = Math.max(0, Math.min(1, Number(ratio) || 0));
-  const filled = Math.max(0, Math.min(cells, Math.round(share * cells)));
-  return `[${'#'.repeat(filled)}${'-'.repeat(cells - filled)}]`;
-}
+/** A ten-cell bar, the way a terminal draws one: "#" filled, "-" to come.
+ *  It lives in format.js because the trace draws the same bar, and a trace that
+ *  imported the transcript would be a cycle (11 Dec). */
+export { stepBar } from './format.js';
 
 // A tool call is one line until you ask for the detail — you rarely need the
 // full payload, and a busy turn produces dozens of them.

@@ -641,3 +641,49 @@ test('a finished download says how long it took, in whole seconds', () => {
   assert.match(page.innerHTML, /\(4 sec\)/, 'the download has no duration on it');
   assert.ok(page.innerHTML.indexOf('(4 sec)') < page.innerHTML.indexOf('https://example.com/f.zip'), 'the time is not beside the name');
 });
+test('a worker’s image call opens like the chat card, and names the picture it edits', async () => {
+  const { renderTrace } = await import('../web/traces.js');
+  const note = {
+    at: 10,
+    text: 'synapse-imagegen_imagegen_edit',
+    tool: {
+      id: 'c1',
+      name: 'synapse-imagegen_imagegen_edit',
+      target: 'synapse-imagegen_imagegen_edit',
+      file: '',
+      input: JSON.stringify({ images: ['.project/art/base.png', '.project/art/ref.png'], prompt: 'keep <image1> as it is' }),
+      output: 'Edited in 118.6s at 1440×2160 and saved to .project/art/x.png (seed 9).',
+    },
+  };
+  const html = renderTrace({ key: 'k-img', role: 'designer', task: 't1', startedAt: 1, finishedAt: 2, notes: [note] });
+  // 11 Dec: the worker's row repeated the raw tool id as the target and had no body. Now the
+  // target is what the call is about, the time rides the head, and the card opens.
+  assert.match(html, /base\.png \+ 1 reference/, 'the row does not name the picture it edits');
+  assert.match(html, /\(119 sec\)/, 'the render time is missing from a worker card');
+  assert.match(html, /data-tool-card="[^"]+"/, 'the card cannot be opened');
+  assert.match(html, /keep &lt;image1&gt; as it is/, 'the prompt is not in the body');
+  assert.match(html, /saved to \.project\/art\/x\.png/, 'the result is not in the body');
+
+  // A finished trace has no live word: nothing is waiting on the renderer any more.
+  assert.doesNotMatch(html, /data-live="imagegen"/, 'a finished trace still claims to be drawing');
+});
+
+test('a worker’s running image call wears the renderer’s step', async () => {
+  const { renderTrace } = await import('../web/traces.js');
+  const { state } = await import('../web/state.js');
+  const before = state.comfyProgress;
+  state.comfyProgress = { step: 3, steps: 9, node: '58' };
+  try {
+    const html = renderTrace({
+      key: 'k-live',
+      role: 'designer',
+      task: 't1',
+      startedAt: 1,
+      notes: [{ at: 10, text: 'rendering', tool: { id: 'c2', name: 'synapse-imagegen_imagegen_create', target: 'a cat', file: '' } }],
+    });
+    assert.match(html, /Generating \[###-------\]/, 'the worker card has no step');
+    assert.match(html, /data-live="imagegen"/, 'the step is not in the yellow slot');
+  } finally {
+    state.comfyProgress = before;
+  }
+});

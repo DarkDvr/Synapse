@@ -13,7 +13,8 @@
 import { state } from './state.js';
 import { EV } from './events.js';
 import { permissionChip } from './ask-note.js';
-import { esc, shortSpan, fileChip, reasoningGist, toolNameLabel } from './format.js';
+import { esc, shortSpan, fileChip, reasoningGist, toolNameLabel, toolTarget, stepBar } from './format.js';
+
 import { renderMarkdown } from './md.js';
 import { paneMarkup } from './thinking-pane.js';
 import { leaseClock, leaseFor, leaseCard, leaseChip } from './chat-notes.js';
@@ -110,22 +111,61 @@ export function renderTrace(t) {
   const cardsOn = () => state.config?.ui?.workerCards !== false;
   // A lease this worker is holding: its countdown rides the call that asked for it.
   const lease = leaseFor({ dir: t.dir, task: t.task });
-  const toolLine = (tool, fallback, line = '') => {
+  const toolLine = (tool, fallback, line = '', live = false) => {
     const name = String(tool?.name || '').trim();
-    const target = String(tool?.target || '').trim() || fallback;
     if (!name) return `<div class="trace-line"${line}>${esc(fallback)}</div>`;
-    // The path the call named, when the harness carried one: the right-click menu's
-    // Open File and Open Folder read it, and a worker's card had no file at all
-    // because the trace only ever carried a name and a target (29 Nov).
+    // The arguments ride the note now, so the target is read the same way the chat's
+    // card reads it — an edit says "base.png + 1 reference" instead of repeating the
+    // tool's id twice, which is what the operator saw (11 Dec).
+    const input = String(tool?.input || '');
+    let parsed = null;
+    try {
+      parsed = input ? JSON.parse(input) : null;
+    } catch {
+      parsed = null;
+    }
+    const target = (parsed && toolTarget({ name, input: parsed })) || String(tool?.target || '').trim() || fallback;
     const file = String(tool?.file || '').trim();
     const fileAttr = file ? ` data-file="${esc(file)}"` : '';
-    // The Architect's tool card, exactly: the same classes, the same 9px dot in the
-    // same flex head, the same type. A worker's call arrives as a name and a target
-    // with no detail to open, so the head stands alone — but it is one component in
-    // one place, not a lookalike (8 Nov).
-    return `<div class="tool-card trace-card"${line}${fileAttr}><div class="tool-head"><span class="status-dot ok" role="img" aria-label="tool call"></span><span class="tool-name">${esc(toolNameLabel(name))}</span>${leaseClock(tool, lease)}<span class="tool-target" title="${esc(target)}">${esc(target)}</span></div></div>`;
+    const key = line ? line.replace(/^ data-line="|"$/g, '') : '';
+    const open = key && state.open.has(key);
+    // The renderer's own step, while this is the call the worker is waiting on: the
+    // chat's card says "Generating [###-------]" and a worker's said nothing at all.
+    const isImage = /(^|[_:])imagegen(_(create|edit))?$/i.test(name);
+    let liveHtml = '';
+    if (live && isImage) {
+      const p = state.comfyProgress || null;
+      const ratio = p && Number(p.steps) > 0 ? Number(p.step) / Number(p.steps) : null;
+      liveHtml = `<span class="tool-live" data-live="imagegen">${ratio === null ? 'Drawing' : `Generating ${stepBar(ratio)}`}</span>`;
+    }
+    // How long it took, from the tool's own sentence — the chat's "(194 sec)", on the
+    // worker's card too.
+    const took = /(?:Rendered|Edited|Downloaded)\b[\s\S]*?\bin ([\d.]+)s/i.exec(String(tool?.output || ''));
+    const tookHtml = took ? `<span class="tool-took" title="the whole render, cleanup included">(${Math.round(Number(took[1]))} sec)</span>` : '';
+    const output = String(tool?.output || '').trim();
+    const bodies = [
+      input ? `<div class="tool-body"><pre>${esc(input)}</pre></div>` : '',
+      output ? `<div class="tool-body"><pre>${esc(output)}</pre></div>` : '',
+    ].join('');
+    // The same card the Architect's tool call wears, body and all: one component, one
+    // place, and the head's toggle is the chat's own (11 Dec).
+    const head =
+      `<div class="tool-head" role="button" tabindex="0" data-tool-toggle="${esc(key)}" ` +
+      `aria-expanded="${open ? 'true' : 'false'}" aria-controls="${esc(key)}-detail">` +
+      `<span class="status-dot ok" role="img" aria-label="tool call"></span>` +
+      `<span class="tool-name">${esc(toolNameLabel(name))}</span>` +
+      `${liveHtml}${tookHtml}${leaseClock(tool, lease)}` +
+      `<span class="tool-target" title="${esc(target)}">${esc(target)}</span>` +
+      `${bodies ? '<span class="tool-chev" aria-hidden="true">›</span>' : ''}` +
+      `</div>`;
+    return (
+      `<div class="tool-card trace-card${open ? ' open' : ''}" data-tool-card="${esc(key)}"${line}${fileAttr}>` +
+      head +
+      (bodies ? `<div class="tool-detail" id="${esc(key)}-detail"${open ? '' : ' hidden'}>${bodies}</div>` : '') +
+      `</div>`
+    );
   };
-  const note = (n, k = '') => {
+  const note = (n, k = '', live = false) => {
     // The name this line slides in under; a redraw of the same step is the same name.
     const line = k ? ` data-line="${esc(k)}"` : '';
     if (n?.perm) return permLine(n.perm, line);
@@ -162,7 +202,7 @@ export function renderTrace(t) {
       // one click away (8 Nov).
       return cardsOn() ? `<div class="trace-prose msg-answer"${line}>${renderMarkdown(String(n.text || ''))}</div>` : '';
     }
-    if (cardsOn() && n?.tool) return toolLine(n.tool, text, line);
+    if (cardsOn() && n?.tool) return toolLine(n.tool, text, line, live);
     return `<div class="trace-line"${line}>${esc(text)}</div>`;
   };
   // A permission the worker asked for and the harness's answer — the Architect's
@@ -240,12 +280,21 @@ export function renderTrace(t) {
     return `${t.key}:n:${when(n)}:${textHash(`${text}|${tool}`)}`;
   };
   const entries = [];
+  // The call the worker is waiting on right now: the newest step, while the run is live
+  // and nothing has been thought since it. That is the card that gets the renderer's step
+  // (11 Dec) — a trace whose call is still open, with reasoning after it, is not waiting
+  // on the renderer any more.
+  const lastReasonAt = reasons.reduce((newest, r) => Math.max(newest, when(r)), 0);
+  const liveStep =
+    !t.finishedAt && steps.length && when(steps[steps.length - 1]) >= lastReasonAt
+      ? steps[steps.length - 1]
+      : null;
   // One window for a run, the chat's window exactly: the newest NODE_PAGE nodes are the
   // run as it stands, and everything older is behind the chip. A run still going obeys
   // the same rule — the oldest node drops as the newest arrives, open or closed.
   const windowKey = `nodes:trace:${t.key}`;
   const nodes = [
-    ...steps.map((n) => ({ at: when(n), html: note(n, noteKey(n)) })),
+    ...steps.map((n) => ({ at: when(n), html: note(n, noteKey(n), n === liveStep) })),
     ...reasons.map((r) => ({ at: when(r), html: reasonFold(r) })),
   ].sort((a, b) => a.at - b.at);
   const { shown: shownNodes, hidden: hiddenNodes } = nodeWindow(windowKey, nodes.length);
