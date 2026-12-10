@@ -221,7 +221,28 @@ test('a reused prefix is named, and is not a second read', () => {
     { ok: true, state: 'prefill', read: 11010, cached: 11006, total: 0, elapsed: 2 },
     at,
   );
-  assert.equal(waitingText(wait, at + 12_000), 'Reading the prompt 11,010 tokens (11,006 cached), 918 tok/s… 12s');
+  assert.equal(waitingText(wait, at + 12_000), 'Reading the prompt 11,010 tokens, 11,006 cached, 918 tok/s… 12s');
+});
+
+// Glia 2.9.1 computes `prefill_pct` itself: the read over the total where the engine
+// knows both, and for llama.cpp — which has no total while it reads — the engine's own
+// console fraction. A percentage with no denominator is still a percentage.
+test('the server’s own percentage is shown even with no total', () => {
+  const wait = waitMetrics(
+    waitStep(waitBegin({ sessionId: 's1', at, local: true }), at),
+    { ok: true, state: 'prefill', read: 12288, cached: 0, total: 0, prefillPct: 85, elapsed: 0 },
+    at,
+  );
+  assert.equal(waitingText(wait, at + 4000), 'Reading the prompt 85% (12,288 tokens, 3,072 tok/s)… 4s');
+});
+
+test('a null or zero percentage is not drawn', () => {
+  const wait = waitMetrics(
+    waitStep(waitBegin({ sessionId: 's1', at, local: true }), at),
+    { ok: true, state: 'prefill', read: 4096, cached: 0, total: 0, prefillPct: null, elapsed: 0 },
+    at,
+  );
+  assert.equal(waitingText(wait, at + 8000), 'Reading the prompt 4,096 tokens, 512 tok/s… 8s');
 });
 
 // 10 Dec: the operator asked for "percent (read/total tokens, tok/s)… seconds". The

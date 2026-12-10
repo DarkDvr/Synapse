@@ -1234,47 +1234,62 @@ It is **off by default**, and the line is the operator's: `worker.loopRate` enab
 `worker.loopRateMax` (200) is the number, both in Settings → Workers. No model here
 sustains over 200; a loop goes well past it. The chat's watcher (`src/turn-guard.js`) is the
 one that reads it — a delegated worker still runs on the three transcript shapes.
-## What the waiting line says during prefill (9 Dec, re-measured 10 Dec)
+## What the waiting line says during prefill (9 Dec, re-measured on Glia 2.9.1, 10 Dec)
 
-For a `llamacpp` engine Glia's `/api/health` is the live source: `phase` (`reading the
-prompt`, `waiting for the engine`, `generating`), `prompt_read`, `prompt_cached`,
-`prompt_total` (**null while reading** — llama.cpp batches the prompt and
-`n_prompt_tokens` grows with the read, so a denominator taken from it is wrong twice),
-`progress` and `age_s`.
+Glia's `/api/health` is the live source, and **the fields are the same for every engine
+kind** — a field an engine cannot report is `null`, never a zero: `state` (`idle` /
+`loading` / `working` / `ready` / `unloaded` / `error`), `phase` (`reading the prompt`,
+`waiting for the engine`, `generating`), `prompt_read`, `prompt_total`, `prompt_cached`,
+`prefill_pct`, `progress`, `age_s`, `model`, `context`, `context_size`, `profile_context`,
+`port`, `endpoint`, `problem`. Polled at 1 Hz; `/api/metrics?since=` is per finished
+request, not per frame (Glia's own rule — its raw `/metrics` carries an `experts_map` of
+10,000 entries).
 
 `src/provider-live.js` asks that route **first** and keeps those fields when it says
 something live; the old ladder (`/metrics`, then `/slots`, then health) is unchanged for
-servers that do not. `web/waiting.js` renders what it has and never invents the rest:
+servers that do not. `web/waiting.js` renders what it has, in one sentence, and never
+invents the rest:
 
 | the server said | the line |
 |---|---|
 | read 4,096, elapsed 20 s, no total | *Reading the prompt 4,096 tokens, 205 tok/s… 20s* |
-| read 11,010, cached 11,006 | *Reading the prompt 11,010 tokens (11,006 cached), 918 tok/s… 12s* |
+| read 11,010, cached 11,006 | *Reading the prompt 11,010 tokens, 11,006 cached, 918 tok/s… 12s* |
 | read 8,400 of 19,500 | *Reading the prompt 43% (8,400 / 19,500 tokens, 420 tok/s)… 20s* |
+| read 12,288, `prefill_pct` 85, no total | *Reading the prompt 85% (12,288 tokens, 3,072 tok/s)… 4s* |
+| phase `reading the prompt`, no count yet | *Reading the prompt… 1s* |
 | phase `generating` | *Thinking…* (the engine's own first token takes it from there) |
 | phase `waiting for the engine` | *Waiting for … to load…* |
 
-The cached count is named, not subtracted: it is part of the read, not a second read.
+Every part is added only when it has something to say: a zero and a `null` are both
+"not there". The cached count is named, not subtracted — it is part of the read, not a
+second read.
+
+**The percentage is ours only when both counts are there**; otherwise it is the server's
+own `prefill_pct`. On Glia 2.9.1 that field is `prompt_read / prompt_total × 100` where the
+engine knows both, and for llama.cpp — which has no total while it reads — the **engine's
+own console fraction** (`slot print_timing … progress = 0.85`), parsed by Glia once the
+read has passed 3 s. So llama.cpp does get a percentage; it is just not one we computed.
 
 **The rate is the read divided by this phase's own clock**, and the clock is the page's,
 never the manager's. `age_s` is the age of Glia's *slot*: measured on 2.8.1 it climbed 274
-→ 380 through twenty seconds in which nothing was running, so it was showing a number that
-had nothing to do with the read, and a line built on it counted the engine's idle time.
-`wait.elapsed` is therefore not carried from the health row at all.
+→ 380 through twenty seconds in which nothing was running, so a line built on it counted
+the engine's idle time. `wait.elapsed` is therefore not carried from the health row.
 
-**The percent needs a total, and nothing sends one while reading.** The two places a total
-could come from, both checked on 10 Dec:
+**A reading word is prefill on its own.** Glia says `phase: "reading the prompt"` from the
+first second, before the engine has counted a token; the old rule required a count and
+called that second "reported". The word `ready` must not match `read`, so the test is
+`/prefill|prompt processing|reading (the )?prompt/`.
 
-- `GET /slots` *is* on the door in Glia 2.8.1, proxied through to llama.cpp, and carries
-  `n_prompt_tokens_processed` (read), `n_prompt_tokens_cache` (the reused prefix) and
-  `n_prompt_tokens` (**what has arrived so far**, one 2,048-token batch ahead of the read,
-  landing on the real total only at the end). Measured on a 8,924-token prompt: 13 → 2,061
-  → 4,109 → … → 8,927, with the read one batch behind. A percent drawn from those two
-  sits near 50–90% for the whole read and jumps backwards, which is why it is not drawn.
-- llama.cpp itself knows the whole prompt — its own `/completion` stream emits
-  `prompt_progress` with `{total, processed, time_ms}` — and Glia drops it. One field,
-  `prompt_total`, filled while reading would light up the percent line above with no change
-  here. That fix belongs in Glia, where the tokenizer is.
+**`/slots` is on the door** (proxied through to llama.cpp) and is the fallback when health
+says nothing live. It carries `n_prompt_tokens_processed` (read), `n_prompt_tokens_cache`
+(the reused prefix) and `next_token[0].n_decoded` — the only honest phase signal, 0 until
+generation starts. `n_prompt_tokens` is **not** a total: it grows with the read and then
+with the answer, so it is never used as a denominator (measured on a 8,924-token prompt:
+13 → 2,061 → 4,109 → … → 8,927, with the read one 2,048-token batch behind).
+
+**Multi mode has no per-session reading to show.** Glia reports one engine, and llama.cpp
+runs one slot (`-np 1`), so several live chats share one reading: the line says what the
+engine is doing, not which chat asked. Attributing it would need Glia to name the request.
 **Two watchers use the one rule** (`src/loop-detect.js`):
 
 | watcher | covers | what a strike does |

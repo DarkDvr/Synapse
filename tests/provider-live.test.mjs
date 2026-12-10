@@ -350,6 +350,74 @@ test('the manager’s live phase is preferred over the generic state, with no in
   assert.equal(calls[0].endsWith('/api/health'), true, 'health is not asked first');
 });
 
+// 10 Dec: Glia 2.9.1 says `phase: "reading the prompt"` from the first second of a read,
+// before the engine has counted a single token. The old rule required a count, so that
+// second was "reported" and the line repeated the server's word back instead of saying
+// what was happening.
+test('a phase that says it is reading is prefill, before any count arrives', async () => {
+  clearProviderLiveCache();
+  const out = await fetchProviderLive({ ...provider, id: 'glia-nocount' }, {
+    now: 9300,
+    fetchImpl: async (url) => {
+      if (String(url).endsWith('/api/health')) {
+        return response({
+          service: 'glia',
+          state: 'working',
+          phase: 'reading the prompt',
+          model: 'Qwen4',
+          prompt_read: null,
+          prompt_total: null,
+          prompt_cached: null,
+          prefill_pct: null,
+        });
+      }
+      return response('', { ok: false, status: 404 });
+    },
+  });
+  assert.equal(out.state, 'prefill');
+  assert.equal(out.read, 0);
+});
+
+test('the word ready is not the word read', async () => {
+  clearProviderLiveCache();
+  const out = await fetchProviderLive({ ...provider, id: 'glia-ready' }, {
+    now: 9400,
+    fetchImpl: async (url) => {
+      if (String(url).endsWith('/api/health')) return response({ service: 'glia', state: 'ready', model: 'Qwen4' });
+      return response('', { ok: false, status: 404 });
+    },
+  });
+  assert.equal(out.state, 'connected');
+});
+
+// The percentage Glia computes for itself: read over total where the engine knows both,
+// and for llama.cpp the engine's own console fraction, which arrives with no total.
+test('the manager’s own percentage is carried, and clamped', async () => {
+  clearProviderLiveCache();
+  const out = await fetchProviderLive({ ...provider, id: 'glia-pct' }, {
+    now: 9500,
+    fetchImpl: async (url) => {
+      if (String(url).endsWith('/api/health')) {
+        return response({
+          service: 'glia',
+          state: 'working',
+          phase: 'reading the prompt',
+          model: 'Qwen4',
+          prompt_read: 12288,
+          prompt_total: null,
+          prompt_cached: 0,
+          prefill_pct: 85,
+        });
+      }
+      return response('', { ok: false, status: 404 });
+    },
+  });
+  assert.equal(out.state, 'prefill');
+  assert.equal(out.read, 12288);
+  assert.equal(out.total, 0, 'a null total is invented');
+  assert.equal(out.prefillPct, 85);
+});
+
 test('a manager that says it is generating reads as thinking, not prefill', async () => {
   clearProviderLiveCache();
   const out = await fetchProviderLive({ ...provider, id: 'glia-gen' }, {

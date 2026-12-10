@@ -91,7 +91,11 @@ function phaseOf(state, { read = 0, total = 0, generated = 0 } = {}) {
   if (s && ERROR_STATE.test(s)) return 'error';
   if (s && LOAD_STATE.test(s)) return 'loading';
   if (s && QUEUE_STATE.test(s)) return 'queued';
-  if (s && /prefill|prompt|read/.test(s) && (read > 0 || total > 0)) return 'prefill';
+  // A server saying "reading the prompt" is reading the prompt, with or without a
+  // count: on Glia 2.9.1 the first second of a read has no number yet, and the old
+  // rule (a count is required) called that "reported" and repeated the word back.
+  // `ready` must not match `read`, hence the explicit words.
+  if (s && /prefill|prompt processing|reading (the )?prompt/.test(s)) return 'prefill';
   if (read > 0 && total > 0 && read < total) return 'prefill';
   // `working` is Glia's word for generating (its /api/health), beside the engines'
   // own "generating" and "decode".
@@ -139,6 +143,10 @@ function normalise(body, at) {
   const cached = num(pick(live, ['prompt_cached', 'promptCached', 'cache_n', 'prompt_tokens_cache']));
   const elapsed = num(pick(live, ['elapsed_s', 'elapsed', 'prompt_seconds', 'seconds']));
   const tokPerSec = num(pick(live, ['tok_s', 'tokens_per_second', 'tokPerSecond']));
+  // The percentage the server itself computed, where it publishes one: Glia's
+  // `prefill_pct` is the read over the total on engines that know both, and the
+  // engine's own console fraction for llama.cpp, which has no total while it reads.
+  const prefillPct = Math.min(100, num(pick(live, ['prefill_pct', 'prefillPct', 'prompt_pct'])));
 
   const phase = phaseOf(state, { read, total, generated });
   // The live decode rate is only real while the engine is generating: the manager
@@ -159,6 +167,7 @@ function normalise(body, at) {
     read,
     total,
     generated,
+    prefillPct,
     elapsed,
     tokPerSec,
     // The ladder's inputs; fetchProviderLive turns them into one reading.
@@ -174,19 +183,36 @@ function fromSlot(body, at) {
   if (!slots || !slots.length) return null;
   const slot = slots.find((s) => s && (s.is_processing || /process|generat/i.test(String(s.state || '')))) || slots[0];
   if (!slot || typeof slot !== 'object') return null;
-  const read = num(pick(slot, ['prompt_n', 'prompt_read', 'promptRead']));
-  const total = num(pick(slot, ['prompt_total', 'n_prompt_tokens', 'prompt_tokens']));
-  const generated = num(pick(slot, ['n_decoded', 'generated']));
+  // llama.cpp b12977's slot, per its own documentation: `n_prompt_tokens_processed` is
+  // what has been read, `n_prompt_tokens_cache` the reused prefix inside it, and
+  // `next_token[0].n_decoded` the only honest phase signal (0 until generation starts).
+  // `n_prompt_tokens` is **not** a total: it grows with the read and then with the
+  // answer, so a denominator taken from it is wrong twice (Glia's llamacpp.md).
+  const read = num(pick(slot, ['n_prompt_tokens_processed', 'prompt_n', 'prompt_read', 'promptRead']));
+  const cached = num(pick(slot, ['n_prompt_tokens_cache', 'cache_n', 'prompt_cached']));
+  // A total only when the slot states one: `n_prompt_tokens` is llama.cpp's growing
+  // counter (the read, then the answer), never a denominator.
+  const total = num(pick(slot, ['prompt_total', 'prompt_tokens_total', 'promptTotal']));
+  const decoded = num(pick(slot.next_token?.[0] || {}, ['n_decoded']));
+  const generated = decoded || num(pick(slot, ['n_decoded', 'generated']));
   const processing = Boolean(slot.is_processing) || /process|generat/i.test(String(slot.state || ''));
   return {
     ok: true,
     reachable: true,
-    state: !processing ? 'connected' : read > 0 && total > 0 && read < total ? 'prefill' : 'generating',
+    state: !processing
+      ? 'connected'
+      : total > 0 && read < total
+        ? 'prefill'
+        : generated > 0
+          ? 'generating'
+          : 'prefill',
     detail: '',
     livePhase: '',
     read,
+    cached,
     total,
     generated,
+    prefillPct: 0,
     elapsed: num(pick(slot, ['elapsed_s', 'elapsed'])),
     tokPerSec: num(pick(slot, ['tok_s', 'tokens_per_second'])),
     tokSource: '',
@@ -234,6 +260,10 @@ async function healthLive(root, headers, at) {
     const read = num(pick(hit.body, ['prompt_read', 'promptRead']));
     const cached = num(pick(hit.body, ['prompt_cached', 'promptCached']));
     const total = num(pick(hit.body, ['prompt_total', 'promptTotal']));
+    // Glia 2.9.1 computes the percentage itself: the read over the total where the
+    // engine knows both, and for llama.cpp — which has no total while it reads — the
+    // engine's own console fraction, which appears once the read has passed 3 s.
+    const prefillPct = Math.min(100, num(pick(hit.body, ['prefill_pct', 'prefillPct'])));
     const progress = cleanState(hit.body.progress);
     // "reading the prompt" / "waiting for the engine" / "generating" are the manager's
     // own three words; the engine's state word is `working` for all of them.
@@ -244,7 +274,7 @@ async function healthLive(root, headers, at) {
         : /generat/i.test(phase)
           ? 'generating'
           : '';
-    const live = Boolean(phaseWord || read > 0);
+    const live = Boolean(phaseWord || read > 0 || prefillPct > 0);
     const state = noModel ? 'reported' : phaseOf(phaseWord || said, { read, total });
     return {
       ok: true,
@@ -258,6 +288,7 @@ async function healthLive(root, headers, at) {
       read,
       cached,
       total,
+      prefillPct,
       progress,
       generated: 0,
       elapsed: 0,
@@ -360,7 +391,7 @@ export async function fetchProviderLive(provider, { fetchImpl = fetch, timeoutMs
       cache.set(key, { at: now, value: answer });
       return answer;
     }
-    const connected = { ok: true, reachable: true, state: 'connected', detail: '', livePhase: '', read: 0, total: 0, generated: 0, elapsed: 0, tokPerSec: 0, tokSource: '', at: now };
+    const connected = { ok: true, reachable: true, state: 'connected', detail: '', livePhase: '', read: 0, total: 0, generated: 0, prefillPct: 0, elapsed: 0, tokPerSec: 0, tokSource: '', at: now };
     cache.set(key, { at: now, value: connected });
     return connected;
   }

@@ -66,6 +66,7 @@ export function waitBegin({ sessionId = '', at = Date.now(), local = false, mode
     read: 0,
     cached: 0,
     total: 0,
+    prefillPct: 0,
     elapsed: 0,
   };
 }
@@ -90,6 +91,7 @@ export function waitStep(wait, at = Date.now()) {
     read: 0,
     cached: 0,
     total: 0,
+    prefillPct: 0,
     elapsed: 0,
   };
 }
@@ -148,6 +150,7 @@ export function waitMetrics(wait, metrics, at = Date.now()) {
       at,
       read: 0,
       total: 0,
+      prefillPct: 0,
       elapsed: 0,
     };
   }
@@ -157,6 +160,9 @@ export function waitMetrics(wait, metrics, at = Date.now()) {
   const read = num(metrics.read);
   const cached = num(metrics.cached);
   const total = num(metrics.total);
+  // The server's own percentage, when it computes one. Absent is absent: a null or a
+  // zero is not "0% read", it is "no percentage to show".
+  const prefillPct = Math.min(100, num(metrics.prefillPct));
   const generated = num(metrics.generated);
   let phase;
   // A server that says it cannot load, or says a word we do not know, is not
@@ -183,6 +189,7 @@ export function waitMetrics(wait, metrics, at = Date.now()) {
     read,
     cached,
     total,
+    prefillPct,
     elapsed: num(metrics.elapsed),
   };
 }
@@ -214,32 +221,34 @@ export function waitingText(wait, now = Date.now()) {
     case WAIT.queued:
       return model ? `${model} is queued…${elapsed}` : `Queued…${elapsed}`;
     case WAIT.prefill: {
-      // The server's own count while it is reading. llama.cpp reports the tokens in the
-      // slot and *no* total while it reads — its prompt grows in batches, so a
-      // denominator taken from it would be wrong twice (llamacpp.md, 9 Dec). The reused
-      // prefix is part of the read count, not a second read, so it is named beside it.
+      // Everything the server said, in one sentence, and nothing it did not say.
       //
-      // The clock is the turn's own, never the manager's: Glia's `age_s` is the age of
-      // its slot and climbs while nothing is running at all (measured 10 Dec — 274 to
-      // 380 in twenty seconds of idle), so it was showing a number that had nothing to
-      // do with the read. `age` is the time this phase has been on screen.
+      // * the read count, and the total only when the server knows it — llama.cpp
+      //   reports the tokens in the slot and no total while it reads, because its
+      //   `n_prompt_tokens` grows with the read and then with the answer (llamacpp.md);
+      // * the reused prefix, named beside the read and never subtracted from it;
+      // * the percentage — ours from the two counts when both are there, otherwise the
+      //   server's own, which for llama.cpp is the engine's console fraction, present
+      //   once the read has passed 3 s (Glia 2.9.1, `prefill_pct`);
+      // * tokens a second, which is the read over this phase's own clock;
+      // * the seconds, from the turn's clock and never from the manager's `age_s`.
+      //
+      // A zero and a null are both "not there": every part is added only when it has
+      // something to say.
       const read = num(wait.read);
       const cached = num(wait.cached);
       const total = num(wait.total);
       const took = seconds(age);
-      // Tokens a second is the read divided by the time it took: the average of this
-      // read, which is the only rate this line can honestly claim. Nothing is divided
-      // by a clock that has not ticked twice.
       const rate = read > 0 && age >= 2 ? Math.round(read / age) : 0;
-      const speed = rate > 0 ? `, ${count(rate)} tok/s` : '';
-      if (read > 0 && total > 0) {
-        const pct = Math.min(100, Math.round((read / total) * 100));
-        return `Reading the prompt ${pct}% (${count(read)} / ${count(total)} tokens${speed})…${took}`;
-      }
-      if (read > 0) {
-        const reuse = cached > 0 ? ` (${count(cached)} cached)` : '';
-        return `Reading the prompt ${count(read)} tokens${reuse}${speed}…${took}`;
-      }
+      const pct =
+        total > 0 && read > 0 ? Math.round((read / total) * 100) : Math.round(num(wait.prefillPct));
+      const bits = [];
+      if (read > 0) bits.push(total > 0 ? `${count(read)} / ${count(total)} tokens` : `${count(read)} tokens`);
+      if (cached > 0) bits.push(`${count(cached)} cached`);
+      if (rate > 0) bits.push(`${count(rate)} tok/s`);
+      const body = bits.join(', ');
+      if (pct > 0 && body) return `Reading the prompt ${pct}% (${body})…${took}`;
+      if (body) return `Reading the prompt ${body}…${took}`;
       return `Reading the prompt…${took}`;
     }
     case WAIT.retry: {
