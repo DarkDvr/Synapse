@@ -1751,10 +1751,12 @@ export function renderTool(part) {  const status = String(part.status || 'unknow
   // and a percentage for the same file (30 Nov).
   const downloading = /(^|[_:])download$/i.test(String(part.name || ''));
   const downloadLabel = running ? 'Downloading' : /complet|ok|success/i.test(status) ? 'Downloaded' : '';
-  // The image tool draws in ComfyUI, and the renderer's own socket reports the sampler's
-  // step. The card says it while the call is open, the way a download says "Downloading";
-  // with no step yet it says "Drawing" rather than a number nobody measured (9 Dec).
-  const drawingCall = /(^|[_:])imagegen$/i.test(String(part.name || ''));
+  // Both image tools draw in ComfyUI — the creation tool and the edit — and the renderer's
+  // own socket reports the sampler's step. The card says it while the call is open, the way
+  // a download says "Downloading"; with no step yet it says "Drawing" rather than a number
+  // nobody measured (9 Dec). The name alone decides it: `imagegen`, or `imagegen_create` /
+  // `imagegen_edit` as the tools are called now (11 Dec).
+  const drawingCall = /(^|[_:])imagegen(_(create|edit))?$/i.test(String(part.name || ''));
   const drawing = drawingCall && running ? state.comfyProgress : null;
   // The bar's own number, and the word in front of it. A step or a byte count is the only
   // thing that earns a bar; with none, the row says the state it does know.
@@ -1814,8 +1816,9 @@ export function renderTool(part) {  const status = String(part.status || 'unknow
   const took = (() => {
     if (running || !(drawingCall || downloading)) return 0;
     const said = String(output || '');
-    // A render says "Rendered in 77.6s", a download "Downloaded f.zip (2 MB) to x in 4.2s".
-    const match = /(?:Rendered|Downloaded)\b[\s\S]*?\bin ([\d.]+)s/i.exec(said);
+    // A render says "Rendered in 77.6s", an edit "Edited in 194.2s", a download
+    // "Downloaded f.zip (2 MB) to x in 4.2s".
+    const match = /(?:Rendered|Edited|Downloaded)\b[\s\S]*?\bin ([\d.]+)s/i.exec(said);
     const seconds = match ? Math.round(Number(match[1])) : 0;
     return Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
   })();

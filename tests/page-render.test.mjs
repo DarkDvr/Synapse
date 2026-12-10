@@ -433,6 +433,47 @@ test('a finished imagegen call wears the green chip, with its time beside the na
   assert.ok(html.indexOf('(78 sec)') < html.indexOf('a cat'), 'the time is not beside the name');
 });
 
+test('both image tools wear the yellow words, under their new names', () => {
+  // 11 Dec: the tools were renamed and the row's name test was still `imagegen$`, so an
+  // edit (and a create) drew no step, no Queued and no time — the operator spotted it the
+  // first time an edit ran. The name is the contract: any of the three spellings.
+  for (const name of ['imagegen', 'imagegen_create', 'imagegen_edit']) {
+    const page = reset([
+      { id: 'a1', type: 'assistant', completed: false, created: 1, parts: [{ type: 'tool', id: 't1', name, status: 'running', input: { prompt: 'a cat' } }] },
+    ]);
+    state.busy = true;
+    state.comfyProgress = { step: 3, steps: 9, node: '58' };
+    renderTranscript();
+    assert.match(page.innerHTML, /Generating \[###-------\]/, `${name} lost the renderer's step`);
+  }
+
+  const page = reset([
+    {
+      id: 'a1',
+      type: 'assistant',
+      completed: true,
+      created: 1,
+      parts: [
+        {
+          type: 'tool',
+          id: 't1',
+          name: 'imagegen_edit',
+          status: 'completed',
+          input: { images: ['.project/art/base.png', '.project/art/ref.png'], prompt: 'keep <image1> as it is' },
+          output: 'Edited in 194.2s at 2160×1216 and saved to .project/art/edit.png (seed 7).',
+        },
+      ],
+    },
+  ]);
+  state.busy = false;
+  state.comfyProgress = null;
+  renderTranscript();
+  const html = page.innerHTML;
+  assert.match(html, /state-pill ok/, 'a finished edit has no green chip');
+  assert.match(html, /\(194 sec\)/, 'a finished edit does not say how long it took');
+  assert.match(html, /base\.png \+ 1 reference/, 'the row does not name the picture it changed');
+});
+
 test('a download draws its bar from the bytes the browser reports', () => {
   const page = reset([
     { id: 'a1', type: 'assistant', completed: false, created: 1, parts: [{ type: 'tool', id: 't1', name: 'synabrowse_download', status: 'running', input: { url: 'https://example.com/file.zip' } }] },

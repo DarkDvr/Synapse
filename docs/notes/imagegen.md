@@ -467,6 +467,13 @@ never left on screen after the render. Measured on 0.37.4: 9 `progress` events f
 sampler, `execution_start` → `executing` ×16 → `execution_success`, and a foreign client id
 receives only `status`.
 
+**The row finds its tools by name, so a rename is a UI change (11 Dec).** `web/transcript.js`
+decides "this call is a render" with a regular expression on the tool name — it was
+`imagegen$`, so `imagegen_create` and `imagegen_edit` drew no step, no *Queued* and no time.
+It now matches `imagegen`, or either new name. The same row names an edit's target as the
+baseline file plus its reference count, because "which picture, and how many references" is
+what identifies that call.
+
 **Self-contained: the launcher travels, the install does not.** `scripts/comfy-launch.bat`
 ships with the app, carrying `@COMFY_HOME@` and `@COMFY_ARGS@`; on the first render that
 needs it, Synapse fills those from `imagegen.home` and `imagegen.args` and writes

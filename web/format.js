@@ -134,6 +134,19 @@ export function toolTarget(part) {
     const minutes = Number(i?.minutes);
     if (Number.isFinite(minutes) && minutes > 0) return `${minutes} minute lease`;
   }
+  // An edit's target is the picture it changes, not the prompt: the row has one line, and
+  // "which picture, and how many references" is the fact that identifies the call (11 Dec).
+  if (/(^|[_:])imagegen_edit$/i.test(name)) {
+    const list = Array.isArray(i?.images) ? i.images : typeof i?.images === 'string' ? [i.images] : [];
+    const given = clean(list[0]);
+    if (given) {
+      // The file's own name, not its folder: the row is one line, and the path prefix is
+      // the same for every picture in the project — the name is what tells them apart.
+      const file = given.split(/[\\/]/).filter(Boolean).pop() || given;
+      const extra = list.length - 1;
+      return `${shortName(file)}${extra > 0 ? ` + ${extra} reference${extra > 1 ? 's' : ''}` : ''}`;
+    }
+  }
   if (i && typeof i === 'object') {
     const named = clean(i.command) || clean(i.path) || clean(i.filePath) || clean(i.pattern)
       || clean(i.query) || clean(i.url) || clean(i.name);
