@@ -2388,7 +2388,12 @@ details:not([open]) > [data-fold-body] { display: none; }
 /* Four narrow buttons in one row at the left. The background is the same neutral
    as every other button; colour lives in the border and the label, so the row
    reads as four actions rather than four alarm levels. */
-.perm-actions .btn { min-width: 80px; width: auto; padding: 0 10px; background: #24262b; }
+.perm-actions .btn {
+  min-width: 80px; width: auto; padding: 0 10px; background: #24262b;
+  /* The card is read at the chat's size, so its answers are too: a 12px Allow under
+     a 16px sentence is the "box grew, button did not" the composer already fixed (12 Dec). */
+  font-size: calc(var(--chat-fs) * 0.92);
+}
 .perm-actions .btn:hover { background: #2b2e33; }
 /* Green is yes, for this one call. */
 .perm-actions .btn-allow { border-color: #26543f; color: var(--green); }
@@ -2396,7 +2401,7 @@ details:not([open]) > [data-fold-body] { display: none; }
 .perm-actions .btn-stop { border-color: rgba(240, 86, 63, 0.75); color: var(--red); }
 .perm-actions .btn-stop:hover { border-color: var(--red); }
 .perm-diff { margin-top: 7px; }
-.perm-diff summary { cursor: pointer; font-size: 11.5px; color: var(--amber); }
+.perm-diff summary { cursor: pointer; font-size: calc(var(--chat-fs) * 0.88); color: var(--amber); }
 .perm-diff summary::marker { color: var(--amber); }
 
 /* ── the question panel ───────────────────────────────────────────────────
@@ -2440,10 +2445,10 @@ details:not([open]) > [data-fold-body] { display: none; }
   background: var(--orange); box-shadow: 0 0 0 3px rgba(255, 125, 26, 0.18);
 }
 .ask-head-title {
-  font-size: 11.5px; font-weight: 700; letter-spacing: 0.06em;
+  font-size: calc(var(--chat-fs) * 0.88); font-weight: 700; letter-spacing: 0.06em;
   text-transform: uppercase; color: var(--orange);
 }
-.ask-head-note { margin-left: auto; font-size: 11px; color: #82868e; }
+.ask-head-note { margin-left: auto; font-size: calc(var(--chat-fs) * 0.85); color: #82868e; }
 
 /* The Architect's live step, drawn inside its own post. It keeps the scrolling
    panel and its grey, and loses the head line, the gap and the left rule — the
@@ -2460,14 +2465,14 @@ details:not([open]) > [data-fold-body] { display: none; }
    engine's `when` rules, and collectAskAnswer skips a `hidden` field — an answer
    given on page 1 would vanish when page 2 was shown. */
 .ask-field.ask-page-off { display: none; }
-.ask-q-title { margin: 0; font-size: 12.5px; font-weight: 700; color: #fff; }
+.ask-q-title { margin: 0; font-size: calc(var(--chat-fs) * 0.96); font-weight: 700; color: #fff; }
 .ask-q-text {
-  margin: 3px 0 0; font-size: 15px; line-height: 1.4; font-weight: 700; color: var(--text);
+  margin: 3px 0 0; font-size: calc(var(--chat-fs) * 1.15); line-height: 1.4; font-weight: 700; color: var(--text);
   overflow-wrap: anywhere;
 }
 .ask-req {
   display: inline-block; margin-left: 6px; vertical-align: 1px;
-  font-size: 9px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+  font-size: calc(var(--chat-fs) * 0.69); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
   color: var(--orange);
 }
 
@@ -2484,12 +2489,13 @@ details:not([open]) > [data-fold-body] { display: none; }
 .ask-opt:has(input:checked) { background: rgba(255, 255, 255, 0.05); }
 .ask-opt input[type="radio"],
 .ask-opt input[type="checkbox"] {
-  flex: none; margin: 2.5px 0 0; width: 13px; height: 13px; accent-color: var(--orange);
+  flex: none; margin: 2.5px 0 0; width: calc(var(--chat-fs) * 1); height: calc(var(--chat-fs) * 1);
+  accent-color: var(--orange);
 }
 .ask-opt-text { min-width: 0; display: grid; gap: 1px; margin-top: -1px; }
-.ask-opt-label { font-size: 12.5px; font-weight: 600; color: var(--text); line-height: 1.35; }
+.ask-opt-label { font-size: calc(var(--chat-fs) * 0.96); font-weight: 600; color: var(--text); line-height: 1.35; }
 .ask-opt:has(input:checked) .ask-opt-label { color: #fff; }
-.ask-opt-desc { font-size: 10.5px; line-height: 1.4; color: #85898f; overflow-wrap: anywhere; }
+.ask-opt-desc { font-size: calc(var(--chat-fs) * 0.81); line-height: 1.4; color: #85898f; overflow-wrap: anywhere; }
 
 /* The model's own recommendation, in the label as "(Recommended)" — the same
    convention the question tool documents — shown as a chip instead of a shout
@@ -2498,7 +2504,7 @@ details:not([open]) > [data-fold-body] { display: none; }
 .ask-rec {
   display: inline-block; margin-left: 7px; vertical-align: 1px;
   line-height: 1; padding: 2.5px 6px 0.5px; border-radius: 999px;
-  font-size: 9px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase;
+  font-size: calc(var(--chat-fs) * 0.69); font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase;
   color: #241a12; background: var(--orange);
 }
 
@@ -2523,10 +2529,10 @@ details:not([open]) > [data-fold-body] { display: none; }
 .ask-input {
   margin-top: 6px; width: 100%;
   background: #14161a; border: 1px solid #3a3d43; border-radius: 8px;
-  color: var(--text); font-family: inherit; font-size: 12.5px; padding: 5px 9px; min-height: 28px;
+  color: var(--text); font-family: inherit; font-size: calc(var(--chat-fs) * 0.96); padding: 5px 9px; min-height: 28px;
 }
 .ask-input:focus-visible { outline: none; border-color: var(--orange); box-shadow: 0 0 0 3px rgba(255, 125, 26, 0.24); }
-.ask-link { color: var(--orange); font-size: 12px; }
+.ask-link { color: var(--orange); font-size: calc(var(--chat-fs) * 0.92); }
 
 /* Pinned to the panel's bottom as the last row of its column: the one button the
    operator needs is never something they have to go looking for, however many
@@ -2538,11 +2544,11 @@ details:not([open]) > [data-fold-body] { display: none; }
   margin: 7px -11px 0; padding: 6px 11px 7px;
   background: #1a1c20; border-top: 1px solid #2b2e35;
 }
-.ask-state { font-size: 11px; color: var(--orange); margin-right: auto; }
+.ask-state { font-size: calc(var(--chat-fs) * 0.85); color: var(--orange); margin-right: auto; }
 /* Which question of how many — the one thing that says a form has more below
    the fold. It sits first in the row so it is read before the button. */
 .ask-progress {
-  font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em;
+  font-size: calc(var(--chat-fs) * 0.81); font-weight: 700; letter-spacing: 0.08em;
   text-transform: uppercase; color: #b9bec6; white-space: nowrap;
 }
 /* Back is the quiet half of the pair: the accent's text and border, no fill, so it
@@ -2555,7 +2561,7 @@ details:not([open]) > [data-fold-body] { display: none; }
 .ask-actions .btn-back:hover:not(:disabled) {
   border-color: var(--violet-bright); background: rgba(255, 255, 255, 0.03);
 }
-.ask-actions .btn { margin-left: 0; }
+.ask-actions .btn { margin-left: 0; font-size: calc(var(--chat-fs) * 0.92); }
 /* Back and Next are one cluster: only the first button takes the free space. */
 .ask-actions .btn ~ .btn { margin-left: 8px; }
 .ask-actions .btn[hidden] { display: none; }
@@ -2570,7 +2576,7 @@ details:not([open]) > [data-fold-body] { display: none; }
   display: flex; align-items: center; justify-content: center;
   border: 2px dashed var(--violet-bright); border-radius: 7px;
   background: rgba(20, 22, 27, 0.9); color: #fff;
-  font-size: 12px; font-weight: 600; letter-spacing: 0.02em;
+  font-size: calc(var(--chat-fs) * 0.92); font-weight: 600; letter-spacing: 0.02em;
   pointer-events: none;
 }
 .ask-drop[hidden] { display: none; }

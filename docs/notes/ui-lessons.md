@@ -881,6 +881,14 @@ run — so they get `Allow Screen` / `Allow Sign-In` and **no Always Allow**.
   is right: a cell full of prose wraps at the chat's edge instead of running off it, and a
   table whose content is wider than the chat looks exactly as it did. Nothing else moved;
   `table-layout: auto` was already in place, and a `width` in px on a cell would fight it.
+- **The question panel is a chat post too, and it was the one card at fixed px.** Its
+  headline, question, options and descriptions were 9–15px whatever the chat size was, so at
+  18px the question above a large answer read as fine print (10 Dec). Every size in `.ask-`
+  is a multiple of `--chat-fs` now, the permission card's last fixed line (`Show the diff`,
+  11.5px) and both cards' answer buttons followed it, and `tests/chat-text.test.mjs` refuses
+  a px size anywhere in the `.ask-` family as it already did for `.perm-`. The ratios keep
+  the designed look at 13px: the question is `1.15`, a label `0.96`, a description `0.81`,
+  a chip `0.69`.
 - **A chip inside a text slot inherits its line-height, and that is what de-centres it.**
   `Done` sits in a slot whose `line-height` is 1.45, so its box was the *line box*
   (13.775px) plus padding while its text is 9.5px. `line-height: 1` gives it a box the size

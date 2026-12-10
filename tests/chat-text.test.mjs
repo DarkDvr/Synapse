@@ -31,8 +31,12 @@ test('the chat text size is clamped to the range the form offers', () => {
 // the setting: the role label would drift off its clock, a code span would sink into
 // the prose, a table would break its column. Every size in these families is a
 // multiple of --chat-fs, and this is what keeps it that way.
+//
+// The question panel joined the list on 10 Dec: it is a chat post like the others, and
+// it was the one card still drawn at fixed px — its headline, its options and its
+// descriptions stayed put while the answer above them grew.
 const CHAT_SELECTOR =
-  /(^|[\s,>~+])(\.msg|\.chat-post|\.trace|\.reasoning|\.tool-(card|head|chev|target|perm|body|detail|state)|\.perm-(card|head|who|lead|why|note|res|actions|reason)|\.state-pill|\.chat-alarm)/;
+  /(^|[\s,>~+])(\.msg|\.chat-post|\.trace|\.reasoning|\.tool-(card|head|chev|target|perm|body|detail|state)|\.perm-(card|head|who|lead|why|note|res|actions|reason)|\.ask-|\.state-pill|\.chat-alarm)/;
 
 test('every size in the transcript is a multiple of the chat text size', () => {
   const css = read('web/synapse.css').replace(/\/\*[\s\S]*?\*\//g, '');
