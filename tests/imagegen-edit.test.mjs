@@ -1,0 +1,308 @@
+// The edit graph: a picture goes in, a changed one comes out.
+//
+// The shapes here are the operator's export — a multiline prompt node, a switch that picks
+// between our size and the reference's, and one reference wired into the text encoder.
+// Node ids are kept, because a bug that depends on an id is a bug worth seeing.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+
+import { buildEditGraph, renderImage, resolveReferences, MAX_REFERENCES } from '../src/imagegen.js';
+
+const editTemplate = (extra = {}) => ({
+  '470': { class_type: 'LoadImage', inputs: { image: 'baseline.png' } },
+  '1123': {
+    class_type: 'ImageResizeKJv2',
+    inputs: { image: ['470', 0], width: 1200, height: 1200, keep_proportion: 'resize' },
+  },
+  '1128': {
+    class_type: 'SaveImageKJ',
+    inputs: { filename_prefix: 'Synapse/imagegen_edit', output_folder: '', images: ['1160:21', 0] },
+  },
+  '1152': { class_type: 'PrimitiveStringMultiline', inputs: { value: 'an old prompt' } },
+  '1161': { class_type: 'Int', inputs: { Number: '1440' } },
+  '1162': { class_type: 'Int', inputs: { Number: '2160' } },
+  '1163:1159': {
+    class_type: 'Basic data handling: IfElse',
+    inputs: { condition: ['1163:1154', 0], if_true: ['1161', 0], if_false: ['1162', 0] },
+  },
+  '1163:1154': { class_type: 'easy compare', inputs: { comparison: 'a < b', a: ['1161', 0], b: ['1162', 0] } },
+  '459:474': {
+    class_type: 'TextEncodeQwenImage21',
+    inputs: {
+      prompt: ['1152', 0],
+      negative_prompt: '',
+      resolution: 0,
+      clip: ['459:1158', 0],
+      'images.image_1': ['1123', 0],
+      vae: ['459:454', 0],
+    },
+  },
+  '459:468': {
+    class_type: 'ComfySwitchNode',
+    inputs: { switch: true, on_true: ['459:456', 0], on_false: ['459:474', 2] },
+  },
+  '459:456': { class_type: 'EmptyLatentImage', inputs: { width: ['1161', 0], height: ['1162', 0], batch_size: 1 } },
+  '459:458': {
+    class_type: 'KSampler',
+    inputs: {
+      seed: 1,
+      steps: 7,
+      cfg: 1.1,
+      model: ['459:469', 0],
+      positive: ['459:474', 0],
+      negative: ['459:474', 1],
+      latent_image: ['459:468', 0],
+    },
+  },
+  '459:457': { class_type: 'VAEDecode', inputs: { samples: ['459:458', 0], vae: ['459:454', 0] } },
+  '459:1158': { class_type: 'CLIPLoader', inputs: { clip_name: 'clip', type: 'qwen_image', device: 'default' } },
+  '459:454': { class_type: 'VAELoader', inputs: { vae_name: 'vae' } },
+  '1165:1164': {
+    class_type: 'VRAM_Debug',
+    inputs: { empty_cache: true, gc_collect: true, unload_all_models: true, any_input: ['459:457', 0] },
+  },
+  '1165:1148': {
+    class_type: 'VRAMCleanup',
+    inputs: { offload_model: true, offload_cache: true, anything: ['1165:1164', 0] },
+  },
+  '1160:21': {
+    class_type: 'SeedVR2VideoUpscaler',
+    inputs: { seed: 5, resolution: ['1163:1159', 0], max_resolution: 2160, image: ['1165:1148', 0] },
+  },
+  ...extra,
+});
+
+test('the prompt is written on the text node the encoder reads, not over the link', () => {
+  const g = buildEditGraph(editTemplate(), { prompt: 'make it widescreen', references: ['a.png'] });
+  assert.equal(g['1152'].inputs.value, 'make it widescreen');
+  assert.deepEqual(g['459:474'].inputs.prompt, ['1152', 0], 'the encoder still takes its prompt from the node');
+});
+
+test('the seed lands on a KSampler field, and no noise_seed is invented', () => {
+  const g = buildEditGraph(editTemplate(), { prompt: 'x', seed: 4242, references: ['a.png'] });
+  assert.equal(g['459:458'].inputs.seed, 4242);
+  assert.equal('noise_seed' in g['459:458'].inputs, false);
+});
+
+test('the size is written on the Int nodes, and the cleanup pass keeps reading them', () => {
+  const g = buildEditGraph(editTemplate(), {
+    prompt: 'x',
+    references: ['a.png'],
+    width: 1440,
+    height: 1800,
+  });
+  assert.equal(g['1161'].inputs.Number, '1440');
+  assert.equal(g['1162'].inputs.Number, '1800');
+  assert.deepEqual(g['459:456'].inputs.width, ['1161', 0], 'the latent keeps its link, not a number');
+  assert.deepEqual(g['1163:1159'].inputs.if_true, ['1161', 0], 'the upscaler reads the same Ints');
+});
+
+test('a size the model did not ask for keeps the template\'s own, on the grid', () => {
+  const g = buildEditGraph(editTemplate(), { prompt: 'x', references: ['a.png'] });
+  assert.equal(g['1161'].inputs.Number, '1440');
+  assert.equal(g['1162'].inputs.Number, '2160');
+});
+
+test('the first reference is the baseline and every other one gets its own copy of the chain', () => {
+  const g = buildEditGraph(editTemplate(), { prompt: 'x', references: ['one.png', 'two.png', 'three.png'] });
+  assert.equal(g['470'].inputs.image, 'one.png');
+
+  for (const [n, name] of [
+    [2, 'two.png'],
+    [3, 'three.png'],
+  ]) {
+    const feed = g['459:474'].inputs[`images.image_${n}`];
+    assert.ok(Array.isArray(feed), `image ${n} is wired`);
+    assert.notEqual(feed[0], '1123', `image ${n} does not reuse the baseline's resize`);
+    const resize = g[feed[0]];
+    assert.equal(resize.class_type, 'ImageResizeKJv2');
+    assert.equal(resize.inputs.width, 1200, 'the same resize the operator put on the baseline');
+    const loader = g[resize.inputs.image[0]];
+    assert.equal(loader.class_type, 'LoadImage');
+    assert.equal(loader.inputs.image, name);
+  }
+  assert.notEqual(
+    g['459:474'].inputs['images.image_2'][0],
+    g['459:474'].inputs['images.image_3'][0],
+    'each reference has its own nodes',
+  );
+});
+
+test('a reference input nobody gave is removed, not left pointing at a stale picture', () => {
+  const t = editTemplate({
+    '1124': { class_type: 'LoadImage', inputs: { image: 'leftover.png' } },
+  });
+  t['459:474'].inputs['images.image_2'] = ['1124', 0];
+  const g = buildEditGraph(t, { prompt: 'x', references: ['one.png'] });
+  assert.equal('images.image_2' in g['459:474'].inputs, false);
+});
+
+test('a workflow with no reference wired is refused by what is missing', () => {
+  const bare = editTemplate();
+  delete bare['459:474'].inputs['images.image_1'];
+  assert.throws(() => buildEditGraph(bare, { prompt: 'x', references: ['a.png'] }), /no reference image wired/i);
+});
+
+test('two samplers are refused rather than guessed between', () => {
+  const t = editTemplate({ '9': { class_type: 'KSampler', inputs: { seed: 1 } } });
+  assert.throws(() => buildEditGraph(t, { prompt: 'x', references: ['a.png'] }), /exactly one sampler/);
+});
+
+test('an edit with no image is refused before a graph is built', () => {
+  assert.throws(() => buildEditGraph(editTemplate(), { prompt: 'x', references: [] }), /at least one image/);
+});
+
+test('the save prefix belongs to the attempt, not to the template', () => {
+  const g = buildEditGraph(editTemplate(), { prompt: 'x', references: ['a.png'], prefix: 'Synapse/test_18-27-41' });
+  assert.equal(g['1128'].inputs.filename_prefix, 'Synapse/test_18-27-41');
+});
+
+test('warm leaves the renderer loaded; cold lets the template clean up', () => {
+  const warm = buildEditGraph(editTemplate(), { prompt: 'x', references: ['a.png'] });
+  assert.equal(warm['1165:1164'].inputs.unload_all_models, false);
+  const cold = buildEditGraph(editTemplate(), { prompt: 'x', references: ['a.png'], keepWarm: false });
+  assert.equal(cold['1165:1164'].inputs.unload_all_models, true);
+});
+
+test('the template itself is never edited', () => {
+  const t = editTemplate();
+  const before = JSON.stringify(t);
+  buildEditGraph(t, { prompt: 'changed', seed: 7, width: 1440, height: 1800, references: ['a.png'] });
+  assert.equal(JSON.stringify(t), before);
+});
+
+test('a reference resolves inside the project, and nothing outside it does', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'synapse-refs-'));
+  try {
+    fs.writeFileSync(path.join(root, 'baseline.png'), 'not really a png');
+    fs.writeFileSync(path.join(root, 'notes.txt'), 'words');
+    const ok = resolveReferences(root, ['baseline.png']);
+    assert.deepEqual(ok.files, [path.join(root, 'baseline.png')]);
+
+    assert.match(resolveReferences(root, ['../outside.png']).error, /outside this project/);
+    assert.match(resolveReferences(root, ['missing.png']).error, /no file at/i);
+    assert.match(resolveReferences(root, ['notes.txt']).error, /not an image/);
+    assert.match(resolveReferences(root, []).error, /at least one image/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a single path counts as one image, and more than the cap is refused', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'synapse-refs-'));
+  try {
+    fs.writeFileSync(path.join(root, 'one.png'), 'x');
+    assert.equal(resolveReferences(root, 'one.png').files.length, 1);
+    const many = Array.from({ length: MAX_REFERENCES + 1 }, () => 'one.png');
+    assert.match(resolveReferences(root, many).error, new RegExp(`up to ${MAX_REFERENCES}`));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+/** A 1440×1800 PNG header: the size comes from the file, so the file has to say one. */
+const fakePng = () => {
+  const head = Buffer.alloc(33);
+  head.write('\x89PNG\r\n\x1a\n', 0, 'latin1');
+  head.writeUInt32BE(13, 8);
+  head.write('IHDR', 12, 'latin1');
+  head.writeUInt32BE(1440, 16);
+  head.writeUInt32BE(1800, 20);
+  return head;
+};
+
+test('an edit uploads its references, copies the picture in, and leaves nothing behind', async () => {
+  const project = fs.mkdtempSync(path.join(os.tmpdir(), 'synapse-edit-project-'));
+  const comfy = fs.mkdtempSync(path.join(os.tmpdir(), 'synapse-edit-comfy-'));
+  const output = path.join(comfy, 'output');
+  const input = path.join(comfy, 'input');
+  fs.mkdirSync(path.join(output, 'Synapse'), { recursive: true });
+  fs.mkdirSync(input, { recursive: true });
+  fs.writeFileSync(path.join(project, 'one.png'), fakePng());
+  fs.writeFileSync(path.join(project, 'two.png'), fakePng());
+  const templateFile = path.join(comfy, 'edit.json');
+  fs.writeFileSync(templateFile, JSON.stringify(editTemplate()));
+
+  const seen = { uploads: [], graph: null, saved: null };
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url, 'http://comfy');
+    if (url.pathname === '/upload/image') {
+      const chunks = [];
+      req.on('data', (c) => chunks.push(c));
+      req.on('end', () => {
+        const text = Buffer.concat(chunks).toString('latin1');
+        const file = /filename="([^"]+)"/.exec(text);
+        const folder = /name="subfolder"\r\n\r\n([^\r]*)/.exec(text);
+        const entry = { name: file ? file[1] : '', subfolder: folder ? folder[1] : '' };
+        seen.uploads.push(entry);
+        res.setHeader('content-type', 'application/json');
+        res.end(JSON.stringify({ ...entry, type: 'input' }));
+      });
+      return;
+    }
+    if (url.pathname === '/prompt') {
+      let body = '';
+      req.on('data', (c) => (body += c));
+      req.on('end', () => {
+        seen.graph = JSON.parse(body).prompt;
+        // Write the file the save node would have written, under the prefix it was given.
+        const saver = Object.values(seen.graph).find((n) => /SaveImage/.test(n.class_type));
+        const prefix = saver.inputs.filename_prefix;
+        const file = path.join(output, `${prefix}_00001_.png`);
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, fakePng());
+        seen.saved = file;
+        res.setHeader('content-type', 'application/json');
+        res.end(JSON.stringify({ prompt_id: 'p1' }));
+      });
+      return;
+    }
+    if (url.pathname === '/history/p1') {
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify({ p1: { status: { status_str: 'success', messages: [] } } }));
+      return;
+    }
+    res.statusCode = 404;
+    res.end('{}');
+  });
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  try {
+    const out = await renderImage(
+      { url: base, output, keepWarm: true },
+      {
+        mode: 'edit',
+        prompt: 'image 1 in widescreen, add the snail from image 2',
+        images: [path.join(project, 'one.png'), path.join(project, 'two.png')],
+        width: 1440,
+        height: 1800,
+      },
+      { projectDir: project, templateFile },
+    );
+
+    assert.equal(out.ok, true, out.why);
+    assert.equal(out.size.width, 1440, 'the size came from the file');
+    assert.equal(seen.uploads.length, 2);
+    assert.equal(seen.uploads[0].name, '1-one.png');
+    assert.equal(seen.uploads[1].subfolder, seen.uploads[0].subfolder);
+    assert.match(seen.uploads[0].subfolder, /^synapse-/, 'a folder this job owns');
+
+    const wired = seen.graph['459:474'].inputs;
+    assert.equal(seen.graph['470'].inputs.image, `${seen.uploads[0].subfolder}/1-one.png`);
+    assert.ok(Array.isArray(wired['images.image_2']), 'the second reference reached the encoder');
+
+    assert.ok(fs.existsSync(out.file), 'the picture is in the project');
+    assert.equal(fs.existsSync(seen.saved), false, 'the renderer keeps no copy');
+    assert.equal(fs.existsSync(path.join(input, seen.uploads[0].subfolder)), false, 'the upload folder is gone');
+    assert.equal(fs.existsSync(path.join(output, 'Synapse')), false, 'the output subfolder followed its last file');
+  } finally {
+    server.close();
+    fs.rmSync(project, { recursive: true, force: true });
+    fs.rmSync(comfy, { recursive: true, force: true });
+  }
+});

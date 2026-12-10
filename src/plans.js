@@ -1215,7 +1215,10 @@ export function briefSession({ dir, role = 'architect', auto = false, single = f
         `gaze, duplicates and straight lines. Pick the size from the list — 1440×1440, 1440×1800, ` +
         `1216×2160, 1440×2160 or their mirrors — rather than inventing one it will snap. \`transparent: true\` cuts out a plain background: white unless ` +
         `\`key\` names another colour, which the prompt must ask for, and never the subject's own ` +
-        `colour. LORAs stay off unless the operator asks. Read the ` +
+        `colour. LORAs stay off unless the operator asks. To change a picture instead of drawing one, ` +
+        `\`imagegen_edit\` takes the images and a prompt: the first image is the baseline that changes, ` +
+        `the rest are references the prompt must name by number — "image 1" is the baseline, "image 2" ` +
+        `the next file — and it saves the changed picture the same way. Read the ` +
         `\`image-prompting\` skill before your first prompt: this ` +
         `renderer explores whatever you leave open, so a bare subject comes back as whatever it felt ` +
         `like drawing.`,

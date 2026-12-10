@@ -156,8 +156,15 @@ export const DEFAULTS = {
     // The API-format graph with __PROMPT__ / __NEG__ / __SEED__ in it. Empty means
     // data\comfy\synapse_imagegen_api.json.
     workflow: '',
+    // The API-format graph that edits a picture instead of drawing one. Empty means
+    // data\comfy\synapse_image_edit_api.json; blank on a machine without one is the
+    // tool's "there is no edit workflow" sentence, not a fallback to the wrong graph.
+    editWorkflow: '',
     // ComfyUI's output root; the save node's prefix picks the subfolder inside it.
     output: '',
+    // ComfyUI's input folder, where an edit's reference images are posted. Empty means the
+    // `input` folder beside `output`, which is where every install keeps it.
+    input: '',
     // The naming convention that decides which models may render (see
     // docs/notes/imagegen.md). Not a model name: any model built to fit beside the
     // renderer can carry it.
@@ -460,7 +467,9 @@ export function normalize(raw) {
     cfg.imagegen.engine = `http://${cfg.imagegen.engine}`;
   }
   cfg.imagegen.workflow = String(cfg.imagegen.workflow || '').trim();
+  cfg.imagegen.editWorkflow = String(cfg.imagegen.editWorkflow || '').trim();
   cfg.imagegen.output = String(cfg.imagegen.output || '').trim();
+  cfg.imagegen.input = String(cfg.imagegen.input || '').trim();
   cfg.imagegen.marker = String(cfg.imagegen.marker || 'imagegen').trim().toLowerCase() || 'imagegen';
   cfg.imagegen.remote = cfg.imagegen.remote === true;
   cfg.imagegen.timeoutSec = clampInt(cfg.imagegen.timeoutSec, 10, 900, DEFAULTS.imagegen.timeoutSec);

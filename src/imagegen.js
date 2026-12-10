@@ -331,8 +331,18 @@ function writePrompt(graph, sampler, prompt) {
   const node = linked(graph, sampler.inputs?.positive);
   if (!node) return false;
   const field = TEXT_INPUTS.find((k) => typeof node.inputs?.[k] === 'string');
-  if (!field) return false;
-  node.inputs[field] = String(prompt);
+  if (field) {
+    node.inputs[field] = String(prompt);
+    return true;
+  }
+  // The text can also sit one link away: an encoder that takes its prompt from a
+  // PrimitiveStringMultiline node, as the edit workflow does. Writing the encoder's own
+  // prompt input would replace the link with prose and lock the node out of the editor.
+  const holder = linked(graph, node.inputs?.prompt) ?? linked(graph, node.inputs?.text);
+  if (!holder?.inputs) return false;
+  const held = ['value', 'text', 'string', 'prompt'].find((k) => typeof holder.inputs[k] === 'string');
+  if (!held) return false;
+  holder.inputs[held] = String(prompt);
   return true;
 }
 
@@ -345,12 +355,17 @@ function writePrompt(graph, sampler, prompt) {
  * fall back to the literal only when there is no seed node to write.
  */
 function writeSeed(graph, sampler, seed) {
-  const source = linked(graph, sampler.inputs?.noise_seed);
+  // KSamplerAdvanced calls it `noise_seed`; KSampler calls it `seed`. One field, two names,
+  // and the wrong one is written into a widget nothing reads.
+  const inputs = sampler.inputs || {};
+  const field = 'noise_seed' in inputs ? 'noise_seed' : 'seed' in inputs ? 'seed' : 'noise_seed';
+  const source = linked(graph, inputs[field]);
   if (source?.inputs && typeof source.inputs.seed === 'number') {
     source.inputs.seed = seed;
     return;
   }
-  sampler.inputs.noise_seed = seed;
+  sampler.inputs = inputs;
+  inputs[field] = seed;
 }
 
 /**
@@ -379,9 +394,38 @@ function writeSide(graph, inputs, key, value) {
   inputs[key] = value;
 }
 
+/**
+ * Follow a latent back through the switch that chooses it, to the node that holds its size.
+ *
+ * The edit workflow picks between "the size we were given" and "the reference's own" with a
+ * ComfySwitchNode, where `switch: true` means the first branch. Reading the latent through
+ * it keeps the size on the same Int nodes the cleanup pass's resolution also reads, so the
+ * picture and the upscale cannot disagree about how big the render is.
+ */
+function latentSource(graph, ref) {
+  let node = linked(graph, ref);
+  for (let hop = 0; node && hop < 8; hop += 1) {
+    if (node.class_type === 'EmptyLatentImage') return node;
+    if (node.class_type === 'ComfySwitchNode') {
+      node = linked(graph, node.inputs?.[node.inputs?.switch === true ? 'on_true' : 'on_false']);
+      continue;
+    }
+    return null;
+  }
+  return null;
+}
+
+/** One side of a latent as a number: its widget, or the Int node it is linked to. */
+function sideValue(graph, inputs, key) {
+  const raw = inputs?.[key];
+  const holder = linked(graph, raw);
+  if (holder && 'Number' in (holder.inputs || {})) return Number(holder.inputs.Number);
+  return Number(raw);
+}
+
 function writeSize(graph, sampler, size) {
-  const source = linked(graph, sampler.inputs?.latent_image);
-  if (source?.class_type === 'EmptyLatentImage' && source.inputs) {
+  const source = latentSource(graph, sampler.inputs?.latent_image);
+  if (source?.inputs) {
     writeSide(graph, source.inputs, 'width', size.width);
     writeSide(graph, source.inputs, 'height', size.height);
     return;
@@ -488,10 +532,10 @@ export function buildGraph(template, opts = {}) {
     // A size from the call wins. With none, the template's own latent is brought onto the
     // same grid, so no render leaves here at a size this model does not work in — the
     // export's 720×1080 is 1080 tall, which is not a multiple of 16.
-    const source = linked(patched, sampler.inputs?.latent_image);
+    const source = latentSource(patched, sampler.inputs?.latent_image);
     const size =
       fitSize(width, height) ??
-      (source?.class_type === 'EmptyLatentImage' ? fitSize(source.inputs?.width, source.inputs?.height) : null);
+      (source ? fitSize(sideValue(patched, source.inputs, 'width'), sideValue(patched, source.inputs, 'height')) : null);
     if (size) writeSize(patched, sampler, size);
   } else {
     // More than one sampler: which one is "the" prompt is the template's question, not ours.
@@ -505,13 +549,7 @@ export function buildGraph(template, opts = {}) {
     }
   }
 
-  if (prefix) {
-    for (const node of Object.values(patched)) {
-      if (!SAVERS.includes(node?.class_type) || !node.inputs) continue;
-      const field = Object.keys(node.inputs).find((k) => /prefix/i.test(k));
-      if (field) node.inputs[field] = prefix;
-    }
-  }
+  if (prefix) applyPrefix(patched, prefix);
 
   // The editor's "Toggle All" is a canvas button that flips each row's `on` flag; the API has
   // no button, but the flag is an input, so asking for LORAs is the same edit here. Nothing
@@ -585,15 +623,150 @@ export function buildGraph(template, opts = {}) {
   // In a loop the renderer is loaded again for every attempt, which is most of the
   // wall clock. Warm keeps it resident; the template's own cleanup nodes are what
   // would have dropped it.
-  if (keepWarm) {
-    for (const node of Object.values(patched)) {
-      for (const k of UNLOAD_SWITCHES) {
-        if (node?.inputs && node.inputs[k] === true) node.inputs[k] = false;
-      }
-    }
-  }
+  applyWarm(patched, keepWarm);
 
   return patched;
+}
+
+/** Point every save node's prefix at this attempt's own name. */
+function applyPrefix(graph, prefix) {
+  if (!prefix) return;
+  for (const node of Object.values(graph)) {
+    if (!SAVERS.includes(node?.class_type) || !node.inputs) continue;
+    const field = Object.keys(node.inputs).find((k) => /prefix/i.test(k));
+    if (field) node.inputs[field] = prefix;
+  }
+}
+
+/** Keep the renderer resident: the template's own cleanup nodes are what would drop it. */
+function applyWarm(graph, keepWarm) {
+  if (!keepWarm) return;
+  for (const node of Object.values(graph)) {
+    for (const k of UNLOAD_SWITCHES) {
+      if (node?.inputs && node.inputs[k] === true) node.inputs[k] = false;
+    }
+  }
+}
+
+/** How many references one edit may take: the encoder offers seven groups. */
+export const MAX_REFERENCES = 7;
+
+/**
+ * The chain from a reference image to the input the text encoder reads.
+ *
+ * An export drops a bypassed group, so the template carries one reference wired and the
+ * others as groups the operator turned off. Walking that one back to its `LoadImage` is
+ * what lets every extra reference get the same treatment — the resize, the crop, whatever
+ * is in the chain — instead of a bare file the encoder has to swallow at whatever size it
+ * arrived in.
+ *
+ * Returns the ids from the loader to the node that feeds the encoder, or null when the
+ * template wires no reference at all.
+ */
+function referenceChain(graph, ref) {
+  if (!Array.isArray(ref)) return null;
+  let id = ref[0];
+  const chain = [];
+  while (id && graph[id] && chain.length < 8) {
+    chain.unshift(id);
+    if (graph[id].class_type === 'LoadImage') return { chain, slot: Number(ref[1]) || 0 };
+    const next = graph[id].inputs?.image;
+    if (!Array.isArray(next)) return null;
+    id = next[0];
+  }
+  return null;
+}
+
+/**
+ * Turn the edit template into the graph for one attempt.
+ *
+ * The copy is Synapse's; the template is never edited in place. What happens here, and
+ * nothing else:
+ *
+ *  * the prompt is written where the encoder reads it, which is one link past the
+ *    sampler's `positive` — a `PrimitiveStringMultiline` in this workflow, so the wire
+ *    stays a wire;
+ *  * the seed goes on the sampler's own field, `seed` for a `KSampler`;
+ *  * the size is written through the template's switch onto the Int nodes the latent and
+ *    the cleanup pass both read, so the picture is drawn and cleaned at one size;
+ *  * the first reference is the baseline and the rest are modifiers: image 1 takes the
+ *    template's own chain, every other image gets a copy of it;
+ *  * a reference input nobody gave is deleted rather than left wired to a stale picture.
+ *
+ * `references` are the names ComfyUI already knows (uploaded before this runs), in the
+ * order the model gave them: first is the baseline.
+ */
+export function buildEditGraph(template, opts = {}) {
+  const { prompt = '', seed, width, height, prefix, references = [], keepWarm = true } = opts;
+  const graph = clone(template);
+  const taken = Number.isFinite(seed) ? seed : Math.floor(Math.random() * 2 ** 48);
+
+  const samplers = Object.entries(graph).filter(([, n]) => SAMPLERS.includes(n?.class_type));
+  if (samplers.length !== 1) {
+    throw new Error(
+      'The edit workflow must have exactly one sampler: with two, Synapse would have to guess which ' +
+        'one draws the picture.',
+    );
+  }
+  const [, sampler] = samplers[0];
+  sampler.inputs = sampler.inputs || {};
+  if (!writePrompt(graph, sampler, prompt)) {
+    throw new Error(
+      "The edit workflow's prompt is not text Synapse can write: its sampler must be fed by a " +
+        'conditioning node whose prompt is a string or a linked text node.',
+    );
+  }
+  writeSeed(graph, sampler, taken);
+
+  const encoder = linked(graph, sampler.inputs.positive);
+  if (!encoder?.inputs) throw new Error("The edit workflow's sampler is not fed by a conditioning node.");
+  const slotOf = (n) => `images.image_${n}`;
+  const first = referenceChain(graph, encoder.inputs[slotOf(1)]);
+  if (!first) {
+    throw new Error(
+      'The edit workflow has no reference image wired into its text encoder, so there is nowhere to ' +
+        'put the picture being edited. Export it with image 1 connected — its group switched on.',
+    );
+  }
+  if (!references.length) throw new Error('An edit needs at least one image.');
+
+  for (let n = 0; n < references.length; n += 1) {
+    const name = String(references[n]);
+    if (n === 0) {
+      const loader = graph[first.chain[0]];
+      loader.inputs = loader.inputs || {};
+      loader.inputs.image = name;
+      continue;
+    }
+    const loadId = freeId(graph, `synapse_ref_${n + 1}`);
+    graph[loadId] = { class_type: 'LoadImage', inputs: { image: name } };
+    let from = [loadId, 0];
+    for (const id of first.chain.slice(1)) {
+      const copy = clone(graph[id]);
+      copy.inputs = copy.inputs || {};
+      copy.inputs.image = from;
+      const copyId = freeId(graph, `${id}_ref${n + 1}`);
+      graph[copyId] = copy;
+      from = [copyId, 0];
+    }
+    encoder.inputs[slotOf(n + 1)] = from;
+  }
+  // A reference nobody gave is removed, not left wired: the export's bypasser is gone, so
+  // an input still pointing at a picture the model never mentioned would edit with it.
+  for (const input of Object.keys(encoder.inputs)) {
+    const m = /^images\.image_(\d+)$/.exec(input);
+    if (m && Number(m[1]) > references.length) delete encoder.inputs[input];
+  }
+
+  const own = latentSource(graph, sampler.inputs.latent_image);
+  const size =
+    fitSize(width, height) ??
+    (own ? fitSize(sideValue(graph, own.inputs, 'width'), sideValue(graph, own.inputs, 'height')) : null);
+  if (size) writeSize(graph, sampler, size);
+
+  applyPrefix(graph, prefix);
+  applyWarm(graph, keepWarm);
+  return graph;
 }
 
 /**
@@ -679,6 +852,151 @@ export function prefixFolder(prefix) {
   return slash > 0 ? String(prefix).slice(0, slash) : '';
 }
 
+/**
+ * The images an edit may touch: files inside the project, and nothing else.
+ *
+ * A tool runs inside Synapse, so the engine's permission rules — which refuse a read
+ * outside the project — are not in the way here. The same line is drawn anyway: a model
+ * edits what it is working on, and a path outside the project is somebody else's file. The
+ * answer is a sentence naming the path, because the model is the one that has to fix it.
+ */
+export function resolveReferences(projectDir, list) {
+  const root = path.resolve(String(projectDir || ''));
+  const asked = Array.isArray(list) ? list : list == null || list === '' ? [] : [list];
+  if (!asked.length) {
+    return {
+      error: 'An edit needs at least one image: pass the file to change first, then any pictures it should borrow from.',
+    };
+  }
+  if (asked.length > MAX_REFERENCES) {
+    return {
+      error:
+        `An edit takes up to ${MAX_REFERENCES} images: the first is the picture being changed and the rest are ` +
+        'references it borrows from.',
+    };
+  }
+  const files = [];
+  for (const entry of asked) {
+    const given = String(entry ?? '').trim();
+    if (!given) return { error: 'One of the images has no path. Name every file you mean.' };
+    const full = path.resolve(root, given);
+    const inside = full === root || full.toLowerCase().startsWith(`${root.toLowerCase()}${path.sep}`);
+    if (!inside) {
+      return {
+        error:
+          `${given} is outside this project, and the image tool only reads what the project holds. ` +
+          'Copy it into the project and pass the path inside.',
+      };
+    }
+    let stat = null;
+    try {
+      stat = fs.statSync(full);
+    } catch {
+      stat = null;
+    }
+    if (!stat?.isFile()) return { error: `There is no file at ${given}. The path is relative to this project.` };
+    if (!/\.(png|jpe?g|webp)$/i.test(full)) {
+      return { error: `${given} is not an image this renderer reads: it takes PNG, JPEG or WebP.` };
+    }
+    files.push(full);
+  }
+  return { files };
+}
+
+/**
+ * Where ComfyUI keeps the files its `LoadImage` nodes are allowed to read.
+ *
+ * It is the `input` folder beside the `output` one, which is why it is derived rather than
+ * configured: `imagegen.output` already points into this ComfyUI, and a second setting for
+ * its neighbour would be one more thing to get wrong. An explicit `imagegen.input` wins,
+ * for an install that separates them.
+ */
+export function comfyInputDir(cfg) {
+  const set = String(cfg?.input || '').trim();
+  if (set) return set;
+  const out = String(cfg?.output || '').trim();
+  return out ? path.join(path.dirname(out), 'input') : '';
+}
+
+const MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
+
+/**
+ * Hand one file to ComfyUI's input folder, under a name this job owns.
+ *
+ * `LoadImage` reads only from ComfyUI's own `input` directory, so a project path cannot be
+ * named in the graph: the file is posted to `/upload/image` in a per-job subfolder, and the
+ * name that comes back is what the node is given. No dependency — a multipart body is a
+ * boundary, a few fields and the bytes.
+ */
+export async function uploadReference(base, { file, name, subfolder = '' }) {
+  let bytes;
+  try {
+    bytes = fs.readFileSync(file);
+  } catch (err) {
+    return { error: `The image ${path.basename(file)} could not be read: ${err.message}` };
+  }
+  const boundary = `----synapse${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
+  const type = MIME[path.extname(file).toLowerCase()] || 'application/octet-stream';
+  const safe = String(name).replace(/["\r\n]/g, '');
+  const tail = Buffer.from(
+    [['type', 'input'], ['subfolder', subfolder], ['overwrite', 'true']]
+      .map(([k, v]) => `--${boundary}\r\nContent-Disposition: form-data; name="${k}"\r\n\r\n${v}\r\n`)
+      .join('') + `--${boundary}--\r\n`,
+    'utf8',
+  );
+  const body = Buffer.concat([
+    Buffer.from(
+      `--${boundary}\r\nContent-Disposition: form-data; name="image"; filename="${safe}"\r\n` +
+        `Content-Type: ${type}\r\n\r\n`,
+      'utf8',
+    ),
+    bytes,
+    Buffer.from('\r\n', 'utf8'),
+    tail,
+  ]);
+  const res = await fetch(`${base}/upload/image`, {
+    method: 'POST',
+    headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
+    body,
+    signal: AbortSignal.timeout(30_000),
+  }).catch((err) => ({ ok: false, status: 0, json: async () => ({ error: err.message }) }));
+  const answer = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    return {
+      error:
+        `ComfyUI would not take ${path.basename(file)} (${res.status}): ` +
+        `${String(answer?.error || JSON.stringify(answer)).slice(0, 200)}`,
+    };
+  }
+  const stored = String(answer.name || name);
+  const folder = String(answer.subfolder ?? subfolder ?? '');
+  return { name: folder ? `${folder}/${stored}` : stored, folder, stored };
+}
+
+/** Remove the copies this attempt left in ComfyUI's folders: output and input. */
+function dropQuietly(file) {
+  try {
+    fs.rmSync(file, { force: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Remove a folder that our own cleanup just emptied, and never the folder it lives in. */
+function dropIfEmpty(dir, stopAt) {
+  try {
+    if (!dir || !stopAt) return;
+    // Resolved and case-folded, because Windows hands back whichever case the caller typed:
+    // a trailing separator or a capital letter must not turn "the root" into "a child".
+    const target = path.resolve(dir);
+    if (target.toLowerCase() === path.resolve(stopAt).toLowerCase()) return;
+    if (fs.existsSync(target) && fs.readdirSync(target).length === 0) fs.rmdirSync(target);
+  } catch {
+    // Someone else's file is in there, or it is not ours to remove.
+  }
+}
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /**
@@ -721,98 +1039,155 @@ export async function renderImage(cfg, call, { projectDir, templateFile }) {
   const asked = call.seed === undefined || call.seed === null || call.seed === '' ? NaN : Number(call.seed);
   const seed = Number.isFinite(asked) && asked >= 0 ? Math.floor(asked) : Math.floor(Math.random() * 2 ** 48);
 
-  let graph;
-  try {
-    graph = buildGraph(template, {
-      prompt: call.prompt,
-      negative: call.negative,
-      seed,
-      width: size?.width,
-      height: size?.height,
-      prefix,
-      keepWarm: cfg.keepWarm !== false,
-      transparent: call.transparent === true,
-      upscale: call.upscale === true,
-      loras: call.loras === true,
-      key: call.key,
-    });
-  } catch (err) {
-    // The graph was refused before anything was rendered: the sentence is the model's,
-    // telling it what to change — a template fault is still not its fault, so no retry.
-    return { ok: false, why: err.message };
-  }
-
-  const res = await fetch(`${base}/prompt`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ prompt: graph, client_id: 'synapse-imagegen' }),
-    // A renderer that accepts the connection and then says nothing must not hold the
-    // model's turn open until the engine gives up on it.
-    signal: AbortSignal.timeout(30_000),
-  }).catch((err) => ({ ok: false, status: 0, json: async () => ({ error: err.message }) }));
-
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok || (body.node_errors && Object.keys(body.node_errors).length)) {
-    const detail = JSON.stringify(body.node_errors ?? body).slice(0, 600);
-    return { ok: false, why: `ComfyUI refused the graph (${res.status}): ${detail}` };
-  }
-  const id = body.prompt_id;
-
-  let entry = null;
-  while (Date.now() - started < timeoutMs) {
-    await sleep(1200);
-    const history = await fetch(`${base}/history/${id}`, { signal: AbortSignal.timeout(15_000) })
-      .then((r) => r.json())
-      .catch(() => ({}));
-    if (history[id]) { entry = history[id]; break; }
-  }
-  const elapsedMs = Date.now() - started;
-  if (!entry) return { ok: false, why: `ComfyUI produced no result in ${Math.round(elapsedMs / 1000)}s.`, elapsedMs };
-  if ((entry.status?.status_str ?? 'success') !== 'success') {
-    const said = (entry.status?.messages ?? []).map((m) => JSON.stringify(m)).join(' ').slice(0, 600);
-    return { ok: false, why: `The render failed in ComfyUI: ${said || 'no reason given'}`, elapsedMs };
-  }
-
-  const saved = findSaved(cfg, prefix);
-  if (!saved) {
-    return {
-      ok: false,
-      why:
-        `The graph ran, but no file appeared for "${prefix}*". Point the image tool at ComfyUI's output ` +
-        'folder, or give the save node a filename prefix the tool can set.',
-      elapsedMs,
-    };
-  }
-
-  // Into the project, where the model is allowed to read and the operator expects it.
-  let dest = '';
-  try {
-    const art = ensureArt(projectDir);
-    dest = freePath(art, job);
-    fs.copyFileSync(saved.file, dest);
-  } catch (err) {
-    return { ok: false, why: `The picture was made but could not be copied into the project: ${err.message}`, elapsedMs };
-  }
-
-  // The file is the authority on the size: after an upscale the graph's model decides how
-  // much bigger, and a reply that repeats the request would be a claim about somebody
-  // else's upscaler.
-  const actual = pngSize(saved.file);
-  const notes = [sizeNote(call.width, call.height, size)];
-  if (call.upscale === true) {
-    notes.push(actual ? `The upscaler doubled it to ${actual.width}×${actual.height}.` : 'The upscaler ran.');
-  }
-  return {
-    ok: true,
-    file: dest,
-    source: saved.file,
-    bytes: saved.bytes,
-    seed,
-    elapsedMs,
-    // What the picture actually is, and whether it is not what was asked for.
-    size: actual ?? size,
-    note: notes.filter(Boolean).join(' '),
+  // An edit is a different graph and a different question, and the same renderer, queue and
+  // copy into the project behind it.
+  const edit = call.mode === 'edit' || (Array.isArray(call.images) && call.images.length > 0);
+  const uploadFolder = `synapse-${job}`;
+  const uploaded = [];
+  /** The copies this attempt put in ComfyUI's input folder, and the folder itself if it is
+   *  ours and now empty. The project is where the picture lives; nothing is left beside it. */
+  const clearUploads = () => {
+    const input = comfyInputDir(cfg);
+    // Without a known input folder there is nothing to remove and nothing to guess at: a
+    // relative path here would be under the project, which is not ours to clean.
+    if (!input) return;
+    for (const item of uploaded) {
+      dropQuietly(path.join(input, item.folder || uploadFolder, item.stored));
+    }
+    dropIfEmpty(path.join(input, uploadFolder), input);
   };
+
+  try {
+    // The references go first: LoadImage reads only from ComfyUI's own input folder, and a
+    // graph cannot name a project path. Each is posted under a name this job owns, so the
+    // cleanup at the end can only remove what this attempt put there.
+    let references = [];
+    if (edit) {
+      if (!Array.isArray(call.images) || !call.images.length) {
+        return { ok: false, why: 'An edit needs at least one image to change.' };
+      }
+      for (const [n, file] of call.images.entries()) {
+        const up = await uploadReference(base, {
+          file,
+          name: `${n + 1}-${path.basename(String(file))}`,
+          subfolder: uploadFolder,
+        });
+        if (up.error) return { ok: false, why: up.error };
+        uploaded.push(up);
+        references.push(up.name);
+      }
+    }
+
+    let graph;
+    try {
+      graph = edit
+        ? buildEditGraph(template, {
+            prompt: call.prompt,
+            seed,
+            width: size?.width,
+            height: size?.height,
+            prefix,
+            references,
+            keepWarm: cfg.keepWarm !== false,
+          })
+        : buildGraph(template, {
+            prompt: call.prompt,
+            negative: call.negative,
+            seed,
+            width: size?.width,
+            height: size?.height,
+            prefix,
+            keepWarm: cfg.keepWarm !== false,
+            transparent: call.transparent === true,
+            upscale: call.upscale === true,
+            loras: call.loras === true,
+            key: call.key,
+          });
+    } catch (err) {
+      // The graph was refused before anything was rendered: the sentence is the model's,
+      // telling it what to change — a template fault is still not its fault, so no retry.
+      return { ok: false, why: err.message };
+    }
+
+    const res = await fetch(`${base}/prompt`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ prompt: graph, client_id: 'synapse-imagegen' }),
+      // A renderer that accepts the connection and then says nothing must not hold the
+      // model's turn open until the engine gives up on it.
+      signal: AbortSignal.timeout(30_000),
+    }).catch((err) => ({ ok: false, status: 0, json: async () => ({ error: err.message }) }));
+
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok || (body.node_errors && Object.keys(body.node_errors).length)) {
+      const detail = JSON.stringify(body.node_errors ?? body).slice(0, 600);
+      return { ok: false, why: `ComfyUI refused the graph (${res.status}): ${detail}` };
+    }
+    const id = body.prompt_id;
+
+    let entry = null;
+    while (Date.now() - started < timeoutMs) {
+      await sleep(1200);
+      const history = await fetch(`${base}/history/${id}`, { signal: AbortSignal.timeout(15_000) })
+        .then((r) => r.json())
+        .catch(() => ({}));
+      if (history[id]) { entry = history[id]; break; }
+    }
+    const elapsedMs = Date.now() - started;
+    if (!entry) return { ok: false, why: `ComfyUI produced no result in ${Math.round(elapsedMs / 1000)}s.`, elapsedMs };
+    if ((entry.status?.status_str ?? 'success') !== 'success') {
+      const said = (entry.status?.messages ?? []).map((m) => JSON.stringify(m)).join(' ').slice(0, 600);
+      return { ok: false, why: `The render failed in ComfyUI: ${said || 'no reason given'}`, elapsedMs };
+    }
+
+    const saved = findSaved(cfg, prefix);
+    if (!saved) {
+      return {
+        ok: false,
+        why:
+          `The graph ran, but no file appeared for "${prefix}*". Point the image tool at ComfyUI's output ` +
+          'folder, or give the save node a filename prefix the tool can set.',
+        elapsedMs,
+      };
+    }
+
+    // Into the project, where the model is allowed to read and the operator expects it.
+    let dest = '';
+    try {
+      const art = ensureArt(projectDir);
+      dest = freePath(art, job);
+      fs.copyFileSync(saved.file, dest);
+    } catch (err) {
+      return { ok: false, why: `The picture was made but could not be copied into the project: ${err.message}`, elapsedMs };
+    }
+
+    // The file is the authority on the size: after an upscale the graph's model decides how
+    // much bigger, and a reply that repeats the request would be a claim about somebody
+    // else's upscaler.
+    const actual = pngSize(saved.file);
+    // One copy, in the project. ComfyUI's output folder is the operator's own work area, and
+    // a render they did not ask for in it is clutter they have to clear (10 Dec).
+    const outputRoot = String(cfg.output || '').trim();
+    dropQuietly(saved.file);
+    dropIfEmpty(path.dirname(saved.file), outputRoot);
+
+    const notes = [sizeNote(call.width, call.height, size)];
+    if (call.upscale === true) {
+      notes.push(actual ? `The upscaler doubled it to ${actual.width}×${actual.height}.` : 'The upscaler ran.');
+    }
+    return {
+      ok: true,
+      file: dest,
+      bytes: saved.bytes,
+      seed,
+      elapsedMs,
+      // What the picture actually is, and whether it is not what was asked for.
+      size: actual ?? size,
+      note: notes.filter(Boolean).join(' '),
+    };
+  } finally {
+    clearUploads();
+  }
 }
 
 /**

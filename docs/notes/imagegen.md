@@ -115,6 +115,45 @@ does anything.
   never switched on. The gate is one sentence in the tool description: use the flag only if
   the operator asked.
 
+## Editing a picture
+
+An edit is a second workflow (`imagegen.editWorkflow`, default
+`data\comfy\synapse_image_edit_api.json`) and a second tool, `imagegen_edit`. The graph is
+the operator's, in the same API format; the reference images are the interface.
+
+**The images are numbered, and the numbers are the contract.** Path one is the baseline —
+the picture that changes. Every path after it is a reference the prompt may name: "image 1"
+is the baseline, "image 2" the second file. A model that writes "the snail" instead of
+"the snail from image 2" is asking the renderer to invent one. The tool's own text says so,
+and the card names the baseline and how many references it borrows.
+
+**One group is wired; the rest are ours to add.** The editor's Fast Groups Bypasser has no
+API form, so an export taken with groups 2–7 switched off carries only image 1. Synapse
+walks that one back to its `LoadImage` — through the resize the operator put in front of it
+— and copies that chain per extra reference, so image 3 is treated exactly like image 1. A
+reference input nobody gave is deleted rather than left pointing at a stale picture.
+
+**The size leaves the graph twice here too, and both must agree.** The latent hangs off a
+`ComfySwitchNode` (`switch: true` is "use the size we were given"), and SeedVR2's
+`resolution` reads the same two `Int` nodes through an `IfElse` that picks the shorter
+side — the operator's own logic, and correct. So the size is written on those Ints rather
+than on the latent: one number, read by both. A size nobody asked for keeps the template's.
+
+**The prompt is one link past the sampler.** The encoder's `prompt` input is wired to a
+`PrimitiveStringMultiline`, so writing the encoder's own input would replace the wire with
+prose and lock the node out of the editor. The text is written on the node the link points
+at. The seed is a `KSampler`'s `seed` here, not `noise_seed`: same answer, different field.
+
+**A reference has to be uploaded, and the copy goes afterwards.** `LoadImage` reads only
+from ComfyUI's own `input` folder, so each image is posted to `/upload/image` in a
+`synapse-<job>` subfolder and the name that comes back is what the node is given. That
+subfolder is deleted when the attempt ends, success or failure.
+
+**The renderer's own copy is deleted too (10 Dec).** The picture lives in the project: when
+the copy lands, the file under `output\Synapse\` is removed — and the folder with it when
+our file was the last one in it. The prefix is what makes a file ours, so the operator's own
+renders beside it are never touched.
+
 ## One render at a time
 
 The engine runs one step's tool calls in parallel, so a model that asks for three versions
@@ -466,7 +505,9 @@ where it belongs.
   "url": "http://127.0.0.1:8188",
   "engine": "http://127.0.0.1:8080",   // asked what holds the card
   "workflow": "",            // empty = data\comfy\synapse_imagegen_api.json
+  "editWorkflow": "",        // empty = data\comfy\synapse_image_edit_api.json
   "output": "",              // ComfyUI's output root; the prefix picks the subfolder
+  "input": "",               // where references are uploaded; blank = the `input` beside `output`
   "marker": "imagegen",      // the word a model's name must contain
   "remote": false,           // may a model that is not on this machine render too
   "timeoutSec": 300,

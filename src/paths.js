@@ -123,6 +123,10 @@ export const IMAGEGEN_SERVER = path.join(ROOT, 'src', 'mcp', 'imagegen-server.js
 // __NEG__ and __SEED__. It names their models and their nodes, so it lives with
 // this machine's data rather than in the harness (AGENTS.md, rule 2).
 export const IMAGE_WORKFLOW_FILE = path.join(DATA_DIR, 'comfy', 'synapse_imagegen_api.json');
+// The edit graph: the same kind of export, one that takes a picture in and gives a changed
+// one back. It is a second file because it is a second workflow — the models, the encoder
+// and the sampler are the operator's, and so is which one is for editing.
+export const IMAGE_EDIT_WORKFLOW_FILE = path.join(DATA_DIR, 'comfy', 'synapse_image_edit_api.json');
 // The launcher travels with the app; where ComfyUI lives cannot. The template is read and
 // the machine's copy is written into data\comfy, inside Synapse — never into the operator's
 // ComfyUI folder, which is theirs.

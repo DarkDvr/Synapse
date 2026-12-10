@@ -16,10 +16,11 @@
 // stdout carries JSON-RPC and nothing else. All logging goes to stderr.
 import fs from 'node:fs';
 import path from 'node:path';
-import { PROJECTS_ROOT, CONFIG_FILE, IMAGE_WORKFLOW_FILE } from '../paths.js';
+import { PROJECTS_ROOT, CONFIG_FILE, IMAGE_WORKFLOW_FILE, IMAGE_EDIT_WORKFLOW_FILE } from '../paths.js';
 import {
   cardVerdict,
   renderImage,
+  resolveReferences,
   promptNeedsCoach,
   PROMPT_COACH,
   askedForTransparency,
@@ -110,6 +111,71 @@ const TOOL = {
   },
 };
 
+/**
+ * The second tool: changing a picture instead of drawing one.
+ *
+ * It is a separate tool rather than a flag on the first because it is a different job with a
+ * different contract — the first path is the baseline and the rest are references, and the
+ * prompt has to name them by number. A flag would hide that in an argument description; a
+ * tool name is what a model picks by.
+ */
+const EDIT_TOOL = {
+  name: 'imagegen_edit',
+  description:
+    'Change a picture that already exists, and save the result into this project\'s .project/art/ folder. ' +
+    'The FIRST path is the baseline — the picture being changed, always. Every path after it is a ' +
+    'reference: another picture whose look, subject or material should be borrowed. The prompt refers to ' +
+    'them by number, and only by number: "image 1" is the baseline, "image 2" is the second file you ' +
+    'passed, and so on. Never say "the snail" when the snail is in image 2 — the renderer is looking at ' +
+    'images, not at your file list. Say what should change and what must stay: an edit keeps the ' +
+    'baseline\'s composition, framing and style unless you describe a change, which is why an edit is ' +
+    'cheaper than a fresh render for "same picture, this one thing different". One call is one attempt: ' +
+    'open the file it returns and look at the picture before deciding anything, and change the prompt ' +
+    'rather than the seed when it is wrong. Renders take about half a minute and run one at a time. Only ' +
+    'the Architect and the Designer are told this tool exists; if you are neither, leave it alone.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      images: {
+        type: 'array',
+        items: { type: 'string' },
+        minItems: 1,
+        maxItems: 7,
+        description:
+          'The pictures this edit may use, as paths inside this project (relative to it). The first is ' +
+          'the baseline — the one that changes. Each one after it is a reference the prompt may name by ' +
+          'number, image 2, image 3, and so on.',
+      },
+      prompt: {
+        type: 'string',
+        description:
+          'What to change, in plain prose, naming the pictures by number: "Image 1: keep the layout, ' +
+          'make it widescreen. Add the snail from image 2 at the right side." Anything you do not mention ' +
+          'is left as the baseline has it, so say what must stay when it matters.',
+      },
+      width: {
+        type: 'integer',
+        description:
+          'The output width, from the same list a render uses — 1440×1440, 1440×1800, 1216×2160, ' +
+          '1440×2160 — or its mirror. Leave it out to keep the workflow\'s own size. A size you invent ' +
+          'is snapped to the nearest one, and the reply says which.',
+      },
+      height: {
+        type: 'integer',
+        description: 'The output height for the width you picked. Portrait stays portrait.',
+      },
+      seed: {
+        type: 'integer',
+        description:
+          'The seed this attempt ran with. Leave it out for a fresh one, or pass the seed you were given ' +
+          'to reproduce that exact edit.',
+      },
+    },
+    required: ['images', 'prompt'],
+    additionalProperties: false,
+  },
+};
+
 function send(message) {
   process.stdout.write(`${JSON.stringify(message)}\n`);
 }
@@ -185,6 +251,15 @@ async function renderOne({ id, cfg, args, prompt }) {
   // No scale argument and no LORAs in `args`: the cleanup pass (SeedVR2) runs at the
   // resolution drawn and is never optional, so there is nothing to expose (9 Dec), and the
   // LORAs flag is the operator's alone.
+  // The card names what it is about: an edit says which picture changes and how many
+  // references it borrows, because that is the question the operator is answering. The
+  // prompt itself is cut short either way — the card is a permission, not a reading.
+  const editing = Array.isArray(args.images) && args.images.length > 0;
+  const about = editing
+    ? `edit ${path.basename(String(args.images[0]))}` +
+      (args.images.length > 1 ? ` + ${args.images.length - 1} reference${args.images.length > 2 ? 's' : ''}` : '')
+    : '';
+  const why = [about, prompt.slice(0, editing ? 80 : 120)].filter(Boolean).join(': ');
   const marks = [
     args.transparent === true && 'cut-out',
     args.transparent === true && args.key && `keying ${args.key}`,
@@ -195,7 +270,7 @@ async function renderOne({ id, cfg, args, prompt }) {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
-        why: prompt.slice(0, 120) + (marks.length ? ` — ${marks.join(', ')}` : ''),
+        why: why + (marks.length ? ` — ${marks.join(', ')}` : ''),
         directory: PROJECT_ROOT,
       }),
       // Long, because this request stays open while the operator reads the card — but
@@ -228,10 +303,21 @@ async function renderOne({ id, cfg, args, prompt }) {
     }
   }
 
-  const out = await renderImage(cfg, { ...args, prompt }, {
-    projectDir: PROJECT_ROOT,
-    templateFile: String(cfg.workflow || IMAGE_WORKFLOW_FILE),
-  });
+  const templateFile = String(editing ? cfg.editWorkflow || IMAGE_EDIT_WORKFLOW_FILE : cfg.workflow || IMAGE_WORKFLOW_FILE);
+  if (editing && !fs.existsSync(templateFile)) {
+    return toolText(
+      id,
+      'This harness has no edit workflow: the image tool can draw pictures here, but nothing is set up to ' +
+        'change one. Tell the operator that the edit workflow is missing; do not pretend a render is an edit.',
+      true,
+    );
+  }
+
+  const out = await renderImage(
+    cfg,
+    { ...args, prompt, mode: editing ? 'edit' : 'create' },
+    { projectDir: PROJECT_ROOT, templateFile },
+  );
 
   if (!out.ok) {
     process.stderr.write(`imagegen failed: ${out.why}\n`);
@@ -239,13 +325,25 @@ async function renderOne({ id, cfg, args, prompt }) {
   }
 
   const rel = path.relative(PROJECT_ROOT, out.file).replace(/\\/g, '/');
-  process.stderr.write(`imagegen ${rel} ${out.bytes} bytes ${seconds(out.elapsedMs)} seed=${out.seed}\n`);
+  process.stderr.write(
+    `imagegen ${editing ? 'edit ' : ''}${rel} ${out.bytes} bytes ${seconds(out.elapsedMs)} seed=${out.seed}\n`,
+  );
+  const sizeNote = out.note ? `\n${out.note}` : '';
+  if (editing) {
+    return toolText(
+      id,
+      `Edited in ${seconds(out.elapsedMs)}${out.size ? ` at ${out.size.width}×${out.size.height}` : ''} and saved to ` +
+        `${rel} (seed ${out.seed}).${sizeNote}\n` +
+        'Open that file and look at it now. If the change did not land, say the change differently and call ' +
+        'again — and name the pictures by number when the edit has to pick between them.' +
+        ` Then post it in the chat: ![what it shows](${rel}).`,
+    );
+  }
   const coach = promptNeedsCoach(prompt) ? `\n\n${PROMPT_COACH}` : '';
   const missed = askedForTransparency(prompt) && args.transparent !== true;
   const transparentNote = missed ? `\n\n${TRANSPARENCY_NOTE}` : '';
   const keyNote =
     args.transparent === true && args.key && !askedForKey(prompt, args.key) ? `\n\n${KEY_COLOUR_NOTE}` : '';
-  const sizeNote = out.note ? `\n${out.note}` : '';
   return toolText(
     id,
     `Rendered in ${seconds(out.elapsedMs)}${out.size ? ` at ${out.size.width}×${out.size.height}` : ''} and saved to ${rel} (seed ${out.seed}).${sizeNote}\n` +
@@ -278,11 +376,11 @@ async function handle(msg) {
       return result(id, {});
 
     case 'tools/list':
-      return result(id, { tools: [TOOL] });
+      return result(id, { tools: [TOOL, EDIT_TOOL] });
 
     case 'tools/call': {
       const name = params?.name;
-      if (name !== TOOL.name) return toolText(id, `Unknown tool: ${name}`, true);
+      if (name !== TOOL.name && name !== EDIT_TOOL.name) return toolText(id, `Unknown tool: ${name}`, true);
       const args = params?.arguments || {};
 
       const cfg = readConfig();
@@ -311,10 +409,19 @@ async function handle(msg) {
         return toolText(id, 'That prompt is too long to be useful (over 4000 characters). Condense it to what matters.', true);
       }
 
+      // The references, resolved before the queue: a path outside the project or a file that
+      // is not there is the model's own mistake to fix, and it costs nothing to say so now.
+      let images = [];
+      if (name === EDIT_TOOL.name) {
+        const refs = resolveReferences(PROJECT_ROOT, args.images);
+        if (refs.error) return toolText(id, refs.error, true);
+        images = refs.files;
+      }
+
       // One render at a time. The engine runs one step's tool calls in parallel, so three
       // pictures asked for together arrive together; without this they all open a card at
       // once and all render at once (8 Dec: three cards, one GPU).
-      return await inQueue(() => renderOne({ id, cfg, args, prompt }));
+      return await inQueue(() => renderOne({ id, cfg, args: { ...args, images }, prompt }));
     }
 
     case 'resources/list':
