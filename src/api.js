@@ -531,7 +531,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       activityAt: () => lastEventAt.get(sessionId) || 0,
       // The end of the turn: a silent one is asked to carry on, and any other one is
       // proof the chat is healthy again.
-      onTurnEnd: ({ silent, refused, messages }) => {
+      onTurnEnd: ({ silent, refused }) => {
         // A turn that stopped on the harness's own refusal gets the same rescue, with the
         // note that names the policy and offers the operator's hands (5 Dec).
         if (refused && !silent) {
@@ -548,14 +548,6 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
         }
         if (!silent) {
           silentTurns.reset(sessionId);
-          // The turn is over and the answer is on screen: the one moment a
-          // compaction costs nobody anything. The decision is the module's, and it
-          // may well say no — most turns end nowhere near the engine's ceiling.
-          idleCompactor.consider(sessionId, dir, messages).catch((err) => {
-            app.warn(
-              `${path.basename(String(dir || '')) || sessionId}: could not consider an idle compaction: ${err.message}`,
-            );
-          });
           return;
         }
         // A live delegation owns the Architect: the runner wakes it when a worker
@@ -854,11 +846,11 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
     readMessages: (sessionId) => engine.getMessages(sessionId),
     readSession: (sessionId) => engine.getSession(sessionId),
     contextFor: (session) => windows.knownWindow(getConfig() || {}, String(session?.model || ''), { cache: modelCache }).context,
-    blocked: async (sessionId, dir, session) => {
-      // A live run anywhere is work the operator is watching: a compaction is a
-      // model call, and it must never compete with a task or land between two
-      // briefs. In Multi this is the whole rule — with Keep Building on, the next
-      // task starts in seconds and there is no idle moment to use.
+    blocked: async (sessionId, session) => {
+      // A live run is work the operator is watching: a compaction is a model call,
+      // and it must never compete with a task or land between two briefs. This is
+      // also the whole Multi rule — with Keep Building on, the next task starts in
+      // seconds and there is no idle moment to use.
       if ((runs?.active?.() || []).length) return 'a run is live';
       if (session.single !== true && session.automation?.keepBuilding === true) {
         return 'Keep Building is on, so the workflow will carry on';
@@ -866,11 +858,21 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       // A local server takes one turn at a time. Another chat's message waiting in
       // the queue is the operator waiting; the compaction can happen later.
       const server = localServer(getConfig() || {}, String(session.model || ''));
-      if (server && localLease?.holderOf?.(server.key)) return `the local server is busy with ${localLease.holderOf(server.key).holder || 'another turn'}`;
-      const busy = await busyFor(sessionId);
-      if (busy.busy) return 'the chat is busy';
+      const held = server ? localLease?.holderOf?.(server.key) : null;
+      if (held) return `the local server is busy with ${held.holder || 'another turn'}`;
       return null;
     },
+  });
+
+  /**
+   * The moment the workflow has stopped: a chat turn ended and nothing was handed
+   * to a worker (src/runs.js, `handleTurn`). Not a timer and not a guess — the
+   * runner knows whether it just started a run, and this is told, not checked.
+   */
+  runs?.setWorkIdle?.((sessionId) => {
+    idleCompactor.consider(sessionId).catch((err) => {
+      app.warn(`could not consider an idle compaction for ${sessionId}: ${err.message}`);
+    });
   });
 
   /**

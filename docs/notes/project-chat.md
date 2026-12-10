@@ -100,12 +100,15 @@ seconds for a summary they did not ask for. The turn's **end** is the moment to 
 for it instead — the answer is on screen, the chat is idle, and nobody is waiting on
 the model.
 
-**The rule.** At the end of a normal turn, look at the chat's own recent turns: if
-the newest one added more tokens than are left before `engineCompactAt` (the
-engine's own trigger, `src/runs.js`), the next turn of that shape cannot fit, so
-compact now. Growth is read from the transcript's token counts, never guessed, and
-the ceiling is the engine's own number — nothing here is a percentage of a window or
-a figure copied from a model.
+**The rule.** At the end of a turn, look at the chat's own recent turns: if the
+newest one added more tokens — **plus half again**, because the next turn is never
+smaller than the last — than are left before `engineCompactAt` (the engine's own
+trigger, `src/runs.js`), the next turn cannot fit, so compact now. Growth is read
+from the transcript's token counts, never guessed, and the ceiling is the engine's
+own number — nothing here is a percentage of a window or a figure copied from a
+model. The half-again is the only guess in the rule, and it leans towards
+compacting: one summary too early costs a summary, and a turn that crosses the
+ceiling costs the operator a minute at the keyboard.
 
 - The figure is the largest growth of the last three finished turns. The last turn
   alone is not enough: a chat one tool-heavy turn from the ceiling can end on a
@@ -126,10 +129,14 @@ rule is the operator's, and it is written here so it can be widened with evidenc
 rather than by accident. Both modes also require no live run anywhere, no chat
 holding the local server, and nothing else busy in the project.
 
-**When it runs.** The check is scheduled 4 s, 15 s and 40 s after the turn ends, and
-the decision is taken again each time: the operator may have sent a message, the
-engine may have compacted on its own, or a run may have started. Three no's and it is
-left alone; the next turn end asks again.
+**When it runs — the moment, not a timer.** The runner is the one thing that knows
+whether the workflow has stopped: it has just read the turn for delegation requests
+and started, or refused, every one of them. So `handleTurn` tells the API when a
+chat turn ends and nothing was handed to a worker (`runs.setWorkIdle`), and the API
+asks the decision once, there. A delegation registered in that same turn is a live
+run by the time the hook is called (`run()` registers before its first await), so
+the answer is "a run is live" and nothing happens. No schedule, no retries: a no is
+a no, and the next turn end asks again.
 
 **What the chat shows — the point of the feature.** Nothing happens on screen while
 it runs:

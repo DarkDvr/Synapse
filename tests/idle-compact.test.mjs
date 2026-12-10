@@ -1,13 +1,19 @@
-// Compacting while the answer is read: the decision, and the scheduler that acts
-// on it.
+// Compacting while the answer is read: the decision, and the moment it is asked.
 //
 // Two things are pinned here. The decision has to be conservative — every shape of
 // "we cannot see it" must be a no, because a compaction that was not needed costs
-// the operator a summary and the detail it throws away. And the scheduler must
-// never run one while the harness is busy, and never twice for the same size.
+// the operator a summary and the detail it throws away. And the moment has to be
+// the runner's own ("the turn ended and nothing was delegated"), not a schedule:
+// there is no timer in this module to test.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { turnGrowths, idleCompactPlan, createIdleCompactor, GROWTH_TURNS } from '../src/idle-compact.js';
+import {
+  turnGrowths,
+  idleCompactPlan,
+  createIdleCompactor,
+  GROWTH_TURNS,
+  GROWTH_HEADROOM,
+} from '../src/idle-compact.js';
 
 // A turn is an assistant step and the `idle` that closes it. `used` is the whole
 // prompt that step sent, which is what the engine measures against its window.
@@ -15,7 +21,7 @@ const step = (used, created = 1) => ({ type: 'assistant', created, raw: { tokens
 const idle = (created = 2) => ({ type: 'idle', created });
 const compact = (created = 3, status = 'completed') => ({ type: 'compaction', created, raw: { status, summary: 'summary' } });
 
-/** A chat whose last turn grew by `growth`, ending at `used`. */
+/** A chat whose last turn grew by `used - from`, ending at `used`. */
 function chat({ from = 10_000, used = 50_000, turns = 2 } = {}) {
   const out = [];
   let at = 1;
@@ -33,6 +39,7 @@ test('a chat with room left is left alone', () => {
   assert.equal(plan.due, false);
   assert.equal(plan.room, 84_000);
   assert.equal(plan.growth, 20_000);
+  assert.equal(plan.need, 30_000);
   assert.equal(plan.left, 54_000);
 });
 
@@ -45,6 +52,18 @@ test('a turn whose growth no longer fits in the room means the next turn crosses
   assert.equal(plan.left, 34_000);
   assert.equal(plan.growth, 40_000);
   assert.match(plan.reason, /cross/);
+});
+
+test('the next turn is assumed to be half again as big as the last one', () => {
+  // 20,000 of growth against 29,000 of room would *just* fit, so a rule that
+  // compared them directly would wait. Half again does not fit, and waiting is the
+  // expensive mistake: the operator pays for it at the keyboard.
+  const plan = idleCompactPlan({ messages: chat({ from: 35_000, used: 55_000 }), context });
+  assert.equal(plan.growth, 20_000);
+  assert.equal(plan.need, 30_000);
+  assert.equal(plan.left, 29_000);
+  assert.equal(plan.due, true);
+  assert.equal(GROWTH_HEADROOM, 1.5);
 });
 
 test('an open turn is the operator\'s, and its own end asks again', () => {
@@ -116,45 +135,20 @@ test('the growth figure only looks at the newest few turns', () => {
   const growths = turnGrowths(messages);
   assert.ok(growths.length >= GROWTH_TURNS);
   const plan = idleCompactPlan({ messages, context });
-  // 81,600 used, 2,400 left, and the last three turns each added 100: there is
+  // 81,500 used, 2,500 left, and the last three turns each added 100: there is
   // room for the next turn, even though a turn long ago was huge.
   assert.equal(plan.growth, 100);
   assert.equal(plan.due, false);
 });
 
-// ── the scheduler ───────────────────────────────────────────────
-
-function fakeTimers() {
-  let seq = 0;
-  const queue = [];
-  return {
-    setTimeout(fn, ms) {
-      seq += 1;
-      queue.push({ id: seq, fn, ms });
-      return seq;
-    },
-    clearTimeout(id) {
-      const at = queue.findIndex((t) => t.id === id);
-      if (at >= 0) queue.splice(at, 1);
-    },
-    runAll() {
-      const pending = queue.splice(0, queue.length);
-      for (const t of pending) t.fn();
-      return pending.length;
-    },
-    pending: () => queue.length,
-  };
-}
+// ── the moment ──────────────────────────────────────────────────
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 function bench(overrides = {}) {
-  const timers = overrides.timers || fakeTimers();
   const calls = [];
   const logs = [];
   const compactor = createIdleCompactor({
-    timers,
-    delays: [10, 20, 30],
     compact: async (id) => {
       calls.push(id);
       return true;
@@ -165,67 +159,64 @@ function bench(overrides = {}) {
     log: { info: (line) => logs.push(line), warn: (line) => logs.push(line) },
     ...overrides,
   });
-  return { compactor, timers, calls, logs };
+  return { compactor, calls, logs };
 }
 
-test('a turn end schedules one check, and the check compacts once', async () => {
-  const b = bench();
-  assert.equal(await b.compactor.consider('s1', 'F:/p', chat({ from: 10_000, used: 50_000 })), true);
-  assert.equal(b.timers.pending(), 1);
-  // A second turn end while it is already scheduled is not a second compaction.
-  assert.equal(await b.compactor.consider('s1', 'F:/p', chat({ from: 10_000, used: 50_000 })), false);
-  b.timers.runAll();
-  await tick();
+test('the moment the workflow stops, the compaction runs once', async () => {
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const b = bench({
+    compact: async (id) => {
+      b.calls.push(id);
+      await gate;
+      return true;
+    },
+  });
+  const first = b.compactor.consider('s1');
   await tick();
   assert.deepEqual(b.calls, ['s1']);
+  // A second turn end while it is still running is not a second compaction.
+  assert.equal(await b.compactor.consider('s1'), false);
+  assert.deepEqual(b.calls, ['s1']);
+  release();
+  assert.equal(await first, true);
 });
 
-test('a chat that is not due is not even scheduled', async () => {
+test('a chat that is not due does nothing at all', async () => {
   const b = bench({ readMessages: async () => chat({ from: 10_000, used: 30_000 }) });
-  assert.equal(await b.compactor.consider('s1', 'F:/p', chat({ from: 10_000, used: 30_000 })), false);
-  assert.equal(b.timers.pending(), 0);
+  assert.equal(await b.compactor.consider('s1'), false);
+  assert.deepEqual(b.calls, []);
 });
 
-test('a harness that says no is asked again, and then left alone', async () => {
+test('a harness that says no is a no, with no retry behind it', async () => {
   const b = bench({ blocked: async () => 'a run is live' });
-  await b.compactor.check('s1', 'F:/p', 0);
-  assert.equal(b.calls.length, 0);
-  assert.equal(b.timers.pending(), 1); // retry scheduled
-  b.timers.runAll();
-  await tick();
-  await tick();
-  b.timers.runAll();
-  await tick();
-  await tick();
-  // Three attempts, then nothing: no compaction, and no fourth timer.
-  assert.equal(b.calls.length, 0);
-  assert.equal(b.timers.pending(), 0);
-  assert.ok(b.logs.some((line) => /left alone/.test(line)));
+  assert.equal(await b.compactor.consider('s1'), false);
+  assert.deepEqual(b.calls, []);
+  assert.equal(b.logs.length, 1);
+  assert.match(b.logs[0], /a run is live/);
 });
 
-test('the decision is taken again when the check runs, not remembered', async () => {
+test('the decision is taken on the transcript in hand, not remembered', async () => {
   let messages = chat({ from: 10_000, used: 50_000 });
   const b = bench({ readMessages: async () => messages });
-  await b.compactor.check('s1', 'F:/p', 0);
-  assert.deepEqual(b.calls, ['s1']);
-
-  // The operator sent a message between the turn end and the check.
+  assert.equal(await b.compactor.consider('s1'), true);
+  // The operator sent a message between the turn end and this call.
   messages = [...chat({ from: 10_000, used: 50_000 }), { type: 'user', created: 99 }];
-  const other = bench({ readMessages: async () => messages });
-  await other.compactor.check('s1', 'F:/p', 0);
-  assert.deepEqual(other.calls, []);
+  const after = bench({ readMessages: async () => messages });
+  assert.equal(await after.compactor.consider('s1'), false);
+  assert.deepEqual(after.calls, []);
 });
 
 test('a message sent while the compaction runs waits for it', async () => {
   let release;
   const gate = new Promise((resolve) => { release = resolve; });
   const b = bench({
-    compact: async (id) => {
+    compact: async () => {
       await gate;
       return true;
     },
   });
-  const running = b.compactor.check('s1', 'F:/p', 0);
+  const running = b.compactor.check('s1');
   await tick();
   assert.equal(b.compactor.quietlyCompacting('s1'), true);
   let settled = false;
@@ -249,13 +240,13 @@ test('a chat with nothing in flight is settled at once', async () => {
 
 test('the switch turns the whole thing off', async () => {
   const b = bench({ enabled: () => false });
-  assert.equal(await b.compactor.consider('s1', 'F:/p', chat({ from: 10_000, used: 50_000 })), false);
-  assert.equal(b.timers.pending(), 0);
+  assert.equal(await b.compactor.consider('s1'), false);
+  assert.deepEqual(b.calls, []);
 });
 
 test('a compaction that throws is reported and leaves the chat alone', async () => {
   const b = bench({ compact: async () => { throw new Error('the engine said no'); } });
-  await b.compactor.check('s1', 'F:/p', 0);
+  await b.compactor.check('s1');
   assert.ok(b.logs.some((line) => /the engine said no/.test(line)));
   assert.equal(b.compactor.quietlyCompacting('s1'), false);
 });

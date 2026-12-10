@@ -750,6 +750,10 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
   // One worker per project at a time: two Architects on the same plan is the
   // one thing that can actually corrupt it.
   const busy = new Set();
+  // Told when a chat turn has ended and nothing was handed to a worker: the moment
+  // the workflow has stopped and the operator is reading (src/idle-compact.js).
+  // Wired by the API, which owns the compaction; the runner only knows the moment.
+  let workIdle = null;
   // Requests picked up in this process, so a transcript re-read cannot re-run one.
   const claimed = new Set();
   // Projects whose leftovers have already been swept, so a finished plan that is
@@ -1175,6 +1179,13 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
               `If the job is genuinely team-sized, say so to the operator; switching to Multi is theirs to decide.`,
           });
         }
+        // Single has no team, so a turn that ended is a chat that is idle — the same
+        // moment Multi reaches when the Architect asks for nothing.
+        try {
+          workIdle?.(sessionId);
+        } catch (err) {
+          log.warn(`could not offer an idle compaction for ${sessionId}: ${err.message}`);
+        }
         return;
       }
       for (const request of requests) {
@@ -1299,6 +1310,15 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
       if (!requests.length) await remindSkippedWork(session, messages);
     } catch (err) {
       log.warn(`could not look for delegation requests in ${sessionId}: ${err.message}`);
+    }
+    // The turn is over and nothing was handed to a worker: this is the moment the
+    // workflow has stopped and the operator is reading, which is the one moment a
+    // compaction costs nobody anything (src/idle-compact.js). Not a timer: a
+    // delegation registered above is a run, and the hook is told, not guessed at.
+    try {
+      workIdle?.(sessionId);
+    } catch (err) {
+      log.warn(`could not offer an idle compaction for ${sessionId}: ${err.message}`);
     }
   }
 
@@ -4442,6 +4462,10 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
 
   return {
     handleTurn,
+    /** Hand the runner the "the workflow just stopped" hook. One caller, set once. */
+    setWorkIdle(fn) {
+      workIdle = typeof fn === 'function' ? fn : null;
+    },
     recoverDelegations,
     recoverInterrupted,
     recoverLostReports,

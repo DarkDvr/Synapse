@@ -8,20 +8,31 @@
 //
 // "The next turn will most likely cause a compaction" is measurable, and needs no
 // guess about the model: this conversation's own turns added N tokens each, and M
-// tokens are left before the engine's trigger. When one turn's growth no longer
-// fits in the room that is left, the next turn is going to cross it. Nothing here
-// is a percentage of a window or a number copied from a model: the growth is read
-// from the transcript's own token counts, and the trigger is the engine's own
-// rule (`engineCompactAt`, src/runs.js).
+// tokens are left before the engine's trigger. When one turn's growth — plus half
+// again, because the next turn is never smaller than the last — no longer fits in
+// the room that is left, the next turn is going to cross it. Nothing here is a
+// percentage of a window or a number copied from a model: the growth is read from
+// the transcript's own token counts, and the trigger is the engine's own rule
+// (`engineCompactAt`, src/runs.js).
 //
 // What this module does NOT decide: whether it is a good moment *now*. That is a
 // question about the whole harness — a live run, Keep Building, another chat
-// holding the local server — so the caller answers it (`blocked`) and this module
-// only retries for a while and then leaves it alone.
+// holding the local server — so the caller answers it (`blocked`). There is no
+// schedule and no retry: the caller asks once, at a moment it can name (a turn
+// ended and nothing was delegated), and a no is simply a no.
 import { promptParts, engineCompactAt } from './runs.js';
 
 /** How many of the newest turns are looked at for the growth figure. */
 export const GROWTH_TURNS = 3;
+
+/**
+ * How much bigger than the last turn the next one is assumed to be.
+ *
+ * Half again. The estimate is the only guess in the rule, so it leans towards
+ * compacting: a summary written a turn early costs one summary, and a turn that
+ * crosses the ceiling costs the operator a minute of waiting at the keyboard.
+ */
+export const GROWTH_HEADROOM = 1.5;
 
 /**
  * How much each finished turn added to the prompt, oldest first.
@@ -68,11 +79,12 @@ export function turnGrowths(messages) {
  * why. `due` is false for every shape of "we cannot see it": no finished turn, no
  * prompt size (a compaction newer than the last step reports none), no window.
  *
- * @returns {{due: boolean, reason: string, used: number, room: number, left: number, growth: number}}
+ * @returns {{due: boolean, reason: string, used: number, room: number, left: number,
+ *   growth: number, need: number}}
  */
 export function idleCompactPlan({ messages, context } = {}) {
   const list = Array.isArray(messages) ? messages : [];
-  const nothing = (reason) => ({ due: false, reason, used: 0, room: 0, left: 0, growth: 0 });
+  const nothing = (reason) => ({ due: false, reason, used: 0, room: 0, left: 0, growth: 0, need: 0 });
   if (!list.length) return nothing('no transcript');
   // The turn has to be over. A live one is the operator's, and its own end will
   // ask again.
@@ -87,20 +99,38 @@ export function idleCompactPlan({ messages, context } = {}) {
 
   const growths = turnGrowths(list).slice(-GROWTH_TURNS);
   const growth = growths.reduce((max, g) => Math.max(max, g.growth), 0);
+  const left = room - used;
+  // A context already past the engine's own trigger — which happens when the
+  // engine keeps more tokens than the window can spare, so the compaction it just
+  // wrote is bigger than its own ceiling — is a turn that will compact whatever
+  // the last one grew by. No estimate needed, and no growth to measure.
+  if (left <= 0) {
+    return { due: true, reason: 'the context is already past the compaction point', used, room, left, growth, need: 0 };
+  }
   if (!growth) return nothing('no finished turn to measure');
 
-  const left = room - used;
-  return { due: left <= growth, reason: left <= growth ? 'the next turn would cross it' : 'there is room', used, room, left, growth };
+  // The next turn is assumed to be half again as big as the last one; the rule is
+  // that even that does not fit.
+  const need = Math.round(growth * GROWTH_HEADROOM);
+  const due = left <= need;
+  return {
+    due,
+    reason: due ? 'the next turn would cross it' : 'there is room',
+    used,
+    room,
+    left,
+    growth,
+    need,
+  };
 }
 
 /**
- * The scheduler: when to try, and what has to be true for the compaction to run.
+ * The moment to ask, and what has to be true for the compaction to run.
  *
- * `delays` are the moments a check happens after a turn ends. The first is short —
- * the common case is a chat that is already idle — and the later ones give a
- * workflow time to start its next task or to wind down (Multi: a run that is
- * starting must not be compacted around, and one that is finishing must not be
- * mistaken for it).
+ * One question, asked once: `consider`. It is called when a turn has ended and the
+ * harness can see that nothing was delegated — the operator's own condition
+ * ("the Architect has posted its report and stopped") rather than a timer. A no is
+ * final for that moment; the next turn end asks again.
  */
 export function createIdleCompactor({
   compact = async () => false,
@@ -111,10 +141,7 @@ export function createIdleCompactor({
   blocked = async () => null,
   enabled = () => true,
   log = console,
-  delays = [4_000, 15_000, 40_000],
-  timers = { setTimeout, clearTimeout },
 } = {}) {
-  const scheduled = new Map(); // sessionId -> timer
   const running = new Map(); // sessionId -> promise
 
   /** The compaction in flight for this chat, or a promise that is already done. */
@@ -122,52 +149,39 @@ export function createIdleCompactor({
 
   const quietlyCompacting = (sessionId) => running.has(String(sessionId || ''));
 
-  const planFor = async (sessionId, messages) => {
-    const session = await readSession(sessionId).catch(() => null);
-    if (!session) return { session: null, plan: idleCompactPlan({ messages, context: 0 }) };
-    const context = Number(contextFor(session)) || 0;
-    return { session, plan: idleCompactPlan({ messages, context }) };
-  };
-
-  const run = async (sessionId, dir, attempt, plan) => {
-    log.info?.(
-      `compacting ${sessionId} while the answer is read: ${plan.used} of ${plan.room} tokens used, ` +
-        `the last turns added up to ${plan.growth}`,
-    );
-    try {
-      const ok = await compact(sessionId);
-      if (ok === false) log.warn?.(`the idle compaction of ${sessionId} did not finish; nothing was written`);
-      return ok;
-    } catch (err) {
-      // A compaction that could not run is not the chat's problem: the engine still
-      // has its own trigger, and the next turn will compact where it always did.
-      log.warn?.(`the idle compaction of ${sessionId} failed: ${err.message}`);
-      return false;
-    }
-  };
-
-  const attemptNow = async (sessionId, dir, attempt) => {
-    if (running.has(sessionId)) return;
+  const attempt = async (sessionId) => {
+    if (!sessionId || !enabled() || running.has(sessionId)) return false;
     const messages = await readMessages(sessionId).catch(() => null);
-    if (!Array.isArray(messages)) return;
-    const { session, plan } = await planFor(sessionId, messages);
-    if (!session) return;
-    // Re-decided here, not remembered: the operator may have sent a message, or the
-    // engine may have compacted on its own, since the turn ended.
-    if (!plan.due) return;
-    const why = await Promise.resolve(blocked(sessionId, dir, session)).catch(
+    if (!Array.isArray(messages)) return false;
+    const session = await readSession(sessionId).catch(() => null);
+    if (!session) return false;
+    const plan = idleCompactPlan({ messages, context: Number(contextFor(session)) || 0 });
+    if (!plan.due) return false;
+    const why = await Promise.resolve(blocked(sessionId, session)).catch(
       (err) => `it could not be checked (${err.message})`,
     );
     if (why) {
-      if (attempt + 1 < delays.length) {
-        schedule(sessionId, dir, attempt + 1);
-      } else {
-        log.info?.(`idle compaction left alone for ${sessionId}: ${why}`);
-      }
-      return;
+      log.info?.(`idle compaction not now for ${sessionId}: ${why}`);
+      return false;
     }
+    log.info?.(
+      `compacting ${sessionId} while the answer is read: ${plan.used} of ${plan.room} tokens used, ` +
+        `the last turns added up to ${plan.growth} and the next needs about ${plan.need}`,
+    );
     const promise = Promise.resolve()
-      .then(() => run(sessionId, dir, attempt, plan))
+      .then(async () => {
+        try {
+          const ok = await compact(sessionId);
+          if (ok === false) log.warn?.(`the idle compaction of ${sessionId} did not finish; nothing was written`);
+          return ok;
+        } catch (err) {
+          // A compaction that could not run is not the chat's problem: the engine
+          // still has its own trigger, and the next turn will compact where it
+          // always did.
+          log.warn?.(`the idle compaction of ${sessionId} failed: ${err.message}`);
+          return false;
+        }
+      })
       .then(
         (value) => {
           running.delete(sessionId);
@@ -184,39 +198,20 @@ export function createIdleCompactor({
     return promise;
   };
 
-  function schedule(sessionId, dir, attempt) {
-    const wait = Number(delays[attempt]) || 0;
-    const timer = timers.setTimeout(() => {
-      scheduled.delete(sessionId);
-      attemptNow(sessionId, dir, attempt).catch((err) => log.warn?.(`idle compaction check failed: ${err.message}`));
-    }, wait);
-    timer?.unref?.();
-    scheduled.set(sessionId, timer);
-  }
-
   return {
     /**
-     * A turn just ended normally. Answers whether a check was scheduled; the
-     * caller does not wait for the compaction itself, which happens a moment later
-     * and reports through `log`.
+     * A turn ended and nothing was delegated: ask, now. Answers whether a
+     * compaction was started, not whether one was needed.
+     *
+     * The transcript is read here rather than taken from the caller: the operator
+     * may have sent a message between the turn's end and this call, and a `user`
+     * message at the tail is the one thing that makes the answer "no".
      */
-    async consider(sessionId, dir, messages) {
-      if (!sessionId || !enabled()) return false;
-      if (scheduled.has(sessionId) || running.has(sessionId)) return false;
-      const { session, plan } = await planFor(sessionId, messages);
-      if (!session || !plan.due) return false;
-      if (scheduled.has(sessionId) || running.has(sessionId)) return false;
-      log.info?.(
-        `${sessionId}: the next turn would cross the compaction point ` +
-          `(${plan.used} used, ${plan.left} left, a turn adds ${plan.growth})`,
-      );
-      schedule(sessionId, dir, 0);
-      return true;
-    },
+    consider: (sessionId) => attempt(sessionId).then((done) => done !== false),
     settled,
     quietlyCompacting,
-    /** For a test: run one check now, at a named attempt. */
-    check: (sessionId, dir = '', attempt = 0) => attemptNow(sessionId, dir, attempt),
-    state: () => ({ scheduled: [...scheduled.keys()], running: [...running.keys()] }),
+    /** For a test: run one attempt now. */
+    check: (sessionId) => attempt(sessionId),
+    state: () => ({ running: [...running.keys()] }),
   };
 }
