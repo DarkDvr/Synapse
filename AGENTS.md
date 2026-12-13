@@ -107,13 +107,13 @@ and the commits, not the code. One reason per sentence.
 
 - **Violet** = fills and surfaces. **Orange** = accents only (text, borders, dot-ants).
   **Never orange text on a violet fill** — use white.
+- **A warm fill carries dark ink, never white** — yellow/orange take `#241a12`.
+- **A panel's buttons keep the default size**, whatever the chat text size is set to.
 - Green / amber / red are semantic only, never decorative.
-- Affordances: `+` green, `✕` red, edit/settings yellow. The composer's **Stop is red**
-  whether or not hovered, and Settings' **Revert** is red too — the two controls that throw
-  work away.
-- **The live path is one colour: a yellow arrow with yellow ants**, separated from the
-  orange accent by their glow. Delegation cards wear the same **yellow** while in flight,
-  and **red means blocked and nothing else**.
+- Affordances: `+` green, `✕` red, edit/settings yellow. **Stop is red** whether or not
+  hovered, and Settings' **Revert** is red too — the controls that throw work away.
+- **The live path is one colour: a yellow arrow with yellow ants**, told apart from the
+  orange accent by their glow; delegation cards wear it too, and **red means blocked only**.
 - **All button labels are Title Case.** Buttons only — not headings, body text or tooltips.
 
 ### Working style

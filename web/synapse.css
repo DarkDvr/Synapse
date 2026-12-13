@@ -57,6 +57,13 @@
      `ui.chatTextPx` in the config owns it (10.5–16px); the page applies it as an
      inline custom property, which is why nothing outside the chat moves. */
   --chat-fs: 13px;
+  /* The panels' control size, and it never moves. The chat's text size is the
+     operator's reading size for the conversation, not a zoom for buttons: a panel's
+     controls keep the size they have at the default setting, so asking a question
+     never makes its answers enormous (14 Dec). 13px is `CHAT_TEXT_DEFAULT`
+     (`web/ui-prefs.js`), the number `--chat-fs` has when nothing is chosen. Panel
+     *prose* still follows the chat, because it is read like a sentence. */
+  --panel-fs: 13px;
 }
 
 body.dark {
@@ -1451,13 +1458,16 @@ body.dark .sidebar-bottom,
   flex: none; display: inline-flex; align-items: center; gap: 6px;
   height: 32px; padding: 0 10px; border-radius: 8px; cursor: pointer;
   background: var(--orange); border: 1px solid var(--orange);
-  color: #fff; font-family: inherit; font-size: 11.5px; font-weight: 600;
+  /* Multi is the orange fill, so its label is the near-black every warm fill wears:
+     white on this orange is 2.6:1 and the label is small (14 Dec). Single keeps white,
+     because violet is dark enough for it. */
+  color: #241a12; font-family: inherit; font-size: 11.5px; font-weight: 600;
   letter-spacing: 0.02em; white-space: nowrap;
 }
-.mode-toggle:hover { border-color: #fff; }
+.mode-toggle:hover { border-color: #241a12; }
 .mode-dot {
   width: 7px; height: 7px; border-radius: 50%; flex: none;
-  background: #fff; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.22);
+  background: #241a12; box-shadow: 0 0 0 3px rgba(36, 26, 18, 0.22);
   /* Optically centred, not geometrically. The label's line box includes the ascender and
      the descender, so its visual middle is above the box's middle and a dot centred on the
      box reads low — by about a twelfth of the font size (12 Dec). */
@@ -1466,7 +1476,7 @@ body.dark .sidebar-bottom,
 .mode-toggle.is-single { background: var(--violet); border-color: var(--violet); color: #fff; }
 .mode-toggle.is-single:hover { border-color: #fff; }
 .mode-toggle.is-single .mode-dot { background: #fff; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.22); }
-.mode-toggle:focus-visible { outline: none; border-color: #fff; box-shadow: 0 0 0 3px rgba(255, 125, 26, 0.35); }
+.mode-toggle:focus-visible { outline: none; border-color: #241a12; box-shadow: 0 0 0 3px rgba(255, 125, 26, 0.35); }
 
 /* ── run options: a quiet cog between Stop and Send ─────────────────────────
    Gray at rest; yellow border and symbol on hover or while its menu is open.
@@ -2403,9 +2413,11 @@ details:not([open]) > [data-fold-body] { display: none; }
    reads as four actions rather than four alarm levels. */
 .perm-actions .btn {
   min-width: 80px; width: auto; padding: 0 10px; background: #24262b;
-  /* The card is read at the chat's size, so its answers are too: a 12px Allow under
-     a 16px sentence is the "box grew, button did not" the composer already fixed (12 Dec). */
-  font-size: calc(var(--chat-fs) * 0.92);
+  /* The card's prose is read at the chat's size; its buttons are controls and keep
+     the default size (14 Dec) — `--panel-fs`, not `--chat-fs`. The first version of
+     this line scaled them with the sentence ("a 12px Allow under a 16px sentence"),
+     and at a large setting the four answers grew into the widest thing on screen. */
+  font-size: calc(var(--panel-fs) * 0.92);
 }
 .perm-actions .btn:hover { background: #2b2e33; }
 /* Green is yes, for this one call. */
@@ -2574,7 +2586,7 @@ details:not([open]) > [data-fold-body] { display: none; }
 .ask-actions .btn-back:hover:not(:disabled) {
   border-color: var(--violet-bright); background: rgba(255, 255, 255, 0.03);
 }
-.ask-actions .btn { margin-left: 0; font-size: calc(var(--chat-fs) * 0.92); }
+.ask-actions .btn { margin-left: 0; font-size: calc(var(--panel-fs) * 0.92); }
 /* Back and Next are one cluster: only the first button takes the free space. */
 .ask-actions .btn ~ .btn { margin-left: 8px; }
 .ask-actions .btn[hidden] { display: none; }
@@ -2595,13 +2607,15 @@ details:not([open]) > [data-fold-body] { display: none; }
 .ask-drop[hidden] { display: none; }
 .ask-panel.is-drop-target { border-color: var(--violet-bright); }
 
-/* the one orange fill in the panel: white on orange, never orange on orange */
+/* the one orange fill in the panel: near-black ink, never white. White on this
+   orange is 2.9:1 — a warm fill carries dark text (14 Dec), the same ink
+   `.role-waiting` and `.ask-rec` already wear. */
 .btn-ask {
   background: var(--orange); border: 1px solid var(--orange);
-  color: #fff; font-weight: 700;
+  color: #241a12; font-weight: 700;
 }
 .btn-ask:hover { background: #ff8f3f; border-color: #ff8f3f; }
-.btn-ask:disabled { background: var(--orange); border-color: var(--orange); color: #fff; }
+.btn-ask:disabled { background: var(--orange); border-color: var(--orange); color: #241a12; }
 
 /* the composer while a question is waiting: the session cannot read a message */
 .composer textarea:disabled { opacity: 0.55; cursor: not-allowed; }

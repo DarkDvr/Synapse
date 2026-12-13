@@ -17,6 +17,14 @@ the grid can make definite. `panel.css` owns the two-column stage now.
 - **Violet is a fill or a surface. Orange is an accent only** — text, a border, a
   dot-ant. **Never orange text on a violet fill**: white is the only ink that goes
   there (the active Settings tab is the standing example).
+- **A warm fill carries dark ink, never white** (14 Dec). Yellow (`#edc25a`) and
+  orange (`#ff7d1a`) are light: white on them measures 1.7:1 and 2.6:1, far under the
+  4.5:1 a label needs. A filled button, pill or chip on either one takes the near-black
+  `#241a12` — 10:1 on the yellow, 6.7:1 on the orange — which `.role-waiting` and
+  `.ask-rec` already wore. The two places that were wrong were the composer's **Multi**
+  switch (orange fill, white label) and the question panel's **Submit Answer**; the
+  Single switch keeps white because violet is dark. `tests/panel-controls` fails on the
+  next warm fill that carries white.
 - **Green, amber and red are semantic, never decorative.** Green = idle but has
   taken part, amber = waiting or a warning, red = blocked, refused or destructive.
 - **Affordances have their own colours:** `+` green, `✕` red, edit and settings
@@ -516,6 +524,13 @@ It renders as **the last post in the conversation**, in the chat's own colours w
 orange border, above a composer switched off until it is answered. It used to be a panel
 painted over the chat, and that covered the very reply the question was about: answering
 meant guessing what had been said.
+
+**Its buttons are the default size, whatever the chat is set to** (14 Dec). The chat's
+text size is the operator's *reading* size: the question and its options follow it,
+because they are read like sentences, but a control does not grow into the widest thing
+on the panel. `--panel-fs` is fixed at the default (13px), and `.ask-actions .btn` /
+`.perm-actions .btn` are sized from it. `tests/panel-controls` keeps both halves: the
+prose on `--chat-fs`, the buttons off it.
 
 - **A post in flow, moved never rebuilt.** `renderTranscript()` replaces the transcript's
   markup on every change, so an element living inside it would be destroyed — and its
