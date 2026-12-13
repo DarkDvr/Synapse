@@ -75,8 +75,13 @@ test('the timer tool is a receipt for a wake, not a pause', async () => {
     // lands tomorrow carries the day too ("Sun 6 Dec 00:00"), so the assertion allows it —
     // otherwise this test fails for ten minutes every night, which is exactly what it did on
     // 5 Dec at 23:50.
-    assert.match(text, /You will be woken at (?:\w{3} \d{1,2} \w{3} )?\d{2}:\d{2}/, 'the receipt does not say when');
-    assert.match(text, /or as soon as this turn ends if that is later/, 'the receipt hides the end-of-turn rule');
+    assert.match(text, /Synapse will wake you at (?:\w{3} \d{1,2} \w{3} )?\d{2}:\d{2}/, 'the receipt does not say when');
+    // The time does not move. The old receipt added "or as soon as this turn ends if that
+    // is later", which read as a wait that had not been accepted — a model ended its turn
+    // and called timer again, nine times, each call a minute longer (13 Dec).
+    assert.doesNotMatch(text, /as soon as this turn ends/, 'the receipt says the time can move');
+    assert.match(text, /One timer per chat/, 'a model is not told that a second call replaces the first');
+    assert.match(text, /never wakes you/, 'the replaced call is not said to be dead');
     assert.match(text, /the operator has not said anything/, 'the wake could read as the operator speaking');
     assert.match(text, /Nothing repeats on its own/);
     assert.equal(set.result.isError, false);
@@ -142,15 +147,24 @@ test('a run waits for the wake instead of judging the worker finished', () => {
   assert.match(engine, /TIMER_SERVER/);
 });
 
-test('the operator’s chips are on the call, and only while the timer is armed', async () => {
+test('the operator’s chips are on the call while the wake can still be stopped', async () => {
   const { state } = await import('../web/state.js');
   const { timersIn, timerFor, timerChips } = await import('../web/timers-ui.js');
   const part = { type: 'tool', name: 'synapse-timer_timer', id: 'call-1', input: { minutes: 10 }, _at: Date.now() };
   state.sessionId = 'ses_1';
   state.timers = [];
 
-  // Not armed — a spent or cancelled timer leaves the call, and its clock, alone.
-  assert.equal(timerChips(part), '');
+  // Not armed yet — the turn that asked is still running. The wake is still coming, so
+  // the operator can still say no: the chip was missing here on 13 Dec, and the only
+  // thing offered on a counting card was to watch it count.
+  const pending = timerChips(part);
+  assert.match(pending, /data-timer-cancel="ses_1"/, 'a counting card cannot be cancelled');
+  assert.match(pending, /data-timer-call="call-1"/, 'the chip does not name the call it cancels');
+  assert.match(pending, />Cancel</, 'the chip is not a Title Case button');
+  assert.doesNotMatch(pending, /Add Note/, 'a note was offered with no timer to keep it on');
+  // A call whose time has already passed is history: nothing left to stop.
+  const past = { ...part, _at: Date.now() - 60 * 60_000 };
+  assert.equal(timerChips(past), '', 'a timer that is already due still offers Cancel');
 
   state.timers = [
     { sessionId: 'ses_1', dir: 'F:/one', callId: 'call-1', comment: 'check the download', due: Date.now() + 600_000, note: '' },
@@ -171,9 +185,12 @@ test('the operator’s chips are on the call, and only while the timer is armed'
   assert.match(noted, /is-noted/);
   assert.match(noted, /stop it if it is under 50%/, 'the note is not in the chip’s tooltip');
 
-  // Another project's timer is not this call's.
+  // Another chat's armed timer is not this call's — but this call is still counting, so
+  // the chip offered is this chat's own, not the other project's.
   state.timers = [{ sessionId: 'ses_2', dir: 'F:/two', callId: 'call-1', due: Date.now() + 1000 }];
-  assert.equal(timerChips(part), '', 'a chip was drawn for another chat');
+  const mine = timerChips(part);
+  assert.match(mine, /data-timer-cancel="ses_1"/, 'a chip was drawn for another chat');
+  assert.match(mine, /data-timer-call="call-1"/);
 
   // A card whose timer is over offers nothing to do about it — even if the armed list
   // still names the call, which is exactly how a cancelled card kept both chips (30 Nov).
@@ -196,6 +213,27 @@ test('the operator’s chips are on the call, and only while the timer is armed'
   assert.equal(one.length, 2, 'the folder match is not normalised');
   assert.equal(one[0].comment, 'sooner', 'the soonest wake is not first');
   assert.equal(timersIn('F:/none').length, 0);
+});
+
+test('a timer is armed however the turn ended', () => {
+  // A model that asked to be woken and was then stopped still meant it. Arming only on
+  // a clean turn is how the 13 Dec loop lost its last timer: the operator pressed Stop,
+  // afterTurn never read the call, and the wake the model was waiting for never came.
+  const index = fs.readFileSync(path.join(ROOT, 'src', 'index.js'), 'utf8');
+  assert.match(index, /\n\s*timers\.observe\(sessionId, messages/, 'the timer is read only on a clean turn');
+  assert.doesNotMatch(
+    index,
+    /if \(type === EV\.executionSucceeded\) \{\s*\n\s*timers\.observe/,
+    'a stopped turn still drops its timer',
+  );
+});
+
+test('a chat with two timers in flight is not cancelled by one chip', () => {
+  const timers = fs.readFileSync(path.join(ROOT, 'src', 'timers.js'), 'utf8');
+  // One timer per chat, and only the newest call is armed. The others are told so, or
+  // their cards count down to a wake that cannot happen (13 Dec: eight of them).
+  assert.match(timers, /function replaceOthers\(/, 'nothing marks the calls that lost');
+  assert.match(timers, /replaceOthers\(list, call\.callId, sessionId\)/);
 });
 
 test('the page has a route to cancel and note a timer', () => {
@@ -262,8 +300,14 @@ test('the card for the call counts down instead of saying completed', () => {
   assert.match(html, /wake in 00:10:00/, 'the card shows no time left');
   assert.match(html, /check the download/, 'the card does not say what the wait is for');
 
-  // A call whose time has passed says so, rather than counting to nothing.
-  assert.match(timerClock({ ...part, _at: Date.now() - 11 * 60_000 }), />due</);
+  // A call whose time has passed and that is not armed is not going to fire: it says
+  // so, instead of counting to nothing or sitting at "due" for ever.
+  assert.match(timerClock({ ...part, _at: Date.now() - 12 * 60_000 }), />missed</, 'a dead call still reads as due');
+  // An armed call whose time has just come is "due": the wake is landing now.
+  assert.match(
+    timerClock({ ...part, _at: Date.now() - 12 * 60_000 }, { sessionId: 'ses_1', callId: 'call-1', due: Date.now() - 1000 }),
+    />due</,
+  );
 
   // Every way a wait can end is named on the card, and none of them keeps counting.
   const ends = {

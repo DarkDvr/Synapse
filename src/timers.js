@@ -218,11 +218,30 @@ export function createTimers({ engine, log, file, retired = null, notify = null,
    * The operator's Cancel chip. The call id is the guard against a stale chip: a
    * second timer in the same session replaces the first, and a chip drawn for the
    * first must not cancel the second.
+   *
+   * A call that is not armed can still be cancelled: the turn that asked has not
+   * finished yet (the chips appear while the card counts), or its turn ended while
+   * the harness was not listening. The "no" is recorded rather than dropped, because
+   * `observe` reads the call again after every turn and would otherwise arm exactly
+   * the wake the operator just refused — the 30 Nov report, arriving from the other
+   * side (13 Dec: the operator wanted a stop on a timer that had not armed yet).
    */
   function cancel(sessionId, callId = '') {
     const rec = armed.get(String(sessionId || ''));
-    if (!rec) return { ok: false, reason: 'that timer is not running any more' };
-    if (callId && rec.callId && rec.callId !== callId) {
+    const id = String(callId || '');
+    if (!rec) {
+      if (!id) return { ok: false, reason: 'that timer is not running any more' };
+      const known = recent.get(id);
+      if (known) {
+        const what = known.state === 'woke' ? 'already fired' : `already ${known.state}`;
+        return { ok: false, reason: `that timer ${what}` };
+      }
+      remember(id, 'cancelled');
+      log?.info(`the operator cancelled a timer in ${sessionId} before it was armed`);
+      changed('cancelled');
+      return { ok: true, comment: '', due: 0, pending: true };
+    }
+    if (id && rec.callId && rec.callId !== id) {
       return { ok: false, reason: 'a newer timer replaced that one' };
     }
     // Remembered first: the drop broadcasts the list, and the page needs to know
@@ -307,6 +326,51 @@ export function createTimers({ engine, log, file, retired = null, notify = null,
   }
 
   /**
+   * Every other timer call in this turn that will never wake, said so once.
+   *
+   * A chat has one timer, and a turn may ask for several — the model that stacked
+   * nine calls in one turn on 13 Dec left eight cards counting down to wakes that
+   * could not happen, because `observe` arms only the newest call. They were not
+   * "due" and not "replaced" as far as the page knew, so they sat there for ever.
+   *
+   * Only this turn's calls: a call from an earlier turn already has its ending, and
+   * relabelling history because its record aged out of `recent` would be a new lie.
+   */
+  function replaceOthers(list, keepId, sessionId) {
+    const keep = String(keepId || '');
+    if (!keep) return;
+    const calls = [];
+    let keepAt = -1;
+    let keepMsg = -1;
+    for (let i = 0; i < list.length; i += 1) {
+      const message = list[i];
+      for (const part of message?.parts || []) {
+        if (part?.type !== 'tool' || !isTimerTool(part.name)) continue;
+        const id = String(part.id || '');
+        if (!id) continue;
+        calls.push({ id, msg: i });
+        if (id === keep) { keepAt = calls.length - 1; keepMsg = i; }
+      }
+    }
+    if (keepAt < 0) return;
+    // Where the turn that made the winning call began: the message after the last
+    // `idle` before it. Only calls inside it lost the same wait.
+    let turnStart = 0;
+    for (let i = 0; i < keepMsg; i += 1) if (list[i]?.type === 'idle') turnStart = i + 1;
+    const orphans = calls
+      .slice(0, keepAt + 1)
+      .filter((c) => c.msg >= turnStart && c.id !== keep && !recent.has(c.id))
+      .map((c) => c.id);
+    if (!orphans.length) return;
+    for (const id of orphans) recent.set(id, { callId: id, state: 'replaced', at: now() });
+    while (recent.size > RECENT_MAX) recent.delete(recent.keys().next().value);
+    save();
+    log?.info(
+      `timer in ${sessionId}: ${orphans.length} earlier call(s) in this turn will not wake - the newest one won`,
+    );
+  }
+
+  /**
    * Read a finished turn for a timer it set, and arm it.
    *
    * Called once per turn (src/index.js). The newest call wins: a model that sets a
@@ -359,6 +423,9 @@ export function createTimers({ engine, log, file, retired = null, notify = null,
     if (now() - due > LATE_AT_BOOT_MS) return null;
     const existing = armed.get(String(sessionId));
     if (existing && call.callId && existing.callId === call.callId) return existing;
+    // Only one of them can fire, and this is the one: the rest of this turn's calls
+    // say so on their own cards instead of counting down to a wake nobody will get.
+    replaceOthers(list, call.callId, sessionId);
     return arm({
       sessionId,
       dir,

@@ -781,11 +781,17 @@ async function main() {
       guard.checkTurn({ sessionId, messages, label: `turn finished (${type})` });
       // A timer the turn set (src/mcp/timer-server.js). The call is the record, and
       // this is the one place a finished turn is already read — so the wake is armed
-      // here for free. A turn that failed set nothing: its session may be gone, and a
-      // wake into it would be a message into nothing.
-      if (type === EV.executionSucceeded) {
-        timers.observe(sessionId, messages, { dir: session?.directory || '' });
-      }
+      // here for free.
+      //
+      // Any way the turn ended counts, not only a clean one: a model that asked to be
+      // woken and was then stopped (or whose provider failed) still meant it, and its
+      // card still promises a wake. Arming only on success is how the 13 Dec loop
+      // lost its last timer — the operator pressed Stop, the call was never read, and
+      // the model woke to nothing. A session that is really gone is refused when the
+      // wake is due (`retired`), which is a better place to judge it: the turn just
+      // ended, so a session deleted a second ago is the only case that matters and
+      // `fire` already answers it.
+      timers.observe(sessionId, messages, { dir: session?.directory || '' });
       // A finished turn is where the Architect's requests for work are
       // picked up. Nothing is awaited: the worker reports back on its own.
       runner.handleTurn(sessionId, messages);

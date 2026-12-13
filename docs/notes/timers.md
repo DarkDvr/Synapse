@@ -29,6 +29,28 @@ in `src/index.js` has already fetched the messages for the census and the plan c
 and hands them to `src/timers.js`. An idle chat therefore costs nothing — no polling, no
 per-second work.
 
+**Any way the turn ended counts, not only a clean one.** A model that asked to be woken
+and was then stopped, or whose provider failed, still meant it, and its card still
+promises a wake. Arming only on success is how the 13 Dec loop lost its last timer: the
+operator pressed Stop, the call was never read, and the model woke to nothing.
+
+## One wait per chat, and the cards that lose
+
+A session holds one wait: a turn that calls `timer` more than once means the later call.
+The others will never fire — but a card counts down from its own `minutes`, so on 13 Dec
+a turn with nine calls (each a minute longer than the last) left eight cards counting to
+wakes that could not happen, all of them reading "wake in", and the operator saw a column
+of timers that meant nothing.
+
+When `observe` arms the newest call it records every other call of that turn as
+**replaced**, so those cards say so and stop counting. That is the same word a call gets
+when a later one displaces it (`arm`); the difference is only who noticed.
+
+The receipt says it too — *one timer per chat: calling again in this turn replaces this
+one* — because the old one ended with "or as soon as this turn ends if that is later",
+which read as a wait that had not been accepted. The model that stacked nine calls was
+trying to convince a timer it thought had never armed.
+
 ## The wake
 
 `engine.synthetic(sessionId, text, { description: 'timer' })` — the harness speaking,
@@ -83,6 +105,11 @@ The armed set is `data/timers.json`, so an overnight wait survives a restart.
   `recent` (`cancelled`, `woke`, `replaced`, `expired`) and `observe` refuses a call
   with any record at all. `recent` is written to `data/timers.json` with the armed set,
   so a restart between the cancel and the next turn cannot resurrect it either.
+- **A call can be cancelled before it is armed.** The turn may still be running, or it
+  may have ended while the harness was not listening; either way the wake is still
+  coming, so the chip is there and the refusal is recorded rather than dropped — the
+  same anti-resurrection rule as above, from the other side (13 Dec: the operator had
+  no way to stop a counting timer, which is what "cancel it myself" was about).
 - A LAN view may not cancel or note a timer it is not shown: `GET /api/timers` hides a
   private project's, so `cancelTimer` and `timerNote` refuse one with 403.
 
@@ -99,6 +126,11 @@ set in a turn that has not finished yet), it **woke** the session, or the operat
 "cancelled" and stops counting instead of sitting at "due" for ever — the report on 29
 Nov was a cancelled timer that kept its countdown and its chips.
 
+A call that is neither armed nor recorded, whose time went by, says **missed**: the same
+turn set a later call that won, or the turn ended without its call being read. Those
+cards used to read "due" for ever, which looks like a wake about to arrive (13 Dec). An
+armed call whose time has just come is still "due" — that one really is firing.
+
 **The chat's redraw signature includes the timers.** It is what stops the transcript
 being rebuilt on every poll, and it had not been told about `state.timers` or
 `state.timerRecent`: cancelling a timer changed nothing else in the chat, so the
@@ -107,13 +139,16 @@ chat draws from page state belongs in that signature.
 
 ## The operator's two chips
 
-While a timer is armed, its call carries **Cancel** and **Add Note** (`timerChips` in
+A timer's call carries **Cancel**, and **Add Note** once it is armed (`timerChips` in
 `web/timers-ui.js`). They are drawn from the server's list (`GET /api/timers`), not from
 the transcript: the call cannot say whether it was cancelled, and a timer that woke
 leaves its call behind.
 
 - **Cancel** (red) drops it. The wake does not happen, the app log records who did it,
-  and the chip goes with the list.
+  and the chip goes with the list. It is offered **while the wait is still going to
+  happen** — armed, or counting in a turn that has not finished yet — so the operator can
+  stop it at any point, not only after it arms. Add Note appears only on an armed timer:
+  a note is stored on the timer, and there is nothing to store it on before that.
 - **Add Note** opens one textbox — OK and Cancel, the ordinary dialog — and the note is
   sent **in the wake message, in the operator's words**, above the model's instruction
   to carry on. A wake with a note does not also say "the operator has not said

@@ -120,6 +120,111 @@ test('the newest call in one turn is the timer, and the session has one wait at 
   }
 });
 
+test('the calls that lose a turn’s wait say "replaced" instead of counting down', () => {
+  const timers = createTimers({ engine: fakeEngine(), file: tmpFile() });
+  try {
+    const at = Date.now();
+    // Nine calls in one turn, minutes 3 to 10 — the shape on 13 Dec. Only the newest
+    // is armed, so the other eight must not sit at "due" for ever.
+    const parts = [];
+    for (let i = 0; i < 9; i++) {
+      parts.push({
+        id: `c${i}`,
+        type: 'tool',
+        name: 'synapse-timer_timer',
+        input: { minutes: 3 + i, comment: `check ${i}` },
+      });
+    }
+    const messages = [
+      { id: 'm1', type: 'assistant', created: at, parts },
+      { id: 'm2', type: 'idle', created: at + 5000 },
+    ];
+    timers.observe('s1', messages, { dir: 'F:/p' });
+    assert.deepEqual(timers.list().map((t) => t.callId), ['c8'], 'the newest call is the one wake');
+    const recent = new Map(timers.state().recent.map((r) => [r.callId, r.state]));
+    assert.equal(recent.size, 8, 'the eight calls that cannot fire were left counting');
+    for (let i = 0; i < 8; i++) assert.equal(recent.get(`c${i}`), 'replaced');
+    assert.equal(recent.has('c8'), false, 'the armed call was marked as replaced');
+  } finally {
+    timers.stop();
+  }
+});
+
+test('a call from an earlier turn is not relabelled by this turn’s winner', () => {
+  const timers = createTimers({ engine: fakeEngine(), file: tmpFile() });
+  try {
+    const at = Date.now();
+    const messages = [
+      // An older turn: its call already fired, and its record has aged out of `recent`.
+      { id: 'a1', type: 'assistant', created: at - 3600_000, parts: [{ id: 'ancient', type: 'tool', name: 'synapse-timer_timer', input: { minutes: 5, comment: 'old' } }] },
+      { id: 'a2', type: 'idle', created: at - 3599_000 },
+      // This turn: two calls, and the later wins.
+      { id: 'b1', type: 'assistant', created: at, parts: [
+        { id: 'now-a', type: 'tool', name: 'synapse-timer_timer', input: { minutes: 5, comment: 'first' } },
+        { id: 'now-b', type: 'tool', name: 'synapse-timer_timer', input: { minutes: 8, comment: 'second' } },
+      ] },
+      { id: 'b2', type: 'idle', created: at + 1000 },
+    ];
+    timers.observe('s1', messages);
+    const recent = new Map(timers.state().recent.map((r) => [r.callId, r.state]));
+    assert.equal(recent.get('now-a'), 'replaced');
+    assert.equal(recent.has('ancient'), false, 'a call from an hour ago was relabelled as replaced');
+  } finally {
+    timers.stop();
+  }
+});
+
+test('a call that already ended keeps its own ending when another one wins', () => {
+  const timers = createTimers({ engine: fakeEngine(), file: tmpFile() });
+  try {
+    const at = Date.now();
+    const messages = [
+      { id: 'm1', type: 'assistant', created: at, parts: [{ id: 'old', type: 'tool', name: 'synapse-timer_timer', input: { minutes: 5, comment: 'first' } }] },
+      { id: 'm2', type: 'idle', created: at + 1000 },
+    ];
+    timers.observe('s1', messages);
+    assert.equal(timers.cancel('s1', 'old').ok, true, 'the first timer could not be cancelled');
+    // A later turn finds a newer call and arms it; the cancelled one must keep the
+    // word the page draws it with, not become "replaced".
+    const later = [
+      ...messages,
+      { id: 'm3', type: 'assistant', created: at + 60_000, parts: [{ id: 'new', type: 'tool', name: 'synapse-timer_timer', input: { minutes: 9, comment: 'second' } }] },
+      { id: 'm4', type: 'idle', created: at + 61_000 },
+    ];
+    timers.observe('s1', later);
+    const recent = new Map(timers.state().recent.map((r) => [r.callId, r.state]));
+    assert.equal(recent.get('old'), 'cancelled', 'a cancelled call was relabelled `replaced`');
+    assert.equal(timers.list().map((t) => t.callId).join(''), 'new');
+  } finally {
+    timers.stop();
+  }
+});
+
+test('a timer can be cancelled before it is armed, and never arms after', () => {
+  const timers = createTimers({ engine: fakeEngine(), file: tmpFile() });
+  try {
+    const at = Date.now();
+    const messages = [
+      { id: 'm1', type: 'assistant', created: at, parts: [{ id: 'pend', type: 'tool', name: 'synapse-timer_timer', input: { minutes: 5, comment: 'check the build' } }] },
+      { id: 'm2', type: 'idle', created: at + 1000 },
+    ];
+    // The operator says no while the turn is still running: nothing is armed yet.
+    const out = timers.cancel('s1', 'pend');
+    assert.equal(out.ok, true, 'a not-yet-armed call could not be cancelled');
+    assert.equal(timers.list().length, 0);
+    // The turn then ends and the call is read: the refusal has to outlive the turn,
+    // or the next turn arms exactly the wake the operator refused (30 Nov).
+    assert.equal(timers.observe('s1', messages), null, 'a cancelled call was armed by the next turn');
+    assert.equal(timers.list().length, 0);
+    assert.deepEqual(timers.state().recent.map((r) => [r.callId, r.state]), [['pend', 'cancelled']]);
+    // And a call that already woke cannot be relabelled as cancelled afterwards.
+    assert.equal(timers.cancel('s1', 'pend').ok, false);
+    assert.equal(timers.state().recent[0].state, 'cancelled');
+  } finally {
+    timers.stop();
+  }
+});
+
 test('a restart keeps the timers that are still owed and drops the rest', async () => {
   const file = tmpFile();
   const at = Date.now();

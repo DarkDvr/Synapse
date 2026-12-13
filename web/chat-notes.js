@@ -275,7 +275,16 @@ export function timerClock(part, timer = null, gone = null) {
   }
   const at = base + minutes * 60_000;
   // Armed, or not yet armed because the turn it was set in is still running: both are
-  // a wait that is still going to happen, so both count down.
+  // a wait that is still going to happen, so both count down. A call that is neither
+  // armed nor recorded, and whose time went by, is not going to fire at all: the same
+  // turn set a later call that won, or the turn ended without the wait being read. It
+  // said "due" for ever and read as a wake that was about to arrive (13 Dec).
+  if (!timer && at < Date.now() - 60_000) {
+    return (
+      '<span class="tool-lease-clock is-ended" title="Its time passed and no wake was sent — ' +
+      'the chat has one timer, and a later call or a turn that never finished took this one out">missed</span>'
+    );
+  }
   const left = hhmmss(Math.max(0, at - Date.now()));
   const text = at > Date.now() ? `wake in ${left}` : 'due';
   const title = `The model asked to be woken in ${hhmmss(minutes * 60_000)}` +

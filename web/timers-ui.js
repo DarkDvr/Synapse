@@ -10,7 +10,7 @@
 // server sends the new list back on the stream.
 import { state } from './state.js';
 import { api } from './api.js';
-import { esc, hhmm } from './format.js';
+import { esc, hhmm, parseToolInput } from './format.js';
 import { canReach } from './link-guard.js';
 
 const wired = {
@@ -77,19 +77,52 @@ export function timerGone(part) {
 }
 
 /**
- * The two chips on the call: Cancel, and Add Note.
+ * When this call's wake is due, from the call itself.
  *
- * Drawn only while the timer is armed — a spent or cancelled one leaves the call and
- * its countdown alone, because there is nothing left to do about it. The record of
- * what became of it wins over the armed list: a page that has been told the timer was
+ * The same arithmetic the card's countdown uses (chat-notes.js), so the chip and the
+ * clock cannot disagree about whether the wait is still going.
+ */
+export function timerDueOf(part) {
+  const input = parseToolInput(part?.input) || parseToolInput(part?.title) || {};
+  const minutes = Number(input.minutes);
+  const base = Number(part?._at) || Number(part?.created) || 0;
+  if (!Number.isFinite(minutes) || minutes <= 0 || !base) return 0;
+  return base + minutes * 60_000;
+}
+
+const cancelChip = (sessionId, callId) =>
+  `<button type="button" class="timer-chip is-cancel" data-timer-cancel="${esc(sessionId)}" data-timer-call="${esc(callId)}"
+      title="Cancel this timer — nothing will fire">Cancel</button>`;
+
+/**
+ * The chips on the call: Cancel, and Add Note.
+ *
+ * Cancel is offered while the wake is still going to happen — armed, or set in a turn
+ * that has not finished yet. The chips used to be drawn from the armed list alone, so
+ * a card that was still counting (the turn was running, or a stopped turn's call was
+ * never armed) had no way to stop it, and the operator could only watch it count
+ * (13 Dec: nine of them in one chat). The server records the refusal, so a later turn
+ * cannot arm the call that was cancelled before it was armed.
+ *
+ * Add Note is only on an armed timer: a note is stored on the timer, and there is
+ * nothing to store it on until the wake exists.
+ *
+ * The record of what became of a call wins over both: a page told the timer was
  * cancelled must not offer to cancel it again (30 Nov — a cancelled card still had
  * both chips, because the server had armed the same call once more).
  */
 export function timerChips(part) {
+  if (timerGone(part)) return '';
   const timer = timerFor(part);
-  if (!timer || timerGone(part)) return '';
-  const sessionId = String(timer.sessionId || state.sessionId || '');
-  const callId = String(timer.callId || part?.id || '');
+  const sessionId = String(timer?.sessionId || state.sessionId || '');
+  const callId = String(timer?.callId || part?.id || '');
+  if (!callId) return '';
+  if (!timer) {
+    // Not armed yet, and still going to happen: the turn it was set in is running.
+    return timerDueOf(part) > Date.now()
+      ? `<span class="timer-chips">${cancelChip(sessionId, callId)}</span>`
+      : '';
+  }
   const noted = String(timer.note || '').trim();
   const noteTitle = noted
     ? `The operator's note is sent with the wake: “${noted}”`
@@ -97,8 +130,7 @@ export function timerChips(part) {
   // The note chip carries a dot once there is a note, so the operator can see their
   // words are still there without opening it.
   return `<span class="timer-chips">
-    <button type="button" class="timer-chip is-cancel" data-timer-cancel="${esc(sessionId)}" data-timer-call="${esc(callId)}"
-      title="Cancel this timer — nothing will fire">Cancel</button>
+    ${cancelChip(sessionId, callId)}
     <button type="button" class="timer-chip${noted ? ' is-noted' : ''}" data-timer-note="${esc(sessionId)}" data-timer-call="${esc(callId)}"
       title="${esc(noteTitle)}">${noted ? 'Note •' : 'Add Note'}</button>
   </span>`;

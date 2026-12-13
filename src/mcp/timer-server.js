@@ -26,7 +26,8 @@ const TOOL = {
     'the comment you gave, as a new turn, and you carry on from there. Nothing repeats on its own: ' +
     'call timer again in the new turn if you want another wait. This is not a pause and it does not ' +
     'block: your turn ends now and the harness wakes you. Do not use it to wait for your own tool ' +
-    'call to finish — a call that is already running finishes in the turn.',
+    'call to finish — a call that is already running finishes in the turn. Call it once: a chat has ' +
+    'one timer, so a second call in the same turn replaces the first, and the first never wakes you.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -128,12 +129,20 @@ async function handle(msg) {
       // this as "the turn continues afterwards" will sit in a turn that has nothing
       // left to do, and one that reads it as repeating will wait for a second wake
       // that never comes.
+      //
+      // The receipt used to add "or as soon as this turn ends if that is later", which
+      // said the wake might move: the model ended its turn, decided the wait had not
+      // taken, and called timer again — nine times in one turn on 13 Dec, each call
+      // one minute longer than the last, while the eight earlier cards counted down to
+      // wakes that could never happen (only the newest call is armed). It now says the
+      // time is fixed and that a second call replaces the first, because both are true.
       return toolText(
         id,
         `Timer set: ${shown(minutes)} — ${comment}.\n` +
-          `You will be woken at ${atLabel(at)}, or as soon as this turn ends if that is later. ` +
-          `The wake is a message from Synapse, in a new turn — the operator has not said anything. ` +
-          `Nothing repeats on its own: call timer again when you want another wait.`,
+          `Synapse will wake you at ${atLabel(at)} with that comment, in a new turn: the operator has ` +
+          'not said anything. Your turn ends now — do not wait inside it.\n' +
+          'One timer per chat: calling timer again in this turn replaces this one, and this call then ' +
+          'never wakes you. Nothing repeats on its own: in the new turn, call timer again for the next wait.',
       );
     }
 
