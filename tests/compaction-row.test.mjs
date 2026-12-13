@@ -81,6 +81,31 @@ test('compaction messages after the pane are moved into the pane post', () => {
   assert.match(js, /movedCompactions\.has\(m\)/, 'a moved message would be drawn twice');
 });
 
+test('the row keeps the same breath above and below, wherever it lands', () => {
+  // A compaction lands in one of two places: between two posts (a reload, no pane
+  // open), or in the tail of the post it happened in — the live pane moves it there so
+  // it never sits under the thinking line. In the tail it used to inherit the post's
+  // bottom margin and the next post's divider on top of its own: 2px above, 33px below,
+  // which read as a hole under the row (operator, 14 Dec).
+  const css = read('web/synapse.css');
+  // The row's own gap is the post's speech-against-work gap, so the two sides match.
+  assert.match(css, /\.tool-card\.is-compact-card \{ margin: 20px 0; \}/, 'the row has its own margins');
+  // In the tail: the post's bottom margin and the next post's divider are dropped, or
+  // they stack under the row and the gap below is twice the one above.
+  assert.match(
+    css,
+    /\.msg:has\(> \.msg-body > \.tool-card\.is-compact-card:last-child\) \{ margin-bottom: 0; \}/,
+    'the post keeps its bottom margin under the row',
+  );
+  assert.match(
+    css,
+    /\.msg:has\(> \.msg-body > \.tool-card\.is-compact-card:last-child\) \+ \.msg \{ padding-top: 0; border-top: 0; \}/,
+    'the next post draws its divider beside the row',
+  );
+  // Between posts: the post above must not add its own margin to the row's.
+  assert.match(css, /\.msg:has\(\+ \.tool-card\.is-compact-card\) \{ margin-bottom: 0; \}/);
+});
+
 test('the card keeps the tool shape and the yellow tint', () => {
   const css = read('web/synapse.css');
   assert.match(css, /\.tool-card\.is-compact-card \.tool-name \{ color: var\(--yellow\); \}/);

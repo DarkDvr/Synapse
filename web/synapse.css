@@ -1722,6 +1722,19 @@ body[data-mode="single"] #runAuto { display: none; }
 .trace-line.is-loop { position: relative; padding-left: 16px; margin: 5px 0; font-weight: 600; color: var(--amber); }
 .tool-card.is-compact-card .tool-name { color: var(--yellow); }
 .tool-card.is-compact-card .tool-target { color: rgba(237, 194, 90, 0.72); }
+/* One breath either side of the row, wherever the transcript puts it. A compaction
+   lands in two different places: between two posts (a reload, no pane open), or in the
+   tail of the post it happened in — the live pane moves it there so it never sits under
+   the thinking line (see `movedCompactions` in transcript.js). In the tail it inherited
+   the post's own bottom margin and the next post's divider on top of its 2px: 2px above
+   and 33px below, which read as a gap under the row rather than around it (operator,
+   14 Dec). The row is a separator in its own right, so the neighbours' spacing is
+   dropped and the row keeps the same gap above and below in both places. */
+.tool-card.is-compact-card { margin: 20px 0; }
+.msg-body > *:has(+ .tool-card.is-compact-card) { margin-bottom: 0; }
+.msg:has(+ .tool-card.is-compact-card) { margin-bottom: 0; }
+.msg:has(> .msg-body > .tool-card.is-compact-card:last-child) { margin-bottom: 0; }
+.msg:has(> .msg-body > .tool-card.is-compact-card:last-child) + .msg { padding-top: 0; border-top: 0; }
 /* A step the engine cut wears the compaction row's shell, in red: it happened inside the
    turn at a step, so it is the same kind of news. Red is semantic here — the step ended
    by something other than its own work — and the row is not a control: no hover, no fold,

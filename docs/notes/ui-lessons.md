@@ -289,10 +289,18 @@ clock and picker joined into one row.
 - **A compaction is a moment, not a banner.** It wears the tool head's shape — a
   small yellow dot, `Compacting ×2`, and `context at 173K/205K` as the target — because
   that is the row the operator already reads as "something happened here". It has no
-  chevron (nothing behind it), 0.8 of the chat type, 2px margins, and it sits above the
-  live thinking pane: the transcript moves a compaction message that follows the pane's
-  post into that post's tail, before the pane, so it does not sit under the final tool
-  card until the turn ends. The line stays there when the pane goes away (25 Nov).
+  chevron (nothing behind it), 0.8 of the chat type, a 20px gap on **both** sides — the
+  same speech-against-work gap the post uses between its prose and its cards — and it
+  sits above the live thinking pane: the transcript moves a compaction message that
+  follows the pane's post into that post's tail, before the pane, so it does not sit
+  under the final tool card until the turn ends. The line stays there when the pane goes
+  away (25 Nov).
+  **Both sides, because it lands in two places** (14 Dec): in a post's tail it inherited
+  the post's bottom margin *and* the next post's divider on top of its own margins — 2px
+  above and 33px below, which read as a hole under the row — and between two posts it
+  had 15px above and 2px below. The row is a separator in its own right, so the
+  neighbours' spacing is dropped (`:has` in `synapse.css`) and the gap is the same
+  wherever the transcript puts it.
   **Its clock is the event's, not the reload's** (6 Dec): the transcript message can keep
   `status: "running"` while the model is already working, so `settleCompaction()` on
   `session.compaction.ended` marks the row complete and banks the duration; a running row
