@@ -225,6 +225,69 @@ test('a timer can be cancelled before it is armed, and never arms after', () => 
   }
 });
 
+test('a compaction does not resurrect a timer call it kept in the tail', () => {
+  const engine = fakeEngine();
+  const timers = createTimers({ engine, file: tmpFile() });
+  try {
+    const at = Date.now() - 45 * 60_000;
+    // The turn that set the timer ended without its call being read (the operator
+    // pressed Stop). A compaction then kept the tail, so the call is still in the
+    // transcript, and the compaction's own turn ends with an `idle` — which used to
+    // be read as "this turn set a timer" and armed the 45-minute-old call.
+    const messages = [
+      { id: 'm1', type: 'assistant', created: at, parts: [{ id: 'old', type: 'tool', name: 'synapse-timer_timer', input: { minutes: 5, comment: 'pandora verify' } }] },
+      { id: 'm2', type: 'idle', created: at + 60_000 },
+      { id: 'm3', type: 'compaction', created: Date.now() - 60_000, raw: { status: 'completed' } },
+      { id: 'm4', type: 'idle', created: Date.now() - 55_000 },
+    ];
+    assert.equal(timers.observe('s1', messages), null, 'the compaction turn armed an old call');
+    assert.equal(timers.list().length, 0);
+    assert.deepEqual(timers.state().recent, [], 'an old call was given an ending it did not have');
+  } finally {
+    timers.stop();
+  }
+});
+
+test('only the turn that just ended can arm a timer', () => {
+  const timers = createTimers({ engine: fakeEngine(), file: tmpFile() });
+  try {
+    const at = Date.now() - 30 * 60_000;
+    const messages = [
+      { id: 'm1', type: 'assistant', created: at, parts: [{ id: 'old', type: 'tool', name: 'synapse-timer_timer', input: { minutes: 5, comment: 'from an earlier turn' } }] },
+      { id: 'm2', type: 'idle', created: at + 1000 },
+      { id: 'm3', type: 'user', created: Date.now() - 2000, text: 'carry on' },
+      { id: 'm4', type: 'assistant', created: Date.now() - 1000, parts: [{ id: 'new', type: 'tool', name: 'synapse-timer_timer', input: { minutes: 5, comment: 'this turn' } }] },
+      { id: 'm5', type: 'idle', created: Date.now() },
+    ];
+    timers.observe('s1', messages);
+    assert.deepEqual(timers.list().map((t) => t.comment), ['this turn'], 'a call from an older turn was armed');
+  } finally {
+    timers.stop();
+  }
+});
+
+test('a wake that is late for another reason does not blame the shutdown', async () => {
+  // A turn can outlast the wait it set. The wake is late, and the old sentence said
+  // "Synapse was not running then" — which was false, and read as fact by the model.
+  const engine = fakeEngine();
+  const timers = createTimers({ engine, file: tmpFile() });
+  try {
+    const at = Date.now() - 20 * 60_000;
+    const messages = [
+      { id: 'm1', type: 'assistant', created: at, parts: [{ id: 'slow', type: 'tool', name: 'synapse-timer_timer', input: { minutes: 2, comment: 'check the build' } }] },
+      { id: 'm2', type: 'idle', created: Date.now() },
+    ];
+    timers.observe('s1', messages);
+    await timers.fire('s1');
+    assert.equal(engine.sent.length, 1);
+    const text = engine.sent[0].text;
+    assert.match(text, /this is late/, 'a late wake does not say it is late');
+    assert.doesNotMatch(text, /Synapse was not running/, 'a late wake invents a reason');
+  } finally {
+    timers.stop();
+  }
+});
+
 test('a restart keeps the timers that are still owed and drops the rest', async () => {
   const file = tmpFile();
   const at = Date.now();
@@ -264,6 +327,12 @@ test('a timer that came due while Synapse was off arrives late, and says so', as
     assert.equal(engine.sent.length, 1, 'the late wake was not sent');
     assert.match(engine.sent[0].text, /the download/);
     assert.match(engine.sent[0].text, /this is late/, 'a late wake does not say it is late');
+    // The one path that knows why: the boot found it already due.
+    assert.match(
+      engine.sent[0].text,
+      /while Synapse was not running/,
+      'a wake re-armed at boot does not say why it is late',
+    );
   } finally {
     timers.stop();
   }

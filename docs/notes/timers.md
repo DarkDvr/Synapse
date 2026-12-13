@@ -51,6 +51,24 @@ one* — because the old one ended with "or as soon as this turn ends if that is
 which read as a wait that had not been accepted. The model that stacked nine calls was
 trying to convince a timer it thought had never armed.
 
+## A compaction is a boundary
+
+The transcript a finished turn is read from is the one the compaction left behind: the
+summary plus the last N tokens of the conversation, word for word. That tail can still
+hold a timer call from before the compaction — and a compaction is a turn of the engine's
+own, so it ends with an `idle` and `afterTurn` reads the transcript again. On 13 Dec that
+armed a call from 41 minutes earlier that had never been armed, and the chat was woken
+straight after the compaction, with the wake claiming Synapse had been off.
+
+`observe` now reads **only the turn that just ended** — the messages after the
+second-to-last `idle` — so a call kept in the tail belongs to a turn that is over, and no
+later turn can arm it.
+
+An **armed** timer still fires across a compaction. The wake is a promise about the work
+(a build, a download), not about the context: the world did not change because the
+conversation was condensed, and dropping the wake would lose a check the model asked for.
+What a compaction must not do is bring back a call whose turn is gone.
+
 ## The wake
 
 `engine.synthetic(sessionId, text, { description: 'timer' })` — the harness speaking,
@@ -60,6 +78,12 @@ the operator. The text says three things:
 1. whose words these are — *"the operator has not said anything"*;
 2. what was asked for — the model's own comment, verbatim;
 3. that it does not repeat — *"call timer again with the next interval"*.
+
+A wake that lands after its time says it is late, and says **why only when the harness
+knows**: a boot re-arm knows the machine was off, and says so. Any other lateness has its
+own cause — a turn that outlasted the wait, an engine that was busy — and the old sentence
+told the model "Synapse was not running then" while it had been running for half an hour
+(13 Dec). A wrong reason is worse than none: the model reads it as fact.
 
 ## Waiting inside a run
 

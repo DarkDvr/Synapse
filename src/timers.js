@@ -76,9 +76,14 @@ export function humanSpan(ms) {
  */
 export function wakeText(rec, at = Date.now()) {
   const late = Math.max(0, at - (Number(rec?.due ?? rec?.at) || 0));
+  // Why it is late is only known on one path: a wake re-armed at boot for a timer that
+  // came due while Synapse was off. Any other lateness has its own cause (a turn that
+  // outlasted the wait, an engine that was busy), and naming the wrong one is a
+  // sentence the model reads as fact — it was told "Synapse was not running" while
+  // Synapse had been running for half an hour (13 Dec).
   const lateNote =
     late >= 60_000
-      ? ` It came due ${humanSpan(late)} ago: Synapse was not running then, so this is late.`
+      ? ` It came due ${humanSpan(late)} ago${rec?.lateAtBoot ? ', while Synapse was not running' : ''}: this is late.`
       : '';
   const comment = String(rec?.comment || '').trim() || 'you asked to be woken';
   const note = String(rec?.note || '').trim();
@@ -188,6 +193,10 @@ export function createTimers({ engine, log, file, retired = null, notify = null,
       due,
       at,
       askedAt: Number(entry.askedAt) || 0,
+      // Only the boot re-arm sets this: it is the one path that knows the timer came
+      // due while Synapse was off, and the wake says so. Not saved — it describes this
+      // particular arming, not the timer.
+      lateAtBoot: entry.lateAtBoot === true,
       handle: null,
     };
     armed.set(rec.sessionId, rec);
@@ -376,11 +385,28 @@ export function createTimers({ engine, log, file, retired = null, notify = null,
    * Called once per turn (src/index.js). The newest call wins: a model that sets a
    * second timer in one turn means the later one. A call that already has a wake
    * after it is spent, so a later turn that finds the same call again does nothing.
+   *
+   * Only the turn that just ended is read, never the whole transcript. The transcript
+   * is every turn the chat ever had, and a compaction rewrites it while keeping the
+   * tail — the retained messages can hold a timer call from an hour ago that never got
+   * armed. The compaction's own turn then ends with an `idle`, and that turn sets no
+   * timer, so scanning everything armed that old call and woke the chat 41 minutes
+   * late, straight after a compaction (13 Dec, reported as "compaction resurrected a
+   * timer"). A turn is the run of messages after the second-to-last `idle`.
    */
   function observe(sessionId, messages, { dir = '' } = {}) {
     const list = Array.isArray(messages) ? messages : [];
+    let end = -1;
+    for (let i = list.length - 1; i >= 0; i -= 1) {
+      if (list[i]?.type === 'idle') { end = i; break; }
+    }
+    let from = 0;
+    for (let i = end - 1; i >= 0; i -= 1) {
+      if (list[i]?.type === 'idle') { from = i + 1; break; }
+    }
     let call = null;
-    for (const message of list) {
+    for (let i = from; i < list.length; i += 1) {
+      const message = list[i];
       for (const part of message?.parts || []) {
         if (part?.type !== 'tool' || !isTimerTool(part.name)) continue;
         const args = argsOf(part);
@@ -474,7 +500,7 @@ export function createTimers({ engine, log, file, retired = null, notify = null,
           continue;
         }
       }
-      arm(rec);
+      arm({ ...rec, lateAtBoot: now() - due >= 60_000 });
       kept += 1;
     }
     if (saved.timers.length) log?.info(`timers after restart: ${kept} of ${saved.timers.length} kept`);
