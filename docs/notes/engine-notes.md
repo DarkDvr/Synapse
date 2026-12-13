@@ -1447,3 +1447,25 @@ prompt that has not reached the engine is not a post in the chat, so parking it 
 switch and read as work that finished (20 Nov). Runs and wakes wait in the queue until Stop cancels them; a
 lease nobody releases lets go after six hours. Two different local servers, and every cloud model, never
 wait.
+
+## A compaction message the engine never closes
+
+The engine writes one `compaction` message when a compaction starts, with `status: "running"`, and never
+writes to it again: it stays "running" for the rest of the conversation. Everything the page knows about the
+end of a compaction comes from `session.compaction.ended`.
+
+**The harness's own compaction has no such event.** A quiet compaction's frames are deliberately not
+broadcast (`src/server.js`) — the operator must not see a turn they did not start — and the page does not
+reload during it either. So the page met that message afterwards, on a later load, still saying "running",
+with no event left to settle it: the row read **Compacting** with a clock that never stopped. The operator
+saw it on the automatic pre-compaction after the Architect's post (13 Dec).
+
+`settleStaleCompactions` in `src/api.js` answers it where the transcript is served, because the server is
+the only part that knows: a "running" compaction is sent as `completed` unless it is the **newest** message
+*and* something is compacting that session now (`compacting`, the idle compactor, or the engine's active
+list, asked only while the message could really be live). Every page, every reload and a LAN view then read
+the same truth, and the engine's own event still settles a live row without waiting for a reload.
+
+**The `compacting` flag on `/api/busy` is about one session.** It used to be a count of how many active
+sessions had been filtered out as quietly compacting, which put "Compacting…" on whatever chat asked — a
+compaction in one project labelled another (13 Dec). It is now asked about the session being described.

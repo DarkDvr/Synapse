@@ -446,10 +446,27 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
    * otherwise a chip that is not drawn could still be called, and a note would be
    * delivered into a project the view cannot read.
    */
-  function assertTimerVisible(sessionId, remote) {
+  async function assertTimerVisible(sessionId, remote) {
     if (!remote) return;
     const timer = (listTimers()?.timers || []).find((t) => String(t.sessionId || '') === String(sessionId));
-    if (timer && isPrivateDir(timer.dir)) throw fail(403, 'that timer belongs to a private project');
+    if (timer) {
+      if (isPrivateDir(timer.dir)) throw fail(403, 'that timer belongs to a private project');
+      return;
+    }
+    // No armed timer to name the folder — the call was cancelled before it armed, or it
+    // is still waiting for its turn to end. The session's own folder is then the only
+    // thing that can say whether this view may touch it.
+    let session = null;
+    try {
+      session = await engine.getSession?.(sessionId);
+    } catch {
+      // A session the engine cannot describe is not a session this view is refused
+      // for: no folder is known, so there is no private folder to protect here.
+      session = null;
+    }
+    if (session?.directory && isPrivateDir(session.directory)) {
+      throw fail(403, 'that timer belongs to a private project');
+    }
   }
   // One guard per chat the operator drives: the Architect's own turn has no run, and
   // nothing was watching it (13 Nov).
@@ -903,6 +920,50 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
   });
 
   /**
+   * A compaction message that says "running" long after the compaction ended.
+   *
+   * The engine writes the message when a compaction starts and never closes it: its
+   * status stays "running" for the rest of the conversation. The page settles the row
+   * from the engine's end event — and the one compaction that has no end event is the
+   * harness's own, because a quiet compaction's frames are deliberately not broadcast
+   * (`src/server.js`). The page does not reload during it either, so it meets that
+   * message afterwards, on a later load, with nobody left to settle it: the row said
+   * "Compacting" with a clock that ran for ever (13 Dec, the automatic pre-compaction
+   * after the Architect's post).
+   *
+   * The server knows the answer, so it says it where the transcript is served rather
+   * than leaving every page to guess: a compaction is running only if it is the newest
+   * thing in the chat and something is compacting that session right now.
+   */
+  async function settleStaleCompactions(sessionId, messages) {
+    const list = Array.isArray(messages) ? messages : [];
+    const runningOnes = list.filter(
+      (m) => m?.type === 'compaction' && String(m.raw?.status || '') === 'running',
+    );
+    if (!runningOnes.length) return messages;
+    const newest = list[list.length - 1];
+    const newestRuns = Boolean(newest?.type === 'compaction' && String(newest.raw?.status || '') === 'running');
+    let live = compacting.has(sessionId) || quietlyCompacting(sessionId);
+    // The engine's own compaction runs inside a turn, so the session is active while
+    // it does. Only worth asking while the message could really be live: a compaction
+    // that started long ago cannot still be summarising (the harness gives up at 180s).
+    const startedAt = Number(newest?.raw?.time?.created) || Number(newest?.created) || 0;
+    if (newestRuns && !live && startedAt && Date.now() - startedAt < 15 * 60_000) {
+      const active = await engine.listActiveSessions().catch(() => []);
+      live = Array.isArray(active) && active.includes(sessionId);
+    }
+    if (newestRuns && live) return messages;
+    for (const m of runningOnes) {
+      m.raw = { ...(m.raw && typeof m.raw === 'object' ? m.raw : {}), status: 'completed' };
+    }
+    app.info(
+      `settled ${runningOnes.length} compaction message(s) in ${sessionId}: the engine still said running, ` +
+        'and nothing is compacting that chat now',
+    );
+    return messages;
+  }
+
+  /**
    * The moment the workflow has stopped: a chat turn ended and nothing was handed
    * to a worker (src/runs.js, `handleTurn`). Not a timer and not a guess — the
    * runner knows whether it just started a run, and this is told, not checked.
@@ -976,8 +1037,12 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
     // working. The engine lists that compaction as a turn, so without this the
     // composer was taken away — and a message sent then was steered into the
     // summary — while the operator was reading the answer (src/idle-compact.js).
-    const live = (active || []).filter((id) => !quietlyCompacting(id));
-    const compactingQuietly = live.length !== (active || []).length;
+    const quietly = new Set((active || []).filter((id) => quietlyCompacting(id)));
+    const live = (active || []).filter((id) => !quietly.has(id));
+    // Which session is being compacted, not merely whether any is: the old count
+    // compared the two lists and attached "compacting" to whichever chat had asked,
+    // so a compaction in one project told every other chat's chip it was compacting
+    // (13 Dec). It is a question about this session, so it is asked about this one.
     const info = busyInfo({
       directory,
       active: live,
@@ -987,7 +1052,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       forms: (forms || []).map((f) => ({ ...f, directory })),
       driver: drivers.get(sessionId) || drivers.get(normDir(directory)) || null,
     });
-    return compactingQuietly ? { ...info, compacting: true } : info;
+    return quietly.has(sessionId) ? { ...info, compacting: true } : info;
   }
 
   /**
@@ -2087,7 +2152,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
     cancelTimer: async (body, { remote = false } = {}) => {
       const sessionId = String(body?.sessionId || '').trim();
       if (!sessionId) throw fail(400, 'a session is required');
-      assertTimerVisible(sessionId, remote);
+      await assertTimerVisible(sessionId, remote);
       const out = cancelTimer(sessionId, String(body?.callId || '').trim());
       if (out?.ok) app.info(`the operator cancelled the timer in ${sessionId}`);
       return out;
@@ -2101,7 +2166,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
     timerNote: async (body, { remote = false } = {}) => {
       const sessionId = String(body?.sessionId || '').trim();
       if (!sessionId) throw fail(400, 'a session is required');
-      assertTimerVisible(sessionId, remote);
+      await assertTimerVisible(sessionId, remote);
       const note = String(body?.note || '').trim().slice(0, 500);
       const out = addTimerNote(sessionId, String(body?.callId || '').trim(), note);
       if (out?.ok) {
@@ -3643,6 +3708,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
         ? await engine.getMessagesPage(sessionId, cursor ? { cursor } : {})
         : { messages: await engine.getMessages(sessionId), cursor: null };
       const messages = Array.isArray(page.messages) ? page.messages : [];
+      await settleStaleCompactions(sessionId, messages);
       if (cursor) {
         return {
           messages,

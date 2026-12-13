@@ -21,6 +21,7 @@ function harness({
   active = [],
   single = false,
   auto = true,
+  runningCompaction = false,
 } = {}) {
   const calls = [];
   const notes = [];
@@ -29,7 +30,7 @@ function harness({
     id: 'cmp_1',
     type: 'compaction',
     created: Date.now(),
-    raw: { status: 'completed', summary, time: { created: Date.now() } },
+    raw: { status: runningCompaction ? 'running' : 'completed', summary, time: { created: Date.now() } },
   };
   const failedCompaction = {
     id: 'cmp_failed',
@@ -50,7 +51,9 @@ function harness({
       metadata: { synapse: { auto, role: 'architect' } },
     }),
     getMessages: async () =>
-      compactRequested && !neverSummaries ? [...before, compactionFails ? failedCompaction : compaction] : before,
+      runningCompaction || (compactRequested && !neverSummaries)
+        ? [...before, compactionFails ? failedCompaction : compaction]
+        : before,
     listActiveSessions: async () => active,
     listSessions: async () => [{ id: 'ses_old', directory: dir, title: 'Old', single, auto }],
     listPendingPermissions: async () => [],
@@ -92,6 +95,32 @@ function harness({
   });
   return { api, calls, notes, compaction };
 }
+
+test('only the chat being compacted is told it is compacting', () => {
+  // The flag was a count across every active session, so a compaction in one project
+  // put "Compacting…" on whichever chat asked about itself (13 Dec).
+  const api = fs.readFileSync(path.join(process.cwd(), 'src', 'api.js'), 'utf8');
+  assert.doesNotMatch(api, /live\.length !== \(active \|\| \[\]\)\.length/, 'the compacting flag is still a count');
+  assert.match(api, /quietly\.has\(sessionId\)/, 'the flag is not asked about this session');
+});
+
+test('a compaction message the engine never closed stops saying "Compacting"', async () => {
+  const dir = project();
+  // The engine writes the message when a compaction starts and never closes it, and a
+  // quiet compaction's end event is not broadcast — so a page meeting that message
+  // later had a row that said "Compacting" with a clock that never stopped (13 Dec).
+  const stale = harness({ dir, runningCompaction: true });
+  const page = await stale.api.messages('ses_old');
+  const row = page.messages.find((m) => m.type === 'compaction');
+  assert.equal(row.raw.status, 'completed', 'a finished compaction is still served as running');
+
+  // The same message while the chat really is compacting stays running.
+  const live = harness({ dir, runningCompaction: true, active: ['ses_old'] });
+  const during = await live.api.messages('ses_old');
+  const still = during.messages.find((m) => m.type === 'compaction');
+  assert.equal(still.raw.status, 'running', 'a compaction in flight was called finished');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
 
 test('a compact writes the handover and keeps the same chat', async () => {
   const dir = project();
