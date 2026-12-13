@@ -924,6 +924,7 @@ export function resolveReferences(projectDir, list) {
     try {
       stat = fs.statSync(full);
     } catch {
+        // A path that does not exist is no file at all, which the caller says in words.
       stat = null;
     }
     if (!stat?.isFile()) return { error: `There is no file at ${given}. The path is relative to this project.` };
@@ -960,6 +961,7 @@ export function comfyInputDir(cfg) {
     try {
       return fs.statSync(target).isDirectory();
     } catch {
+        // Not a folder, so not this project: the caller carries on with the next candidate.
       return false;
     }
   };
@@ -1027,6 +1029,7 @@ function dropQuietly(file) {
     fs.rmSync(file, { force: true });
     return true;
   } catch {
+        // The file is already gone, which is the outcome that was asked for.
     return false;
   }
 }
@@ -1089,6 +1092,7 @@ export function imageSize(file) {
     }
     return null;
   } catch {
+        // Unreadable, or not a picture: the caller draws nothing for it.
     return null;
   } finally {
     if (fd !== undefined) {
@@ -1414,6 +1418,7 @@ export function findInProject(dir, job) {
   try {
     entries = fs.readdirSync(dir, { withFileTypes: true });
   } catch {
+        // No folder to read means no pictures here, which is not a failure.
     return null;
   }
   const found = entries
