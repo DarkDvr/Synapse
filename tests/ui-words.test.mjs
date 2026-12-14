@@ -625,11 +625,17 @@ contract('the Architect’s live reasoning is drawn inside its own post', () => 
   assert.match(js, /const downloading = \/\(\^\|\[_:\]\)download\$\/i\.test/, 'the download call is recognised');
   assert.match(js, /\? 'Downloading' : \/complet\|ok\|success\/i\.test\(status\) \? 'Downloaded' : ''/, 'the call does not say Downloaded');
   assert.match(js, /const liveTail = renderSessionStream\(\);/, 'the live step is computed once');
-  // 9 Dec: the pane post also carries the waiting steer, drawn above the pane.
+  // 14 Dec: the waiting steer is its own post, drawn after the live one — inside it, it
+  // took the post's waiting line and a steer sent during prefill replaced the status.
   assert.match(
     js,
-    /const tailHere = i === paneAt \? steerHtml \+ paneTail/,
-    'and only the newest assistant message carries the waiting steer above its pane',
+    /const tailHere = i === paneAt \? paneTail : ''/,
+    'and only the newest assistant message carries the live step',
+  );
+  assert.match(
+    js,
+    /if \(i === paneAt \|\| \(paneAt === -1 && i === showable\.length - 1\)\) html \+= steerHtml/,
+    'the waiting steer is drawn as its own post, after the live one',
   );
   assert.match(
     js,

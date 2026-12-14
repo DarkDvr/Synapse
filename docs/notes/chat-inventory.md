@@ -44,7 +44,7 @@ Ids are stable: they are the ticket and scenario names. `M` = must, `P` = pain t
 | Id | Comes from | What appears | Must (M) / Pain (P) |
 |---|---|---|---|
 | A1 | a `user` message | violet rule, "You", time, the sentence | M: same spine and header as every post; "You" and the time own the first line, the sentence starts below; text selectable; time on the header line at every size |
-| A2 | text starting `[steer]` | the same post with a "STEER:" tag | M: tag at the start of the sentence below the header; wrapping is the sentence's; a file-only steer is the tag plus its chip; a purple dot breathes until the model reads it, then the next post opens below the steer |
+| A2 | text starting `[steer]` | the same post with a "STEER:" tag | M: tag at the start of the sentence below the header; wrapping is the sentence's; a file-only steer is the tag plus its chip; a purple dot breathes until the model reads it, then the next post opens below the steer. A steer the page is still holding is its own post **under** the live one, never inside it — inside, it took the live post's waiting line, so a steer sent during prefill replaced `Reading the prompt 3/5` with itself (14 Dec) |
 | A3 | files on a message | chips: type tag, name, hover picture, click opens | M: chips sit below the sentence and never squeeze it; a picture is a chip, never a thumbnail in the flow |
 | A4 | a message just sent, not yet in the engine | the operator's post already there | M: the engine's copy replaces it with no flash, no duplicate, no lost scroll |
 | A5 | an `assistant` message | green rule, "Architect", time, blocks | M: the same shape live or finished — no second block, no second head |

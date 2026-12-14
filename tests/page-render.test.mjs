@@ -359,26 +359,36 @@ test('a cancelled timer stops counting, drops its chips, and the chat redraws it
   assert.doesNotMatch(page.innerHTML, /data-timer-at=/);
 });
 
-test('a waiting steer is drawn above the pane, and a read one in its place', () => {
+test('a waiting steer is its own post under the live one, and the live post keeps its line', () => {
+  // The turn has just started and is prefilling its prompt: nothing has been written.
   const page = reset([
-    { id: 'a1', type: 'assistant', completed: false, created: 1, parts: [{ type: 'text', text: 'Working on it.' }] },
+    { id: 'local-live-1', type: 'assistant', live: true, created: 1, parts: [] },
   ]);
+  state.wait = { phase: 'prefill', at: Date.now() - 10_000, read: 8192, total: 108553, elapsed: 10 };
   state.pendingSteers = [
     { id: 'local-steer-1', type: 'user', created: Date.now(), pending: true, text: '[steer 10:00:00] stop the wetness' },
   ];
   renderTranscript();
   const html = page.innerHTML;
-  const worked = html.indexOf('Working on it.');
+  const status = html.indexOf('Reading the prompt');
   const waiting = html.indexOf('stop the wetness');
-  assert.ok(worked > -1 && waiting > -1, 'one of the two is missing');
-  // Above the pane, inside the turn: the work it interrupted is above it, and the pane
-  // (whatever streams next) goes below it — the position it keeps when it is read.
-  assert.ok(worked < waiting, 'the waiting steer is not at the end of the turn, above the pane');
+  assert.ok(waiting > -1, 'the steer is missing');
   assert.match(html, /is-steer is-pending/, 'the waiting steer does not breathe');
+  // Drawn *inside* the turn, the steer took the post's tail for itself — and a live post
+  // with a tail says no waiting line — so a steer sent during prefill replaced the status
+  // with itself and read as the Architect's own words (operator, 14 Dec).
+  assert.match(
+    html,
+    /<\/div><\/div>\s*<div class="msg user is-steer is-pending/,
+    'the steer is nested inside the Architect post instead of being its own post',
+  );
+  assert.ok(status > -1, 'the prefill status was destroyed by the steer');
+  assert.ok(status < waiting, 'the status is not above the steer that interrupted it');
 
   // Read: the engine's copy is a message in its own place, and the overlay is gone in the
   // same draw — never a steer drawn above and breathing at once (9 Dec).
   state.pendingSteers = [];
+  state.wait = null;
   state.messages = [
     { id: 's1', type: 'user', created: 2, text: '[steer 10:00:00] stop the wetness' },
     { id: 'a2', type: 'assistant', completed: true, created: 3, parts: [{ type: 'text', text: 'Wetness is off.' }] },

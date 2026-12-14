@@ -801,12 +801,16 @@ export function renderTranscript() {
       : [];
     for (const n of here) n.placed = true;
     if (!movedCompactions.has(m)) {
-      // A steer that has not been read yet sits above the pane and inside the turn, which
-      // is where the engine's own copy appears once the model reads it: one position, and
-      // only the breath changes (9 Dec — the operator's rule). With no pane live it goes
-      // at the end of the last post, so nothing has to move when the pane opens.
-      const tailHere = i === paneAt ? steerHtml + paneTail : paneAt === -1 && i === showable.length - 1 ? steerHtml : '';
+      // A steer that has not been read yet is its own post, drawn *after* the live one and
+      // never inside it. Inside, it took the post's tail for itself — and a live post with a
+      // tail says no waiting line — so a steer sent while the model was prefilling replaced
+      // "Reading prompt 3/5" with itself inside the Architect's green rule, and read as
+      // something the Architect had said (operator, 14 Dec). Under the post is also where the
+      // engine's own copy lands when the model reads it: one position, and only the breath
+      // changes (9 Dec).
+      const tailHere = i === paneAt ? paneTail : '';
       html += renderMessage(m, tailHere, removeFrom >= 0 && i >= removeFrom, runs.get(m) || null, here);
+      if (i === paneAt || (paneAt === -1 && i === showable.length - 1)) html += steerHtml;
     }
   }
   while (next < items.length) {

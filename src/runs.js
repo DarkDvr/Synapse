@@ -4162,7 +4162,7 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
         signal,
         { window: contextWindow(archRef),
           leaseGraceMs: settings.leaseGraceSec * 1000,
-          // A local Architect that never loads gets the same three minutes a local
+          // A local Architect that never loads gets the same six minutes a local
           // worker does; a cloud model keeps the stall clock.
           noResponseMs: localServer(configForWake, archRef) ? LOCAL_LOAD_MS : 0,
           // The Architect can take a lease too, and this is the turn where it matters:

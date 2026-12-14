@@ -572,7 +572,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       reasoningLoop,
       rateGuard,
       rateMax,
-      // A local model loads in three minutes or it does not; a cloud provider is a
+      // A local model loads in six minutes or it does not; a cloud provider is a
       // queue, so its window is counted from whatever the engine last did.
       local,
       modelName,

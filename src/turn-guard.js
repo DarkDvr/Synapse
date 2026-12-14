@@ -45,7 +45,7 @@ import { LONG_COMMAND_MS } from './long-command.js';
 
 // A turn that has produced nothing at all for its provider's window is not working:
 // it is waiting on a model that is not answering. The operator's rule (6 Dec): say
-// so once, in the chat, and give up. The window is the provider's — three minutes
+// so once, in the chat, and give up. The window is the provider's — six minutes
 // for a local model loading its weights, ten for a cloud server — and for a cloud
 // turn it is counted from the last engine event, so a provider that is retrying or
 // starting a step is not called silent. See src/model-wait.js.
@@ -203,7 +203,7 @@ export function createTurnGuard({
       //
       // An **error** is not silence: the engine's refusal or failure is drawn in the chat as
       // it arrives, and a turn that already told the operator what went wrong must not also
-      // be told "no response" three minutes later.
+      // be told "no response" minutes later.
       const fresh = list.filter((m) => !since || Number(m?.created || 0) >= since);
       const answered = fresh.some((m) => (m?.parts || []).length > 0 || Boolean(m?.error));
       const silence = now() - silenceFrom();

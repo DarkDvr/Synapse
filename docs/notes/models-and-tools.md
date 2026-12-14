@@ -553,11 +553,12 @@ The operator's rule (6 Dec): send the request, say what is known while waiting, 
 when nothing arrives for long enough, say so once in the chat and stop trying. The
 provider is not Synapse's to repair.
 
-- **Two windows, in `src/model-wait.js`.** A local model gets **180 s** to load; a
+- **Two windows, in `src/model-wait.js`.** A local model gets **360 s** to load; a
   cloud provider gets **600 s of silence**, counted from the last engine event. A
   `session.retry.scheduled` or a `session.step.started` is work, so the cloud clock
   starts again from it — the guard reads it through `lastEventAt` in `src/api.js`,
-  not from the transcript.
+  not from the transcript. Six minutes, not three (14 Dec): the local window is also
+  the one that *ends the turn*, and it fired on models that were still loading.
 - **The turn guard is the one place** (`src/turn-guard.js`): no words, no reasoning,
   no tool and no error for the window → the turn is interrupted, one `[harness]`
   line is posted, and the watcher stops. A turn that answered is never touched,
@@ -591,7 +592,7 @@ provider is not Synapse's to repair.
   model named reads the same way (nothing loaded is nothing loaded).
 - **A slow probe is not a missing route.** The page keeps polling on a timeout,
   backing off to 5 s; only a definitive answer (an HTTP response) ends the feed.
-- **A worker gets the same local window** (`src/runs.js`, `waitForIdle`): 180 s with
+- **A worker gets the same local window** (`src/runs.js`, `waitForIdle`): 360 s with
   no assistant message is reported as "the model did not load", not nudged and not
   walked down the coder ladder. Cloud workers keep the stall-and-resume path, which
   is what a flaky provider needs.
