@@ -526,6 +526,11 @@ else. The flags that make a render fit beside a large model — `--reserve-vram`
 `--force-fp16` — are a fact about one machine's card, and a number like that in the shipped
 default would be wrong on the next machine (`AGENTS.md`: no baked-in numbers).
 
+A portable build's own launcher (the `run_nvidia_gpu_*.bat` files) sets auto-launch and has
+no `--disable-auto-launch`. Started hidden, it still opens a browser page on the operator's
+desktop. The generated launcher with that script's flags plus `--disable-auto-launch` is the
+way to run the same startup without the page.
+
 Which script is actually running is a fact, not a guess: `/system_stats` returns the
 process's `argv`. The shortcut is not evidence — on this machine it named the fp16 script
 while the process that rendered came from a different one.
