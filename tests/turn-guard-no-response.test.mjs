@@ -59,6 +59,12 @@ test('three minutes of local silence is reported in the chat, then the turn stop
   assert.match(note.text, /No response from the model within 181 seconds/);
   assert.doesNotMatch(note.text, /undefined|null/, 'a missing name leaked into the note');
   assert.match(note.text, /may still be loading/, 'it offers the likely reason without naming an app');
+  // What the note may and may not claim (operator, 14 Dec: the old line said "The turn has
+  // been stopped" while the project went on working). It says what Synapse stopped waiting
+  // on, and it says the rest of the work was not stopped with it.
+  assert.match(note.text, /stopped waiting on this chat's turn/);
+  assert.doesNotMatch(note.text, /The turn has been stopped/, 'the old claim is back');
+  assert.match(note.text, /Only this chat's turn is affected: a run that is going carries on/);
   assert.equal(note.opts.description, 'no response', 'and the chat draws it as a harness note');
   assert.deepEqual(seen.interrupted, ['s1'], 'the turn is stopped, not left spinning');
   assert.match(seen.warned.join('\n'), /No response from the model within 181 seconds/);
@@ -156,5 +162,6 @@ test('an engine that cannot take the interrupt, or the note, still tells the ope
   await guard.poll();
   assert.equal(seen.synthetic.length, 0, 'the note could not be posted into the chat');
   assert.equal(seen.noted.length, 1, 'so the page is told another way');
-  assert.match(seen.noted[0].body, /could not stop the turn/);
+  assert.match(seen.noted[0].body, /could not reach the engine/);
+  assert.match(seen.noted[0].body, /Only this chat's turn is affected/, 'and still says what was not stopped');
 });

@@ -562,6 +562,13 @@ provider is not Synapse's to repair.
   no tool and no error for the window → the turn is interrupted, one `[harness]`
   line is posted, and the watcher stops. A turn that answered is never touched,
   however late; a call in the transcript is an answer, not silence.
+- **The line says what was stopped, and what was not** (14 Dec). It stops waiting on
+  *this chat's turn* — the one session the guard watches — so a delegated run, a session
+  of its own, keeps working, and the runner wakes this chat when the worker reports. The
+  old wording, "The turn has been stopped", read as the whole project stopping while the
+  project visibly went on working; the note now ends "Only this chat's turn is affected:
+  a run that is going carries on." What is honestly unknown — whether the engine took the
+  interrupt at all — is not claimed: the note says the harness stopped waiting.
 - **The line repeats what the server said, and names the model** (`src/provider-live.js`
   → `web/waiting.js`): `Waiting for Qwen4-35B to load…`, `No model loaded (Qwen4) —
   waiting for it to start…`, `Qwen4 — server error: cannot be loaded`, `Queued…`,

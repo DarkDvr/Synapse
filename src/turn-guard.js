@@ -225,9 +225,17 @@ export function createTurnGuard({
           : 'it may be overloaded or unreachable';
         const named = String(modelName || '').replace(/\s+/g, ' ').trim();
         const who = named || (local ? 'the model' : 'the provider');
+        // What was stopped, and what was not. The interrupt ends this chat's turn — the one
+        // session this guard watches — and nothing else: a delegated run is a session of its
+        // own, keeps working, and the runner wakes this chat when it reports. "The turn has
+        // been stopped" read as the whole project stopping, while the project visibly kept
+        // working (operator, 14 Dec: "it actually doesn't stop the project").
+        const what = stopped
+          ? "Synapse stopped waiting on this chat's turn"
+          : "Synapse stopped waiting on this chat's turn, but could not reach the engine to end it - press Stop in the composer";
         const line =
-          `No response from ${who} within ${seconds} seconds. ` +
-          `${stopped ? 'The turn has been stopped' : 'Synapse could not stop the turn - press Stop in the composer'} - ${tail}.`;
+          `No response from ${who} within ${seconds} seconds. ${what} - ${tail}. ` +
+          `Only this chat's turn is affected: a run that is going carries on.`;
         log.warn?.(line);
         try {
           await engine.synthetic?.(sessionId, `[harness] ${line}`, { description: 'no response' });
