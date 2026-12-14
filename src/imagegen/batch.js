@@ -8,7 +8,9 @@
 //
 // The first job keeps the image renderer warm for the jobs after it; the last job is
 // allowed to run its cleanup nodes. If the last job cannot finish, the caller's
-// freeRenderer is used as a safety net.
+// freeRenderer is used as a safety net. Every finished job but the last is reported at
+// once through ops.emit, so its card carries its own status while the batch continues; the
+// last answer waits for the shared handoff.
 const seconds = (ms) => `${(Number(ms || 0) / 1000).toFixed(1)}s`;
 
 /**
@@ -21,6 +23,7 @@ const seconds = (ms) => `${(Number(ms || 0) / 1000).toFixed(1)}s`;
  *   render(job, {warm}) -> Promise<out>
  *   restoreHost(engine, model) -> Promise<restore>
  *   freeRenderer(url) -> Promise<void>
+ *   emit(index, {out, warm}) -> void   optional; called as each non-final render finishes
  *   log(line) -> void
  * @returns {Promise<{
  *   denied: object|null, permissionError: Error|null,
@@ -110,6 +113,13 @@ export async function runImageBatch(jobs, ops = {}) {
           if (!out || typeof out !== 'object') out = { ok: false, why: 'The render returned no answer.' };
           outcomes[i] = { out, warm };
           lastOut = out;
+          if (i < jobs.length - 1) {
+            try {
+              ops.emit?.(i, outcomes[i]);
+            } catch (err) {
+              ops.log?.(`imagegen: could not report a finished render: ${err.message || String(err)}\n`);
+            }
+          }
         }
         if (cfg.keepWarm !== true && attempted && !lastOut?.ok) shouldFree = true;
       }

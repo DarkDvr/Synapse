@@ -50,7 +50,8 @@ const TOOL = {
     'again. Do not describe an image you have not opened, and do not assume two attempts with the ' +
     'same seed differ: pass a new seed, or leave it out, to get a different picture. Rendering ' +
     'takes a minute or two per picture. Up to three image calls in one step are queued into one ' +
-    'batch and all three come back together — queue them rather than asking for one at a time. It makes ' +
+    'batch, render one after another, and their results come back in the same step — queue them rather ' +
+    'than asking for one at a time. It makes ' +
     'a new picture from a prompt: it cannot change a picture that already exists — that is ' +
     '`imagegen_edit`, which takes the pictures and a prompt. `transparent: true` keys out a plain ' +
     'background, and `key` names that colour; the prompt must ask for that colour, and never the ' +
@@ -139,7 +140,8 @@ const EDIT_TOOL = {
     'no size the edit follows the baseline\'s shape itself. One call is one attempt: open the file ' +
     'it returns and look at the picture before deciding anything, and change the prompt rather than the ' +
     'seed when it is wrong. A render takes a few minutes — more with several references. Up to three ' +
-    'image calls in one step are queued into one batch and return together. Only the Architect and ' +
+    'image calls in one step are queued into one batch, render one after another, and their results ' +
+    'come back in the same step. Only the Architect and ' +
     'the Designer are told this tool exists; if you are neither, leave it alone.',
   inputSchema: {
     type: 'object',
@@ -402,8 +404,15 @@ function imageBatchPayload(job, out, handoff) {
   );
 }
 
-async function renderBatchJobs(jobs) {
-  const batch = await runImageBatch(jobs, batchOps);
+async function renderBatchJobs(jobs, answer) {
+  const batch = await runImageBatch(jobs, {
+    ...batchOps,
+    // A finished picture is its own answer: the engine marks that call done while the
+    // remaining pictures render. The batch's shared handoff belongs to the final answer.
+    emit: (index, outcome) => {
+      answer?.(index, imageBatchPayload(jobs[index], outcome?.out, ''));
+    },
+  });
   if (batch.permissionError) {
     const text = `The harness could not be asked for permission: ${batch.permissionError.message}`;
     return jobs.map(() => toolPayload(text, true));
@@ -421,7 +430,8 @@ async function renderBatchJobs(jobs) {
 }
 
 // One batch runs at a time, across every session this engine serves. The queue gathers
-// calls that arrive together before the batch reloads the chat model once.
+// calls that arrive together before the batch reloads the chat model once; each call gets
+// its own answer while the batch runs, and the last answer carries the shared handoff.
 const inBatch = createBatchQueue({
   windowMs: BATCH_QUIET_MS,
   maxWaitMs: BATCH_MAX_WAIT_MS,
@@ -493,7 +503,7 @@ async function handle(msg) {
 
       // The engine runs one step's tool calls in parallel, so the calls from that step
       // arrive together. The batch queue gathers them before the permission card and the
-      // first unload, then answers all of them at once when the batch is done.
+      // first unload, then answers each call as its own render finishes.
       const job = { id, cfg, args: { ...args, images }, prompt, editing: name === EDIT_TOOL.name };
       const payload = await inBatch(job);
       send(result(id, payload ?? toolPayload('The image batch returned no result for this call.', true)));

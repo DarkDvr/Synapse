@@ -4,8 +4,9 @@ A model writes a prompt, the operator's ComfyUI renders it, and the picture land
 project where the model can open it and look. One call is one attempt: the model looks at
 what came back, changes the prompt, and calls again. Synapse orchestrates none of that —
 there is no imagegen lease. The engine runs one step's tool calls in parallel; the tool's
-queue gathers calls that arrive together into one batch, so a picture loop can return
-several attempts together. The local-server lease for the turn that asked is untouched.
+queue gathers calls that arrive together into one batch under one local-model handoff.
+Each card finishes as its own picture lands, and the model gets all the step's results
+together. The local-server lease for the turn that asked is untouched.
 
 **The image model and the chat model are never resident together.** The renderer needs the
 whole card. Before an image batch the tool asks Glia for the model it has loaded, force-stops
@@ -275,10 +276,13 @@ runs them as one batch. Calls that arrive while a batch is running wait for the 
 
 A batch costs one permission card, one unload and one reload of the chat model, and one
 wait for a cold renderer. Unless `keepWarm` is on, the image renderer stays warm across the
-earlier jobs; the last job runs its cleanup, then the chat model is loaded back once. All
-calls in the batch are answered together after the batch ends. The brief and both image
-tools tell models to queue up to three calls in one step for this reason; the card names the
-batch's count. A call that arrives after the batch has formed is a call in the next batch.
+earlier jobs; the last job runs its cleanup, then the chat model is loaded back once. Each
+call answers as its own render finishes, so its card turns green with its own render time
+while the rest of the batch keeps rendering; the shared handoff is noted on the final
+answer. The engine waits for every call in the step before it runs the model again, so the
+model still gets all the results together. The brief and both image tools tell models to
+queue up to three calls in one step for this reason; the card names the batch's count. A
+call that arrives after the batch has formed is a call in the next batch.
 
 A failed render inside a batch is that call's error, not the batch's: the other results
 still come back. A denied permission or a failed handoff is the whole batch's answer, and
@@ -616,8 +620,9 @@ while the process that rendered came from a different one.
 The whole flow, for anyone reading the logs: the tool posts to `/api/imagegen/use` once per
 batch, with the batch's count, and the request stays open while the card is up; an allow
 starts the renderer if needed; the tool unloads the local model once and waits up to
-`imagegen.readySec` for the renderer to answer; then it renders the batch, reloads the local
-model once, and returns all the batch's results.
+`imagegen.readySec` for the renderer to answer; then it renders the batch, sending each
+call's answer as its picture lands; after the last render it reloads the local model once
+and returns the final call's answer with the batch's handoff.
 
 ## Telling the model how to prompt
 

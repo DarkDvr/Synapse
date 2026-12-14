@@ -2,9 +2,10 @@
 //
 // Measured 8 Dec and again 15 Dec: a model asked for three versions in one step, the engine
 // ran the three tool calls in parallel, and one permission covers the batch. The queue
-// gathers calls that arrive together, runs them as one batch (one handoff, one card), and
-// returns their results together. Calls that arrive while a batch is running wait their
-// turn in the next batch.
+// gathers calls that arrive together and runs them as one batch (one handoff, one card).
+// Each call can answer as its own render finishes; the engine still receives the whole
+// step's results together. Calls that arrive while a batch is running wait their turn in
+// the next batch.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -31,7 +32,50 @@ test('calls that arrive together run as one batch and resolve with their own res
   assert.equal(batches.length, 0, 'nothing ran while the quiet window was open');
   assert.deepEqual(await Promise.all(pending), ['result 1', 'result 2', 'result 3']);
   assert.deepEqual(batches, [[1, 2, 3]], 'the three calls were one batch');
-  assert.deepEqual(spend, ['start', 'end'], 'the caller gets its result after the batch ends');
+  assert.deepEqual(spend, ['start', 'end'], 'a run that returns its results at the end answers then');
+});
+
+test('a finished call can resolve while the rest of the batch is still rendering', async () => {
+  let releaseOthers = null;
+  const gate = new Promise((resolve) => {
+    releaseOthers = resolve;
+  });
+  const enqueue = createBatchQueue({
+    windowMs: 20,
+    maxWaitMs: 60,
+    run: async (jobs, emit) => {
+      emit(0, `result ${jobs[0].n}`);
+      await gate;
+      return jobs.map((job) => `result ${job.n}`);
+    },
+  });
+
+  const first = enqueue({ n: 1 });
+  const second = enqueue({ n: 2 });
+  assert.equal(await first, 'result 1', 'the first answer arrives before the batch finishes');
+  let secondDone = false;
+  second.then(() => {
+    secondDone = true;
+  });
+  await Promise.resolve();
+  assert.equal(secondDone, false, 'the rest wait for the batch');
+  releaseOthers();
+  assert.equal(await second, 'result 2');
+});
+
+test('a batch that emitted every answer need not return a list', async () => {
+  const enqueue = createBatchQueue({
+    windowMs: 20,
+    maxWaitMs: 60,
+    run: async (jobs, emit) => {
+      jobs.forEach((job, i) => emit(i, `result ${job.n}`));
+    },
+  });
+
+  assert.deepEqual(
+    await Promise.all([enqueue({ n: 1 }), enqueue({ n: 2 })]),
+    ['result 1', 'result 2'],
+  );
 });
 
 test('a call that arrives while a batch is running waits for the next batch', async () => {

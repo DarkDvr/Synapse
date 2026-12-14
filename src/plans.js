@@ -1207,8 +1207,8 @@ export function briefSession({ dir, role = 'architect', auto = false, single = f
   if (imagegen && (role === 'architect' || role === 'designer')) {
     lines.push(
       `You can make pictures: the \`imagegen_create\` tool takes a written prompt and saves a PNG in ` +
-        `.project/art/. Queue up to three calls in one step — they render as one batch and all results come ` +
-        `back together, which is faster than one at a time. A render takes a minute or two — several with references — so write the whole prompt before calling ` +
+        `.project/art/. Queue up to three calls in one step — they render as one batch, one after another, and ` +
+        `you get all the results in the same step; that is faster than one at a time. A render takes a minute or two — several with references — so write the whole prompt before calling ` +
         `it, then open the file and look at it — the picture is the only feedback that counts. Change ` +
         `whatever is wrong and call again, and post every picture in the chat with a markdown link so ` +
         `the operator sees it. Five attempts is the ceiling for one picture — keep the best and ` +

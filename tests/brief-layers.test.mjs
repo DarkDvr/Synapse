@@ -192,7 +192,7 @@ test('the image tool is described only to a model that can use it', () => {
   assert.match(can, /`image-prompting` skill/, 'it is told to read the craft before the first prompt');
   assert.match(can, /\.project\/art\//, 'and where the file lands');
   assert.match(can, /Queue up to three calls in one step/, 'the fast path is to queue a batch');
-  assert.match(can, /all results come back together/, 'and the batch answers together');
+  assert.match(can, /you get all the results in the same step/, 'and the model gets every answer before moving on');
   // Measured: a transparent border was asked for in words and rendered with a background,
   // because nothing the model reads mentioned that the tool can cut one out (8 Dec).
   assert.match(can, /transparent: true/, 'the cut-out is offered, not left to be guessed');

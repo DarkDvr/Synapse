@@ -82,6 +82,35 @@ test('one batch asks once, takes the local model once, and keeps the renderer wa
   assert.equal(batch.restore.ok, true);
 });
 
+test('a finished render is reported before the next one begins, and the last waits for the handoff', async () => {
+  let releaseSecond = null;
+  const gate = new Promise((resolve) => {
+    releaseSecond = resolve;
+  });
+  const emitted = [];
+  let firstReported = null;
+  const reported = new Promise((resolve) => {
+    firstReported = resolve;
+  });
+  const { ops } = makeOps({
+    render: async (item) => {
+      if (item.n === 2) await gate;
+      return { ok: true, file: `out${item.n}.png`, bytes: 1, elapsedMs: 1, seed: 1 };
+    },
+  });
+  ops.emit = (index, outcome) => {
+    emitted.push([index, outcome.out.ok]);
+    if (index === 0) firstReported();
+  };
+  const running = runImageBatch([job(1), job(2)], ops);
+  await reported;
+  assert.deepEqual(emitted, [[0, true]], 'the first render is reported while the second is still gated');
+  releaseSecond();
+  const batch = await running;
+  assert.deepEqual(emitted, [[0, true]], 'the last render is answered only after the batch handoff');
+  assert.deepEqual(batch.outcomes.map((outcome) => outcome.out.ok), [true, true]);
+});
+
 test('a quiet local host means the card is not counting memory about to be freed', async () => {
   const { ops, calls, state } = makeOps();
   state.loaded = [];
