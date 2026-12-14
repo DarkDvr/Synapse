@@ -1237,9 +1237,9 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       // Which mode the session is in decides what the brief says: Single is a chat
       // with tools, Multi is the harness. A send passes the mode it is about to
       // apply, because the engine's own record may be a moment behind it.
-      // One read of the session answers two questions: which mode the brief is for, and
-      // which model is running — the second decides whether the image tool is of any use
-      // to this session, so a model that cannot render is never told about it.
+      // One read of the session says which mode the brief is for. The image tool no
+      // longer depends on the session's model; the role in briefSession decides who is
+      // told about it.
       let record = null;
       try {
         record = await engine.getSession(sessionId);
@@ -1248,7 +1248,8 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       }
       const single = forcedSingle === null ? record?.single === true : forcedSingle === true;
       const cfg = getConfig();
-      const canRender = mayRender({ model: record?.model, config: cfg });
+      // Any model can use the image tool; the role is the gate, applied in briefSession.
+      const canRender = mayRender({ config: cfg });
       // A persona belongs to one project and one mode. Multi must never see its
       // text, even when the file exists; it only needs to know a Single-mode
       // persona is on file so the next turn does not keep using it by habit. A
@@ -4456,11 +4457,11 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       // A renderer that is already running holds its weights: the free memory it needs is
       // smaller by that much, and counting the full number against a warm card refused a
       // render that fit (9 Dec).
-      // The unload experiment frees the model's memory after this card is answered, so
-      // the free-VRAM refusal would be judging a card that is about to be empty. Only
-      // when the tool says a model will actually be unloaded; an unload-mode render with
-      // no model loaded keeps the ordinary check.
-      const freeing = body?.freesCard === true && box.unloadEngine === true;
+      // The tool unloads the model host after this card is answered, so the free-VRAM
+      // refusal would be judging a card that is about to be empty. Only when the tool
+      // says a model will actually be unloaded; a render with no model loaded keeps the
+      // ordinary check.
+      const freeing = body?.freesCard === true;
       const neededGb = freeing ? 0 : requiredFreeGb(minFreeGb, { running: up });
       const vram = readFreeVram({ minFreeGb: neededGb });
       const answer = await imageAsks.ask({

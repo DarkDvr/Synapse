@@ -1,10 +1,10 @@
-// Unloading the local model host around a render (an experiment, off by default).
+// Unloading the local model host around a render.
 //
-// The image tool normally expects the renderer and the chat model to share the card.
-// Some workflows need the whole card, so `imagegen.unloadEngine` asks the host to stop
-// its engine after the operator allows the render, and to load the same model back
-// before the tool returns. Nothing here guesses memory: the host's own `/v1/models`
-// says which model is loaded and its `/api/health` says whether it is in use.
+// The image model and the chat model are never resident on the card together. After the
+// operator allows a render, the tool asks the host to stop its engine — freeing RAM and
+// VRAM for the renderer — and loads the same model back before the tool returns. Nothing
+// here guesses memory: the host's own `/v1/models` says which model is loaded and its
+// `/api/health` says whether it is in use.
 //
 // This uses Glia's control API, the host this machine runs. A different host, or a
 // model Glia only proxies (an adopted `openai` endpoint), is refused by name rather
@@ -39,7 +39,9 @@ async function call(url, { method = 'GET', body, timeoutMs = 10_000, fetchImpl =
   }
   if (!res.ok) {
     const reason = data?.error?.message || data?.error || data?.message || `HTTP ${res.status}`;
-    throw new Error(String(reason));
+    const error = new Error(String(reason));
+    error.status = res.status;
+    throw error;
   }
   return data;
 }
@@ -58,15 +60,19 @@ async function loadedOf(base, fetchImpl) {
 /**
  * Ask the host what it is doing and what is loaded.
  *
- * Returns `{ ok, health, loaded }` or `{ ok: false, why }`. A host that cannot be
- * reached is a refusal in unload mode: the tool cannot promise the card is free.
+ * Returns `{ ok, health, loaded }` or `{ ok: false, why }`. `unreachable` marks the cases
+ * where no model can be asked for: nothing is configured, or the host is not answering.
+ * A host that does not answer as Glia is marked differently, because something is there
+ * and cannot be unloaded by this tool.
  */
 export async function inspectHost(
   engineUrl,
   { fetchImpl = fetch, waitMs = 0, pollMs = IDLE_POLL_MS } = {},
 ) {
   const base = baseOf(engineUrl);
-  if (!base) return { ok: false, why: 'No local model host is configured (imagegen.engine).' };
+  if (!base) {
+    return { ok: false, unreachable: true, why: 'No local model host is configured (imagegen.engine).' };
+  }
   let health = null;
   let loaded = null;
   let waitedMs = 0;
@@ -80,7 +86,11 @@ export async function inspectHost(
       await sleep(pollMs);
     }
   } catch (err) {
-    return { ok: false, why: `The model host at ${base} could not be asked (${err.message}).` };
+    return {
+      ok: false,
+      unreachable: err?.status === undefined,
+      why: `The model host at ${base} could not be asked (${err.message}).`,
+    };
   }
   if (String(health?.service || '').toLowerCase() !== 'glia') {
     return {
@@ -96,10 +106,9 @@ export async function inspectHost(
 /**
  * May this render proceed when the host is going to be unloaded for it?
  *
- * The old card rule refuses any loaded model without the imagegen marker because the
- * render could not sit beside it. In this experiment the model is removed first, so
- * the marker no longer decides. What remains is a model that really is in use, and a
- * model whose weights belong to an endpoint Glia only proxies.
+ * The model is removed before the render, so its name no longer decides. What remains is
+ * a model that really is generating, and a model whose weights belong to an endpoint Glia
+ * only proxies.
  */
 export function releaseVerdict(host) {
   const state = String(host?.health?.state || '').toLowerCase();
@@ -148,7 +157,12 @@ export async function releaseHost(
   { fetchImpl = fetch, waitMs = WORKING_WAIT_MS, pollMs = IDLE_POLL_MS } = {},
 ) {
   const host = await inspectHost(engineUrl, { fetchImpl, waitMs, pollMs });
-  if (!host.ok) return { ok: false, why: host.why };
+  if (!host.ok) {
+    // No host answering means no model taking the card. The render can proceed; there
+    // is simply nothing to unload and nothing to restore.
+    if (host.unreachable) return { ok: true, released: false, models: [], unloadMs: 0, skipped: true };
+    return { ok: false, why: host.why };
+  }
   const verdict = releaseVerdict(host);
   if (!verdict.ok) return { ok: false, why: verdict.why };
   const models = verdict.loaded.map((row) => row.id);

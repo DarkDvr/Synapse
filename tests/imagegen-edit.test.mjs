@@ -161,11 +161,11 @@ test('the save prefix belongs to the attempt, not to the template', () => {
   assert.equal(g['1128'].inputs.filename_prefix, 'Synapse/test_18-27-41');
 });
 
-test('warm leaves the renderer loaded; cold lets the template clean up', () => {
-  const warm = buildEditGraph(editTemplate(), { prompt: 'x', references: ['a.png'] });
-  assert.equal(warm['1165:1164'].inputs.unload_all_models, false);
-  const cold = buildEditGraph(editTemplate(), { prompt: 'x', references: ['a.png'], keepWarm: false });
+test('cold lets the template clean up by default; warm leaves the renderer loaded', () => {
+  const cold = buildEditGraph(editTemplate(), { prompt: 'x', references: ['a.png'] });
   assert.equal(cold['1165:1164'].inputs.unload_all_models, true);
+  const warm = buildEditGraph(editTemplate(), { prompt: 'x', references: ['a.png'], keepWarm: true });
+  assert.equal(warm['1165:1164'].inputs.unload_all_models, false);
 });
 
 test('the template itself is never edited', () => {

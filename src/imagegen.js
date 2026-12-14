@@ -9,8 +9,10 @@
 //    The prompt, seed and size are written where the sampler reads them, by following the
 //    wires rather than by looking for placeholder text, so the export needs none. Synapse
 //    ships the machinery and names no model of its own (AGENTS.md, rule 2).
-//  * The provider is the authority on what is on the card. Whether a render may run
-//    is answered by the engine's own /v1/models, never by a guess about free VRAM.
+//  * The model host is the authority on what is on the card. Before a render the tool
+//    asks the host to release its current model, and loads the same model back after the
+//    render (src/imagegen/engine-release.js). No model marker is involved: any model in
+//    the Architect and Designer roles can ask for a picture.
 //  * One job, one prefix. ComfyUI's save counters are shared across runs, and some
 //    save nodes report nothing back, so the file is found by the name we gave it.
 import fs from 'node:fs';
@@ -71,61 +73,15 @@ export function parseKeyColour(value) {
 }
 
 /**
- * Is this model one of ours? A provider is local when its own type says so, or when its
- * address is this machine. Everything else is somebody else's GPU, so a render costs this
- * machine nothing but the render itself.
+ * May a session be told about the image tool?
  *
- * An unknown provider counts as not local: the answer only decides whether a model is
- * *told* about the tool, and a wrong "yes" there produces a clean refusal at the call
- * (the card is held by a local model, and the tool says so by name), never a surprise.
+ * Only whether the tool is switched on decides. The host unloads whatever model is
+ * loaded before a render and restores it afterwards, so no model name matters. The
+ * role limit is where the brief is written: only the Architect and the Designer are
+ * given the paragraph that says the tool exists (src/plans.js).
  */
-export function isLocalModelRef(ref, config) {
-  const providerId = String(ref || '').split('/')[0];
-  if (!providerId) return true;
-  const providers = config?.engine?.opencode?.providers || [];
-  const provider = providers.find((p) => p?.id === providerId || p?.name === providerId);
-  if (!provider) return false;
-  const type = String(provider.type || '').toLowerCase();
-  if (type === 'local' || type === 'llamacpp' || type === 'ollama' || type === 'lmstudio') return true;
-  const url = String(provider.baseURL || '').trim();
-  if (!url) return true;
-  if (!/^https?:\/\//i.test(url)) return true;
-  return /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\]|0\.0\.0\.0)(:|\/|$)/i.test(url);
-}
-
-/**
- * May this session's model use the image tool?
- *
- * Two ways in, and the operator owns both: the name marker (a model built to fit beside
- * the renderer) or — when they have said so — a model that is not on this machine at all,
- * because rendering for a cloud model costs the card nothing but the render.
- */
-export function mayRender({ model, config } = {}) {
-  const box = config?.imagegen || {};
-  if (box.enabled !== true) return false;
-  if (markerAllows(model, box.marker || 'imagegen')) return true;
-  // In the unload experiment a model this host serves is removed before the render,
-  // so its size no longer decides whether the image tool is offered to it. A model on
-  // another local server is still a stranger: nothing here can unload it.
-  if (box.unloadEngine === true && servedByEngine(model, config)) return true;
-  return box.remote === true && !isLocalModelRef(model, config);
-}
-
-/** Is this ref one of the providers at the address the image tool can unload? */
-function servedByEngine(ref, config) {
-  const providerId = String(ref || '').split('/')[0];
-  if (!providerId) return false;
-  const providers = config?.engine?.opencode?.providers || [];
-  const provider = providers.find((p) => p?.id === providerId || p?.name === providerId);
-  const clean = (url) =>
-    String(url || '')
-      .trim()
-      .toLowerCase()
-      .replace(/\/+$/, '')
-      .replace(/\/v1$/, '');
-  const engine = clean(config?.imagegen?.engine);
-  const base = clean(provider?.baseURL);
-  return Boolean(engine && base && engine === base);
+export function mayRender({ config } = {}) {
+  return (config?.imagegen || {}).enabled === true;
 }
 
 /**
@@ -231,41 +187,6 @@ const clone = (v) => JSON.parse(JSON.stringify(v));
  * avoided rather than trusted.
  */
 const freeId = (graph, wanted) => (graph[wanted] ? `${wanted}_${Math.random().toString(36).slice(2, 7)}` : wanted);
-
-/**
- * May this model use the image tool? The marker is a naming convention, not a
- * model: any model that fits beside the renderer can carry it (AGENTS.md, rule 2
- * — the provider names its own models).
- */
-export function markerAllows(modelId, marker = 'imagegen') {
-  const id = String(modelId || '').toLowerCase();
-  const mark = String(marker || '').toLowerCase();
-  return mark.length > 0 && id.includes(mark);
-}
-
-/**
- * Which model may hold the card while a render runs, decided from what the engine
- * says is loaded — not from what Synapse hopes is loaded.
- *
- * Nothing loaded is allowed: Glia loads a model on demand, so a quiet card is the
- * normal state before the first request. A *different* model loaded is refused,
- * because a render needs its own ~7 GB and the card cannot hold both.
- */
-export function cardVerdict(loaded, marker = 'imagegen') {
-  const ids = (loaded || []).filter(Boolean);
-  if (!ids.length) return { ok: true, why: '' };
-  const stranger = ids.find((id) => !markerAllows(id, marker));
-  if (stranger) {
-    return {
-      ok: false,
-      why:
-        `The card is held by ${stranger}. Image generation needs a model whose name contains ` +
-        `"${marker}" — that is the only kind small enough to sit beside the renderer. Unload ` +
-        `${stranger} (or pick the ${marker} model) and call again.`,
-    };
-  }
-  return { ok: true, why: '' };
-}
 
 /**
  * The sizes this workflow draws at.
@@ -550,7 +471,7 @@ export function buildGraph(template, opts = {}) {
     height,
     prefix,
     folder = '',
-    keepWarm = true,
+    keepWarm = false,
     transparent = false,
     loras = false,
     key,
@@ -785,7 +706,7 @@ function referenceChain(graph, ref) {
  * order the model gave them: first is the baseline.
  */
 export function buildEditGraph(template, opts = {}) {
-  const { prompt = '', seed, width, height, prefix, folder = '', references = [], keepWarm = true } = opts;
+  const { prompt = '', seed, width, height, prefix, folder = '', references = [], keepWarm = false } = opts;
   const graph = clone(template);
   const taken = Number.isFinite(seed) ? seed : Math.floor(Math.random() * 2 ** 48);
 
@@ -1344,7 +1265,7 @@ export async function renderImage(cfg, call, { projectDir, templateFile }) {
             prefix,
             folder,
             references,
-            keepWarm: cfg.keepWarm !== false,
+            keepWarm: cfg.keepWarm === true,
           })
         : buildGraph(template, {
             prompt: call.prompt,
@@ -1354,7 +1275,7 @@ export async function renderImage(cfg, call, { projectDir, templateFile }) {
             height: size?.height,
             prefix,
             folder,
-            keepWarm: cfg.keepWarm !== false,
+            keepWarm: cfg.keepWarm === true,
             transparent: call.transparent === true,
             upscale: call.upscale === true,
             loras: call.loras === true,

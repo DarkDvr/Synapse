@@ -304,11 +304,9 @@ function settingsWorkers(c) {
 /**
  * Settings → Tools → Image Gen: a written prompt becomes a picture, drawn on this machine.
  *
- * The marker is the whole capability check, and it is a word rather than a list on
- * purpose: nothing can ask a model "will you fit beside a renderer", so the operator
- * marks the ones that do by a word in a name Synapse already has. Every model without it
- * is told, by name, that it cannot render — which is a truer answer than a tool that
- * fails at the call.
+ * The current chat model is unloaded for the render and loaded back afterwards, so the
+ * renderer has the whole card and any model the Architect or Designer role can use may
+ * ask for a picture. The role limit lives where the brief is written.
  */
 function settingsImagegen(c) {
   return setGroup(
@@ -317,17 +315,11 @@ function settingsImagegen(c) {
       c,
       'Let models make pictures',
       'imagegen.enabled',
-      'Offer the marked models a tool that turns a written prompt into a picture on your own ComfyUI, ' +
-        'saved into the project so the model can open it and look. Every render asks you first. ' +
+      'Offer the Architect and Designer roles a tool that turns a written prompt into a picture on your own ' +
+        'ComfyUI, saved into the project so the model can open it and look. The chat model is unloaded before ' +
+        'each render and loaded back afterwards, so the renderer gets the whole card. Every render asks you first. ' +
         'Takes effect after Synapse restarts, because the engine is told which tools exist when it starts.',
     ) +
-      setField(c, 'Model name must contain', 'imagegen.marker', {
-        value: String(readPath(c, 'imagegen.marker') || 'imagegen'),
-        hint:
-          'The word a model\'s name has to contain before Synapse offers it the tool. Not a model name: any ' +
-          'model small enough to sit beside the renderer can carry it, and nothing here is hardcoded. A model ' +
-          'without it is told by name that it cannot render, and is never told the tool exists.',
-      }) +
       setField(c, 'ComfyUI address', 'imagegen.url', {
         hint:
           'Where ComfyUI answers — its API, not its page. http:// is added for you if you leave it off. ' +
@@ -343,10 +335,10 @@ function settingsImagegen(c) {
       setField(c, 'Launch arguments', 'imagegen.args', {
         wide: true,
         hint:
-          'What Synapse\'s launcher passes to ComfyUI. Plain by default; the flags that make a render fit ' +
-          'beside a large model are this machine\'s business, so they go here — --reserve-vram for the room ' +
-          'to leave another model, --force-fp16 for precision. --disable-auto-launch is added by the shipped ' +
-          'template and is not optional: the portable build opens a browser without it.',
+          'What Synapse\'s launcher passes to ComfyUI. A full-card start belongs here — --force-fp16 for ' +
+          'precision, for example. Do not add a low-VRAM or --reserve-vram flag: the chat model is unloaded ' +
+          'for the render, so the renderer can use the whole card. --disable-auto-launch is added by the ' +
+          'shipped template and is not optional: the portable build opens a browser without it.',
       }) +
       setField(c, 'Launcher script (blank = use Synapse\'s own)', 'imagegen.launch', {
         wide: true,
@@ -364,21 +356,12 @@ function settingsImagegen(c) {
       }) +
       setCheck(
         c,
-        'Allow non-local models to use ImageGen',
-        'imagegen.remote',
-        'Let a model that does not run on this machine ask for a picture too — a cloud model costs your card ' +
-          'nothing but the render itself, so the name check above is waived for it. It is told the tool exists ' +
-          'in the same short brief a local marked model gets. A local model without the word in its name is ' +
-          'still refused, by name.',
-      ) +
-      setCheck(
-        c,
         'Keep the image model loaded between renders',
         'imagegen.keepWarm',
-        'Leave the renderer in memory after each picture. Faster for a run of edits; slower for the chat, ' +
-          'because the text model and the renderer are then sharing the card. Off hands the whole card back ' +
-          'after every render, which is better when the model beside it is large.',
-        readPath(c, 'imagegen.keepWarm') !== false,
+        'Leave the renderer\'s image model in memory after each picture. Off hands the card back after every ' +
+          'render, which is what lets the chat model load back afterwards. On keeps the image model warm, so it ' +
+          'can compete with the chat model that Synapse is about to load back, until ComfyUI is stopped.',
+        readPath(c, 'imagegen.keepWarm') === true,
       ) +
       setField(c, 'Free VRAM a render needs (GB)', 'imagegen.minFreeGb', {
         type: 'number',
@@ -390,10 +373,9 @@ function settingsImagegen(c) {
           'it. About 7 GB is the renderer itself plus its buffers. 0 turns the check off. Read from the graphics ' +
           'driver; where it cannot be read, the card is assumed to have room.',
       }) +
-      `<p class="set-note">The tool appears in a session after Synapse restarts. Right now the word is ` +
-      `<strong>${esc(String(readPath(c, 'imagegen.marker') || 'imagegen'))}</strong>: a model whose name ` +
-      `contains it may render, and every other model is told why it cannot. Available to the Architect and ` +
-      `Designer roles only — a coder is never told the tool exists.</p>`,
+      `<p class="set-note">The tool appears in a session after Synapse restarts. Any model chosen for the ` +
+      `Architect or Designer role may use it; a coder is never told the tool exists. Each render unloads the ` +
+      `model host's current model and loads the same model back when the render ends.</p>`,
     undefined,
     'A model writes a prompt, your ComfyUI draws it, and the picture lands in the project where the model ' +
       'can open it. Nothing leaves this machine, and nothing is drawn without you allowing it first.',

@@ -3,56 +3,53 @@
 A model writes a prompt, the operator's ComfyUI renders it, and the picture lands in the
 project where the model can open it and look. One call is one attempt: the model looks at
 what came back, changes the prompt, and calls again. Synapse orchestrates none of that —
-there is no queue, no lease and no batch, because the image model and the renderer are
-resident at the same time.
+there is no lease and no batch. The tool's own queue serialises overlapping calls, because
+the engine runs one step's tool calls in parallel.
 
-That last sentence is the whole design. Everything it replaces — a global GPU lease, a
-parked phase, a manifest of prompts rendered unattended, a wake written by the harness —
-was invented to survive the two models never being loaded together. When they can be, the
-tool is just a tool.
+**The image model and the chat model are never resident together.** The renderer needs the
+whole card. Before an image render the tool asks the local model host for the model it has
+loaded, stops that host's engine, and only then lets ComfyUI run. When the render ends — a
+picture, an error, or a ComfyUI that never came up — it loads the same model back and waits
+until the host answers. The reply carries the cost: the model, the time out, the time back,
+and the total added to that call.
 
-## The two gates
+## The round trip
 
-**Which model may render.** The convention is a marker in the model's name
-(`imagegen`; `imagegen.marker` in the config). It is not a model name and nothing is
-special-cased: any model built to fit beside the renderer can carry it. A model without
-the marker is told so by name.
+**Any model may use it; the role decides who is told.** The tool is switched on in Settings,
+and every model the Architect or Designer role can use is offered it — local or cloud, large
+or small. A coder is never told the tool exists: the brief is where the roles are separated
+(`src/plans.js`). The engine still registers the MCP server engine-wide, so this is the same
+access boundary as before.
 
-**What is on the card.** The tool asks the engine `GET /v1/models` and reads which rows
-report `status.value === "loaded"` (Glia is the authority — AGENTS.md, rule 2). A loaded
-model without the marker is a refusal that names it, because a render needs ~7 GB of its
-own and the card cannot hold both. Nothing loaded is allowed: engines load on demand, so
-a quiet card is the normal state before the first request.
+**Who may use the card.** The model host is asked, never assumed: `GET /v1/models` says which
+rows are loaded and `/api/health` says whether it is working (Glia is the authority —
+AGENTS.md, rule 2). A host that is still finishing the request that produced the tool call is
+given a short grace (ten seconds) before the state is believed; one that is really
+generating, still loading, or in error is refused with its state named. A model served by an
+adopted external endpoint is refused, because stopping Glia would not free its weights. A
+host that cannot be asked at all — no engine configured, or nothing answering — is nothing to
+unload: the render goes ahead with no handoff. A host that answers as something other than
+Glia is refused, because this tool cannot release its model. Nothing here estimates VRAM.
 
-Neither gate is a VRAM guess. Synapse does not estimate free memory.
+The permission card's free-VRAM refusal is skipped for a render whose model is about to be
+unloaded; with no model to unload it still applies.
 
-**Off-machine models.** `imagegen.remote` waives the marker for a model that does not run
-here: a cloud model costs the card nothing but the render itself, so the operator may let it
-ask. The answer is a fact rather than a guess — `isLocalModelRef` reads the provider's own
-type and address — and a *local* model without the marker is refused whatever the switch
-says, because it is the one that has to fit beside the renderer. An unrecognised provider
-counts as off-machine: the worst case is a clean refusal at the call, never a surprise.
-
-**The unload experiment (14 Dec).** `imagegen.unloadEngine` is off by default. On, after the
-operator allows a render, the tool asks Glia to stop its engine and loads the same model back
-when the render ends. The loaded-model gate and the marker are then waived for models served at
-the address in `imagegen.engine`: those weights are about to leave the card. A model on another
-local server is not waived, because nothing here can unload it. The free-VRAM refusal is skipped
-for that render too, because it would be judging memory that is about to be freed. The host is
-given a short grace to finish the request that produced the tool call — it can still read as
-working for a moment after the model has already answered — and is then refused if it is really
-working or loading, when its model is an adopted external endpoint, when it does not answer as
-Glia, and — with the switch on — when it cannot be asked at all. Every render
-pays an unload and a reload, and Glia's context cache is gone after the reload: the next chat
-turn reads its prompt again. The reply names the model, the time out and the time back, and the
-total added to the call; the same lines go to the tool's stderr log. `unloadEngine: false`
-restores the old gates exactly.
+Stopping the host drops its context cache. After the model is loaded back the next chat turn
+reads its prompt again — part of the real cost of an iteration, and not in the handoff line.
 
 ## The graph is the operator's
 
 `data\comfy\synapse_imagegen_api.json` is their graph, not Synapse's: it names their
 models, their sampler and their save node, so it lives with this machine's data and never
 in the repository (rule 2). Synapse ships the machinery and the config path.
+
+On 14 Dec the operator's Krea2 (Turbo) editor workflow was converted to API format as
+`data\comfy\synapse_krea2_turbo_api.json`, and the live config points at it. It has the full
+Krea2 int8 model, the style-switch prompt path, the Unload Properly stage, and the previous
+SeedVR2 cleanup stage enabled for the freed card: DiT attention `sageattn_2` with
+`cache_model` on, VAE `cache_model` on, both offloading to CPU, resolution the shorter side
+of the drawn image, max_resolution 2160. The old API graph remains as a fallback. The editor
+file itself was not edited; re-exporting it would drop the SeedVR2 stage again.
 
 It must be **API format**. ComfyUI's `POST /prompt` accepts only that, and the workflow a
 person saves from the editor is a different shape entirely — it has `nodes`, `links`,
@@ -113,8 +110,9 @@ does anything.
   takes `-2` rather than overwriting it. The `<project>` token is Synapse's — ComfyUI has no
   variable for one.
 - **Warm.** The template's own cleanup nodes (`unload_all_models`, `offload_model`,
-  `offload_cache`) are switched off unless `keepWarm: false`. In a loop the load is most
-  of the wall clock.
+  `offload_cache`) are switched off when `keepWarm` is on. The default is off, because the
+  chat model is loaded back into the card after the render; with no model host, a warm
+  renderer is still faster for a loop.
 - **The picture's tail: base → [upscale] → [key] → the nodes that consume it.** The editor's
   Fast Groups Bypasser has no API form: an export taken while a group is bypassed drops those
   nodes and reconnects the link through them, so a template that carries a stage carries it
@@ -265,6 +263,9 @@ does report (`SaveImage` and friends) would be simpler, and the tool works with 
 
 ## Measured on this machine
 
+These are the old co-resident measurements. The current setup unloads the chat model before
+each render; its numbers are under "The full Krea2 round trip" below.
+
 Nine steps, cfg 1, 1080×720, Krea2 as `Q3_K_M` GGUF with the text encoder on the cpu.
 The numbers below are from the old 720×1080 default; renders now start at 1024×1024 and may
 go to 4.2 Mpx, which the renderer handles by working slower rather than failing (8 Dec).
@@ -339,6 +340,33 @@ Two traps for the next session:
   (`CLIPLoader.device = default`, DiT `offload_device = cpu` and `cache_model = on`, VAE
   `cache_model = on`) or the next export silently costs 13 s a render again.
 
+## The full Krea2 round trip (14 Dec)
+
+The full Krea2 model (`krea2_turbo_int8_convrot.safetensors`, int8) in the operator's
+workflow, 2160×1440, nine steps, no SeedVR2 stage in that test, with Glia's Qwen4 unloaded
+before the render and loaded back after it:
+
+| | measured |
+|---|---|
+| render, submit to file in the project | 74.0–75.4 s |
+| Glia unloaded | 0.7–1.4 s |
+| Glia loaded back | 17.7–18.2 s |
+
+The render also writes the current model's handoff into the tool reply, so an iteration's
+overhead is not hidden in the chat's prefill after the reload. The SeedVR2 stage was enabled
+after this measurement; its settings are the ones the 10 Dec squeezing section measured
+(cached DiT and VAE, SageAttention), now with the freed system RAM and no chat model beside
+it. A second call at the same 2160×1440, with SeedVR2 in the graph and the model host
+unloaded first:
+
+| | measured |
+|---|---|
+| the whole call | 93.2 s |
+| SeedVR2 execution | 19.1 s |
+| SeedVR2 peak | 9.74 GB VRAM, 10.70 GB RAM |
+| free VRAM after the render | 14.7 GB of 16 GB |
+| Glia loaded back | 22.8 s |
+
 ## Not measured here yet
 
 - **The x2 upscale at the ceiling — parked.** The flag is off (see above), so nothing has
@@ -347,9 +375,9 @@ Two traps for the next session:
   The stage itself is built to survive: `ImageUpscaleWithModel` tiles at 512 with 32 px
   overlap and halves the tile on OOM down to 128. The unload pair now sits *before* it, so
   the unet is released first — that order is the operator's, and it is what makes it fit.
-- **The LORAs.** Four rows at their saved strengths, off unless a call asks. Whether the
-  card holds them beside Krea2 at a full-size render is unknown, which is one more reason
-  they are not on by default.
+- **The LORAs.** The current full Krea2 copy has no LoRA rows. The previous imagegen graph
+  had four, off unless a call asked; whether the card holds them beside Krea2 at a full-size
+  render is still unknown.
 
 `scripts\comfy-smoke.mjs` is the bench: it posts a graph, waits, and reports the time, the
 peak the driver saw, and the file — with `--keep-warm` to measure the loop's steady state.
@@ -398,6 +426,10 @@ the reply says so, because the word is the evidence and the cheapest place to ca
 A render needs about 7 GB of free video memory. An allow that would fail inside ComfyUI is a
 permission the harness should not have offered, so the card is drawn *after* asking the
 driver, and a card that arrives with less than that is not answerable:
+
+This check runs when there is no model to unload. When the tool is about to unload the model
+host's model, the gate is skipped — the free number would be counting memory that is about
+to be freed, and the operator's card must not be blocked by the model it is about to remove.
 
 - **Allow and Always Allow are refused** — disabled on the card, and refused again in
   `answer()`, because a stale tab or a script does not get to say yes on a full card.
@@ -524,9 +556,10 @@ into the operator's ComfyUI folder — that folder is theirs, and its own launch
 untouched. `imagegen.launch` is the escape hatch: a script of their own, used instead.
 
 The arguments default to `--windows-standalone-build --disable-auto-launch` and nothing
-else. The flags that make a render fit beside a large model — `--reserve-vram`,
-`--force-fp16` — are a fact about one machine's card, and a number like that in the shipped
-default would be wrong on the next machine (`AGENTS.md`: no baked-in numbers).
+else. The live config runs the full-card startup — `--force-fp16`, `--preview-method none`
+and no low-VRAM or `--reserve-vram` flag — because the chat model is unloaded before the
+render. That flag set is a fact about this machine's card; the shipped default stays plain
+(`AGENTS.md`: no baked-in numbers).
 
 A portable build's own launcher (the `run_nvidia_gpu_*.bat` files) sets auto-launch and has
 no `--disable-auto-launch`. Started hidden, it still opens a browser page on the operator's
@@ -573,8 +606,9 @@ learns a tool is there, that line *is* the access.
 
 The scoping limit worth knowing: the engine's MCP servers and skill paths are written
 engine-wide (`ensureEngineConfig`), so there is no per-model tool or skill list to hide
-behind. What keeps a designer out is the call-time gate, not the catalog — the `imagegen_create`
-tool is visible to every session, and only the marker models can use it.
+behind. The binding is still the brief: the `imagegen_create` tool is visible to every
+session, but only the Architect and the Designer are told it exists. The call-time gate is
+now the model host and the operator's permission card, not the model's name.
 
 ## On a machine that has none of this
 
@@ -584,11 +618,12 @@ nobody can act on, and the order matters:
 | what is missing | what happens |
 |---|---|
 | the `imagegen` block, or `enabled` false | the server is never registered: no tool, no card, nothing to fail |
-| a model whose name carries the marker | the tool is listed but refused by name: that model cannot render |
+| the model host is not answering | nothing to unload; the render goes ahead with no handoff |
+| the model host answers as something other than Glia | refused before the card, naming the host |
+| the model host is working or loading | refused before the card, naming its state |
 | ComfyUI, and no `launch` configured | the card asks; the answer is "not running and no launcher is configured" |
 | ComfyUI, and a `launch` that does not exist | the card asks; the launch reports the path that is missing |
 | a launcher path with a space or `&` | refused before anything is spawned — a shell command built from a path is a second command waiting to happen |
-| a stranger holding the card | refused before the card, naming the model |
 | the harness not answering | "could not ask for permission", with the reason |
 
 The prompt never reaches `app.log`: the line names the project and whether a window opened,
@@ -607,15 +642,12 @@ where it belongs.
   "editWorkflow": "",        // empty = data\comfy\synapse_image_edit_api.json
   "output": "",              // ComfyUI's output root; the prefix picks the subfolder
   "input": "",               // where references are uploaded; blank = the `input` beside `output`
-  "marker": "imagegen",      // the word a model's name must contain
-  "remote": false,           // may a model that is not on this machine render too
   "timeoutSec": 300,
   "home": "",                // the ComfyUI install; blank = Synapse never starts it
   "args": "--windows-standalone-build --disable-auto-launch",
   "launch": "",              // a script of your own, instead of the generated one
   "readySec": 120,
-  "keepWarm": true,
-  "unloadEngine": false      // experimental: unload the host's model for a render, load it back
+  "keepWarm": false
 }
 ```
 

@@ -132,19 +132,25 @@ test('an external endpoint cannot be unloaded by stopping Glia', async () => {
   assert.equal(host.calls.some((call) => call.path === '/api/server/stop'), false);
 });
 
-test('a host that is not Glia, and one that cannot be reached, are clear refusals', async () => {
+test('a host that is not Glia is refused; a host that cannot be reached has nothing to unload', async () => {
   const other = fakeGlia({ service: 'somethingelse' });
   const notGlia = await inspectHost(HOST, { fetchImpl: other.fetchImpl });
   assert.equal(notGlia.ok, false);
   assert.match(notGlia.why, /does not answer as Glia/);
+  const refused = await releaseHost(HOST, { fetchImpl: other.fetchImpl });
+  assert.equal(refused.ok, false, 'a reachable host that is not Glia cannot be released by this tool');
 
-  const down = await inspectHost(HOST, {
-    fetchImpl: async () => {
-      throw new Error('connect ECONNREFUSED');
-    },
-  });
+  const downFetch = async () => {
+    throw new Error('connect ECONNREFUSED');
+  };
+  const down = await inspectHost(HOST, { fetchImpl: downFetch });
   assert.equal(down.ok, false);
+  assert.equal(down.unreachable, true);
   assert.match(down.why, /could not be asked/);
+  const skipped = await releaseHost(HOST, { fetchImpl: downFetch });
+  assert.equal(skipped.ok, true, 'a render can go ahead with no host answering');
+  assert.equal(skipped.released, false);
+  assert.equal(skipped.skipped, true);
 });
 
 test('a stop that fails does not claim to have unloaded the model', async () => {

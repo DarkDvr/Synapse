@@ -165,13 +165,6 @@ export const DEFAULTS = {
     // ComfyUI's input folder, where an edit's reference images are posted. Empty means the
     // `input` folder beside `output`, which is where every install keeps it.
     input: '',
-    // The naming convention that decides which models may render (see
-    // docs/notes/imagegen.md). Not a model name: any model built to fit beside the
-    // renderer can carry it.
-    marker: 'imagegen',
-    // Let a model that is not on this machine render too — a cloud model costs the card
-    // nothing but the render itself. Off, only the marked local models are told.
-    remote: false,
     // How long a render may take before the tool gives up waiting. 100–143 s is a full
     // 1440×2160 with the cleanup pass, and a cold start adds loading on top; five minutes
     // reported a render that was still working as a failure (10 Dec).
@@ -188,19 +181,14 @@ export const DEFAULTS = {
     launch: '',
     // How long to wait for it to answer once started — a big model on a cold disk.
     readySec: 120,
-    // Leave the renderer loaded between attempts. In a loop the load is most of the
-    // wall clock, and the graph's own cleanup nodes are what drop it.
-    keepWarm: true,
+    // Leave the renderer's models in memory between renders. Off by default: the model
+    // host's model is loaded back after a render, so the renderer must hand the card back.
+    keepWarm: false,
     // A render card is not answerable while the card has less than this many GB free: the
     // allows are refused, Auto-Permissions is not armed, and the card counts down to a
     // denial. The renderer's own size (~5.7 GB) plus its buffers, read from the graphics
     // driver — never estimated. 0 turns the check off (docs/notes/imagegen.md).
     minFreeGb: 7,
-    // An experiment, off by default: unload the local model host before a render and
-    // load the same model back afterwards, so the renderer has the whole card. It
-    // needs a host that can answer Glia's stop and restart calls. Off, the gates
-    // above behave exactly as they always have.
-    unloadEngine: false,
   },
   automation: {
     // The four switches in Settings → Automation, in seconds (and minutes for the
@@ -458,9 +446,12 @@ export function normalize(raw) {
   cfg.browser.idleMinutes = Math.min(60, Math.max(1, Number(cfg.browser.idleMinutes) || DEFAULTS.browser.idleMinutes));
   delete cfg.browser.allow;
   // The image tool. Every field is a local address or a name, and a value that makes
-  // no sense is replaced rather than left to fail at call time: an address with a
-  // trailing slash, a marker with capitals, a timeout of zero.
+  // no sense is replaced rather than left to fail at call time. The old marker and
+  // remote fields are gone: any model may render, and the round trip is unconditional.
   cfg.imagegen = isPlainObject(cfg.imagegen) ? cfg.imagegen : {};
+  delete cfg.imagegen.marker;
+  delete cfg.imagegen.remote;
+  delete cfg.imagegen.unloadEngine;
   cfg.imagegen.enabled = cfg.imagegen.enabled === true;
   cfg.imagegen.url = String(cfg.imagegen.url || DEFAULTS.imagegen.url).trim();
   // A hand-typed address usually arrives without a scheme, and "127.0.0.1:8188" is not a
@@ -475,15 +466,12 @@ export function normalize(raw) {
   cfg.imagegen.editWorkflow = String(cfg.imagegen.editWorkflow || '').trim();
   cfg.imagegen.output = String(cfg.imagegen.output || '').trim();
   cfg.imagegen.input = String(cfg.imagegen.input || '').trim();
-  cfg.imagegen.marker = String(cfg.imagegen.marker || 'imagegen').trim().toLowerCase() || 'imagegen';
-  cfg.imagegen.remote = cfg.imagegen.remote === true;
   cfg.imagegen.timeoutSec = clampInt(cfg.imagegen.timeoutSec, 10, 900, DEFAULTS.imagegen.timeoutSec);
   cfg.imagegen.launch = String(cfg.imagegen.launch || '').trim();
   cfg.imagegen.home = String(cfg.imagegen.home || '').trim();
   cfg.imagegen.args = String(cfg.imagegen.args || DEFAULTS.imagegen.args).replace(/[\r\n]/g, ' ').trim();
   cfg.imagegen.readySec = clampInt(cfg.imagegen.readySec, 10, 600, DEFAULTS.imagegen.readySec);
-  cfg.imagegen.keepWarm = cfg.imagegen.keepWarm !== false;
-  cfg.imagegen.unloadEngine = cfg.imagegen.unloadEngine === true;
+  cfg.imagegen.keepWarm = cfg.imagegen.keepWarm === true;
   // Full auto's wait. 0 is accepted and means "answer at once, no card"; a
   // negative or unreadable value falls back to the 20-second default.
   cfg.fullAuto = isPlainObject(cfg.fullAuto) ? cfg.fullAuto : {};

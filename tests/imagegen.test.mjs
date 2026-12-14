@@ -12,8 +12,6 @@ import os from 'node:os';
 import path from 'node:path';
 
 import {
-  markerAllows,
-  cardVerdict,
   fitSize,
   buildGraph,
   jobPrefix,
@@ -115,28 +113,6 @@ const liveTemplate = () => ({
   // Two previews: the picture as drawn, and after the cleanup pass.
   '1142': { class_type: 'PreviewImage', inputs: { images: ['8', 0] } },
   '1145': { class_type: 'PreviewImage', inputs: { images: ['1146:21', 0] } },
-});
-
-test('the marker is a convention, not a model name', () => {
-  assert.equal(markerAllows('qwen3.8-9b-imagegen-uncensored'), true);
-  assert.equal(markerAllows('Qwen3.8-9B-ImageGen-Uncensored'), true, 'case does not matter');
-  assert.equal(markerAllows('qwen4-35b-a3b-512k'), false);
-  assert.equal(markerAllows(''), false);
-  assert.equal(markerAllows('anything', ''), false, 'an empty marker matches nothing, not everything');
-  // Any model built to fit beside the renderer can carry it: nothing is special-cased.
-  assert.equal(markerAllows('some-future-14b-imagegen'), true);
-});
-
-test('a loaded stranger is a refusal, and it is named', () => {
-  assert.equal(cardVerdict([]).ok, true, 'a quiet card is the normal state before the first request');
-  assert.equal(cardVerdict(['qwen3.8-9b-imagegen-uncensored']).ok, true);
-  // Nothing that big fits beside the renderer, so a co-loaded stranger is refused too:
-  // the ordinary state is the marker model alone, or a quiet card.
-  assert.equal(cardVerdict(['qwen4-35b-a3b-700k', 'qwen3.8-9b-imagegen-uncensored']).ok, false);
-  const bad = cardVerdict(['qwen4-35b-a3b-700k']);
-  assert.equal(bad.ok, false);
-  assert.match(bad.why, /qwen4-35b-a3b-700k/, 'the model that holds the card is named');
-  assert.match(bad.why, /imagegen/, 'and what would be allowed');
 });
 
 test('a size is snapped to one the cleanup model accepts', () => {
@@ -289,13 +265,13 @@ test('a project copy never overwrites an older picture with the same clock', () 
   }
 });
 
-test('warm keeps the renderer loaded, and says so by turning the switches off', () => {
-  const warm = buildGraph(template(), { prompt: 'x' });
-  assert.equal(warm['9'].inputs.unload_all_models, false, 'the default is to stay loaded');
-  assert.equal(warm['9'].inputs.empty_cache, true, 'unrelated switches are not touched');
+test('the renderer hands the card back by default; warm is the choice to keep it', () => {
+  const cold = buildGraph(template(), { prompt: 'x' });
+  assert.equal(cold['9'].inputs.unload_all_models, true, 'the chat model has to fit again');
+  assert.equal(cold['9'].inputs.empty_cache, true, 'unrelated switches are not touched');
 
-  const cold = buildGraph(template(), { prompt: 'x', keepWarm: false });
-  assert.equal(cold['9'].inputs.unload_all_models, true, 'the template is obeyed when asked');
+  const warm = buildGraph(template(), { prompt: 'x', keepWarm: true });
+  assert.equal(warm['9'].inputs.unload_all_models, false, 'the template is obeyed when asked');
 });
 
 test('a transparent render keys the picture after the cleanup pass', () => {
@@ -423,52 +399,14 @@ test('an injected node never lands on an id the template already uses', () => {
   assert.ok(alpha.inputs.alpha[0] !== 'synapse_key', 'the mask is ours, not the template of that name');
 });
 
-test('a cloud model may render only when the operator says so', () => {
-  const config = (over = {}) => ({
-    imagegen: {
-      enabled: true,
-      marker: 'imagegen',
-      remote: false,
-      engine: 'http://127.0.0.1:8080',
-      ...over,
-    },
-    engine: {
-      opencode: {
-        providers: [
-          { id: 'cloud', type: 'openai', baseURL: 'https://api.example.com/v1' },
-          { id: 'home', type: 'llamacpp', baseURL: 'http://127.0.0.1:8080/v1' },
-          { id: 'other', type: 'local', baseURL: 'http://localhost:1235/v1' },
-          { id: 'lan', type: 'openai', baseURL: 'http://192.168.1.9:8080/v1' },
-        ],
-      },
-    },
-  });
-
-  // The marker works either way: it is a fact about the model, not a permission.
-  assert.equal(mayRender({ model: 'home/qwen-imagegen-9b', config: config() }), true);
-  assert.equal(mayRender({ model: 'home/qwen-imagegen-9b', config: config({ remote: true }) }), true);
-
-  // A local model without the word stays out, even with cloud models allowed: it is on
-  // the card, so it has to be one that fits beside the renderer.
-  assert.equal(mayRender({ model: 'home/qwen4-35b', config: config() }), false);
-  assert.equal(mayRender({ model: 'home/qwen4-35b', config: config({ remote: true }) }), false);
-  // In the unload experiment the host's own model is removed first, so its name no
-  // longer decides. A model on a different local server is still not ours to unload.
-  assert.equal(mayRender({ model: 'home/qwen4-35b', config: config({ unloadEngine: true }) }), true);
-  assert.equal(mayRender({ model: 'other/qwen4-35b', config: config({ unloadEngine: true }) }), false);
-
-  // A model that is not on this machine costs the card only the render, so the operator
-  // may open the door for it — and it is shut until they do.
-  assert.equal(mayRender({ model: 'cloud/some-cloud-model', config: config() }), false);
-  assert.equal(mayRender({ model: 'cloud/some-cloud-model', config: config({ remote: true }) }), true);
-  // Another machine on the network is not this machine either.
-  assert.equal(mayRender({ model: 'lan/qwen4', config: config({ remote: true }) }), true);
-  // A provider nobody recognises is treated as off-machine: the worst case is a clean
-  // refusal at the call, never a surprise.
-  assert.equal(mayRender({ model: 'stranger/model', config: config({ remote: true }) }), true);
-
-  // And the switch itself still has to be on.
-  assert.equal(mayRender({ model: 'cloud/x', config: config({ enabled: false, remote: true }) }), false);
+test('any model may render when the image tool is on; the role is what limits it', () => {
+  const config = (over = {}) => ({ imagegen: { enabled: true, ...over } });
+  assert.equal(mayRender({ model: 'home/qwen4-35b', config: config() }), true);
+  assert.equal(mayRender({ model: 'cloud/some-cloud-model', config: config() }), true);
+  assert.equal(mayRender({ model: 'stranger/model', config: config() }), true);
+  // No model name, local or remote, decides this any more. The brief is where the
+  // Architect and Designer roles are separated from the coders (tests/brief-layers).
+  assert.equal(mayRender({ model: 'home/qwen4-35b', config: config({ enabled: false }) }), false);
 });
 
 test('the shipped launcher becomes this machine"s copy, inside Synapse', () => {

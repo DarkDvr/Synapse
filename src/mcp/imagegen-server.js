@@ -5,22 +5,17 @@
 // only answer JSON-RPC, check that the card is in a state where a render is safe,
 // and phrase the result for a model to read.
 //
-// Two gates, and both are about the operator's card:
-//   1. The image model is a naming convention (`imagegen` in its name) because the
-//      only models that fit beside the renderer are the ones built to. A model
-//      without the marker is told why it cannot render, by name.
-//   2. What is actually loaded is read from the engine, never assumed. A render
-//      next to a 15 GB model would evict it or die, so a loaded stranger is a
-//      refusal rather than an experiment.
-//      One experiment changes that on purpose: `imagegen.unloadEngine` unloads the
-//      host's model first and loads the same model back afterwards.
+// The renderer and the chat model are never resident on the card together. Before a
+// render the model host is asked to release its current model, and the same model is
+// loaded back afterwards. A host that is mid-generation is left alone, and the gate
+// before the permission card says why. Any model may use the tool; the Architect and
+// Designer roles are the only ones told it exists (src/plans.js).
 //
 // stdout carries JSON-RPC and nothing else. All logging goes to stderr.
 import fs from 'node:fs';
 import path from 'node:path';
 import { PROJECTS_ROOT, CONFIG_FILE, IMAGE_WORKFLOW_FILE, IMAGE_EDIT_WORKFLOW_FILE } from '../paths.js';
 import {
-  cardVerdict,
   renderImage,
   resolveReferences,
   promptNeedsCoach,
@@ -228,41 +223,21 @@ function controlUrl() {
   }
 }
 
-/** The engine is the authority on what holds the card. A failure here is not a refusal. */
-async function loadedModels(engineUrl) {
-  const base = String(engineUrl || '').replace(/\/+$/, '');
-  if (!base) return null;
-  try {
-    const res = await fetch(`${base}/v1/models`, { signal: AbortSignal.timeout(5000) });
-    const body = await res.json();
-    const rows = Array.isArray(body?.data) ? body.data : [];
-    return rows.filter((m) => (m?.status?.value || '') === 'loaded').map((m) => String(m.id));
-  } catch (err) {
-    process.stderr.write(`imagegen: could not ask the engine what is loaded (${err.message})\n`);
-    return null;
-  }
-}
-
 /**
  * The gate before the permission card.
  *
- * Off the experiment switch this is exactly the old rule: a loaded model that does not
- * carry the imagegen marker is a refusal. On it, the model will be removed before the
- * render, so the marker no longer decides — the host being idle and able to answer
- * Glia's stop/restart calls does.
+ * The model is removed before the render, so the only questions are whether the host
+ * can release it, and whether it is busy with another request that must not be cut.
+ * A host with nothing loaded, or no host answering at all, needs no handoff.
  */
 async function enginePreflight(cfg) {
-  if (cfg.unloadEngine === true) {
-    const host = await inspectHost(cfg.engine, { waitMs: WORKING_WAIT_MS });
-    if (!host.ok) return { ok: false, why: host.why };
-    return releaseVerdict(host);
+  const host = await inspectHost(cfg.engine, { waitMs: WORKING_WAIT_MS });
+  if (!host.ok) {
+    if (host.unreachable) return { ok: true, why: '', loaded: [] };
+    return { ok: false, why: host.why };
   }
-  const loaded = await loadedModels(cfg.engine);
-  if (loaded) {
-    const verdict = cardVerdict(loaded, cfg.marker || 'imagegen');
-    if (!verdict.ok) return verdict;
-  }
-  return { ok: true };
+  const verdict = releaseVerdict(host);
+  return verdict.ok ? { ...verdict, loaded: verdict.loaded || [] } : verdict;
 }
 
 
@@ -297,7 +272,7 @@ async function renderOne({ id, cfg, args, prompt }) {
     ? `edit ${path.basename(String(args.images[0]))}` +
       (args.images.length > 1 ? ` + ${args.images.length - 1} reference${args.images.length > 2 ? 's' : ''}` : '')
     : '';
-  const freeing = cfg.unloadEngine === true && (pre.loaded?.length || 0) > 0;
+  const freeing = (pre.loaded?.length || 0) > 0;
   let why = [about, prompt.slice(0, editing ? 80 : 120)].filter(Boolean).join(': ');
   if (freeing) why += ' (the local model host will be unloaded first)';
   const marks = [
@@ -339,17 +314,15 @@ async function renderOne({ id, cfg, args, prompt }) {
   let failure = null;
   let out = null;
   try {
-    if (cfg.unloadEngine === true) {
-      const done = await releaseHost(cfg.engine);
-      if (!done.ok) {
-        failure = `${done.why} The render was not started.`;
-      } else {
-        released = done;
-        if (done.released) {
-          process.stderr.write(
-            `imagegen: unloaded ${done.models.join(', ')} from the model host in ${seconds(done.unloadMs)}\n`,
-          );
-        }
+    const done = await releaseHost(cfg.engine);
+    if (!done.ok) {
+      failure = `${done.why} The render was not started.`;
+    } else {
+      released = done;
+      if (done.released) {
+        process.stderr.write(
+          `imagegen: unloaded ${done.models.join(', ')} from the model host in ${seconds(done.unloadMs)}\n`,
+        );
       }
     }
     if (!failure && allowed.started) {
