@@ -31,6 +31,7 @@ import {
   releaseHost,
   restoreHost,
 } from '../imagegen/engine-release.js';
+import { booleanArgSchema, normalizeBooleanArguments } from '../imagegen/args.js';
 
 const PROTOCOL_VERSION = '2024-11-05';
 const PROJECT_ROOT = path.resolve(process.cwd());
@@ -66,13 +67,11 @@ const TOOL = {
           'lighting and background. It is sent to the image model as written, so be specific ' +
           'about the parts that matter and leave out anything you do not care about.',
       },
-      transparent: {
-        type: 'boolean',
-        description:
+      transparent: booleanArgSchema(
           'Cut the background out and save a transparent PNG. Keyed by colour, not understood: the ' +
           'background has to be a plain colour the key can match, and the subject must not be that ' +
           'colour or it is cut away too. White unless `key` says otherwise.',
-      },
+      ),
       key: {
         type: 'string',
         description:
@@ -80,12 +79,10 @@ const TOOL = {
           'digits like #101010. Only useful if the prompt actually asks for that solid background — ' +
           'the key removes pixels, not intentions.',
       },
-      loras: {
-        type: 'boolean',
-        description:
+      loras: booleanArgSchema(
           'Apply the LORAs saved in the workflow, every row at its saved strength. Use the LORAs flag ' +
           'only if the operator requested it: one changes the look and costs memory.',
-      },
+      ),
       width: {
         type: 'integer',
         description:
@@ -421,7 +418,9 @@ async function handle(msg) {
     case 'tools/call': {
       const name = params?.name;
       if (name !== TOOL.name && name !== EDIT_TOOL.name) return toolText(id, `Unknown tool: ${name}`, true);
-      const args = params?.arguments || {};
+      const normalized = normalizeBooleanArguments(params?.arguments || {});
+      if (normalized.error) return toolText(id, normalized.error, true);
+      const args = normalized.args;
 
       const cfg = readConfig();
       if (!cfg || cfg.enabled !== true) {

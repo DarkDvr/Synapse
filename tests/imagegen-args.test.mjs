@@ -1,0 +1,104 @@
+// Some local models write a JSON boolean as the text "True"/"False". The imagegen tool
+// accepts both and reads them as booleans; a real JSON boolean is unchanged.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import path from 'node:path';
+
+import {
+  booleanArgSchema,
+  normalizeBooleanArguments,
+  readBoolean,
+} from '../src/imagegen/args.js';
+
+const ROOT = process.cwd();
+
+function ask(child, message) {
+  return new Promise((resolve, reject) => {
+    let buffer = '';
+    const onData = (chunk) => {
+      buffer += chunk;
+      let at;
+      while ((at = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, at).trim();
+        buffer = buffer.slice(at + 1);
+        if (!line) continue;
+        try {
+          const parsed = JSON.parse(line);
+          child.stdout.off('data', onData);
+          resolve(parsed);
+          return;
+        } catch {
+          // Not a protocol line; keep reading.
+        }
+      }
+    };
+    child.stdout.on('data', onData);
+    child.once('error', reject);
+    child.stdin.write(`${JSON.stringify(message)}\n`);
+  });
+}
+
+test('a JSON boolean and its text spellings read the same, and other values do not', () => {
+  for (const [value, want] of [
+    [true, true],
+    [false, false],
+    ['true', true],
+    ['false', false],
+    ['True', true],
+    ['False', false],
+    [' TRUE ', true],
+    [' FALSE ', false],
+  ]) {
+    assert.equal(readBoolean(value), want, JSON.stringify(value));
+  }
+  for (const bad of [1, 0, '1', 'yes', '', null, {}, []]) {
+    assert.equal(readBoolean(bad), undefined, JSON.stringify(bad));
+  }
+});
+
+test('normalization keeps the other arguments and refuses a value that is neither spelling', () => {
+  const ok = normalizeBooleanArguments({ prompt: 'x', loras: 'True', transparent: 'False', width: 1440 });
+  assert.equal(ok.error, undefined);
+  assert.deepEqual(ok.args, { prompt: 'x', loras: true, transparent: false, width: 1440 });
+
+  const absent = normalizeBooleanArguments({ prompt: 'x' });
+  assert.equal(absent.error, undefined);
+  assert.equal('loras' in absent.args, false, 'an omitted flag stays omitted');
+  assert.equal('transparent' in absent.args, false);
+
+  const bad = normalizeBooleanArguments({ prompt: 'x', loras: 'on' });
+  assert.match(bad.error, /must be true or false/);
+});
+
+test('the tool schema allows a JSON boolean and the text forms a serializer may send', () => {
+  const schema = booleanArgSchema('flag');
+  assert.equal(schema.description, 'flag');
+  assert.deepEqual(schema.anyOf[0], { type: 'boolean' });
+  assert.deepEqual(schema.anyOf[1], {
+    type: 'string',
+    enum: ['true', 'false', 'True', 'False', 'TRUE', 'FALSE'],
+  });
+});
+
+test('the image tool advertises both forms for transparent and loras', async () => {
+  const child = spawn(process.execPath, [path.join(ROOT, 'src', 'mcp', 'imagegen-server.js')], {
+    cwd: ROOT,
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  try {
+    const listed = await ask(child, { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} });
+    const create = listed.result.tools.find((tool) => tool.name === 'imagegen_create');
+    assert.ok(create, 'imagegen_create is listed');
+    for (const field of ['transparent', 'loras']) {
+      const prop = create.inputSchema.properties[field];
+      assert.ok(Array.isArray(prop.anyOf), `${field} is a union`);
+      assert.ok(prop.anyOf.some((branch) => branch.type === 'boolean'), `${field} accepts a boolean`);
+      const text = prop.anyOf.find((branch) => branch.type === 'string');
+      assert.ok(text.enum.includes('True'), `${field} accepts the capitalized spelling`);
+    }
+  } finally {
+    child.stdin.end();
+    child.kill();
+  }
+});

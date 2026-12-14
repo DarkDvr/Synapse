@@ -243,6 +243,24 @@ input cannot be told a folder, so the older path stands: the prefix names a subf
 drive, a copy and a delete across two. That is the only case in which Synapse reads
 `output\` at all.
 
+## Boolean arguments from local models (14 Dec)
+
+A local model can write a JSON boolean as the text `"True"`/`"False"` in a tool call. With
+the schema saying `boolean`, the harness rejects the call before the imagegen server runs
+(`Expected boolean`). The turn that showed it here was served by
+`Qwen4-35b-Swift-Q5-Uncensored-128k`; a direct request to Glia, with no Synapse or engine in
+the path, returned a boolean tool parameter as the string `"True"` even when asked for a
+JSON boolean. The same failure is [anomalyco/opencode#70561](https://github.com/anomalyco/opencode/issues/70561),
+where the triager could not find a conversion in the tool path and suspected the
+provider/model.
+
+The tool therefore advertises `transparent` and `loras` as either a JSON boolean or one of
+the strings `true`/`false`/`True`/`False` (`src/imagegen/args.js`), and converts them
+before the render. A JSON boolean is unchanged; an unrecognized string (for example `"on"`)
+is a clear tool error, not a silent false. This is a compatibility shim for the model's
+serialization, not a change to what LORAs or transparency mean. Other MCP tools that
+declare booleans have the same exposure if the same model call reaches them.
+
 ## One render at a time
 
 The engine runs one step's tool calls in parallel, so a model that asks for three versions
