@@ -140,6 +140,20 @@ work area.
   controls follow.
 - **One instance per folder.** A second launch broadcasts "come forward" and exits,
   rather than losing the port race and showing a boot panel with `EADDRINUSE`.
+- **The frame is put back after sleep, RDP or a display change** (14 Dec). `WindowChrome`
+  removes the caption by answering `WM_NCCALCSIZE`, and measures its hit test — the 6px
+  resize border and the 36px caption — in DIPs *when the chrome is applied*, which is at
+  launch. A sleep, an RDP login or a resolution change replaces the compositor and may
+  change the scaling; Windows then keeps the frame it computed for the old scale, so the
+  caption reappears, the border stops answering the mouse, or the window paints as an
+  empty surface. `MainWindow` hooks `WM_DPICHANGED`, `WM_DISPLAYCHANGE`,
+  `WM_DWMCOMPOSITIONCHANGED` and the two resume broadcasts, and after WPF has taken the
+  new scale it re-runs `SWP_FRAMECHANGED` (which re-runs `WM_NCCALCSIZE`), re-applies the
+  chrome so the hit test is measured again, re-measures the page — the WebView is a child
+  window positioned by layout — and redraws the window with its children. The healthy
+  numbers, measured on the live window: `WS_CAPTION` absent, client rect equal to the
+  window rect (2560×1400), DWM frame bounds the same, DPI 96. The old shell had none of
+  this, which is why the symptom followed the compositor rather than the window.
 - **The window remembers where it was** (`data\window.json`), and refuses a position
   where the title bar could not be grabbed.
 

@@ -6,6 +6,8 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media.Imaging;
+using System.Windows.Shell;
+using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
 
 namespace Synapse;
@@ -30,6 +32,7 @@ public partial class MainWindow : Window
     string _at = string.Empty;          // the URL we last asked for
     string _reason = string.Empty;      // why the server is in the state it is
     bool _needsReload;                  // the page was fetched from a server that has since stopped
+    bool _repairQueued;                 // a frame repair is already waiting on the dispatcher
 
     internal MainWindow(string root, ServerHost server, ConsoleStore console)
     {
@@ -138,7 +141,22 @@ public partial class MainWindow : Window
     // ── maximising a frameless window ───────────────────────────────────
 
     const int WM_GETMINMAXINFO = 0x0024;
+    const int WM_DISPLAYCHANGE = 0x007E;
+    const int WM_POWERBROADCAST = 0x0218;
+    const int WM_DPICHANGED = 0x02E0;
+    const int WM_DWMCOMPOSITIONCHANGED = 0x031E;
+    const int PBT_APMRESUMESUSPEND = 0x0007;
+    const int PBT_APMRESUMEAUTOMATIC = 0x0012;
     const uint MONITOR_DEFAULTTONEAREST = 2;
+    const uint SWP_NOSIZE = 0x0001;
+    const uint SWP_NOMOVE = 0x0002;
+    const uint SWP_NOZORDER = 0x0004;
+    const uint SWP_NOACTIVATE = 0x0010;
+    const uint SWP_FRAMECHANGED = 0x0020;
+    const uint RDW_INVALIDATE = 0x0001;
+    const uint RDW_FRAME = 0x0400;
+    const uint RDW_ALLCHILDREN = 0x0080;
+    const uint RDW_UPDATENOW = 0x0100;
 
     [StructLayout(LayoutKind.Sequential)]
     struct NativePoint { public int x, y; }
@@ -166,6 +184,12 @@ public partial class MainWindow : Window
     [DllImport("user32.dll")]
     static extern bool GetMonitorInfo(IntPtr monitor, ref NativeMonitorInfo info);
 
+    [DllImport("user32.dll")]
+    static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+
+    [DllImport("user32.dll")]
+    static extern bool RedrawWindow(IntPtr hwnd, IntPtr rect, IntPtr region, uint flags);
+
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
@@ -180,23 +204,95 @@ public partial class MainWindow : Window
     /// </summary>
     IntPtr WindowProc(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        if (message != WM_GETMINMAXINFO) return IntPtr.Zero;
+        if (message == WM_GETMINMAXINFO)
+        {
+            var monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+            if (monitor == IntPtr.Zero) return IntPtr.Zero;
+            var info = new NativeMonitorInfo { size = Marshal.SizeOf<NativeMonitorInfo>() };
+            if (!GetMonitorInfo(monitor, ref info)) return IntPtr.Zero;
 
-        var monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
-        if (monitor == IntPtr.Zero) return IntPtr.Zero;
-        var info = new NativeMonitorInfo { size = Marshal.SizeOf<NativeMonitorInfo>() };
-        if (!GetMonitorInfo(monitor, ref info)) return IntPtr.Zero;
+            var mmi = Marshal.PtrToStructure<NativeMinMaxInfo>(lParam);
+            var work = info.work;
+            mmi.maxPosition.x = work.left - info.monitor.left;
+            mmi.maxPosition.y = work.top - info.monitor.top;
+            mmi.maxSize.x = work.right - work.left;
+            mmi.maxSize.y = work.bottom - work.top;
+            mmi.maxTrackSize = mmi.maxSize;
+            Marshal.StructureToPtr(mmi, lParam, true);
+            handled = true;
+            return IntPtr.Zero;
+        }
 
-        var mmi = Marshal.PtrToStructure<NativeMinMaxInfo>(lParam);
-        var work = info.work;
-        mmi.maxPosition.x = work.left - info.monitor.left;
-        mmi.maxPosition.y = work.top - info.monitor.top;
-        mmi.maxSize.x = work.right - work.left;
-        mmi.maxSize.y = work.bottom - work.top;
-        mmi.maxTrackSize = mmi.maxSize;
-        Marshal.StructureToPtr(mmi, lParam, true);
-        handled = true;
+        // The compositor or the display changed under a window that has no frame of its
+        // own: see RepairFrame. WPF applies the new scaling itself, so this is only a
+        // request for afterwards — never `handled`, or the DPI change would be swallowed.
+        // An RDP login sends several of these at once, so one repair is queued, not five.
+        if (FrameMayHaveGone(message, wParam) && !_repairQueued)
+        {
+            _repairQueued = true;
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(RepairFrame));
+        }
         return IntPtr.Zero;
+    }
+
+    static bool FrameMayHaveGone(int message, IntPtr wParam)
+    {
+        if (message is WM_DPICHANGED or WM_DISPLAYCHANGE or WM_DWMCOMPOSITIONCHANGED) return true;
+        if (message != WM_POWERBROADCAST) return false;
+        var why = wParam.ToInt64();
+        return why == PBT_APMRESUMEAUTOMATIC || why == PBT_APMRESUMESUSPEND;
+    }
+
+    /// <summary>
+    /// Put the frame back after sleep, an RDP session or a display change.
+    ///
+    /// This window has no frame of its own: `WindowChrome` removes the caption by answering
+    /// `WM_NCCALCSIZE`, and measures its hit test — the 6px resize border and the 36px
+    /// caption — in DIPs when the chrome is applied. A sleep, an RDP login or a resolution
+    /// change replaces the compositor and may change the scaling, and Windows then keeps
+    /// the frame it computed for the old scale: the caption comes back, the border stops
+    /// answering the mouse, or the window paints as an empty surface (operator, 14 Dec:
+    /// "it loses its draggable edge, or it becomes transparent").
+    ///
+    /// So the frame is asked for again in the three places it is remembered: the window's
+    /// own non-client area, `WindowChrome`'s cached measurements, and the layout the
+    /// WebView's child window is positioned from.
+    /// </summary>
+    void RepairFrame()
+    {
+        _repairQueued = false;
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero) return;
+        try
+        {
+            // Re-applying the chrome first makes WindowChromeWorker measure the caption and
+            // the border again, at the scale the window has now — and it is that measurement
+            // the frame's next WM_NCCALCSIZE is answered from.
+            var chrome = WindowChrome.GetWindowChrome(this);
+            if (chrome != null)
+            {
+                WindowChrome.SetWindowChrome(this, null);
+                WindowChrome.SetWindowChrome(this, chrome);
+            }
+            // Then ask Windows for the frame again: SWP_FRAMECHANGED re-runs WM_NCCALCSIZE,
+            // which is what puts the client area back over the whole window when a caption
+            // has reappeared.
+            SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+            // The page is laid out in DIPs and the WebView is a child window at those
+            // coordinates: measure again, or it keeps the size it had at the old scale.
+            InvalidateMeasure();
+            View.InvalidateMeasure();
+            UpdateLayout();
+            // And the surface itself, children included: this is what makes a window that
+            // came back blank draw its page again.
+            RedrawWindow(hwnd, IntPtr.Zero, IntPtr.Zero,
+                RDW_INVALIDATE | RDW_FRAME | RDW_ALLCHILDREN | RDW_UPDATENOW);
+        }
+        catch
+        {
+            // A frame that cannot be repaired is cosmetic; the page and the server are not.
+        }
     }
 
     async Task BootAsync(string root)
