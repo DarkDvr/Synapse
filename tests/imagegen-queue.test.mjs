@@ -1,50 +1,96 @@
-// One render at a time.
+// Renders arrive in batches.
 //
-// Measured 8 Dec: a model asked for three versions of a picture, the engine ran the three
-// tool calls in parallel, and three permission cards appeared on one screen for one GPU.
-// The queue is what makes a batch of calls cost three turns of the renderer instead of
-// three renders at once.
+// Measured 8 Dec and again 15 Dec: a model asked for three versions in one step, the engine
+// ran the three tool calls in parallel, and one permission covers the batch. The queue
+// gathers calls that arrive together, runs them as one batch (one handoff, one card), and
+// returns their results together. Calls that arrive while a batch is running wait their
+// turn in the next batch.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createQueue } from '../src/imagegen/queue.js';
+import { createBatchQueue } from '../src/imagegen/queue.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-test('jobs run one at a time, in the order they were asked for', async () => {
-  const enqueue = createQueue();
-  const ran = [];
-  const job = (n, ms) =>
-    enqueue(async () => {
-      ran.push(`start ${n}`);
-      await sleep(ms);
-      ran.push(`end ${n}`);
-      return n;
-    });
+test('calls that arrive together run as one batch and resolve with their own results', async () => {
+  const batches = [];
+  const spend = [];
+  const enqueue = createBatchQueue({
+    windowMs: 20,
+    maxWaitMs: 60,
+    run: async (jobs) => {
+      batches.push(jobs.map((job) => job.n));
+      spend.push('start');
+      await sleep(10);
+      spend.push('end');
+      return jobs.map((job) => `result ${job.n}`);
+    },
+  });
 
-  const all = [job(1, 30), job(2, 5), job(3, 1)];
-  assert.deepEqual(await Promise.all(all), [1, 2, 3], 'each caller gets its own result');
-  assert.deepEqual(ran, ['start 1', 'end 1', 'start 2', 'end 2', 'start 3', 'end 3']);
+  const pending = [1, 2, 3].map((n) => enqueue({ n }));
+  assert.equal(batches.length, 0, 'nothing ran while the quiet window was open');
+  assert.deepEqual(await Promise.all(pending), ['result 1', 'result 2', 'result 3']);
+  assert.deepEqual(batches, [[1, 2, 3]], 'the three calls were one batch');
+  assert.deepEqual(spend, ['start', 'end'], 'the caller gets its result after the batch ends');
 });
 
-test('a job that fails does not stop the ones behind it', async () => {
-  const enqueue = createQueue();
-  const first = enqueue(async () => {
-    throw new Error('the renderer said no');
+test('a call that arrives while a batch is running waits for the next batch', async () => {
+  const batches = [];
+  let releaseFirst = null;
+  let startedFirst = null;
+  const gate = new Promise((resolve) => {
+    releaseFirst = resolve;
   });
-  const second = enqueue(async () => 'still here');
-  await assert.rejects(first, /the renderer said no/);
-  assert.equal(await second, 'still here', 'the queue is re-anchored, not poisoned');
+  const firstStarted = new Promise((resolve) => {
+    startedFirst = resolve;
+  });
+  const enqueue = createBatchQueue({
+    windowMs: 20,
+    maxWaitMs: 60,
+    run: async (jobs) => {
+      batches.push(jobs.map((job) => job.n));
+      if (batches.length === 1) {
+        startedFirst();
+        await gate;
+      }
+      return jobs.map((job) => job.n);
+    },
+  });
+
+  const first = [enqueue({ n: 1 }), enqueue({ n: 2 })];
+  await firstStarted;
+  const third = enqueue({ n: 3 });
+  releaseFirst();
+  assert.deepEqual(await Promise.all(first), [1, 2]);
+  assert.equal(await third, 3);
+  assert.deepEqual(batches, [[1, 2], [3]]);
 });
 
-test('a rejection is the caller\'s, not the queue\'s', async () => {
-  // The queue decides *when*, never *what*: a refused card must reach its own tool call,
-  // and the next call must not inherit the reason.
-  const enqueue = createQueue();
-  const refused = enqueue(async () => {
-    throw new Error('refused');
+test('a batch that throws rejects its calls, and the next batch still runs', async () => {
+  const batches = [];
+  const enqueue = createBatchQueue({
+    windowMs: 20,
+    maxWaitMs: 60,
+    run: async (jobs) => {
+      batches.push(jobs.map((job) => job.n));
+      if (batches.length === 1) throw new Error('the renderer said no');
+      return jobs.map((job) => job.n);
+    },
   });
-  const after = enqueue(async () => 'allowed');
-  await assert.rejects(refused, /refused/);
-  assert.equal(await after, 'allowed');
+
+  const settled = await Promise.allSettled([enqueue({ n: 1 }), enqueue({ n: 2 })]);
+  assert.deepEqual(settled.map((item) => item.status), ['rejected', 'rejected']);
+  for (const item of settled) assert.match(item.reason.message, /the renderer said no/);
+  assert.equal(await enqueue({ n: 3 }), 3, 'the queue is re-anchored, not poisoned');
+});
+
+test('a result list that does not match the batch is an error for the whole batch', async () => {
+  const enqueue = createBatchQueue({
+    windowMs: 20,
+    maxWaitMs: 60,
+    run: async () => ['only one'],
+  });
+  const settled = await Promise.allSettled([enqueue({ n: 1 }), enqueue({ n: 2 })]);
+  assert.deepEqual(settled.map((item) => item.status), ['rejected', 'rejected']);
+  assert.match(settled[0].reason.message, /returned 1 results for 2 calls/);
 });

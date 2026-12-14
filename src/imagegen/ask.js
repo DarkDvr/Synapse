@@ -111,6 +111,7 @@ export function createImagegenAsks({
     running = false,
     freeGb = null,
     minFreeGb = DEFAULT_MIN_FREE_GB,
+    count = 1,
     // The renderer is already running, so the number above is the warm one: the card says
     // so, or it reads as a shortfall the operator can see is not there.
     warm = false,
@@ -119,9 +120,11 @@ export function createImagegenAsks({
     const id = `imagegen_${at.toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
     const need = Number.isFinite(Number(minFreeGb)) ? Number(minFreeGb) : DEFAULT_MIN_FREE_GB;
     const low = Number.isFinite(freeGb) && freeGb < need;
+    const batch = Math.max(1, Math.floor(Number(count) || 1));
     const entry = {
       id,
       why: String(why || 'render an image'),
+      count: batch,
       directory: String(directory || ''),
       launch: String(launch || ''),
       running: running === true,
@@ -172,7 +175,10 @@ export function createImagegenAsks({
     // people or describe work they would not put in a shared log, and this log is read by
     // anyone debugging the machine.
     const where = String(entry.directory || '').split(/[\\/]/).filter(Boolean).pop() || 'no project';
-    log?.info?.(`image tool: asking for a render${entry.running ? '' : ' (renderer is down)'} in ${where}`);
+    log?.info?.(
+      `image tool: asking for ${entry.count > 1 ? `${entry.count} renders` : 'a render'}` +
+        `${entry.running ? '' : ' (renderer is down)'} in ${where}`,
+    );
     notify?.({ kind: 'imagegen-ask', type: 'imagegen.ask', id, why: entry.why, at });
     return promise;
   }
@@ -226,11 +232,14 @@ export function createImagegenAsks({
       resources: entry.launch ? [entry.launch] : [],
       reason: entry.running
         ? `The renderer is already running, so nothing is opened and nothing new is started. This is ` +
-          `your GPU for a minute or two to make one image${entry.why ? ` — ${entry.why}` : ''}. ` +
+          `your GPU for ${entry.count > 1 ? 'a few minutes' : 'a minute or two'} to make ` +
+          `${entry.count > 1 ? `${entry.count} images` : 'one image'}${entry.why ? ` — ${entry.why}` : ''}. ` +
           `Stop Run ends it the same as any other work.`
         : `Starting ComfyUI opens a console window on your desktop and loads the image model, which takes ` +
-          `about twenty seconds before the render even begins, and then a minute or two for the ` +
-          `picture${entry.why ? ` — ${entry.why}` : ''}. The window is yours to close.`,
+          `about twenty seconds before the render even begins, and then ` +
+          `${entry.count > 1 ? 'a few minutes for the pictures' : 'a minute or two for the picture'}` +
+          `${entry.why ? ` — ${entry.why}` : ''}. ` +
+          'The window is yours to close.',
       // The card names "a model", not the Architect: a worker can ask for this too, and a
       // tool call does not carry the session that made it (7 Dec, the screen card's lesson).
       imagegenAsk: true,

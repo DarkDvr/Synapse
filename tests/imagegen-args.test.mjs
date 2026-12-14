@@ -90,6 +90,10 @@ test('the image tool advertises both forms for transparent and loras', async () 
     const listed = await ask(child, { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} });
     const create = listed.result.tools.find((tool) => tool.name === 'imagegen_create');
     assert.ok(create, 'imagegen_create is listed');
+    const edit = listed.result.tools.find((tool) => tool.name === 'imagegen_edit');
+    assert.ok(edit, 'imagegen_edit is listed');
+    assert.match(create.description, /Up to three image calls in one step/);
+    assert.match(edit.description, /Up to three image calls in one step/);
     for (const field of ['transparent', 'loras']) {
       const prop = create.inputSchema.properties[field];
       assert.ok(Array.isArray(prop.anyOf), `${field} is a union`);

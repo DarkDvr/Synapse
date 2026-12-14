@@ -4464,8 +4464,10 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       const freeing = body?.freesCard === true;
       const neededGb = freeing ? 0 : requiredFreeGb(minFreeGb, { running: up });
       const vram = readFreeVram({ minFreeGb: neededGb });
+      const count = Math.max(1, Math.floor(Number(body?.count) || 1));
       const answer = await imageAsks.ask({
         why: String(body?.why || ''),
+        count,
         directory: underRoot ? askedIn : '',
         launch: up ? '' : script,
         running: up,

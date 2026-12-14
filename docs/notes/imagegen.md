@@ -3,16 +3,16 @@
 A model writes a prompt, the operator's ComfyUI renders it, and the picture lands in the
 project where the model can open it and look. One call is one attempt: the model looks at
 what came back, changes the prompt, and calls again. Synapse orchestrates none of that —
-there is no imagegen lease and no batch. The tool's own queue serialises overlapping calls,
-because the engine runs one step's tool calls in parallel; the local-server lease for the turn
-that asked is untouched.
+there is no imagegen lease. The engine runs one step's tool calls in parallel; the tool's
+queue gathers calls that arrive together into one batch, so a picture loop can return
+several attempts together. The local-server lease for the turn that asked is untouched.
 
 **The image model and the chat model are never resident together.** The renderer needs the
-whole card. Before an image render the tool asks Glia for the model it has loaded, force-stops
-Glia's engine, and only then lets ComfyUI run. When the render ends — a picture, an error, or
-a ComfyUI that never came up — it force-restarts the same profile and waits until it answers.
-The reply carries the cost: the model, the time out, the time back, and the total added to
-that call.
+whole card. Before an image batch the tool asks Glia for the model it has loaded, force-stops
+Glia's engine, and only then lets ComfyUI run. When the batch ends — the pictures, an error,
+or a ComfyUI that never came up — it force-restarts the same profile and waits until it
+answers. The replies carry the cost: the model, the time out, the time back, and the total
+added to the batch.
 
 ## The round trip
 
@@ -25,11 +25,11 @@ access boundary as before.
 **What the card needs.** Glia is asked what it has loaded — `GET /v1/models`, counting both
 `loaded` and `loading` rows (AGENTS.md, rule 2). If there is a model, the tool calls
 `PUT /api/server/stop`, whatever Glia's `/api/health` says: a host that is generating or
-loading is the card being taken, not a reason to wait. After the render it calls
+loading is the card being taken, not a reason to wait. After the batch it calls
 `POST /api/models/restart` with that profile's id and waits for it to answer. A cloud chat
 model is not in Glia; when Glia has no loaded model there is no round trip at all. A Glia that
 cannot be reached is the same — nothing to unload, the render goes ahead. If Glia's control API
-rejects the stop, the render stops there and the reply names the error. Nothing here estimates
+rejects the stop, the batch is not started and the replies name the error. Nothing here estimates
 VRAM, and the tool does not know which chat called it: it acts on whatever local model Glia
 reports.
 
@@ -38,7 +38,7 @@ reports.
 starting Glia does not touch that lease: the turn waiting for the image keeps it, and a local
 project queued behind it stays queued. The image tool never calls the lease.
 
-The permission card's free-VRAM refusal is skipped for a render whose model is about to be
+The permission card's free-VRAM refusal is skipped for a batch whose model is about to be
 unloaded; with no model to unload it still applies.
 
 Stopping Glia drops its context cache. After the model is loaded back the next chat turn
@@ -123,7 +123,8 @@ does anything.
   variable for one.
 - **Warm.** The template's own cleanup nodes (`unload_all_models`, `offload_model`,
   `offload_cache`) are switched off when `keepWarm` is on. The default is off, because the
-  chat model is loaded back into the card after the render; with no local model loaded, a warm
+  chat model is loaded back into the card after the batch; inside a batch the earlier jobs
+  keep the renderer warm regardless; with no local model loaded, a warm
   renderer is still faster for a loop.
 - **The picture's tail: base → [upscale] → [key] → the nodes that consume it.** The editor's
   Fast Groups Bypasser has no API form: an export taken while a group is bypassed drops those
@@ -265,17 +266,23 @@ is a clear tool error, not a silent false. This is a compatibility shim for the 
 serialization, not a change to what LORAs or transparency mean. Other MCP tools that
 declare booleans have the same exposure if the same model call reaches them.
 
-## One render at a time
+## A batch of renders at a time (15 Dec)
 
 The engine runs one step's tool calls in parallel, so a model that asks for three versions
-of a picture sends three calls at once. Left alone that was three permission cards on one
-screen and three renders fighting for one GPU (8 Dec). The MCP server therefore holds a
-queue (`src/imagegen/queue.js`): each call waits for the one ahead of it, so the operator
-answers one card, sees one render, then the next card appears. The queue is why a batch
-costs three waits rather than three simultaneous renders, and the tool's own text says so.
+of a picture sends three calls at once. The MCP server's queue (`src/imagegen/queue.js`)
+gathers calls that arrive together for a short quiet window (500 ms, capped at 2 s) and
+runs them as one batch. Calls that arrive while a batch is running wait for the next batch.
 
-A call that is refused or fails leaves the queue intact — the caller sees its own error,
-and the next call gets its own card.
+A batch costs one permission card, one unload and one reload of the chat model, and one
+wait for a cold renderer. Unless `keepWarm` is on, the image renderer stays warm across the
+earlier jobs; the last job runs its cleanup, then the chat model is loaded back once. All
+calls in the batch are answered together after the batch ends. The brief and both image
+tools tell models to queue up to three calls in one step for this reason; the card names the
+batch's count. A call that arrives after the batch has formed is a call in the next batch.
+
+A failed render inside a batch is that call's error, not the batch's: the other results
+still come back. A denied permission or a failed handoff is the whole batch's answer, and
+the next batch starts clean.
 
 **One permission per turn.** The first allowed render covers the rest of that turn: a batch
 of three is one card, one answer, three renders. The grant is cleared when the engine says
@@ -294,7 +301,7 @@ does report (`SaveImage` and friends) would be simpler, and the tool works with 
 ## Measured on this machine
 
 These are the old co-resident measurements. The current setup unloads the chat model before
-each render; its numbers are under "The full Krea2 round trip" below.
+each batch; its numbers are under "The full Krea2 round trip" below.
 
 Nine steps, cfg 1, 1080×720, Krea2 as `Q3_K_M` GGUF with the text encoder on the cpu.
 The numbers below are from the old 720×1080 default; renders now start at 1024×1024 and may
@@ -412,6 +419,8 @@ base-only path; the second is when the stage ran.
 - **The LORAs.** The current full Krea2 copy carries the previous four rows (all off unless a
   call asks; paths under `NS\Krea2`). Whether the card holds them beside Krea2 at a full-size
   render is still unknown.
+- **Batch handoff.** Three calls queued in one step now share one local-model handoff and a
+  warm renderer; the old per-call figures do not measure that batch yet.
 
 `scripts\comfy-smoke.mjs` is the bench: it posts a graph, waits, and reports the time, the
 peak the driver saw, and the file — with `--keep-warm` to measure the loop's steady state.
@@ -488,9 +497,9 @@ The number is `imagegen.minFreeGb`, in Settings → Tools → Image Gen, default
 itself, ~5.7 GB, plus its buffers). `0` turns the check off; a value that is not a number
 falls back to the default rather than quietly removing the safeguard.
 
-**Every render is asked for**, whether or not the renderer is up. The card is the standard
-permission card — Allow, Reject, Reject With Reason, Stop Run — with scope `imagegen`, drawn
-in the chat that asked:
+**Every batch is asked for**, whether or not the renderer is up; a batch of more than one
+names its count on the card. The card is the standard permission card — Allow, Reject, Reject
+With Reason, Stop Run — with scope `imagegen`, drawn in the chat that asked:
 
 - renderer already running: *"wants to make a picture"* — half a minute of GPU, nothing opens;
 - renderer down: *"wants to start ComfyUI and make a picture"* — the renderer starts
@@ -604,9 +613,11 @@ Which script is actually running is a fact, not a guess: `/system_stats` returns
 process's `argv`. The shortcut is not evidence — on this machine it named the fp16 script
 while the process that rendered came from a different one.
 
-The whole flow, for anyone reading the logs: the tool posts to `/api/imagegen/use` and the
-request stays open while the card is up; an allow starts the renderer if needed; the tool
-waits up to `imagegen.readySec` for it to answer; then the render.
+The whole flow, for anyone reading the logs: the tool posts to `/api/imagegen/use` once per
+batch, with the batch's count, and the request stays open while the card is up; an allow
+starts the renderer if needed; the tool unloads the local model once and waits up to
+`imagegen.readySec` for the renderer to answer; then it renders the batch, reloads the local
+model once, and returns all the batch's results.
 
 ## Telling the model how to prompt
 

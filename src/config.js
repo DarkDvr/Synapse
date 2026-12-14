@@ -181,8 +181,8 @@ export const DEFAULTS = {
     launch: '',
     // How long to wait for it to answer once started — a big model on a cold disk.
     readySec: 120,
-    // Leave the renderer's models in memory between renders. Off by default: the model
-    // host's model is loaded back after a render, so the renderer must hand the card back.
+    // Leave the renderer's models in memory between batches. Off by default: the model
+    // host's model is loaded back after a batch, so the renderer must hand the card back.
     keepWarm: false,
     // A render card is not answerable while the card has less than this many GB free: the
     // allows are refused, Auto-Permissions is not armed, and the card counts down to a

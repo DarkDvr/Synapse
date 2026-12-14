@@ -1201,13 +1201,14 @@ export function briefSession({ dir, role = 'architect', auto = false, single = f
   }
   // The image tool, told only when the operator has switched it on, and only to the two
   // roles that own pictures: the Architect (which is also what Single mode is) and the
-  // Designer. Any model may use it — the host's model is unloaded for the render — so the
+  // Designer. Any model may use it — the host's model is unloaded for the batch — so the
   // role is the limit here. A coder is not told, and the brief is where that is decided;
   // the tool itself is offered engine-wide, so the line that says it exists is the access.
   if (imagegen && (role === 'architect' || role === 'designer')) {
     lines.push(
       `You can make pictures: the \`imagegen_create\` tool takes a written prompt and saves a PNG in ` +
-        `.project/art/. A render takes a minute or two — several with references — so write the whole prompt before calling ` +
+        `.project/art/. Queue up to three calls in one step — they render as one batch and all results come ` +
+        `back together, which is faster than one at a time. A render takes a minute or two — several with references — so write the whole prompt before calling ` +
         `it, then open the file and look at it — the picture is the only feedback that counts. Change ` +
         `whatever is wrong and call again, and post every picture in the chat with a markdown link so ` +
         `the operator sees it. Five attempts is the ceiling for one picture — keep the best and ` +

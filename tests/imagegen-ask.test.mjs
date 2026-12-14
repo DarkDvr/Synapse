@@ -41,6 +41,26 @@ test('the renderer being down changes the sentence, and one window is promised',
   assert.match(card.reason, /console window/);
 });
 
+test('a batch card names how many pictures it is asking for', async () => {
+  const asks = createImagegenAsks({});
+  const waiting = asks.ask({ why: 'three beats', directory: DIR, running: true, count: 3 });
+  assert.match(asks.list()[0].reason, /3 images/);
+  asks.answer(asks.list()[0].requestId, { allow: false });
+  await waiting;
+
+  const cold = createImagegenAsks({});
+  const coldWaiting = cold.ask({
+    why: 'three beats',
+    directory: DIR,
+    running: false,
+    launch: 'C:\\Comfy\\run.bat',
+    count: 3,
+  });
+  assert.match(cold.list()[0].reason, /pictures/);
+  cold.answer(cold.list()[0].requestId, { allow: false });
+  await coldWaiting;
+});
+
 test('a refusal carries the operator"s words back', async () => {
   const asks = createImagegenAsks({});
   const waiting = asks.ask({ why: 'x', directory: DIR, running: true });

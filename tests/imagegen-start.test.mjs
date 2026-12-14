@@ -12,6 +12,7 @@ import http from 'node:http';
 import path from 'node:path';
 
 import { createApi } from '../src/api.js';
+import { freeComfy } from '../src/imagegen/launch.js';
 
 const read = (rel) => fs.readFileSync(path.join(process.cwd(), rel), 'utf8');
 
@@ -68,6 +69,33 @@ test('a renderer that is already up is not started a second time', async () => {
     assert.equal(out.up, true);
   } finally {
     await comfy.close();
+  }
+});
+
+test('the batch safety free tells the renderer to drop its models and cache', async () => {
+  let seen = null;
+  const server = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (chunk) => {
+      body += chunk;
+    });
+    req.on('end', () => {
+      seen = { method: req.method, url: req.url, body: JSON.parse(body || '{}') };
+      res.statusCode = 200;
+      res.end('{}');
+    });
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const out = await freeComfy(`http://127.0.0.1:${server.address().port}`);
+    assert.equal(out.ok, true);
+    assert.deepEqual(seen, {
+      method: 'POST',
+      url: '/free',
+      body: { unload_models: true, free_memory: true },
+    });
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
   }
 });
 

@@ -304,7 +304,7 @@ function settingsWorkers(c) {
 /**
  * Settings → Tools → Image Gen: a written prompt becomes a picture, drawn on this machine.
  *
- * The current chat model is unloaded for the render and loaded back afterwards, so the
+ * The current chat model is unloaded for the batch and loaded back afterwards, so the
  * renderer has the whole card and any model the Architect or Designer role can use may
  * ask for a picture. The role limit lives where the brief is written.
  */
@@ -316,8 +316,8 @@ function settingsImagegen(c) {
       'Let models make pictures',
       'imagegen.enabled',
       'Offer the Architect and Designer roles a tool that turns a written prompt into a picture on your own ' +
-        'ComfyUI, saved into the project so the model can open it and look. The chat model is unloaded before ' +
-        'each render and loaded back afterwards, so the renderer gets the whole card. Every render asks you first. ' +
+        'ComfyUI, saved into the project so the model can open it and look. The chat model is unloaded once ' +
+        'per batch and loaded back afterwards, so the renderer gets the whole card. Every batch asks you first. ' +
         'Takes effect after Synapse restarts, because the engine is told which tools exist when it starts.',
     ) +
       setField(c, 'ComfyUI address', 'imagegen.url', {
@@ -337,7 +337,7 @@ function settingsImagegen(c) {
         hint:
           'What Synapse\'s launcher passes to ComfyUI. A full-card start belongs here — --force-fp16 for ' +
           'precision, for example. Do not add a low-VRAM or --reserve-vram flag: the chat model is unloaded ' +
-          'for the render, so the renderer can use the whole card. --disable-auto-launch is added by the ' +
+          'for the batch, so the renderer can use the whole card. --disable-auto-launch is added by the ' +
           'shipped template and is not optional: the portable build opens a browser without it.',
       }) +
       setField(c, 'Launcher script (blank = use Synapse\'s own)', 'imagegen.launch', {
@@ -356,11 +356,12 @@ function settingsImagegen(c) {
       }) +
       setCheck(
         c,
-        'Keep the image model loaded between renders',
+        'Keep the image model loaded between batches',
         'imagegen.keepWarm',
-        'Leave the renderer\'s image model in memory after each picture. Off hands the card back after every ' +
-          'render, which is what lets the chat model load back afterwards. On keeps the image model warm, so it ' +
-          'can compete with the chat model that Synapse is about to load back, until ComfyUI is stopped.',
+        'Leave the renderer\'s image model in memory after each batch. Within a batch the earlier pictures ' +
+          'keep it warm regardless; off hands the card back after the batch\'s last picture, which is what lets ' +
+          'the chat model load back afterwards. On keeps it warm between batches too, so it can compete with ' +
+          'the chat model that Synapse is about to load back, until ComfyUI is stopped.',
         readPath(c, 'imagegen.keepWarm') === true,
       ) +
       setField(c, 'Free VRAM a render needs (GB)', 'imagegen.minFreeGb', {
@@ -374,8 +375,9 @@ function settingsImagegen(c) {
           'driver; where it cannot be read, the card is assumed to have room.',
       }) +
       `<p class="set-note">The tool appears in a session after Synapse restarts. Any model chosen for the ` +
-      `Architect or Designer role may use it; a coder is never told the tool exists. Each render unloads the ` +
-      `model Glia has loaded and loads the same model back when the render ends.</p>`,
+      `Architect or Designer role may use it; a coder is never told the tool exists. Up to three calls ` +
+      `in one step are queued into one batch; each batch unloads Glia's current model once and loads ` +
+      `it back when the batch ends.</p>`,
     undefined,
     'A model writes a prompt, your ComfyUI draws it, and the picture lands in the project where the model ' +
       'can open it. Nothing leaves this machine, and nothing is drawn without you allowing it first.',

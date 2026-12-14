@@ -33,6 +33,29 @@ export async function comfyUp(url, timeoutMs = 2500) {
 }
 
 /**
+ * Drop the renderer's loaded models and cache after a batch.
+ *
+ * `/free` sets flags for the queue worker; it is the safety path for a batch whose last
+ * job failed before running its own cleanup nodes. A normal batch ends with the last
+ * graph's cleanup and does not need this.
+ */
+export async function freeComfy(url, timeoutMs = 5000) {
+  const base = String(url || '').replace(/\/+$/, '');
+  if (!base || !/^https?:\/\//i.test(base)) return { ok: false, why: 'no renderer address' };
+  try {
+    const res = await fetch(`${base}/free`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ unload_models: true, free_memory: true }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    return res.ok ? { ok: true } : { ok: false, why: `HTTP ${res.status}` };
+  } catch (err) {
+    return { ok: false, why: err.message };
+  }
+}
+
+/**
  * The VBScript that starts the launcher with no window at all.
  *
  * VBScript's literal for a quoted path is """<path>""": an escaped quote, the path, another

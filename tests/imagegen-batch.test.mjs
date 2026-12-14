@@ -1,0 +1,184 @@
+// A batch is one permission, one local-model handoff, and a warm renderer.
+//
+// The engine can ask for several pictures in one step; those calls must not unload and
+// reload the chat model for each picture. These tests pin the order of those side effects
+// without a GPU, a renderer or a real operator.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { runImageBatch } from '../src/imagegen/batch.js';
+
+const CFG = {
+  engine: 'http://host:8080',
+  url: 'http://renderer:8188',
+  readySec: 1,
+  keepWarm: false,
+};
+
+const job = (n, cfg = CFG) => ({ n, cfg, args: { transparent: false }, prompt: `picture ${n}`, editing: false });
+
+function makeOps(overrides = {}) {
+  const calls = [];
+  const state = {
+    loaded: ['local-model'],
+    allowed: { allowed: true, started: false },
+    ready: { ok: true, waitedMs: 0 },
+    restore: { ok: true, loadMs: 200 },
+    ...overrides,
+  };
+  const ops = {
+    loadedModels: async (engine) => {
+      calls.push(['loaded', engine]);
+      return state.loaded;
+    },
+    ask: async ({ jobs, freeing }) => {
+      calls.push(['ask', jobs.length, freeing]);
+      return state.allowed;
+    },
+    releaseHost: async (engine) => {
+      calls.push(['release', engine]);
+      return state.release || { ok: true, released: true, models: ['local-model'], unloadMs: 100 };
+    },
+    waitForComfy: async (url, seconds) => {
+      calls.push(['wait', url, seconds]);
+      return state.ready;
+    },
+    render: async (item, { warm }) => {
+      calls.push(['render', item.n, warm]);
+      if (state.render) return state.render(item, { warm });
+      return { ok: true, file: `out${item.n}.png`, bytes: 1, elapsedMs: 1, seed: 1, size: { width: 1, height: 1 } };
+    },
+    restoreHost: async (engine, model) => {
+      calls.push(['restore', engine, model]);
+      return state.restore;
+    },
+    freeRenderer: async (url) => {
+      calls.push(['free', url]);
+    },
+    log: (line) => calls.push(['log', line]),
+  };
+  return { ops, calls, state };
+}
+
+test('one batch asks once, takes the local model once, and keeps the renderer warm until the last call', async () => {
+  const { ops, calls } = makeOps();
+  const jobs = [1, 2, 3].map((n) => job(n));
+  const batch = await runImageBatch(jobs, ops);
+
+  assert.equal(batch.permissionError, null);
+  assert.equal(batch.denied, null);
+  assert.equal(batch.failure, null);
+  assert.deepEqual(batch.outcomes.map((outcome) => outcome.out.ok), [true, true, true]);
+  assert.deepEqual(calls.filter((call) => call[0] === 'ask'), [['ask', 3, true]]);
+  assert.deepEqual(
+    calls.filter((call) => call[0] === 'render').map((call) => [call[1], call[2]]),
+    [[1, true], [2, true], [3, false]],
+    'the earlier calls keep the renderer; the last call is allowed to clean up',
+  );
+  assert.equal(calls.filter((call) => call[0] === 'release').length, 1);
+  assert.equal(calls.filter((call) => call[0] === 'restore').length, 1);
+  assert.equal(calls.some((call) => call[0] === 'free'), false);
+  assert.deepEqual(batch.released.models, ['local-model']);
+  assert.equal(batch.restore.ok, true);
+});
+
+test('a quiet local host means the card is not counting memory about to be freed', async () => {
+  const { ops, calls, state } = makeOps();
+  state.loaded = [];
+  await runImageBatch([job(1)], ops);
+  assert.deepEqual(calls.find((call) => call[0] === 'ask'), ['ask', 1, false]);
+});
+
+test('keepWarm keeps every render warm and leaves cleanup to the operator choice', async () => {
+  const cfg = { ...CFG, keepWarm: true };
+  const { ops, calls } = makeOps();
+  const batch = await runImageBatch([job(1, cfg), job(2, cfg)], ops);
+  assert.equal(batch.failure, null);
+  assert.deepEqual(
+    calls.filter((call) => call[0] === 'render').map((call) => call[2]),
+    [true, true],
+  );
+  assert.equal(calls.some((call) => call[0] === 'free'), false);
+});
+
+test('a last render that fails frees the renderer before the local model is loaded back', async () => {
+  const { ops, calls, state } = makeOps({
+    render: async (item) =>
+      item.n === 2
+        ? { ok: false, why: 'renderer exploded' }
+        : { ok: true, file: `out${item.n}.png`, bytes: 1, elapsedMs: 1, seed: 1 },
+  });
+  const batch = await runImageBatch([job(1), job(2)], ops);
+  assert.equal(batch.failure, null);
+  assert.equal(batch.outcomes[1].out.ok, false);
+  const tail = calls.filter((call) => call[0] === 'free' || call[0] === 'restore').map((call) => call[0]);
+  assert.deepEqual(tail, ['free', 'restore']);
+  assert.equal(state.restore.ok, true);
+});
+
+test('a denied permission returns no host work and no renders', async () => {
+  const { ops, calls } = makeOps({ allowed: { allowed: false, reason: 'not now' } });
+  const batch = await runImageBatch([job(1), job(2)], ops);
+  assert.equal(batch.denied.reason, 'not now');
+  assert.deepEqual(batch.outcomes, []);
+  assert.deepEqual(calls.map((call) => call[0]), ['loaded', 'ask']);
+});
+
+test('permission that cannot be asked for is reported before any host work', async () => {
+  const { ops, calls } = makeOps();
+  ops.ask = async () => {
+    throw new Error('control room is down');
+  };
+  const batch = await runImageBatch([job(1)], ops);
+  assert.match(batch.permissionError.message, /control room is down/);
+  assert.equal(calls.some((call) => call[0] === 'release'), false);
+});
+
+test('a host that cannot unload stops the batch without rendering', async () => {
+  const { ops, calls } = makeOps({ release: { ok: false, why: 'the host refused' } });
+  const batch = await runImageBatch([job(1), job(2)], ops);
+  assert.deepEqual(batch.failure, { stage: 'unload', why: 'the host refused' });
+  assert.equal(calls.some((call) => call[0] === 'render'), false);
+  assert.equal(calls.some((call) => call[0] === 'restore'), false);
+});
+
+test('a renderer that did not start stops the batch and still puts the local model back', async () => {
+  const { ops, calls } = makeOps({
+    allowed: { allowed: true, started: true },
+    ready: { ok: false, waitedMs: 3000 },
+  });
+  const batch = await runImageBatch([job(1)], ops);
+  assert.equal(batch.failure.stage, 'start');
+  assert.equal(batch.failure.waitedMs, 3000);
+  assert.equal(calls.some((call) => call[0] === 'render'), false);
+  assert.equal(calls.some((call) => call[0] === 'restore'), true);
+});
+
+test('a failed restore is reported and does not throw away finished renders', async () => {
+  const { ops } = makeOps({ restore: { ok: false, why: 'weights missing', loadMs: 1 } });
+  const batch = await runImageBatch([job(1)], ops);
+  assert.equal(batch.restore.ok, false);
+  assert.match(batch.restore.why, /weights missing/);
+  assert.equal(batch.outcomes[0].out.ok, true);
+});
+
+test('a render that throws is one failed outcome, not the end of the batch', async () => {
+  const { ops } = makeOps({
+    render: async (item) => {
+      if (item.n === 1) throw new Error('graph refused');
+      return { ok: true, file: `out${item.n}.png`, bytes: 1, elapsedMs: 1, seed: 1 };
+    },
+  });
+  const batch = await runImageBatch([job(1), job(2)], ops);
+  assert.equal(batch.failure, null);
+  assert.match(batch.outcomes[0].out.why, /graph refused/);
+  assert.equal(batch.outcomes[1].out.ok, true);
+});
+
+test('a single call still takes the permission and the handoff itself', async () => {
+  const { ops, calls } = makeOps();
+  const batch = await runImageBatch([job(1)], ops);
+  assert.deepEqual(calls.filter((call) => call[0] === 'ask'), [['ask', 1, true]]);
+  assert.deepEqual(calls.filter((call) => call[0] === 'render'), [['render', 1, false]]);
+  assert.equal(batch.outcomes[0].out.ok, true);
+});

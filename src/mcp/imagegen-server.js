@@ -24,8 +24,9 @@ import {
   askedForKey,
   KEY_COLOUR_NOTE,
 } from '../imagegen.js';
-import { waitForComfy } from '../imagegen/launch.js';
-import { createQueue } from '../imagegen/queue.js';
+import { freeComfy, waitForComfy } from '../imagegen/launch.js';
+import { createBatchQueue } from '../imagegen/queue.js';
+import { runImageBatch } from '../imagegen/batch.js';
 import {
   loadedModels,
   releaseHost,
@@ -48,8 +49,8 @@ const TOOL = {
     'is usually the prompt, not the model — change what the prompt says, call again, and look ' +
     'again. Do not describe an image you have not opened, and do not assume two attempts with the ' +
     'same seed differ: pass a new seed, or leave it out, to get a different picture. Rendering ' +
-    'takes a minute or two per attempt, so decide what you want before you spend one, and note ' +
-    'that renders run one at a time in the order they were asked for: three calls are three waits. It makes ' +
+    'takes a minute or two per picture. Up to three image calls in one step are queued into one ' +
+    'batch and all three come back together — queue them rather than asking for one at a time. It makes ' +
     'a new picture from a prompt: it cannot change a picture that already exists — that is ' +
     '`imagegen_edit`, which takes the pictures and a prompt. `transparent: true` keys out a plain ' +
     'background, and `key` names that colour; the prompt must ask for that colour, and never the ' +
@@ -137,7 +138,8 @@ const EDIT_TOOL = {
     'a size close to the baseline\'s own shape — a large change of shape shifts the composition — and with ' +
     'no size the edit follows the baseline\'s shape itself. One call is one attempt: open the file ' +
     'it returns and look at the picture before deciding anything, and change the prompt rather than the ' +
-    'seed when it is wrong. A render takes a few minutes — more with several references — and renders run one at a time. Only the Architect and ' +
+    'seed when it is wrong. A render takes a few minutes — more with several references. Up to three ' +
+    'image calls in one step are queued into one batch and return together. Only the Architect and ' +
     'the Designer are told this tool exists; if you are neither, leave it alone.',
   inputSchema: {
     type: 'object',
@@ -188,7 +190,8 @@ function send(message) {
   process.stdout.write(`${JSON.stringify(message)}\n`);
 }
 const result = (id, payload) => send({ jsonrpc: '2.0', id, result: payload });
-const toolText = (id, text, isError = false) => result(id, { content: [{ type: 'text', text }], isError });
+const toolPayload = (text, isError = false) => ({ content: [{ type: 'text', text }], isError });
+const toolText = (id, text, isError = false) => result(id, toolPayload(text, isError));
 
 function readConfig() {
   try {
@@ -217,182 +220,213 @@ function controlUrl() {
   }
 }
 
-// One render at a time, across every session this engine serves — see ./queue.js for why.
-const inQueue = createQueue();
 const seconds = (ms) => `${(ms / 1000).toFixed(1)}s`;
+const BATCH_QUIET_MS = 500;
+const BATCH_MAX_WAIT_MS = 2000;
 
-/**
- * The whole of one render: what holds the card, the card itself, the launcher when it is
- * needed, and the picture into the project. Split out of the JSON-RPC switch so the queue
- * can hold it — see `inQueue`.
- */
-async function renderOne({ id, cfg, args, prompt }) {
-  const loadedBefore = await loadedModels(cfg.engine);
+// A batch takes one permission for up to three tool calls. The count lets the card say
+// "3 images" instead of "one image". The first job's prompt names the batch; all three
+// tool rows are already in the chat beside the card.
+const batchOps = {
+  loadedModels: (engine) => loadedModels(engine),
 
-  // Every render is asked for: the card is the permission, and the launch — when it is
-  // needed at all — is what the harness does after the answer. The harness knows
-  // whether the renderer is already up, so the card says the true sentence either way.
-  // The card is the operator's chance to see what this render is asking for beyond the
-  // prompt itself — a cut-out is work they are paying for.
-  //
-  // No scale argument and no cleanup switch: a cleanup stage the operator's template points
-  // at runs at the resolution drawn and is not a per-render choice here (9 Dec). The LORAs
-  // flag is the operator's alone.
-  // The card names what it is about: an edit says which picture changes and how many
-  // references it borrows, because that is the question the operator is answering. The
-  // prompt itself is cut short either way — the card is a permission, not a reading.
-  const editing = Array.isArray(args.images) && args.images.length > 0;
-  const about = editing
-    ? `edit ${path.basename(String(args.images[0]))}` +
-      (args.images.length > 1 ? ` + ${args.images.length - 1} reference${args.images.length > 2 ? 's' : ''}` : '')
-    : '';
-  const freeing = loadedBefore.length > 0;
-  let why = [about, prompt.slice(0, editing ? 80 : 120)].filter(Boolean).join(': ');
-  if (freeing) why += ' (the loaded local model will be unloaded first)';
-  const marks = [
-    args.transparent === true && 'cut-out',
-    args.transparent === true && args.key && `keying ${args.key}`,
-  ].filter(Boolean);
-  let allowed = null;
-  try {
+  ask: async ({ jobs, freeing }) => {
+    const first = jobs[0];
+    const editing = first.editing;
+    const about = editing
+      ? `edit ${path.basename(String(first.args.images[0]))}` +
+        (first.args.images.length > 1
+          ? ` + ${first.args.images.length - 1} reference${first.args.images.length > 2 ? 's' : ''}`
+          : '')
+      : '';
+    let why = [about, first.prompt.slice(0, editing ? 80 : 120)].filter(Boolean).join(': ');
+    if (freeing) why += ' (the loaded local model will be unloaded first)';
+    const marks = [
+      first.args.transparent === true && 'cut-out',
+      first.args.transparent === true && first.args.key && `keying ${first.args.key}`,
+    ].filter(Boolean);
     const res = await fetch(`${controlUrl()}/api/imagegen/use`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         why: why + (marks.length ? ` — ${marks.join(', ')}` : ''),
         directory: PROJECT_ROOT,
-        // The card will be freed by the unload this render is about to do, so the
-        // full-card refusal is looking at memory that is about to stop being used.
+        // The card will be freed by the unload this batch is about to do, so the full-card
+        // refusal is looking at memory that is about to stop being used.
         freesCard: freeing,
+        count: jobs.length,
       }),
-      // Long, because this request stays open while the operator reads the card — but
-      // not infinite: a card nobody answers must end with a sentence, not a hung turn.
+      // Long, because this request stays open while the operator reads the card — but not
+      // infinite: a card nobody answers must end with a sentence, not a hung turn.
       signal: AbortSignal.timeout(10 * 60_000),
     });
-    allowed = await res.json();
-  } catch (err) {
-    return toolText(id, `The harness could not be asked for permission: ${err.message}`, true);
-  }
-  if (!allowed?.allowed) {
-    // A full card is not a refusal to argue with: the sentence already says what to do
-    // instead and when to stop, and "carry on without the picture" would contradict it.
-    if (allowed?.blocked) return toolText(id, String(allowed.reason || 'Image generation is not available.'), true);
-    return toolText(
-      id,
-      `${allowed?.reason || 'The operator did not allow an image render.'} Carry on without the picture.`,
-      true,
+    return await res.json();
+  },
+
+  releaseHost: (engine) => releaseHost(engine),
+  waitForComfy: (url, sec) => waitForComfy(url, sec),
+
+  render: async (job, { warm }) => {
+    const templateFile = String(
+      job.editing
+        ? job.cfg.editWorkflow || IMAGE_EDIT_WORKFLOW_FILE
+        : job.cfg.workflow || IMAGE_WORKFLOW_FILE,
     );
-  }
-  let released = null;
-  let restore = null;
-  let failure = null;
-  let out = null;
-  try {
-    const done = await releaseHost(cfg.engine);
-    if (!done.ok) {
-      failure = `${done.why} The render was not started.`;
-    } else {
-      released = done;
-      if (done.released) {
-        process.stderr.write(
-          `imagegen: unloaded ${done.models.join(', ')} from Glia in ${seconds(done.unloadMs)}\n`,
-        );
-      }
-    }
-    if (!failure && allowed.started) {
-      const ready = await waitForComfy(cfg.url, cfg.readySec);
-      if (!ready.ok) {
-        failure =
-          `ComfyUI was started but did not answer within ${Math.round(ready.waitedMs / 1000)}s. ` +
-          'It may still be loading — give it a minute and call again.';
-      }
-    }
-    if (!failure) {
-      const templateFile = String(
-        editing ? cfg.editWorkflow || IMAGE_EDIT_WORKFLOW_FILE : cfg.workflow || IMAGE_WORKFLOW_FILE,
-      );
-      if (editing && !fs.existsSync(templateFile)) {
-        failure =
+    if (job.editing && !fs.existsSync(templateFile)) {
+      return {
+        ok: false,
+        why:
           'This harness has no edit workflow: the image tool can draw pictures here, but nothing is set up to ' +
-          'change one. Tell the operator that the edit workflow is missing; do not pretend a render is an edit.';
-      } else {
-        out = await renderImage(
-          cfg,
-          { ...args, prompt, mode: editing ? 'edit' : 'create' },
-          { projectDir: PROJECT_ROOT, templateFile },
-        );
-      }
+          'change one. Tell the operator that the edit workflow is missing; do not pretend a render is an edit.',
+      };
     }
-  } finally {
-    if (released?.released) {
-      try {
-        restore = await restoreHost(cfg.engine, released.models[0]);
-      } catch (err) {
-        restore = { ok: false, why: err.message, loadMs: 0 };
-      }
-      process.stderr.write(
-        restore.ok
-          ? `imagegen: loaded back ${released.models[0]} in ${seconds(restore.loadMs)}\n`
-          : `imagegen: could not load back ${released.models[0]}: ${restore.why}\n`,
+    return renderImage(
+      { ...job.cfg, keepWarm: warm },
+      { ...job.args, prompt: job.prompt, mode: job.editing ? 'edit' : 'create' },
+      { projectDir: PROJECT_ROOT, templateFile },
+    );
+  },
+
+  restoreHost: (engine, model) => restoreHost(engine, model),
+
+  freeRenderer: async (url) => {
+    const done = await freeComfy(url);
+    if (!done?.ok) throw new Error(done?.why || 'The renderer could not be freed.');
+  },
+
+  log: (line) => process.stderr.write(line),
+};
+
+function batchPermissionText(allowed) {
+  // A full card is not a refusal to argue with: the sentence already says what to do
+  // instead and when to stop, and "carry on without the picture" would contradict it.
+  if (allowed?.blocked) return String(allowed.reason || 'Image generation is not available.');
+  return `${allowed?.reason || 'The operator did not allow an image render.'} Carry on without the picture.`;
+}
+
+function batchFailureText(failure) {
+  if (failure?.stage === 'unload') {
+    return `${failure.why || 'The local model could not be unloaded.'} The render was not started.`;
+  }
+  if (failure?.stage === 'start') {
+    return (
+      `ComfyUI was started but did not answer within ${Math.round(Number(failure.waitedMs || 0) / 1000)}s. ` +
+      'It may still be loading — give it a minute and call again.'
+    );
+  }
+  return 'The render was not started.';
+}
+
+function batchHandoff({ released, restore }, count) {
+  if (!released?.released) return '';
+  const model = released.models[0];
+  const unload = seconds(released.unloadMs);
+  const load = seconds(restore?.loadMs);
+  const total = seconds(released.unloadMs + restore?.loadMs);
+  const many = count > 1;
+  if (restore?.ok) {
+    if (many) {
+      return (
+        `\nThe local model ${model} was unloaded once for the batch of ${count} calls (${unload}) and loaded ` +
+        `back once (${load}); the batch added ${total} in total.`
       );
     }
-  }
-
-  // The operator asked to see the real cost of the experiment: the renderer's own time
-  // and the time the host's model spent being out of the card are two different numbers.
-  const handoff = released?.released
-    ? restore?.ok
-      ? `\nThe local model ${released.models[0]} was unloaded for the render (${seconds(released.unloadMs)}) ` +
-        `and loaded back (${seconds(restore.loadMs)}); that added ${seconds(released.unloadMs + restore.loadMs)} ` +
-        'to this call.'
-      : `\nThe local model ${released.models[0]} was unloaded for the render (${seconds(released.unloadMs)}), ` +
-        `but could not be loaded back: ${restore?.why || 'unknown reason'}. The chat will load it on its next message.`
-    : '';
-
-  if (failure) return toolText(id, `${failure}${handoff}`, true);
-  if (!out?.ok) {
-    process.stderr.write(`imagegen failed: ${out?.why}\n`);
-    return toolText(
-      id,
-      `${out?.why || 'The render failed.'}${out?.elapsedMs ? ` (${seconds(out.elapsedMs)})` : ''}${handoff}`,
-      true,
+    return (
+      `\nThe local model ${model} was unloaded for the render (${unload}) and loaded back (${load}); ` +
+      `that added ${total} to this call.`
     );
+  }
+  if (many) {
+    return (
+      `\nThe local model ${model} was unloaded once for the batch of ${count} calls (${unload}), but could ` +
+      `not be loaded back: ${restore?.why || 'unknown reason'}. The chat will load it on its next message.`
+    );
+  }
+  return (
+    `\nThe local model ${model} was unloaded for the render (${unload}), but could not be loaded back: ` +
+    `${restore?.why || 'unknown reason'}. The chat will load it on its next message.`
+  );
+}
+
+function withHandoff(payload, handoff) {
+  if (!handoff) return payload;
+  const first = payload?.content?.[0];
+  if (!first) return payload;
+  return { ...payload, content: [{ ...first, text: `${first.text}${handoff}` }] };
+}
+
+function imageBatchPayload(job, out, handoff) {
+  if (!out?.ok) {
+    if (out?.why) process.stderr.write(`imagegen failed: ${out.why}\n`);
+    const text =
+      `${out?.why || 'The render failed.'}${out?.elapsedMs ? ` (${seconds(out.elapsedMs)})` : ''}`;
+    return withHandoff(toolPayload(text, true), handoff);
   }
 
   const rel = path.relative(PROJECT_ROOT, out.file).replace(/\\/g, '/');
   process.stderr.write(
-    `imagegen ${editing ? 'edit ' : ''}${rel} ${out.bytes} bytes ${seconds(out.elapsedMs)} seed=${out.seed}\n`,
+    `imagegen ${job.editing ? 'edit ' : ''}${rel} ${out.bytes} bytes ${seconds(out.elapsedMs)} seed=${out.seed}\n`,
   );
   const sizeNote = out.note ? `\n${out.note}` : '';
-  if (editing) {
-    return toolText(
-      id,
-      `Edited in ${seconds(out.elapsedMs)}${out.size ? ` at ${out.size.width}×${out.size.height}` : ''} and saved to ` +
-        `${rel} (seed ${out.seed}).${sizeNote}\n` +
-        'Open that file and look at it now. If the change did not land, say the change differently and call ' +
-        'again — and name the pictures by number when the edit has to pick between them.' +
-        ` Then post it in the chat: ![what it shows](${rel}).` +
-        handoff,
+  if (job.editing) {
+    return withHandoff(
+      toolPayload(
+        `Edited in ${seconds(out.elapsedMs)}${out.size ? ` at ${out.size.width}×${out.size.height}` : ''} and saved to ` +
+          `${rel} (seed ${out.seed}).${sizeNote}\n` +
+          'Open that file and look at it now. If the change did not land, say the change differently and call ' +
+          'again — and name the pictures by number when the edit has to pick between them.' +
+          ` Then post it in the chat: ![what it shows](${rel}).`,
+      ),
+      handoff,
     );
   }
-  const coach = promptNeedsCoach(prompt) ? `\n\n${PROMPT_COACH}` : '';
-  const missed = askedForTransparency(prompt) && args.transparent !== true;
+  const coach = promptNeedsCoach(job.prompt) ? `\n\n${PROMPT_COACH}` : '';
+  const missed = askedForTransparency(job.prompt) && job.args.transparent !== true;
   const transparentNote = missed ? `\n\n${TRANSPARENCY_NOTE}` : '';
   const keyNote =
-    args.transparent === true && args.key && !askedForKey(prompt, args.key) ? `\n\n${KEY_COLOUR_NOTE}` : '';
-  return toolText(
-    id,
-    `Rendered in ${seconds(out.elapsedMs)}${out.size ? ` at ${out.size.width}×${out.size.height}` : ''} and saved to ${rel} (seed ${out.seed}).${sizeNote}\n` +
-      'Open that file and look at it now. If it is not what you wanted, change the prompt and ' +
-      'call again.' +
-          ` Then post it in the chat, so the operator sees it: ![what it shows](${rel}). Do that for ` +
-          'every picture you make — a file they cannot see is not a picture they have.' +
-      transparentNote +
-      keyNote +
-      coach +
-      handoff,
+    job.args.transparent === true && job.args.key && !askedForKey(job.prompt, job.args.key)
+      ? `\n\n${KEY_COLOUR_NOTE}`
+      : '';
+  return withHandoff(
+    toolPayload(
+      `Rendered in ${seconds(out.elapsedMs)}${out.size ? ` at ${out.size.width}×${out.size.height}` : ''} and saved to ${rel} (seed ${out.seed}).${sizeNote}\n` +
+        'Open that file and look at it now. If it is not what you wanted, change the prompt and ' +
+        'call again.' +
+        ` Then post it in the chat, so the operator sees it: ![what it shows](${rel}). Do that for ` +
+        'every picture you make — a file they cannot see is not a picture they have.' +
+        transparentNote +
+        keyNote +
+        coach,
+    ),
+    handoff,
   );
 }
+
+async function renderBatchJobs(jobs) {
+  const batch = await runImageBatch(jobs, batchOps);
+  if (batch.permissionError) {
+    const text = `The harness could not be asked for permission: ${batch.permissionError.message}`;
+    return jobs.map(() => toolPayload(text, true));
+  }
+  if (batch.denied) {
+    const payload = toolPayload(batchPermissionText(batch.denied), true);
+    return jobs.map(() => payload);
+  }
+  const handoff = batchHandoff(batch, jobs.length);
+  if (batch.failure) {
+    const payload = toolPayload(`${batchFailureText(batch.failure)}${handoff}`, true);
+    return jobs.map(() => payload);
+  }
+  return jobs.map((job, i) => imageBatchPayload(job, batch.outcomes[i]?.out, handoff));
+}
+
+// One batch runs at a time, across every session this engine serves. The queue gathers
+// calls that arrive together before the batch reloads the chat model once.
+const inBatch = createBatchQueue({
+  windowMs: BATCH_QUIET_MS,
+  maxWaitMs: BATCH_MAX_WAIT_MS,
+  run: renderBatchJobs,
+});
 
 async function handle(msg) {
   const { id, method, params } = msg;
@@ -457,10 +491,13 @@ async function handle(msg) {
         images = refs.files;
       }
 
-      // One render at a time. The engine runs one step's tool calls in parallel, so three
-      // pictures asked for together arrive together; without this they all open a card at
-      // once and all render at once (8 Dec: three cards, one GPU).
-      return await inQueue(() => renderOne({ id, cfg, args: { ...args, images }, prompt }));
+      // The engine runs one step's tool calls in parallel, so the calls from that step
+      // arrive together. The batch queue gathers them before the permission card and the
+      // first unload, then answers all of them at once when the batch is done.
+      const job = { id, cfg, args: { ...args, images }, prompt, editing: name === EDIT_TOOL.name };
+      const payload = await inBatch(job);
+      send(result(id, payload ?? toolPayload('The image batch returned no result for this call.', true)));
+      return undefined;
     }
 
     case 'resources/list':
