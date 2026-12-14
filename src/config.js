@@ -196,6 +196,11 @@ export const DEFAULTS = {
     // denial. The renderer's own size (~5.7 GB) plus its buffers, read from the graphics
     // driver — never estimated. 0 turns the check off (docs/notes/imagegen.md).
     minFreeGb: 7,
+    // An experiment, off by default: unload the local model host before a render and
+    // load the same model back afterwards, so the renderer has the whole card. It
+    // needs a host that can answer Glia's stop and restart calls. Off, the gates
+    // above behave exactly as they always have.
+    unloadEngine: false,
   },
   automation: {
     // The four switches in Settings → Automation, in seconds (and minutes for the
@@ -478,6 +483,7 @@ export function normalize(raw) {
   cfg.imagegen.args = String(cfg.imagegen.args || DEFAULTS.imagegen.args).replace(/[\r\n]/g, ' ').trim();
   cfg.imagegen.readySec = clampInt(cfg.imagegen.readySec, 10, 600, DEFAULTS.imagegen.readySec);
   cfg.imagegen.keepWarm = cfg.imagegen.keepWarm !== false;
+  cfg.imagegen.unloadEngine = cfg.imagegen.unloadEngine === true;
   // Full auto's wait. 0 is accepted and means "answer at once, no card"; a
   // negative or unreadable value falls back to the 20-second default.
   cfg.fullAuto = isPlainObject(cfg.fullAuto) ? cfg.fullAuto : {};

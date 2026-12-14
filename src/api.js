@@ -2325,7 +2325,14 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       // next poll, not four seconds later.
       comfyHealth = { at: 0, up: false };
       clearComfyProgress();
-      return stopComfy({ home: box.home, launcher: COMFY_LAUNCH_FILE, log: app });
+      // The operator's own launcher has its own cmd; the generated one is only used when
+      // they did not name a script. Stopping by pids alone would leave a launcher that
+      // ends in `pause` sitting hidden behind the dead renderer.
+      return stopComfy({
+        home: box.home,
+        launcher: String(box.launch || '').trim() || COMFY_LAUNCH_FILE,
+        log: app,
+      });
     },
     /**
      * What a local model server is doing right now.
@@ -4449,7 +4456,12 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       // A renderer that is already running holds its weights: the free memory it needs is
       // smaller by that much, and counting the full number against a warm card refused a
       // render that fit (9 Dec).
-      const neededGb = requiredFreeGb(minFreeGb, { running: up });
+      // The unload experiment frees the model's memory after this card is answered, so
+      // the free-VRAM refusal would be judging a card that is about to be empty. Only
+      // when the tool says a model will actually be unloaded; an unload-mode render with
+      // no model loaded keeps the ordinary check.
+      const freeing = body?.freesCard === true && box.unloadEngine === true;
+      const neededGb = freeing ? 0 : requiredFreeGb(minFreeGb, { running: up });
       const vram = readFreeVram({ minFreeGb: neededGb });
       const answer = await imageAsks.ask({
         why: String(body?.why || ''),
@@ -5051,5 +5063,3 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
     },
   };
 }
-
-

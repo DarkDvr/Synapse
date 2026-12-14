@@ -33,6 +33,19 @@ type and address — and a *local* model without the marker is refused whatever 
 says, because it is the one that has to fit beside the renderer. An unrecognised provider
 counts as off-machine: the worst case is a clean refusal at the call, never a surprise.
 
+**The unload experiment (14 Dec).** `imagegen.unloadEngine` is off by default. On, after the
+operator allows a render, the tool asks Glia to stop its engine and loads the same model back
+when the render ends. The loaded-model gate and the marker are then waived for models served at
+the address in `imagegen.engine`: those weights are about to leave the card. A model on another
+local server is not waived, because nothing here can unload it. The free-VRAM refusal is skipped
+for that render too, because it would be judging memory that is about to be freed. The host is
+refused while it is working or loading, when its model is an adopted external endpoint, when it
+does not answer as Glia, and — with the switch on — when it cannot be asked at all. Every render
+pays an unload and a reload, and Glia's context cache is gone after the reload: the next chat
+turn reads its prompt again. The reply names the model, the time out and the time back, and the
+total added to the call; the same lines go to the tool's stderr log. `unloadEngine: false`
+restores the old gates exactly.
+
 ## The graph is the operator's
 
 `data\comfy\synapse_imagegen_api.json` is their graph, not Synapse's: it names their
@@ -52,6 +65,13 @@ wired to `latent_image`. The wire is the address, so the export can carry an emp
 and a zero seed, and there is nothing to remember to reset before saving one. A template that
 does carry `__PROMPT__` / `__NEG__` / `__SEED__` still fills — that is what the older export
 did — but nothing depends on it.
+
+**A prompt behind a switch or a style concatenation.** An editor workflow can route the
+encoder's text through a switch (often `easy ifElse`) and a `StringConcatenate`, keeping the
+user's words in a `PrimitiveStringMultiline` behind them. Synapse follows only the branch the
+switch is set to and writes the one plain string node on that path. If there is more than one,
+it refuses rather than guess — writing the style constant would silently replace the prompt.
+The style and the other branch stay as the operator saved them.
 
 **There is no negative prompt**, and none is offered. At cfg 1 ComfyUI sets `uncond = None`
 and never runs the unconditional pass (`comfy/samplers.py`, `sampling_function`), so the
@@ -425,7 +445,10 @@ SW_HIDE on a process that has no console of its own to show. Three other ways we
 on 9 Dec and each failed differently: `cmd /c start` opened a window; `cmd /c` under
 `detached` still opened one (a detached child gets its own console, whatever `windowsHide`
 says); and `powershell -Command Start-Process` reported success and started nothing. The bat
-has no `pause` — a hidden console with nothing to press would sit there for ever.
+has no `pause` — a hidden console with nothing to press would sit there for ever. A launcher
+the operator supplied may end in `pause`; the stop chip names that script as well as the folder,
+so its hidden cmd is stopped too. The `.vbs` wrapper lives in `data\comfy` whichever launcher is
+used, never in the operator's own ComfyUI folder.
 
 The row sits under Local LLM and mirrors it: grey is not running, green is running and
 idle, yellow is a picture in flight. `GET /api/imagegen/health` answers with ComfyUI's own
@@ -434,8 +457,9 @@ idle, yellow is a picture in flight. `GET /api/imagegen/health` answers with Com
 image tool's queue lives in the MCP process, which is not the server's (9 Dec: the row read
 `idle` through a whole render). `POST /api/imagegen/stop` is the chip: no confirmation, and
 the selectors are the **folder** (`python.exe` whose executable path starts with
-`imagegen.home\`) and the generated launcher's own `cmd`, never a bare process name. The
-machine is shared; `python.exe` alone would be somebody else's work.
+`imagegen.home\`) and the configured launcher's own `cmd` (the generated one when `launch` is
+blank), never a bare process name. The machine is shared; `python.exe` alone would be somebody
+else's work.
 
 **The chip is the operator's hand in both directions (10 Dec).** While the renderer is down
 the same chip reads START, and `POST /api/imagegen/start` brings it up through the same
@@ -583,7 +607,8 @@ where it belongs.
   "args": "--windows-standalone-build --disable-auto-launch",
   "launch": "",              // a script of your own, instead of the generated one
   "readySec": 120,
-  "keepWarm": true
+  "keepWarm": true,
+  "unloadEngine": false      // experimental: unload the host's model for a render, load it back
 }
 ```
 

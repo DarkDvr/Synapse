@@ -104,7 +104,28 @@ export function mayRender({ model, config } = {}) {
   const box = config?.imagegen || {};
   if (box.enabled !== true) return false;
   if (markerAllows(model, box.marker || 'imagegen')) return true;
+  // In the unload experiment a model this host serves is removed before the render,
+  // so its size no longer decides whether the image tool is offered to it. A model on
+  // another local server is still a stranger: nothing here can unload it.
+  if (box.unloadEngine === true && servedByEngine(model, config)) return true;
   return box.remote === true && !isLocalModelRef(model, config);
+}
+
+/** Is this ref one of the providers at the address the image tool can unload? */
+function servedByEngine(ref, config) {
+  const providerId = String(ref || '').split('/')[0];
+  if (!providerId) return false;
+  const providers = config?.engine?.opencode?.providers || [];
+  const provider = providers.find((p) => p?.id === providerId || p?.name === providerId);
+  const clean = (url) =>
+    String(url || '')
+      .trim()
+      .toLowerCase()
+      .replace(/\/+$/, '')
+      .replace(/\/v1$/, '');
+  const engine = clean(config?.imagegen?.engine);
+  const base = clean(provider?.baseURL);
+  return Boolean(engine && base && engine === base);
 }
 
 /**
@@ -335,15 +356,56 @@ function writePrompt(graph, sampler, prompt) {
     node.inputs[field] = String(prompt);
     return true;
   }
-  // The text can also sit one link away: an encoder that takes its prompt from a
-  // PrimitiveStringMultiline node, as the edit workflow does. Writing the encoder's own
-  // prompt input would replace the link with prose and lock the node out of the editor.
-  const holder = linked(graph, node.inputs?.prompt) ?? linked(graph, node.inputs?.text);
-  if (!holder?.inputs) return false;
-  const held = ['value', 'text', 'string', 'prompt'].find((k) => typeof holder.inputs[k] === 'string');
-  if (!held) return false;
-  holder.inputs[held] = String(prompt);
+  // The text can also sit behind the encoder's wire: a PrimitiveStringMultiline, as the
+  // edit workflow does, or a switch/composition in front of one. Writing the encoder's own
+  // prompt input would replace the wire with prose and lock the node out of the editor.
+  const holder = textHolder(graph, node.inputs?.prompt) ?? textHolder(graph, node.inputs?.text);
+  if (!holder) return false;
+  holder.node.inputs[holder.field] = String(prompt);
   return true;
+}
+
+const WRITABLE_TEXT = ['value', 'text', 'string', 'prompt'];
+
+/**
+ * Follow a text wire to the one plain string node the prompt belongs in.
+ *
+ * An editor export can put the prompt behind a switch and a concatenation: a style
+ * string is prepended, an optional enhancer is skipped, and the node holding the user's
+ * words is one PrimitiveStringMultiline further up. Only the branch the switch is set to
+ * is searched, and more than one writable text node on that path is refused rather than
+ * guessed — writing the style constant would silently replace the prompt.
+ */
+function textHolder(graph, ref, seen = new Set(), depth = 0) {
+  if (!Array.isArray(ref)) return null;
+  const node = linked(graph, ref);
+  if (!node?.inputs || depth > 12) return null;
+  const id = String(ref[0]);
+  if (seen.has(id)) return null;
+  seen.add(id);
+  for (const field of WRITABLE_TEXT) {
+    if (typeof node.inputs[field] === 'string') return { node, field };
+  }
+  if (node.inputs.on_true !== undefined && node.inputs.on_false !== undefined) {
+    let choice = node.inputs.boolean;
+    if (Array.isArray(choice)) {
+      const source = linked(graph, choice);
+      choice = source?.inputs?.value ?? source?.inputs?.boolean;
+    }
+    if (choice !== true && choice !== false) return null;
+    return textHolder(graph, choice ? node.inputs.on_true : node.inputs.on_false, seen, depth + 1);
+  }
+  const found = [];
+  for (const [key, input] of Object.entries(node.inputs)) {
+    if (!Array.isArray(input) || !/string|text|value|prompt/i.test(key)) continue;
+    const hit = textHolder(graph, input, new Set(seen), depth + 1);
+    if (hit) found.push(hit);
+  }
+  const unique = found.filter(
+    (item, index) =>
+      found.findIndex((other) => other.node === item.node && other.field === item.field) === index,
+  );
+  return unique.length === 1 ? unique[0] : null;
 }
 
 /**

@@ -12,6 +12,8 @@
 //   2. What is actually loaded is read from the engine, never assumed. A render
 //      next to a 15 GB model would evict it or die, so a loaded stranger is a
 //      refusal rather than an experiment.
+//      One experiment changes that on purpose: `imagegen.unloadEngine` unloads the
+//      host's model first and loads the same model back afterwards.
 //
 // stdout carries JSON-RPC and nothing else. All logging goes to stderr.
 import fs from 'node:fs';
@@ -30,6 +32,7 @@ import {
 } from '../imagegen.js';
 import { waitForComfy } from '../imagegen/launch.js';
 import { createQueue } from '../imagegen/queue.js';
+import { inspectHost, releaseVerdict, releaseHost, restoreHost } from '../imagegen/engine-release.js';
 
 const PROTOCOL_VERSION = '2024-11-05';
 const PROJECT_ROOT = path.resolve(process.cwd());
@@ -234,6 +237,28 @@ async function loadedModels(engineUrl) {
   }
 }
 
+/**
+ * The gate before the permission card.
+ *
+ * Off the experiment switch this is exactly the old rule: a loaded model that does not
+ * carry the imagegen marker is a refusal. On it, the model will be removed before the
+ * render, so the marker no longer decides — the host being idle and able to answer
+ * Glia's stop/restart calls does.
+ */
+async function enginePreflight(cfg) {
+  if (cfg.unloadEngine === true) {
+    const host = await inspectHost(cfg.engine);
+    if (!host.ok) return { ok: false, why: host.why };
+    return releaseVerdict(host);
+  }
+  const loaded = await loadedModels(cfg.engine);
+  if (loaded) {
+    const verdict = cardVerdict(loaded, cfg.marker || 'imagegen');
+    if (!verdict.ok) return verdict;
+  }
+  return { ok: true };
+}
+
 
 
 // One render at a time, across every session this engine serves — see ./queue.js for why.
@@ -246,11 +271,8 @@ const seconds = (ms) => `${(ms / 1000).toFixed(1)}s`;
  * can hold it — see `inQueue`.
  */
 async function renderOne({ id, cfg, args, prompt }) {
-  const loaded = await loadedModels(cfg.engine);
-  if (loaded) {
-    const verdict = cardVerdict(loaded, cfg.marker || 'imagegen');
-    if (!verdict.ok) return toolText(id, verdict.why, true);
-  }
+  const pre = await enginePreflight(cfg);
+  if (!pre.ok) return toolText(id, pre.why, true);
 
   // Every render is asked for: the card is the permission, and the launch — when it is
   // needed at all — is what the harness does after the answer. The harness knows
@@ -269,7 +291,9 @@ async function renderOne({ id, cfg, args, prompt }) {
     ? `edit ${path.basename(String(args.images[0]))}` +
       (args.images.length > 1 ? ` + ${args.images.length - 1} reference${args.images.length > 2 ? 's' : ''}` : '')
     : '';
-  const why = [about, prompt.slice(0, editing ? 80 : 120)].filter(Boolean).join(': ');
+  const freeing = cfg.unloadEngine === true && (pre.loaded?.length || 0) > 0;
+  let why = [about, prompt.slice(0, editing ? 80 : 120)].filter(Boolean).join(': ');
+  if (freeing) why += ' (the local model host will be unloaded first)';
   const marks = [
     args.transparent === true && 'cut-out',
     args.transparent === true && args.key && `keying ${args.key}`,
@@ -282,6 +306,9 @@ async function renderOne({ id, cfg, args, prompt }) {
       body: JSON.stringify({
         why: why + (marks.length ? ` — ${marks.join(', ')}` : ''),
         directory: PROJECT_ROOT,
+        // The card will be freed by the unload this render is about to do, so the
+        // full-card refusal is looking at memory that is about to stop being used.
+        freesCard: freeing,
       }),
       // Long, because this request stays open while the operator reads the card — but
       // not infinite: a card nobody answers must end with a sentence, not a hung turn.
@@ -301,37 +328,82 @@ async function renderOne({ id, cfg, args, prompt }) {
       true,
     );
   }
-  if (allowed.started) {
-    const ready = await waitForComfy(cfg.url, cfg.readySec);
-    if (!ready.ok) {
-      return toolText(
-        id,
-        `ComfyUI was started but did not answer within ${Math.round(ready.waitedMs / 1000)}s. ` +
-          'It may still be loading — give it a minute and call again.',
-        true,
+  let released = null;
+  let restore = null;
+  let failure = null;
+  let out = null;
+  try {
+    if (cfg.unloadEngine === true) {
+      const done = await releaseHost(cfg.engine);
+      if (!done.ok) {
+        failure = `${done.why} The render was not started.`;
+      } else {
+        released = done;
+        if (done.released) {
+          process.stderr.write(
+            `imagegen: unloaded ${done.models.join(', ')} from the model host in ${seconds(done.unloadMs)}\n`,
+          );
+        }
+      }
+    }
+    if (!failure && allowed.started) {
+      const ready = await waitForComfy(cfg.url, cfg.readySec);
+      if (!ready.ok) {
+        failure =
+          `ComfyUI was started but did not answer within ${Math.round(ready.waitedMs / 1000)}s. ` +
+          'It may still be loading — give it a minute and call again.';
+      }
+    }
+    if (!failure) {
+      const templateFile = String(
+        editing ? cfg.editWorkflow || IMAGE_EDIT_WORKFLOW_FILE : cfg.workflow || IMAGE_WORKFLOW_FILE,
+      );
+      if (editing && !fs.existsSync(templateFile)) {
+        failure =
+          'This harness has no edit workflow: the image tool can draw pictures here, but nothing is set up to ' +
+          'change one. Tell the operator that the edit workflow is missing; do not pretend a render is an edit.';
+      } else {
+        out = await renderImage(
+          cfg,
+          { ...args, prompt, mode: editing ? 'edit' : 'create' },
+          { projectDir: PROJECT_ROOT, templateFile },
+        );
+      }
+    }
+  } finally {
+    if (released?.released) {
+      try {
+        restore = await restoreHost(cfg.engine, released.models[0]);
+      } catch (err) {
+        restore = { ok: false, why: err.message, loadMs: 0 };
+      }
+      process.stderr.write(
+        restore.ok
+          ? `imagegen: loaded back ${released.models[0]} in ${seconds(restore.loadMs)}\n`
+          : `imagegen: could not load back ${released.models[0]}: ${restore.why}\n`,
       );
     }
   }
 
-  const templateFile = String(editing ? cfg.editWorkflow || IMAGE_EDIT_WORKFLOW_FILE : cfg.workflow || IMAGE_WORKFLOW_FILE);
-  if (editing && !fs.existsSync(templateFile)) {
+  // The operator asked to see the real cost of the experiment: the renderer's own time
+  // and the time the host's model spent being out of the card are two different numbers.
+  const handoff = released?.released
+    ? restore?.ok
+      ? `\nThe local model ${released.models[0]} was unloaded for the render (${seconds(released.unloadMs)}) ` +
+        `and loaded back (${seconds(restore.loadMs)}); that added ${seconds(released.unloadMs + restore.loadMs)} ` +
+        'to this call.'
+      : `\nThe local model ${released.models[0]} was unloaded for the render (${seconds(released.unloadMs)}), ` +
+        `but could not be loaded back: ${restore?.why || 'unknown reason'}. The chat will load it on its next message.`
+    : '';
+
+  if (failure) return toolText(id, `${failure}${handoff}`, true);
+  if (!out?.ok) {
+    process.stderr.write(`imagegen failed: ${out?.why}\n`);
     return toolText(
       id,
-      'This harness has no edit workflow: the image tool can draw pictures here, but nothing is set up to ' +
-        'change one. Tell the operator that the edit workflow is missing; do not pretend a render is an edit.',
+      `${out?.why || 'The render failed.'}${out?.elapsedMs ? ` (${seconds(out.elapsedMs)})` : ''}${handoff}`,
       true,
     );
-  }
-
-  const out = await renderImage(
-    cfg,
-    { ...args, prompt, mode: editing ? 'edit' : 'create' },
-    { projectDir: PROJECT_ROOT, templateFile },
-  );
-
-  if (!out.ok) {
-    process.stderr.write(`imagegen failed: ${out.why}\n`);
-    return toolText(id, `${out.why}${out.elapsedMs ? ` (${seconds(out.elapsedMs)})` : ''}`, true);
   }
 
   const rel = path.relative(PROJECT_ROOT, out.file).replace(/\\/g, '/');
@@ -346,7 +418,8 @@ async function renderOne({ id, cfg, args, prompt }) {
         `${rel} (seed ${out.seed}).${sizeNote}\n` +
         'Open that file and look at it now. If the change did not land, say the change differently and call ' +
         'again — and name the pictures by number when the edit has to pick between them.' +
-        ` Then post it in the chat: ![what it shows](${rel}).`,
+        ` Then post it in the chat: ![what it shows](${rel}).` +
+        handoff,
     );
   }
   const coach = promptNeedsCoach(prompt) ? `\n\n${PROMPT_COACH}` : '';
@@ -363,7 +436,8 @@ async function renderOne({ id, cfg, args, prompt }) {
           'every picture you make — a file they cannot see is not a picture they have.' +
       transparentNote +
       keyNote +
-      coach,
+      coach +
+      handoff,
   );
 }
 

@@ -194,6 +194,47 @@ test('a seed is a number, and one always exists', () => {
   assert.ok(Number.isFinite(g['7'].inputs.seed));
 });
 
+test('a prompt behind a switch and a style concat is written to the one text node', () => {
+  // The operator's main workflow puts the prompt behind a style concatenation and a
+  // switch that can also call an enhancer. Only the selected branch is searched, and
+  // the style constant is not a place a prompt may be written.
+  const t = liveTemplate();
+  t['1114'].inputs.text = ['900', 0];
+  t['900'] = {
+    class_type: 'easy ifElse',
+    inputs: { boolean: false, on_true: ['901', 0], on_false: ['902', 0] },
+  };
+  t['901'] = { class_type: 'PrimitiveStringMultiline', inputs: { value: 'enhanced' } };
+  t['902'] = {
+    class_type: 'StringConcatenate',
+    inputs: { string_a: ['903', 0], string_b: ['904', 0], delimiter: ' ' },
+  };
+  t['903'] = { class_type: 'CustomCombo', inputs: { choice: '- Ultra quality.' } };
+  t['904'] = { class_type: 'PrimitiveStringMultiline', inputs: { value: 'template prompt' } };
+
+  const g = buildGraph(t, { prompt: 'a brass compass' });
+  assert.equal(g['904'].inputs.value, 'a brass compass', 'the user text node on the selected branch');
+  assert.equal(g['901'].inputs.value, 'enhanced', 'the branch the switch did not take is untouched');
+  assert.equal(g['903'].inputs.choice, '- Ultra quality.', 'the style constant is untouched');
+});
+
+test('two writable text nodes on the prompt path are refused, not guessed', () => {
+  const t = liveTemplate();
+  t['1114'].inputs.text = ['900', 0];
+  t['900'] = {
+    class_type: 'easy ifElse',
+    inputs: { boolean: false, on_true: ['901', 0], on_false: ['902', 0] },
+  };
+  t['901'] = { class_type: 'PrimitiveStringMultiline', inputs: { value: 'enhanced' } };
+  t['902'] = {
+    class_type: 'StringConcatenate',
+    inputs: { string_a: ['903', 0], string_b: ['904', 0] },
+  };
+  t['903'] = { class_type: 'PrimitiveStringMultiline', inputs: { value: 'style' } };
+  t['904'] = { class_type: 'PrimitiveStringMultiline', inputs: { value: 'template prompt' } };
+  assert.throws(() => buildGraph(t, { prompt: 'x' }), /not a text node Synapse can write/);
+});
+
 test('with no size asked for, the template\'s own size is put on the grid too', () => {
   // The export's latent says 720×1080, and 1080 is not a multiple of 16. The operator's
   // default survives, one step onto the grid, rather than rendering at a size this model
@@ -384,12 +425,19 @@ test('an injected node never lands on an id the template already uses', () => {
 
 test('a cloud model may render only when the operator says so', () => {
   const config = (over = {}) => ({
-    imagegen: { enabled: true, marker: 'imagegen', remote: false, ...over },
+    imagegen: {
+      enabled: true,
+      marker: 'imagegen',
+      remote: false,
+      engine: 'http://127.0.0.1:8080',
+      ...over,
+    },
     engine: {
       opencode: {
         providers: [
           { id: 'cloud', type: 'openai', baseURL: 'https://api.example.com/v1' },
           { id: 'home', type: 'llamacpp', baseURL: 'http://127.0.0.1:8080/v1' },
+          { id: 'other', type: 'local', baseURL: 'http://localhost:1235/v1' },
           { id: 'lan', type: 'openai', baseURL: 'http://192.168.1.9:8080/v1' },
         ],
       },
@@ -404,6 +452,10 @@ test('a cloud model may render only when the operator says so', () => {
   // the card, so it has to be one that fits beside the renderer.
   assert.equal(mayRender({ model: 'home/qwen4-35b', config: config() }), false);
   assert.equal(mayRender({ model: 'home/qwen4-35b', config: config({ remote: true }) }), false);
+  // In the unload experiment the host's own model is removed first, so its name no
+  // longer decides. A model on a different local server is still not ours to unload.
+  assert.equal(mayRender({ model: 'home/qwen4-35b', config: config({ unloadEngine: true }) }), true);
+  assert.equal(mayRender({ model: 'other/qwen4-35b', config: config({ unloadEngine: true }) }), false);
 
   // A model that is not on this machine costs the card only the render, so the operator
   // may open the door for it — and it is shut until they do.

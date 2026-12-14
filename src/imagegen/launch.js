@@ -8,6 +8,7 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { DATA_DIR } from '../paths.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -78,8 +79,12 @@ export function launchComfy(script, { log = null } = {}) {
   // child gets its own console; and `powershell -Command Start-Process` started nothing
   // visible at all — measured three times on 9 Dec. wscript is a GUI-subsystem process, so
   // it has no console to show, and `Run path, 0, False` starts the batch with SW_HIDE.
-  const wrapper = path.join(path.dirname(file), 'synapse-hidden.vbs');
+  // The wrapper lives in Synapse's own data folder, not beside the operator's script: their
+  // install is theirs, and a launcher they pointed at must not grow a file of ours.
+  const wrapperDir = path.join(DATA_DIR, 'comfy');
+  const wrapper = path.join(wrapperDir, 'synapse-hidden.vbs');
   try {
+    fs.mkdirSync(wrapperDir, { recursive: true });
     fs.writeFileSync(wrapper, comfyHiddenVbs(file), 'utf8');
   } catch (err) {
     return { ok: false, why: `the hidden launcher could not be written: ${err.message}` };
