@@ -620,6 +620,13 @@ async function main() {
     // does — with the window its own model's provider deserves.
     watch: (sessionId, dir, since, opts) => apiRef?.watchTurn?.(sessionId, dir, since, opts),
     localServerFor: (ref) => localServer(getConfig(), ref),
+    // A wake is a turn like any other, and a local server takes one at a time: it waits
+    // in the same queue an operator's message does, and the turn's own `idle` releases
+    // it. Before 14 Dec a wake started its turn with no lease at all, so a woken chat
+    // ran beside another project's turn and both crawled.
+    waitForServer: ({ serverKey, label, sessionId, holder, dir }) =>
+      localLease.acquire({ serverKey, label, sessionId, holder, dir, kind: 'timer', quiet: true }),
+    releaseServer: (sessionId) => { localLease.releaseSession(sessionId); },
     // The rail's timer glyph and the chips on the call are drawn from this list, so
     // it is sent whenever the armed set changes — armed, cancelled, noted, woken.
     notify: (ev) => http?.broadcast({ ...ev, ts: Date.now() }),

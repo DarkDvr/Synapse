@@ -85,6 +85,16 @@ own cause — a turn that outlasted the wait, an engine that was busy — and th
 told the model "Synapse was not running then" while it had been running for half an hour
 (13 Dec). A wrong reason is worse than none: the model reads it as fact.
 
+**A wake is a turn, so it takes the local server's one-turn lease first.** It waits in the
+same queue an operator's message does — `waitForServer` in `src/timers.js`, wired to
+`localLease` in `src/index.js` — and its card stays armed while it waits, so a restart
+cannot lose a wake that has not been sent. Its own `idle` gives the server back, like every
+other turn's. Before 14 Dec it sent its prompt with no lease at all: a chat woken on a
+local model ran beside another project's turn, both crawled, and the queue could not see
+the woken chat — a busy private project that no check could find, because that project was
+the one living on timers. `engine-notes` had promised "runs and wakes wait in the queue"
+since 20 Nov; only runs did.
+
 ## Waiting inside a run
 
 `waitForIdle` in `src/runs.js` holds the turn open past its own `idle` while a timer is

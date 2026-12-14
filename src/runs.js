@@ -3107,6 +3107,26 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
   /** Tell a session to carry on after a failure. `synthetic`, so it reads as the
    *  harness in the transcript rather than as the operator typing "continue". */
   async function nudge(sessionId, text, signal) {
+    // A nudge starts a turn of its own, so it takes the session's server first: a nudge
+    // that lands while another project is working would otherwise send a second prompt
+    // into the same local model, and both turns crawl (14 Dec — the hole the timer
+    // wake had). Its turn's own `idle` gives the server back.
+    if (localLease) {
+      try {
+        const session = await engine.getSession?.(sessionId);
+        const server = session?.model ? localServer(getConfig() || {}, session.model) : null;
+        if (server) {
+          await localLease.acquire({
+            serverKey: server.key,
+            label: server.label,
+            sessionId,
+            holder: `${path.basename(String(session.directory || '')) || 'a worker'} - a nudge`,
+            dir: session.directory || '',
+            kind: 'nudge',
+          });
+        }
+      } catch { /* no session, no lease: the prompt below says what is wrong */ }
+    }
     for (let i = 0; i < 5; i += 1) {
       if (signal?.aborted) return false;
       try {
@@ -3117,6 +3137,8 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
         await sleep(5000 * (i + 1), signal);
       }
     }
+    // Every attempt failed: no turn ever started, so nothing may hold the server.
+    localLease?.releaseSession(sessionId);
     return false;
   }
 

@@ -1448,6 +1448,18 @@ switch and read as work that finished (20 Nov). Runs and wakes wait in the queue
 lease nobody releases lets go after six hours. Two different local servers, and every cloud model, never
 wait.
 
+**Every turn-start asks, and until 14 Dec two did not.** The lease only works if the code that starts the
+turn takes it before the prompt: the operator's message, a worker's prompt, a run's architect wake and a
+failure nudge do (the nudge since 14 Dec). A **timer wake** did not — it sent its prompt with no lease, so a
+chat woken on a local model ran beside another project's turn and the queue could not see it at all. That is
+how a busy *private* project became invisible: that project was the one living on timers. `tests/turn-lease`
+holds the wiring; the behaviour of a wake that waits is in `tests/timers`.
+
+**Two turn-starts still do not ask** (named, not hidden): the tool probe's own turns (`src/probe.js`, whose
+cases prompt the model they are probing) and the model check `discoverToolsetForModel` (a prompt the first
+time a model is selected). Both are short and both are started from the UI, so a collision there is a slow
+turn rather than a lost one — but they break the rule and are the next two to wire.
+
 ## A compaction message the engine never closes
 
 The engine writes one `compaction` message when a compaction starts, with `status: "running"`, and never

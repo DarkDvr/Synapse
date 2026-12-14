@@ -106,9 +106,14 @@ export function wakeText(rec, at = Date.now()) {
  * @param {string} deps.file    where the armed set is kept across a restart
  * @param {(sessionId: string) => boolean} [deps.retired]  is this session a run that is over?
  * @param {(ev: object) => void} [deps.notify]  tell the page the armed set changed
+ * @param {(req: object) => Promise<object|null>} [deps.waitForServer]  take the local
+ *   server's one-turn lease before a wake, waiting in the queue; null means the wait
+ *   was cancelled
+ * @param {(sessionId: string) => void} [deps.releaseServer]  give the lease back when
+ *   the wake never became a turn
  * @param {() => number} [deps.now]  injectable clock, for the tests
  */
-export function createTimers({ engine, log, file, retired = null, notify = null, watch = null, localServerFor = () => null, now = () => Date.now() } = {}) {
+export function createTimers({ engine, log, file, retired = null, notify = null, watch = null, localServerFor = () => null, waitForServer = null, releaseServer = null, now = () => Date.now() } = {}) {
   const armed = new Map(); // sessionId -> { sessionId, dir, callId, comment, note, due, at, askedAt, handle }
   // What became of the ones that left the armed set, by call id: `woke` or `cancelled`.
   // The page needs it to tell "cancelled" from "waiting for the turn to end" — a call
@@ -290,34 +295,75 @@ export function createTimers({ engine, log, file, retired = null, notify = null,
   }
 
   async function fire(sessionId, callId = '') {
-    const rec = armed.get(String(sessionId));
+    const key = String(sessionId);
+    const rec = armed.get(key);
     if (!rec) return false;
     // A later call replaced this one, so this wake has already been superseded.
     if (callId && rec.callId && rec.callId !== callId) return false;
-    armed.delete(String(sessionId));
-    save();
     // A worker's run can be over before its timer came due: waking the session
     // then starts a turn nobody is watching. The harness cuts those, so do not
     // start one — and say "expired" rather than "woke", because nothing was sent.
     if (retired?.(rec.sessionId)) {
+      armed.delete(key);
+      save();
       log?.info(`timer in ${rec.sessionId} dropped: the run it belonged to is over`);
       remember(rec.callId, 'expired');
       changed('due');
       return false;
     }
-    remember(rec.callId, 'woke');
-    changed('due');
-    // Which window this wake's turn gets. A local model loads in three minutes;
-    // anything else gets the cloud silence window. Read before the send so the
-    // clock starts when the turn does. A worker's session is already watched by the
-    // run that owns it — a second watcher there would be two voices in one turn.
-    let local = false;
+    // Which window this wake's turn gets, and whether it has to take a turn's place on
+    // a local server. Read before the send so the clock starts when the turn does. A
+    // worker's session is already watched by the run that owns it — a second watcher
+    // there would be two voices in one turn.
+    let server = null;
     let internal = false;
     try {
       const session = await engine.getSession(rec.sessionId);
-      local = Boolean(localServerFor(session?.model || ''));
+      server = localServerFor(session?.model || '');
       internal = session?.internal === true;
     } catch { /* a session that cannot be read falls back to the cloud window */ }
+    // A local server takes one turn at a time, and a wake is a turn. Wakes used to
+    // start theirs with no lease at all, so a chat woken on a local model ran beside
+    // another project's turn and both crawled — and no queue could see it, which is
+    // how a busy private project came to be invisible (14 Dec: `engine-notes` has
+    // said "runs and wakes wait in the queue" since 20 Nov; only runs did). The wake
+    // takes its place in the same queue an operator's message does, and stays armed
+    // while it waits, so a restart cannot lose a wake that has not been sent.
+    if (server && waitForServer) {
+      log?.info(`timer in ${rec.sessionId}: waiting for ${server.label} before the wake`);
+      const handle = await waitForServer({
+        serverKey: server.key,
+        label: server.label,
+        sessionId: rec.sessionId,
+        holder: `${path.basename(String(rec.dir || '')) || 'a chat'} - timer`,
+        dir: rec.dir || '',
+      }).catch(() => null);
+      // Nothing came back, or this timer was cancelled, replaced or dropped while it
+      // waited (Stop on a queued turn does exactly that): the wake goes with it.
+      if (!handle || armed.get(key) !== rec) {
+        if (handle) releaseServer?.(rec.sessionId);
+        if (armed.get(key) === rec) {
+          armed.delete(key);
+          save();
+          remember(rec.callId, 'cancelled');
+          changed('cancelled');
+        }
+        return false;
+      }
+      if (retired?.(rec.sessionId)) {
+        armed.delete(key);
+        save();
+        log?.info(`timer in ${rec.sessionId} dropped: the run it belonged to is over`);
+        remember(rec.callId, 'expired');
+        changed('due');
+        releaseServer?.(rec.sessionId);
+        return false;
+      }
+    }
+    armed.delete(key);
+    save();
+    remember(rec.callId, 'woke');
+    changed('due');
     const startedAt = now();
     try {
       await engine.synthetic(rec.sessionId, wakeText(rec, now()), { description: 'timer' });
@@ -325,10 +371,12 @@ export function createTimers({ engine, log, file, retired = null, notify = null,
       // A wake starts a turn nobody typed. Without a watcher, a model that never
       // answers leaves the chat "waiting" for ever (6 Dec).
       if (!internal) {
-        try { watch?.(rec.sessionId, rec.dir || '', startedAt, { local }); } catch { /* the wake already landed */ }
+        try { watch?.(rec.sessionId, rec.dir || '', startedAt, { local: Boolean(server) }); } catch { /* the wake already landed */ }
       }
       return true;
     } catch (err) {
+      // The wake never became a turn: the server must not stay held by it.
+      releaseServer?.(rec.sessionId);
       log?.warn(`could not wake ${rec.sessionId} for its timer: ${err.message}`);
       return false;
     }

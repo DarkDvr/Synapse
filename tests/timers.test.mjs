@@ -288,6 +288,83 @@ test('a wake that is late for another reason does not blame the shutdown', async
   }
 });
 
+test('a wake on a local server waits for the server before it is sent', async () => {
+  const engine = { ...fakeEngine(), getSession: async () => ({ model: 'glia/Qwen4', directory: 'F:/p' }) };
+  let asked = null;
+  let letGo = null;
+  const waited = new Promise((resolve) => { letGo = resolve; });
+  const timers = createTimers({
+    engine,
+    file: tmpFile(),
+    localServerFor: () => ({ key: 'http://127.0.0.1:1234', id: 'glia', label: 'Glia' }),
+    waitForServer: (req) => { asked = req; return waited; },
+  });
+  try {
+    timers.observe('s1', transcript(Date.now()), { dir: 'F:/p' });
+    const firing = timers.fire('s1');
+    // The turn is not sent while the server is somebody else's.
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(engine.sent.length, 0, 'the wake was sent while the server was busy');
+    assert.ok(asked, 'the wake did not ask for the local server');
+    assert.equal(asked.serverKey, 'http://127.0.0.1:1234');
+    assert.equal(asked.dir, 'F:/p');
+    assert.match(asked.holder, /timer/, 'the queue entry does not say what is waiting');
+    // Still owed, not spent: a restart while it waits must not lose it.
+    assert.equal(timers.list().length, 1, 'the timer left the armed set while it waited');
+    letGo({});
+    assert.equal(await firing, true);
+    assert.equal(engine.sent.length, 1, 'the wake never landed after the server freed');
+  } finally {
+    timers.stop();
+  }
+});
+
+test('a wake cancelled while it waits for the server is not sent', async () => {
+  const engine = { ...fakeEngine(), getSession: async () => ({ model: 'glia/Qwen4', directory: 'F:/p' }) };
+  let letGo = null;
+  const waited = new Promise((resolve) => { letGo = resolve; });
+  let released = 0;
+  const timers = createTimers({
+    engine,
+    file: tmpFile(),
+    localServerFor: () => ({ key: 'k', id: 'glia', label: 'Glia' }),
+    waitForServer: () => waited,
+    releaseServer: () => { released += 1; },
+  });
+  try {
+    const rec = timers.observe('s1', transcript(Date.now()), { dir: 'F:/p' });
+    const firing = timers.fire('s1');
+    await new Promise((r) => setTimeout(r, 20));
+    // Stop on a queued turn answers the lease with null.
+    letGo(null);
+    assert.equal(await firing, false);
+    assert.equal(engine.sent.length, 0, 'a cancelled wake was still sent');
+    assert.equal(timers.list().length, 0, 'the cancelled wake stayed armed');
+    assert.deepEqual(timers.state().recent.map((r) => [r.callId, r.state]), [[rec.callId, 'cancelled']]);
+  } finally {
+    timers.stop();
+  }
+});
+
+test('a wake on a cloud model does not wait for anything', async () => {
+  const engine = { ...fakeEngine(), getSession: async () => ({ model: 'deepseek/flash', directory: 'F:/p' }) };
+  let asked = 0;
+  const timers = createTimers({
+    engine,
+    file: tmpFile(),
+    localServerFor: () => null,
+    waitForServer: () => { asked += 1; return Promise.resolve({}); },
+  });
+  try {
+    timers.observe('s1', transcript(Date.now()), { dir: 'F:/p' });
+    assert.equal(await timers.fire('s1'), true);
+    assert.equal(asked, 0, 'a cloud wake asked for a local server');
+    assert.equal(engine.sent.length, 1);
+  } finally {
+    timers.stop();
+  }
+});
+
 test('a restart keeps the timers that are still owed and drops the rest', async () => {
   const file = tmpFile();
   const at = Date.now();
