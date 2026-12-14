@@ -2025,9 +2025,9 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
             },
             signal,
             // The room this model actually has (or nothing at all), and the one
-            // "are you done" steer a long worker gets. Context and compactions ride
-            // out on the same poll, so the card can say "27k/60k ctx" while it
-            // works and the chat keeps a line for every compaction.
+            // "are you done" steer a long worker gets. The context and each compaction
+            // ride out on the same poll, so the card can say "27k/60k ctx" while it
+            // works and the chat keeps a line where each compaction happened.
             {
               window: contextWindow(modelRef),
               steer: true,
@@ -2101,22 +2101,21 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
                 live.ctxPending = parts?.pending || '';
                 emit('run.progress', { ...live });
               },
-              onCompact: (times, used, context) => {
-                live.compactions = times;
-                // Also on the run itself, not just in the note: a page opened after
-                // this happened has only `/api/runs` to rebuild the trace from, and
-                // a count with no size beside it says less than it could.
-                live.compactAt = used;
-                live.compactLimit = context;
+              // A compaction the engine finished in this run. The note carries the moment
+              // it was seen, because that is what the page matches a repeated note to —
+              // there is no count beside it any more: "Compacted ×3" told the operator how
+              // many a run had had, which is not a number they want (14 Dec).
+              onCompact: (used, context) => {
+                const at = Date.now();
                 live.compactMarks = Array.isArray(live.compactMarks) ? live.compactMarks : [];
-                live.compactMarks.push({ at: Date.now(), times, used, context });
+                live.compactMarks.push({ at, used, context });
                 emit('run.note', {
                   dir,
                   role,
                   task: request.task,
                   startedAt,
                   kind: 'compact',
-                  times,
+                  at,
                   used,
                   context,
                 });
@@ -3652,9 +3651,10 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
         }
       }
 
-      // Two numbers the operator watches, read from the same poll: how full the
-      // window is, and how many times it has been compacted. Both are facts from
-      // the transcript, so neither costs an engine call.
+      // Two facts the operator watches, read from the same poll: how full the window
+      // is, and whether it was compacted. Both come from the transcript, so neither
+      // costs an engine call. The compaction tally here only answers "is this one I
+      // have not seen?" — it is not shown anywhere.
       if (onContext || onCompact) {
         const parts = promptParts(messages);
         const used = parts.used;
@@ -3665,7 +3665,7 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
         const events = compactionEvents(messages);
         if (events.length > compactions) {
           compactions = events.length;
-          onCompact?.(compactions, events[compactions - 1]?.used || used, window?.context || 0);
+          onCompact?.(events[compactions - 1]?.used || used, window?.context || 0);
         }
       }
 

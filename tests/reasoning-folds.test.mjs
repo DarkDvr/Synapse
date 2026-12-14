@@ -52,14 +52,14 @@ test('a compaction in flight says how full the window was', () => {
     task: 't4',
     title: 'Pin the widget',
     startedAt: 1,
-    compactingSince: Date.now(),
-    compactions: 2,
-    compactFrom: 47000,
-    compactLimit: 204800,
     notes: [],
+    // The row is the mark now: the engine's start event writes it, with the size the
+    // run last reported.
+    marks: [{ kind: 'compact', at: 5, size: 47000, limit: 204800, running: true }],
   });
-  assert.match(live, /Compacting ×3/);
+  assert.match(live, /<span class="tool-name">Compacting<\/span>/);
   assert.match(live, /context at 47K\/205K/);
+  assert.doesNotMatch(live, /×/, 'the count is back');
   // The worker's own words are not needed for the line to be a line.
   assert.match(live, /is-compact/);
 });
@@ -72,13 +72,13 @@ test('a finished compaction keeps the size the engine actually sent', () => {
     title: 'Pin the widget',
     startedAt: 1,
     finishedAt: 2,
-    compactions: 2,
-    compactAt: 165000,
-    compactLimit: 204800,
     notes: [],
+    marks: [{ kind: 'compact', at: 5, size: 165000, limit: 204800, measuredAt: 6 }],
   });
-  assert.match(done, /Compacted ×2/);
+  assert.match(done, /<span class="tool-name">Compacted<\/span>/);
   assert.match(done, /context at 165K\/205K/);
+  assert.match(done, / · compacted/, 'the folded line stopped saying a compaction happened');
+  assert.doesNotMatch(done, /compacted ×/, 'the folded line still counts them');
 });
 
 test('a compaction stays where it happened, not pinned under later work', () => {
@@ -88,9 +88,9 @@ test('a compaction stays where it happened, not pinned under later work', () => 
     task: 't4',
     startedAt: 1,
     notes: [{ at: 2000, steer: true, text: 'after the compaction' }],
-    marks: [{ kind: 'compact', at: 1000, count: 1, size: 50000, limit: 200000 }],
+    marks: [{ kind: 'compact', at: 1000, size: 50000, limit: 200000, measuredAt: 1000 }],
   });
-  const compactAt = html.indexOf('Compacted ×1');
+  const compactAt = html.indexOf('<span class="tool-name">Compacted');
   const laterAt = html.indexOf('after the compaction');
   assert.ok(compactAt >= 0, 'the line exists');
   assert.ok(laterAt >= 0, 'the later work exists');
@@ -120,15 +120,16 @@ test('a trace rebuilt from the run adopts the runner’s loop marks', () => {
   const trace = { marks: [] };
   adoptRunMarks(trace, {
     loopMarks: [{ at: 1000, times: 1, limit: 5, stop: false }],
-    compactMarks: [{ at: 2000, times: 1, used: 50000, context: 200000 }],
+    compactMarks: [{ at: 2000, used: 50000, context: 200000 }],
   });
   assert.equal(trace.marks.length, 2);
   assert.equal(trace.marks.find((m) => m.kind === 'loop')?.count, 1);
   assert.equal(trace.marks.find((m) => m.kind === 'compact')?.size, 50000);
+  assert.equal(trace.marks.find((m) => m.kind === 'compact')?.count, undefined, 'a compaction still carries a number');
   // A second progress tick must not duplicate them.
   adoptRunMarks(trace, {
     loopMarks: [{ at: 1000, times: 1, limit: 5, stop: false }],
-    compactMarks: [{ at: 2000, times: 1, used: 50000, context: 200000 }],
+    compactMarks: [{ at: 2000, used: 50000, context: 200000 }],
   });
   assert.equal(trace.marks.length, 2);
 });
@@ -139,11 +140,10 @@ test('a compaction with no size says nothing it cannot support', () => {
     role: 'coder-1',
     task: 't4',
     startedAt: 1,
-    compactingSince: Date.now(),
-    compactions: 0,
     notes: [],
+    marks: [{ kind: 'compact', at: 5, running: true }],
   });
-  assert.match(bare, /Compacting ×1/);
+  assert.match(bare, /<span class="tool-name">Compacting<\/span>/);
   assert.doesNotMatch(bare, /context at/);
 });
 
@@ -202,10 +202,9 @@ test('a steer and a compaction sit just above the live reasoning', () => {
     startedAt: 1,
     notes: [{ at: 20, steer: true, text: 'PawnIO is running here' }, { at: 5, text: 'ran the probe' }],
     reasons: [{ text: 'The PDH counter returns invalid data.', at: 9 }],
-    compactingSince: Date.now(),
-    compactions: 1,
-    compactFrom: 47000,
-    compactLimit: 204800,
+    // A compaction is a moment like a steer: it sits where it happened, between the
+    // steer that followed it and the live reasoning that comes last.
+    marks: [{ kind: 'compact', at: 25, size: 47000, limit: 204800, running: true }],
     stream: { kind: 'think', text: 'currently thinking', ended: false },
   });
   const fold = html.indexOf('class="reasoning is-trace"');
@@ -215,7 +214,7 @@ test('a steer and a compaction sit just above the live reasoning', () => {
   assert.ok(fold > 0 && panel > 0, 'both the fold and the live panel are rendered');
   assert.ok(steer > fold, 'the steer is after the thought it answered');
   assert.ok(steer < panel, 'and stays in its place above the live reasoning');
-  assert.ok(compact > steer && compact < panel, 'the compaction is the pinned line above the panel');
+  assert.ok(compact > steer && compact < panel, 'the compaction sits in the stream above the panel');
   // With no panel, the same lines are the bottom of the trace.
   const quiet = renderTrace({
     key: 'k', role: 'coder-1', task: 't6', startedAt: 1,

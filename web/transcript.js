@@ -107,12 +107,6 @@ function interruptRow(part, line = '') {
 
 /** One compaction, in the same tool-shaped row a worker's trace uses. */
 function compactionLine(m, line = '') {  const list = state.messages || [];
-  // The count is this compaction's place in the chat. The transcript normally holds
-  // the message being rendered; a direct call (a test, a preview) does not, and then
-  // the message is one past what the list knows.
-  const counted = list.filter((x) => x.type === 'compaction' && Number(x.created) <= Number(m.created)).length;
-  const inList = list.some((x) => x && m.id && x.id === m.id);
-  const index = Math.max(1, inList ? counted : counted + 1);
   // The size is the compaction's own prompt — what it summarised. The step before it can
   // carry a provider's cumulative cache figure (270K on a 262K window, measured 13 Nov),
   // and a number larger than the window it filled is not a number worth printing.
@@ -160,7 +154,6 @@ function compactionLine(m, line = '') {  const list = state.messages || [];
   return compactRow({
     id: m.id || '',
     running,
-    count: index,
     size,
     limit,
     after,

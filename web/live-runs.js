@@ -36,30 +36,33 @@ const missing = (name) => () => {
  * Adopt the runner's timestamped notes for a trace rebuilt from `/api/runs`.
  *
  * `run.note` is the fast path, but a page opened mid-run (or an SSE note that
- * arrives before the trace exists) has only the run object. Without this the count
+ * arrives before the trace exists) has only the run object. Without this the time
  * survived and the line fell back to the pinned footer — the regression the
  * operator saw on the first t1 turn (17 Nov).
+ *
+ * A mark's moment is what says "this is the same one": the numbers behind a
+ * compaction used to be the transcript's own count, which is gone (14 Dec).
  */
 export function adoptRunMarks(trace, run) {
   if (!trace || !run) return;
   trace.marks = Array.isArray(trace.marks) ? trace.marks : [];
   const adopt = (mark, kind) => {
-    const count = Number(mark.times ?? mark.count) || 1;
-    if (trace.marks.some((m) => m.kind === kind && Number(m.count) === count)) return;
+    const at = Number(mark.at) || 0;
+    if (trace.marks.some((m) => m.kind === kind && Number(m.at) === at)) return;
     trace.marks.push(
       kind === 'compact'
         ? {
             kind,
-            at: Number(mark.at) || 0,
-            count,
+            at,
             size: Number(mark.used) || 0,
             limit: Number(mark.context) || 0,
             running: false,
+            measuredAt: at,
           }
         : {
             kind,
-            at: Number(mark.at) || 0,
-            count,
+            at,
+            count: Number(mark.times) || 1,
             limit: Number(mark.limit) || 3,
             stop: Boolean(mark.stop),
           },
@@ -513,19 +516,13 @@ export async function loadRuns() {
           // reload does not lose the trace's reasoning (8 Nov).
           reasons: Array.isArray(run.reasons) ? run.reasons : [],
           stream: null,
-          // Runs already compacted before this page was opened. Without it the
-          // count starts at nothing and the chat says nothing about a run that is
-          // on its fourth compaction — the operator watched exactly that.
-          compactions: Number(run.compactions) || 0,
-          compactAt: Number(run.compactAt) || 0,
-          compactLimit: Number(run.compactLimit) || 0,
           marks: (Array.isArray(run.compactMarks) ? run.compactMarks : []).map((m) => ({
             kind: 'compact',
             at: Number(m.at) || 0,
-            count: Number(m.times) || 1,
             size: Number(m.used) || 0,
             limit: Number(m.context) || 0,
             running: false,
+            measuredAt: Number(m.at) || 0,
           })).concat(
             (Array.isArray(run.loopMarks) ? run.loopMarks : []).map((m) => ({
               kind: 'loop',
@@ -721,9 +718,6 @@ export function handleRunEvent(ev) {
         finishedAt: 0,
         notes: steerNotes(run),
         stream: null,
-        compactions: Number(run.compactions) || 0,
-        compactAt: Number(run.compactAt) || 0,
-        compactLimit: Number(run.compactLimit) || 0,
         loops: Number(run.loops) || 0,
         loopLimit: Number(run.loopLimit) || 3,
         loopStop: Boolean(run.loopStop),
@@ -787,16 +781,6 @@ export function handleRunEvent(ev) {
     // is safe.
     const currentTrace = traceOf(run);
     if (currentTrace) adoptRunMarks(currentTrace, run);
-    // Every progress tick carries the run's own compaction tally, which was read
-    // from the transcript by the runner. Taking it here is what makes the count
-    // survive a page reload — the `run.note` for a compaction may well have been
-    // sent while this page was not listening, and a trace rebuilt from
-    // `/api/runs` starts with no notes at all.
-    if (trace && Number(run.compactions) > (Number(trace.compactions) || 0)) {
-      trace.compactions = Number(run.compactions);
-      if (Number(run.compactAt)) trace.compactAt = Number(run.compactAt);
-      if (Number(run.compactLimit)) trace.compactLimit = Number(run.compactLimit);
-    }
     // The loop count rides the same progress tick, so a page opened after the
     // fact still shows that the run was rescued and how many times.
     if (trace && Number(run.loops) > (Number(trace.loops) || 0)) {

@@ -540,8 +540,9 @@ Measured from the engine's store (`data\engine\opencode\data\opencode\opencode.d
   conversation ~1%.
 - **A compaction can fail because its own summarise call is too big.** The compactor reads the whole
   message log: t2 on 28 Oct had a 111k turn prompt while the compactor sent **225k to a 131k model**, and
-  the engine wrote `status: 'failed'`. **A failed message is not a compaction** — the trace said
-  "Compacted ×4 · context at 225K/131K" for three real ones. `compactionKeepTokens` changes the tail
+  the engine wrote `status: 'failed'`. **A failed message is not a compaction** — the trace drew a row
+  for it, so four compactions appeared for three real ones (the row carried a running count until
+  14 Dec; a failed one now takes its row away). `compactionKeepTokens` changes the tail
   carried *after* a summary, not the history read.
 
 **Since every turn re-sends everything, the only instructions that move the number are about how much

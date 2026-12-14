@@ -743,15 +743,13 @@ contract('a compaction is another tool card in the conversation', async () => {
     raw: { status: 'completed', tokens: { input: 167193, output: 2338 } },
   });
   assert.match(done, /class="tool-card is-compact-card"/, 'the ordinary tool card, not a harness block');
-  assert.match(done, /Compacted ×1/, 'the count, as Multi prints it');
+  assert.match(done, /<span class="tool-name">Compacted<\/span>/, 'the word, with no number numbering it');
+  assert.doesNotMatch(done, /×/, 'the compaction count is back');
   assert.match(done, /context at 167K/, 'and the size when it can be true');
   assert.match(done, /data-line="msg:c1"/, 'the post kept its slide name');
   assert.match(done, /data-tool-card="compact:c1"/, 'the card has a fold');
-  // The transcript holds the first one by the time the second is written — that is what
-  // makes it the second, and the count is the chat's, not this render's.
-  state.messages.push({ id: 'c1', type: 'compaction', created: 2000, raw: { status: 'completed', tokens: {} } });
   const running = renderMessage({ id: 'c2', type: 'compaction', created: 3000, completed: false, raw: { status: 'running', tokens: {} } });
-  assert.match(running, /Compacting ×2/, 'the second one, and in the present tense');
+  assert.match(running, /<span class="tool-name">Compacting<\/span>/, 'in the present tense');
 });
 
 // The operator's UI rulings, held as source assertions because they are browser

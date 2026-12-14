@@ -86,7 +86,6 @@ export function steerLine(text) {
 function compactMark(mark, key = '') {
   return compactRow({
     running: Boolean(mark.running),
-    count: Number(mark.count) || 1,
     size: Number(mark.size) || 0,
     limit: Number(mark.limit) || 0,
     line: key ? ` data-line="${esc(key)}"` : '',
@@ -304,35 +303,16 @@ export function renderTrace(t) {
   // A compaction is a moment in the run, not a permanent footer. Each one sits where
   // it happened, like a steer or a step, and stays there when the run folds.
   for (const mark of (t.marks || []).filter((m) => m && (m.kind === 'compact' || m.kind === 'loop'))) {
-    const key = `${t.key}:${mark.kind}:${when(mark)}:${Number(mark.count) || 1}`;
+    const key = `${t.key}:${mark.kind}:${when(mark)}`;
     entries.push({ at: when(mark), html: mark.kind === 'loop' ? loopMark(mark, key) : compactMark(mark, key) });
   }
   entries.sort((a, b) => a.at - b.at || (a.html < b.html ? -1 : a.html > b.html ? 1 : 0));
   const timeline = entries.map((e) => e.html).join('');
-  // A compaction line is shown at its own position now. The old pinned footer is kept
-  // only for a trace rebuilt from `/api/runs` that has a count but no marks: it is
-  // better than losing the fact, and the next live compaction gives the trace marks.
-  const packed = Number(t.compactions) || 0;
-  const compacting = Number(t.compactingSince) || 0;
-  // How full the window was when it fired. While it runs, that is the last prompt
-  // the run reported (`compactFrom`); afterwards it is the size the engine sent to
-  // write the summary, read from the compaction's own usage. The operator wants the
-  // pair while it is happening — "Compacting ×3" alone says nothing about why
-  // (8 Nov).
-  const compactSize = compacting ? Number(t.compactFrom) || 0 : Number(t.compactAt) || 0;
-  const compactLimit = Number(t.compactLimit) || 0;
-  // While one is in flight the count is "the ones that have finished, plus this
-  // one" — `compactions` only ever counts finished compactions, so the number here
-  // is the number of the one being written.
-  const compactLine = compacting || packed
-    ? compactRow({
-        running: Boolean(compacting),
-        count: compacting ? packed + 1 : packed,
-        size: compactSize,
-        limit: compactLimit,
-      })
-    : '';
-  const hasMarks = (t.marks || []).some((m) => m && m.kind === 'compact');
+  // A compaction is drawn where it happened, from its mark and nothing else — the mark is
+  // what `/api/runs` carries too (`run.compactMarks`), so a reloaded trace shows the same
+  // rows at the same moments. There is no footer line and no count behind one any more:
+  // "Compacted ×3" was the number of compactions a run had had, and the operator does not
+  // want it (14 Dec).
   // A loop rescue is a moment too: it explains the shorter thinking that follows it,
   // not the thinking an hour later. It used to be pinned under the live step for the
   // whole run; that read as a status line and made the operator ask why it never
@@ -347,8 +327,8 @@ export function renderTrace(t) {
       '</div>'
     : '';
   const hasLoopMarks = (t.marks || []).some((m) => m && m.kind === 'loop');
-  // The fallback footer is only for a trace whose marks did not survive a reload.
-  const pinned = `${hasMarks ? '' : compactLine}${hasLoopMarks ? '' : loopLine}`;
+  // The fallback footer is only for a trace whose loop marks did not survive a reload.
+  const pinned = hasLoopMarks ? '' : loopLine;
   // A lease is one line in the stream, like the call that asked for it: `noteLeaseLine` puts
   // it in the timeline at its moment, so it arrives as the newest line and moves up with
   // everything else (21 Nov).
@@ -363,8 +343,9 @@ export function renderTrace(t) {
   const took = t.ms ? ` · ${shortSpan(t.ms)}` : '';
   const written = t.files ? ` · ${t.files} file${t.files === 1 ? '' : 's'}` : '';
   // A compaction is not a step of the work, and it is the one thing the operator
-  // needs to still see an hour later, so it rides the folded line too.
-  const packedNote = Number(t.compactions) ? ` · compacted ×${t.compactions}` : '';
+  // needs to still see an hour later, so the folded line says one happened — the row
+  // itself, with its sizes, is in the body. It says how many it was not.
+  const packedNote = (t.marks || []).some((m) => m && m.kind === 'compact') ? ' · compacted' : '';
   const loopedNote = looped ? ` · looped ×${looped}` : '';
   // A steer is the operator's own instruction, so a folded trace says it is in
   // there — the text itself is one click away, but it cannot become invisible.
@@ -459,37 +440,49 @@ export function traceFor(ev) {
   return best;
 }
 
-/** One compaction, on a trace. `times` is the transcript's own tally, so the
- *  count only ever goes up: a note repeated (a re-sent event, two pages open) must
- *  not become "Compacting ×2" for one compaction. */
-export function noteCompaction(trace, { times, used, context, at = 0 } = {}) {
-  const counted = Number(times) || 0;
-  const known = Number(trace.compactions) || 0;
-  trace.compactions = counted > known ? counted : known || 1;
-  if (Number(used)) trace.compactAt = Number(used);
-  if (Number(context)) trace.compactLimit = Number(context);
+/**
+ * One compaction's own numbers, arriving a moment after it ended.
+ *
+ * `at` is when the runner saw it, and it is the mark's identity: the note may be sent
+ * twice (a re-sent event, two pages open) and the second copy must update that row
+ * rather than add one. `used` is the prompt the engine sent to write the summary, and
+ * `context` the window.
+ *
+ * There used to be a `times` here — the transcript's tally — and it was what did the
+ * matching: the count only went up, so a repeated note could not become "Compacting ×2"
+ * for one compaction. The tally is gone with the number it printed (operator, 14 Dec),
+ * so a mark carries whether it has had its numbers yet instead.
+ */
+export function noteCompaction(trace, { used, context, at = 0 } = {}) {
   trace.marks = Array.isArray(trace.marks) ? trace.marks : [];
+  const measuredAt = Number(at) || 0;
+  const settle = (mark) => {
+    mark.running = false;
+    mark.size = Number(used) || mark.size || 0;
+    mark.limit = Number(context) || mark.limit || 0;
+    if (measuredAt) mark.measuredAt = measuredAt;
+  };
+  // The one still in flight is the one this note is about.
   const running = trace.marks.find((m) => m.kind === 'compact' && m.running);
-  if (running) {
-    running.running = false;
-    running.count = trace.compactions;
-    running.size = Number(used) || running.size || 0;
-    running.limit = Number(context) || running.limit || 0;
-    return;
-  }
-  const existing = trace.marks.find((m) => m.kind === 'compact' && m.count === trace.compactions);
-  if (existing) {
-    if (Number(used)) existing.size = Number(used);
-    if (Number(context)) existing.limit = Number(context);
+  if (running) return settle(running);
+  // The note came before the page saw the end event, or without one at all: the newest
+  // mark that has not been given its numbers is still this compaction.
+  const waiting = [...trace.marks].reverse().find((m) => m.kind === 'compact' && !m.measuredAt);
+  if (waiting) return settle(waiting);
+  // A copy of a note already taken: the same moment is the same compaction.
+  const same = measuredAt && trace.marks.find((m) => m.kind === 'compact' && m.measuredAt === measuredAt);
+  if (same) {
+    if (Number(used)) same.size = Number(used);
+    if (Number(context)) same.limit = Number(context);
     return;
   }
   trace.marks.push({
     kind: 'compact',
-    at: Number(at) || Date.now(),
-    count: trace.compactions,
+    at: measuredAt || Date.now(),
     size: Number(used) || 0,
     limit: Number(context) || 0,
     running: false,
+    measuredAt: measuredAt || Date.now(),
   });
 }
 
@@ -574,43 +567,36 @@ export function traceForSession(sessionId) {
  * `started` puts the line in the chat while it is happening — the operator watched
  * "compaction.started" sit in the status rail with nothing in the chat beside it,
  * which is the one moment they could have used a word in the conversation. `ended`
- * counts it; `failed` clears the line and counts nothing. The size beside it is the
- * prompt the run last reported, which is the size that caused it.
+ * settles that line; `failed` clears it. The size beside it is the prompt the run last
+ * reported, which is the size that caused it.
  */
 export function noteCompactionEvent(ev, { used = 0, limit = 0 } = {}) {
   const trace = traceForSession(ev.sessionId);
   if (!trace) return;
   if (ev.type === EV.compactionStarted) {
-    trace.compactingSince = Date.now();
-    // The size that caused it: the last prompt this run reported, taken from the
-    // run on screen. The compaction message's own usage is only readable once the
-    // summary is written, and waiting for it means the line says nothing while it
-    // runs — which is exactly when the operator wants the number (8 Nov).
-    if (Number(used)) trace.compactFrom = Number(used);
-    if (Number(limit)) trace.compactLimit = Number(limit);
     trace.marks = Array.isArray(trace.marks) ? trace.marks : [];
     if (!trace.marks.some((m) => m.kind === 'compact' && m.running)) {
+      // The size that caused it: the last prompt this run reported, taken from the
+      // run on screen. The compaction message's own usage is only readable once the
+      // summary is written, and waiting for it means the line says nothing while it
+      // runs — which is exactly when the operator wants the number (8 Nov).
       trace.marks.push({
         kind: 'compact',
         at: Date.now(),
-        count: (Number(trace.compactions) || 0) + 1,
-        size: Number(used) || Number(trace.compactFrom) || 0,
-        limit: Number(limit) || Number(trace.compactLimit) || 0,
+        size: Number(used) || 0,
+        limit: Number(limit) || 0,
         running: true,
       });
     }
-  } else {
-    trace.compactingSince = 0;
-    if (ev.type === EV.compactionEnded) {
-      // Count it; do not guess its size. The runner reads the compaction's own
-      // usage out of the transcript and sends it a moment later, and that is the
-      // only number worth printing — `run.ctx` here is *this* poll's prompt, which
-      // is the small one if the transcript has already shrunk. Showing that was
-      // the "Compacted ×2 · context at 11K" the operator was rightly suspicious of.
-      noteCompaction(trace, { times: (Number(trace.compactions) || 0) + 1 });
-    } else if (ev.type === EV.compactionFailed) {
-      trace.marks = (trace.marks || []).filter((m) => !(m.kind === 'compact' && m.running));
-    }
+  } else if (ev.type === EV.compactionEnded) {
+    // Settle the row; do not guess its size. The runner reads the compaction's own
+    // usage out of the transcript and sends it a moment later, and that is the
+    // only number worth printing — `run.ctx` here is *this* poll's prompt, which
+    // is the small one if the transcript has already shrunk. Showing that was
+    // the "Compacted · context at 11K" the operator was rightly suspicious of.
+    noteCompaction(trace, {});
+  } else if (ev.type === EV.compactionFailed) {
+    trace.marks = (trace.marks || []).filter((m) => !(m.kind === 'compact' && m.running));
   }
   wired.renderTranscript();
 }
@@ -618,9 +604,9 @@ export function noteCompactionEvent(ev, { used = 0, limit = 0 } = {}) {
 /** What the traces are showing, so a rebuilt transcript is not rebuilt for
  *  nothing while they sit still.
  *
- *  The compaction count is part of it and has to be: a compaction changes no note
- *  and no stream, so without this the `run.note` arrived, set the count, asked for
- *  a re-render — and the re-render found nothing new in this signature and
+ *  A compaction's marks are part of it and have to be: a compaction changes no note
+ *  and no stream, so without its mark here the `run.note` arrived, added the row,
+ *  asked for a re-render — and the re-render found nothing new in this signature and
  *  returned, which is why the operator saw "compaction" in the chip and nothing
  *  in the chat. */
 export function traceSig() {
@@ -635,9 +621,7 @@ export function traceSig() {
       .map(
         (t) =>
           `${t.key}:${t.finishedAt || 0}:${(t.notes || []).length}:${t.stream ? t.stream.text.length : 0}:` +
-          `${t.stream?.ended ? 1 : 0}:${Number(t.compactions) || 0}:${Number(t.compactingSince) || 0}:` +
-          `${Number(t.compactFrom) || 0}:${Number(t.compactAt) || 0}:${Number(t.compactLimit) || 0}:` +
-          `${(t.marks || []).map((m) => `${m.kind}:${m.count}:${m.at}:${m.size}:${m.limit}:${m.stop ? 1 : 0}:${m.running ? 1 : 0}`).join('.')}:` +
+          `${t.stream?.ended ? 1 : 0}:${(t.marks || []).map((m) => `${m.kind}:${m.count || ''}:${m.at}:${m.size}:${m.limit}:${m.stop ? 1 : 0}:${m.running ? 1 : 0}:${m.measuredAt || 0}`).join('.')}:` +
           `${(t.reasons || []).length}:${(t.reasons || []).map((r) => String(r.text || '').length).join('.')}:` +
           `${Number(t.loops) || 0}:${Number(t.loopLimit) || 0}:${t.loopStop ? 1 : 0}:${t.reserved ? 1 : 0}:${t.thinkCollapsed ? 1 : 0}`,
       )

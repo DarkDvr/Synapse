@@ -203,11 +203,12 @@ test('a compaction status change redraws the card as Compacted', () => {
     { id: 'c1', type: 'compaction', created: 2, raw: { status: 'running' } },
   ]);
   renderTranscript();
-  assert.match(page.innerHTML, /Compacting ×1/);
+  assert.match(page.innerHTML, /<span class="tool-name">Compacting<\/span>/);
   state.messages[1].raw.status = 'completed';
   renderTranscript();
-  assert.match(page.innerHTML, /Compacted ×1/);
-  assert.doesNotMatch(page.innerHTML, /Compacting ×1/);
+  assert.match(page.innerHTML, /<span class="tool-name">Compacted<\/span>/);
+  assert.doesNotMatch(page.innerHTML, /Compacting<\/span>/);
+  assert.doesNotMatch(page.innerHTML, /×/, 'a compaction count is back');
 });
 
 test('Load Earlier appears only when the engine has an older page', () => {

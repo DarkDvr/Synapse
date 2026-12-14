@@ -16,14 +16,17 @@ export const durationText = (ms) => {
 };
 
 /**
- * `running` says "Compacting", otherwise "Compacted"; `count` is its place in the
- * chat, `size` the prompt that caused it, `limit` the window. `line` is the optional
- * `data-line` attribute the transcript's arrival animation gives a row.
+ * `running` says "Compacting", otherwise "Compacted"; `size` is the prompt that caused
+ * it, `limit` the window. `line` is the optional `data-line` attribute the transcript's
+ * arrival animation gives a row.
+ *
+ * There is no "×N" beside the name. It counted the compactions in a chat, and a chat has
+ * no use for that number: what matters is that it happened and what the context was
+ * before and after (operator, 14 Dec: "it's no longer relevant how many we had").
  */
 export function compactRow({
   id = '',
   running = false,
-  count = 1,
   size = 0,
   limit = 0,
   after = 0,
@@ -36,7 +39,6 @@ export function compactRow({
   open = false,
   line = '',
 } = {}) {
-  const n = Math.max(1, Number(count) || 1);
   const action = running ? 'Compacting' : 'Compacted';
   const window = Number(limit) ? `/${compactK(Number(limit))}` : '';
   const afterTokens = Number(after) || 0;
@@ -45,9 +47,15 @@ export function compactRow({
   // caused the compaction, and the first prompt after it. Until a step has measured the
   // new size there is nothing to say, so the row says nothing — no placeholder and no
   // sentence about what is missing (operator, 14 Dec: "simply don't show it").
+  //
+  // "Being summarised" is the in-flight row's stand-in for a size it does not have yet,
+  // and only that row's: a failed compaction with no size used to wear it too, which
+  // read as work still going on beside a red "failed" pill.
   const context = before
     ? `context at ${compactK(before)}${window}${afterTokens ? ` → ${compactK(afterTokens)}${window}` : ''}`
-    : 'the conversation is being summarised';
+    : running
+      ? 'the conversation is being summarised'
+      : '';
   const sinceMs = Number(since) || 0;
   const elapsed = running && sinceMs ? Math.max(0, Date.now() - sinceMs) : Math.max(0, Number(durationMs) || 0);
   const clock = running && sinceMs
@@ -55,7 +63,8 @@ export function compactRow({
     : elapsed
       ? `<span class="compact-for">${durationText(elapsed)}</span>`
       : '';
-  const where = `${context}${elapsed ? ` · ${durationText(elapsed)}` : ''}`;
+  const where = [context, elapsed ? durationText(elapsed) : ''].filter(Boolean).join(' · ');
+  const target = [esc(context), clock].filter(Boolean).join(' · ');
   const failed = !running && (String(status) === 'failed' || Boolean(error));
   const cls = running ? 'warn' : failed ? 'err' : 'ok';
   const stateLabel = running ? 'running' : failed ? 'failed' : 'completed';
@@ -68,8 +77,8 @@ export function compactRow({
   return `<div class="tool-card is-compact-card${open ? ' open' : ''}" data-tool-card="${esc(key)}"${line}>
     <div class="tool-head" role="button" tabindex="0" data-tool-toggle="${esc(key)}" aria-expanded="${open ? 'true' : 'false'}" aria-controls="${esc(key)}-detail">
       <span class="status-dot ${cls}" role="img" aria-label="${esc(stateLabel)}"></span>
-      <span class="tool-name">${esc(action)} ×${n}</span>
-      <span class="tool-target" title="${esc(where)}">${esc(context)}${clock ? ` · ${clock}` : ''}</span>
+      <span class="tool-name">${esc(action)}</span>
+      <span class="tool-target" title="${esc(where)}">${target}</span>
       <span class="tool-state state-pill ${cls}">${esc(stateLabel)}</span>
       <span class="tool-chev" aria-hidden="true">›</span>
     </div>

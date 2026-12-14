@@ -305,7 +305,7 @@ clock and picker joined into one row.
   builds the text for both sides, because two builders drift by half a character
   and read as duplicates.
 - **A compaction is a moment, not a banner.** It wears the tool head's shape — a
-  small yellow dot, `Compacting ×2`, and `context at 173K/205K` as the target — because
+  small yellow dot, `Compacting`, and `context at 173K/205K` as the target — because
   that is the row the operator already reads as "something happened here". It has no
   chevron (nothing behind it), 0.8 of the chat type, a 20px gap on **both** sides — the
   same speech-against-work gap the post uses between its prose and its cards — and it
@@ -313,6 +313,13 @@ clock and picker joined into one row.
   follows the pane's post into that post's tail, before the pane, so it does not sit
   under the final tool card until the turn ends. The line stays there when the pane goes
   away (25 Nov).
+  **No count, anywhere** (14 Dec): the name used to carry `×2`, the number of compactions
+  the chat had had. The operator asked for it gone — "it's no longer relevant how many we
+  had" — so the row, a worker's trace, its folded line and the server's note all lost the
+  tally. What is left is the fact, its sizes and its moment. "The conversation is being
+  summarised" is the **running** row's stand-in for a size it does not have yet; a failed
+  row with no size says nothing beside its red pill, because a sentence about work in
+  progress next to "failed" is a contradiction.
   **Both sides, because it lands in two places** (14 Dec): in a post's tail it inherited
   the post's bottom margin *and* the next post's divider on top of its own margins — 2px
   above and 33px below, which read as a hole under the row — and between two posts it
@@ -524,8 +531,11 @@ clock and picker joined into one row.
   is hidden once the step's message carries the same words, and the session stream is cleared
   on `session.execution.ended`.
 - **A compaction says how full the window was while it runs** —
-  `⏳ Compacting ×3 · context at 47K/205K` — from the last prompt the run reported, handed to
+  `Compacting · context at 47K/205K` — from the last prompt the run reported, handed to
   the trace with `session.compaction.started`. The finished line keeps the engine's number.
+  The row is a *mark* on the trace (`marks`, adopted from `run.compactMarks` after a
+  reload), not a footer; a note with the summary's own sizes settles it, and the mark's
+  moment is what says a repeated note is the same compaction, not a second one.
 - **The finished row prints the change when both ends of it were measured: `428K/717K →
   56K/717K`** (14 Dec). The second number is the first prompt measured after the
   compaction — the step before it reports the prompt that caused it, and the step after
