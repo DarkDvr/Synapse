@@ -62,9 +62,12 @@ the grid can make definite. `panel.css` owns the two-column stage now.
 - **One flat pane.** `.control-room .main-content` is one `#0E161E`; the cards and
   the chat are the only things in it with edges, and the dock is an opaque surface.
   A background belongs to the sidebar alone.
-- **Mode colours:** Multi is orange, Single violet, both filled pills with white
-  text and a white dot. The mode is readable at a glance, and neither colour is
-  ever used as text on the other.
+- **Mode colours:** Multi is orange, Single violet, both filled pills with a dot.
+  Each carries the ink that reads on it: near-black on the orange (white is 2.6:1
+  there), white on the violet (14 Dec).
+- **A number we do not have is not printed.** No placeholder, no "measuring…", no
+  sentence explaining what is missing: the row shows what it knows and gains the rest
+  when it is measured (14 Dec — the compaction's "changed to" figure).
 - **A provider error is red *text* on the card, never a border.** While a role is
   retrying or its wake failed, its subtitle reads `Retrying at 00:45 — Rate limit
   exceeded` in `--red` at 600 weight, clamped by the same three-line slot, whole
@@ -516,15 +519,17 @@ clock and picker joined into one row.
 - **A compaction says how full the window was while it runs** —
   `⏳ Compacting ×3 · context at 47K/205K` — from the last prompt the run reported, handed to
   the trace with `session.compaction.started`. The finished line keeps the engine's number.
-- **The finished row says what it changed to: `428K/717K → 56K/717K`** (14 Dec). The second
-  number is the first prompt measured after the compaction — the step before it reports the
-  prompt that caused it, and the step after reports the new context. The engine does **not**
-  report the new size when a compaction finishes: `session.compaction.ended` carries only the
-  summary call's own usage (checked against the engine's own schema, 14 Dec), and
-  `rate-view.js` says the same about the context card ("the card says compacted until the
-  next step reports the real size"). So a compaction with no step after it yet shows
-  `→ next step` rather than a made-up number, and fills in by itself when the next turn's
-  first step lands. No estimate: the summary's tokens plus `keep.tokens` is not the context.
+- **The finished row prints the change when both ends of it were measured: `428K/717K →
+  56K/717K`** (14 Dec). The second number is the first prompt measured after the
+  compaction — the step before it reports the prompt that caused it, and the step after
+  reports the new context. The engine does **not** report the new size when a compaction
+  finishes: `session.compaction.ended` carries only the summary call's own usage (checked
+  against the engine's own schema, 14 Dec), and `rate-view.js` says the same about the
+  context card ("the card says compacted until the next step reports the real size").
+  **Until that step exists the row prints the old size alone** — no placeholder, no
+  "next step", no sentence explaining the gap (the operator's rule: if we don't have it,
+  don't show it). The arrow appears by itself when the next turn's first step lands. No
+  estimate: the summary's tokens plus `keep.tokens` is not the context.
 
 ## The ask panel
 

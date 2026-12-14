@@ -106,21 +106,32 @@ test('the row keeps the same breath above and below, wherever it lands', () => {
   assert.match(css, /\.msg:has\(\+ \.tool-card\.is-compact-card\) \{ margin-bottom: 0; \}/);
 });
 
-test('a completed row says what it changed to, or that the next step measures it', () => {
+test('a completed row prints the change only when both ends of it are known', () => {
   // Both numbers when there are both: the prompt that caused it, and the prompt that
   // followed it.
   const both = compactRow({ id: 'c1', running: false, count: 1, size: 428000, limit: 717000, after: 56000, status: 'completed' });
   assert.match(both, /context at 428K\/717K → 56K\/717K/, 'the change is not printed');
-  // The engine does not report the new context when a compaction finishes, so a
-  // compaction with no step after it has no honest second number — it says where the
-  // number will come from rather than looking truncated (14 Dec).
+  // Without the second number the row says nothing about it: no placeholder, no sentence
+  // explaining the gap (operator, 14 Dec).
   const waiting = compactRow({ id: 'c2', running: false, count: 1, size: 428000, limit: 717000, status: 'completed' });
-  assert.match(waiting, /context at 428K\/717K → next step/, 'a row with no second number says nothing');
+  assert.match(waiting, /context at 428K\/717K/);
+  assert.doesNotMatch(waiting, /→/, 'an arrow points at a number that does not exist');
+  assert.doesNotMatch(waiting, /next step|not report|measured/i, 'the row explains a number it does not have');
   assert.doesNotMatch(waiting, /→ 0\b/, 'an unknown size was printed as zero');
-  assert.match(waiting, /the engine does not report it when the compaction finishes/, 'the tooltip does not explain the gap');
-  // A running row has no second number either, and must not promise one.
-  const running = compactRow({ id: 'c3', running: true, count: 1, size: 428000, limit: 717000 });
-  assert.doesNotMatch(running, /next step/);
+});
+
+test('the row fills in the new size once a step has measured it', () => {
+  state.messages = [
+    { type: 'compaction', id: 'c1', created: 1000, raw: { status: 'completed' } },
+    { type: 'assistant', id: 'a1', created: 2000, raw: { tokens: { input: 40115, cache: { read: 0 } } } },
+  ];
+  // The size the compaction's own prompt reported, from the step before it.
+  state.messages.unshift({ type: 'assistant', id: 'a0', created: 500, raw: { tokens: { input: 304000, cache: { read: 0 } } } });
+  const html = renderMessage(state.messages[1]);
+  assert.match(html, /context at 304K → 40K/, 'the measured change is not drawn');
+  // And before the step exists, the same row carries no arrow at all.
+  state.messages.splice(2, 1);
+  assert.doesNotMatch(renderMessage(state.messages[1]), /→/, 'the row anticipates a number it does not have');
 });
 
 test('the row fills in the new size once a step has measured it', () => {
