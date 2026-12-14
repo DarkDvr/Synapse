@@ -33,6 +33,10 @@ more — open a note for it.
 
 ## Elsewhere
 
+- **Two turn-starts still prompt a local model without the server's lease**: the tool
+  probe's cases (`src/probe.js`) and `discoverToolsetForModel`, the prompt the first time
+  a model is selected. Both are UI-started, so the cost is a slow turn, not a lost one.
+  (14 Dec, named in `engine-notes.md` — the last two to wire, each with its own test.)
 - **The chat rebuild was cut on 19 Nov** after the operator judged it a regression from
   the chat that ships. Its code is in the history before 1.64.0
   (`git show 16b2ef5:web/chat-view.js`); the branch, worktree and tests are gone. What

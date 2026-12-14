@@ -273,7 +273,7 @@ Fonts `@import` replaced with a comment, because fonts must be local). Put chang
 `%LOCALAPPDATA%\Temp\opencode\openapi.json` is an old snapshot: it described an attachment
 shape 2.1.2 refuses (`Missing key at ["files"][0]["uri"]`). Probe the live engine once.
 
-**The engine is 2.2.6.** **The model catalog ships inside the binary, not in Synapse** — a
+**The engine is 2.4.5.** **The model catalog ships inside the binary, not in Synapse** — a
 stale model list means a stale *binary*. The console prints `catalog: N model(s) from
 engine X` at every boot, which is the check.
 

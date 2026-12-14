@@ -16,7 +16,9 @@ the grid can make definite. `panel.css` owns the two-column stage now.
 
 - **Violet is a fill or a surface. Orange is an accent only** — text, a border, a
   dot-ant. **Never orange text on a violet fill**: white is the only ink that goes
-  there (the active Settings tab is the standing example).
+  there (the active Settings tab is the standing example). The one orange *fill* is the
+  composer's Multi switch, and the question panel's Submit Answer is the other: both
+  carry near-black, never white (14 Dec).
 - **A warm fill carries dark ink, never white** (14 Dec). Yellow (`#edc25a`) and
   orange (`#ff7d1a`) are light: white on them measures 1.7:1 and 2.6:1, far under the
   4.5:1 a label needs. A filled button, pill or chip on either one takes the near-black
