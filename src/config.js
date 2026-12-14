@@ -150,8 +150,8 @@ export const DEFAULTS = {
     enabled: false,
     // Where ComfyUI answers. Its API, not its page.
     url: 'http://127.0.0.1:8188',
-    // Where the LLM engine answers, so the tool can ask what holds the card instead
-    // of guessing about free VRAM. The provider's own word is the authority.
+    // Glia's address. The image tool uses its control API to unload the current model
+    // before a render and load the same model back afterwards.
     engine: 'http://127.0.0.1:8080',
     // The API-format graph with __PROMPT__ / __NEG__ / __SEED__ in it. Empty means
     // data\comfy\synapse_imagegen_api.json.

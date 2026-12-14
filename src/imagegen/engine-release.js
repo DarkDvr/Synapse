@@ -1,26 +1,25 @@
-// Unloading the local model host around a render.
+// Unloading Glia's model around an image render.
 //
-// The image model and the chat model are never resident on the card together. After the
-// operator allows a render, the tool asks the host to stop its engine — freeing RAM and
-// VRAM for the renderer — and loads the same model back before the tool returns. Nothing
-// here guesses memory: the host's own `/v1/models` says which model is loaded and its
-// `/api/health` says whether it is in use.
+// The renderer needs the whole card. When Glia has a local model loaded, Synapse stops
+// Glia's engine immediately after the operator allows a render, and restarts the same
+// profile when the render ends. The imagegen call owns the card and does not wait for
+// Glia to be ready: working or loading is not a reason to refuse.
 //
-// This uses Glia's control API, the host this machine runs. A different host, or a
-// model Glia only proxies (an adopted `openai` endpoint), is refused by name rather
-// than pretending its weights were released.
+// A cloud chat model is not in Glia, so when Glia has no model loaded there is nothing to
+// stop and nothing to start. The tool does not know which chat called it, so it acts on
+// whatever local model Glia reports.
+//
+// None of this touches Synapse's local-server lease (src/local-lease.js). The turn that is
+// waiting for the image keeps the lease until its own engine idle; another project waiting
+// in that queue does not advance because Glia was stopped.
+//
+// Glia's control API is used as documented: GET /v1/models finds the running profile,
+// PUT /api/server/stop unloads it, and POST /api/models/restart loads it back.
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** How long the host may take to answer a stop or a load, after the call returns. */
+/** How long Glia may take to bring the profile back. */
 export const RELOAD_WAIT_MS = 240_000;
-/**
- * The tool call starts in the same instant the model's earlier request closes, so the
- * host can still report `working` for a moment after the tool has already begun. Waiting
- * this long tells that apart from a different request that is really running.
- */
-export const WORKING_WAIT_MS = 10_000;
 const POLL_MS = 500;
-const IDLE_POLL_MS = 250;
 
 const baseOf = (url) => String(url || '').trim().replace(/\/+$/, '');
 
@@ -48,136 +47,53 @@ async function call(url, { method = 'GET', body, timeoutMs = 10_000, fetchImpl =
 
 const healthOf = (base, fetchImpl) => call(`${base}/api/health`, { timeoutMs: 5000, fetchImpl });
 
-async function loadedOf(base, fetchImpl) {
-  const body = await call(`${base}/v1/models`, { timeoutMs: 5000, fetchImpl });
-  const rows = Array.isArray(body?.data) ? body.data : [];
-  return rows
-    .filter((row) => (row?.status?.value || '') === 'loaded')
-    .map((row) => ({ id: String(row?.id || ''), ownedBy: String(row?.owned_by || '') }))
-    .filter((row) => row.id);
-}
-
 /**
- * Ask the host what it is doing and what is loaded.
+ * Which models Glia has loaded (or is loading). No health question is asked here:
+ * a working or loading host is still a host whose model imagegen may take.
  *
- * Returns `{ ok, health, loaded }` or `{ ok: false, why }`. `unreachable` marks the cases
- * where no model can be asked for: nothing is configured, or the host is not answering.
- * A host that does not answer as Glia is marked differently, because something is there
- * and cannot be unloaded by this tool.
+ * An unreachable host is [] — there is nothing it can be asked to stop. A cloud chat has
+ * no local model there, so a cloud imagegen call normally takes this empty path.
  */
-export async function inspectHost(
-  engineUrl,
-  { fetchImpl = fetch, waitMs = 0, pollMs = IDLE_POLL_MS } = {},
-) {
+export async function loadedModels(engineUrl, { fetchImpl = fetch } = {}) {
   const base = baseOf(engineUrl);
-  if (!base) {
-    return { ok: false, unreachable: true, why: 'No local model host is configured (imagegen.engine).' };
-  }
-  let health = null;
-  let loaded = null;
-  let waitedMs = 0;
+  if (!base) return [];
   try {
-    const started = Date.now();
-    for (;;) {
-      [health, loaded] = await Promise.all([healthOf(base, fetchImpl), loadedOf(base, fetchImpl)]);
-      waitedMs = Date.now() - started;
-      const state = String(health?.state || '').toLowerCase();
-      if (state !== 'working' || waitedMs >= waitMs) break;
-      await sleep(pollMs);
-    }
-  } catch (err) {
-    return {
-      ok: false,
-      unreachable: err?.status === undefined,
-      why: `The model host at ${base} could not be asked (${err.message}).`,
-    };
+    const body = await call(`${base}/v1/models`, { timeoutMs: 5000, fetchImpl });
+    const rows = Array.isArray(body?.data) ? body.data : [];
+    return rows
+      .filter((row) => ['loaded', 'loading'].includes(String(row?.status?.value || '').toLowerCase()))
+      .map((row) => String(row?.id || ''))
+      .filter(Boolean);
+  } catch {
+    // No host, or no readable model list: there is no profile name to stop or restore.
+    return [];
   }
-  if (String(health?.service || '').toLowerCase() !== 'glia') {
-    return {
-      ok: false,
-      why:
-        `${base} does not answer as Glia. Unloading a model needs a host that can stop its engine ` +
-        'and start it again, and this one did not say it can.',
-    };
-  }
-  return { ok: true, base, health, loaded, waitedMs };
 }
 
 /**
- * May this render proceed when the host is going to be unloaded for it?
+ * Force Glia's engine to stop and remember what was loaded.
  *
- * The model is removed before the render, so its name no longer decides. What remains is
- * a model that really is generating, and a model whose weights belong to an endpoint Glia
- * only proxies.
+ * Returns `{ ok, released, models, unloadMs }` or `{ ok: false, why }`. No state is
+ * allowed to refuse the stop; a host that is generating is the card being taken, not a
+ * reason to wait. When `released` is true, the caller must call `restoreHost` with
+ * `models[0]` afterwards.
  */
-export function releaseVerdict(host) {
-  const state = String(host?.health?.state || '').toLowerCase();
-  if (state === 'working') {
-    const waited = Number(host?.waitedMs) || 0;
-    const note = waited >= 1000 ? ` (waited ${Math.round(waited / 1000)}s)` : '';
-    return {
-      ok: false,
-      why:
-        `The model host is still generating for another request${note}. An image render would stop ` +
-        'that work, so this render was not started — wait for it to finish and call again.',
-    };
-  }
-  if (state === 'loading') {
-    return {
-      ok: false,
-      why:
-        'The model host is still loading a model. Give it a moment to finish, then call again — ' +
-        'unloading it mid-load would only lose that work.',
-    };
-  }
-  if (state === 'error') {
-    const problem = host?.health?.problem ? `: ${host.health.problem}` : '';
-    return { ok: false, why: `The model host reported an error${problem}. Fix that, then call again.` };
-  }
-  const external = (host?.loaded || []).find((row) => row.ownedBy.toLowerCase() === 'openai');
-  if (external) {
-    return {
-      ok: false,
-      why:
-        `The card is held by ${external.id}, which is an external endpoint Glia only proxies. ` +
-        'Stopping Glia would not unload its weights, so this render was not started.',
-    };
-  }
-  return { ok: true, why: '', loaded: host?.loaded || [] };
-}
-
-/**
- * Stop the host's engine and remember what was loaded.
- *
- * Returns `{ ok, released, models, unloadMs }` or `{ ok: false, why }`. When it returns
- * `released: true`, the caller must call `restoreHost` with `models[0]` afterwards.
- */
-export async function releaseHost(
-  engineUrl,
-  { fetchImpl = fetch, waitMs = WORKING_WAIT_MS, pollMs = IDLE_POLL_MS } = {},
-) {
-  const host = await inspectHost(engineUrl, { fetchImpl, waitMs, pollMs });
-  if (!host.ok) {
-    // No host answering means no model taking the card. The render can proceed; there
-    // is simply nothing to unload and nothing to restore.
-    if (host.unreachable) return { ok: true, released: false, models: [], unloadMs: 0, skipped: true };
-    return { ok: false, why: host.why };
-  }
-  const verdict = releaseVerdict(host);
-  if (!verdict.ok) return { ok: false, why: verdict.why };
-  const models = verdict.loaded.map((row) => row.id);
+export async function releaseHost(engineUrl, { fetchImpl = fetch } = {}) {
+  const base = baseOf(engineUrl);
+  if (!base) return { ok: true, released: false, models: [], unloadMs: 0, skipped: true };
+  const models = await loadedModels(base, { fetchImpl });
   if (!models.length) return { ok: true, released: false, models: [], unloadMs: 0 };
   const started = Date.now();
   try {
-    await call(`${host.base}/api/server/stop`, { method: 'PUT', timeoutMs: 60_000, fetchImpl });
+    await call(`${base}/api/server/stop`, { method: 'PUT', timeoutMs: 60_000, fetchImpl });
   } catch (err) {
-    return { ok: false, why: `The model host could not unload ${models.join(', ')}: ${err.message}` };
+    return { ok: false, why: `Glia could not unload ${models.join(', ')}: ${err.message}` };
   }
   return { ok: true, released: true, models, unloadMs: Date.now() - started };
 }
 
 /**
- * Load the model the host had before the render, and wait until it answers again.
+ * Force Glia to load the model it had before the render, and wait until it answers.
  *
  * Returns `{ ok, loadMs }` or `{ ok: false, why, loadMs }`. A failure is not the
  * render's failure: the picture is already on disk, and the next message will load the
@@ -191,7 +107,7 @@ export async function restoreHost(
   const base = baseOf(engineUrl);
   const id = String(model || '');
   if (!id) return { ok: true, loadMs: 0, skipped: true };
-  if (!base) return { ok: false, why: 'No local model host is configured (imagegen.engine).', loadMs: 0 };
+  if (!base) return { ok: false, why: 'No Glia address is configured (imagegen.engine).', loadMs: 0 };
   const started = Date.now();
   try {
     await call(`${base}/api/models/restart`, {
@@ -201,7 +117,7 @@ export async function restoreHost(
       fetchImpl,
     });
   } catch (err) {
-    return { ok: false, why: `The model host could not load ${id} back: ${err.message}`, loadMs: Date.now() - started };
+    return { ok: false, why: `Glia could not load ${id} back: ${err.message}`, loadMs: Date.now() - started };
   }
   while (Date.now() - started < waitMs) {
     try {
@@ -213,7 +129,7 @@ export async function restoreHost(
       }
       if (state === 'error') {
         const problem = health?.problem ? `: ${health.problem}` : '';
-        return { ok: false, why: `The model host could not load ${id} back${problem}`, loadMs: Date.now() - started };
+        return { ok: false, why: `Glia could not load ${id} back${problem}`, loadMs: Date.now() - started };
       }
     } catch {
       // A health answer that arrives a moment late is not a refusal; poll again.
@@ -222,7 +138,7 @@ export async function restoreHost(
   }
   return {
     ok: false,
-    why: `The model host did not report ${id} ready within ${Math.round(waitMs / 1000)}s`,
+    why: `Glia did not report ${id} ready within ${Math.round(waitMs / 1000)}s`,
     loadMs: Date.now() - started,
   };
 }

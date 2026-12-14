@@ -3,15 +3,16 @@
 A model writes a prompt, the operator's ComfyUI renders it, and the picture lands in the
 project where the model can open it and look. One call is one attempt: the model looks at
 what came back, changes the prompt, and calls again. Synapse orchestrates none of that —
-there is no lease and no batch. The tool's own queue serialises overlapping calls, because
-the engine runs one step's tool calls in parallel.
+there is no imagegen lease and no batch. The tool's own queue serialises overlapping calls,
+because the engine runs one step's tool calls in parallel; the local-server lease for the turn
+that asked is untouched.
 
 **The image model and the chat model are never resident together.** The renderer needs the
-whole card. Before an image render the tool asks the local model host for the model it has
-loaded, stops that host's engine, and only then lets ComfyUI run. When the render ends — a
-picture, an error, or a ComfyUI that never came up — it loads the same model back and waits
-until the host answers. The reply carries the cost: the model, the time out, the time back,
-and the total added to that call.
+whole card. Before an image render the tool asks Glia for the model it has loaded, force-stops
+Glia's engine, and only then lets ComfyUI run. When the render ends — a picture, an error, or
+a ComfyUI that never came up — it force-restarts the same profile and waits until it answers.
+The reply carries the cost: the model, the time out, the time back, and the total added to
+that call.
 
 ## The round trip
 
@@ -21,20 +22,26 @@ or small. A coder is never told the tool exists: the brief is where the roles ar
 (`src/plans.js`). The engine still registers the MCP server engine-wide, so this is the same
 access boundary as before.
 
-**Who may use the card.** The model host is asked, never assumed: `GET /v1/models` says which
-rows are loaded and `/api/health` says whether it is working (Glia is the authority —
-AGENTS.md, rule 2). A host that is still finishing the request that produced the tool call is
-given a short grace (ten seconds) before the state is believed; one that is really
-generating, still loading, or in error is refused with its state named. A model served by an
-adopted external endpoint is refused, because stopping Glia would not free its weights. A
-host that cannot be asked at all — no engine configured, or nothing answering — is nothing to
-unload: the render goes ahead with no handoff. A host that answers as something other than
-Glia is refused, because this tool cannot release its model. Nothing here estimates VRAM.
+**What the card needs.** Glia is asked what it has loaded — `GET /v1/models`, counting both
+`loaded` and `loading` rows (AGENTS.md, rule 2). If there is a model, the tool calls
+`PUT /api/server/stop`, whatever Glia's `/api/health` says: a host that is generating or
+loading is the card being taken, not a reason to wait. After the render it calls
+`POST /api/models/restart` with that profile's id and waits for it to answer. A cloud chat
+model is not in Glia; when Glia has no loaded model there is no round trip at all. A Glia that
+cannot be reached is the same — nothing to unload, the render goes ahead. If Glia's control API
+rejects the stop, the render stops there and the reply names the error. Nothing here estimates
+VRAM, and the tool does not know which chat called it: it acts on whatever local model Glia
+reports.
+
+**The local queue is not released by this.** Synapse's local-server queue is the lease in
+`src/local-lease.js`, held by a turn and released only by the engine's idle. Stopping and
+starting Glia does not touch that lease: the turn waiting for the image keeps it, and a local
+project queued behind it stays queued. The image tool never calls the lease.
 
 The permission card's free-VRAM refusal is skipped for a render whose model is about to be
 unloaded; with no model to unload it still applies.
 
-Stopping the host drops its context cache. After the model is loaded back the next chat turn
+Stopping Glia drops its context cache. After the model is loaded back the next chat turn
 reads its prompt again — part of the real cost of an iteration, and not in the handoff line.
 
 ## The graph is the operator's
@@ -45,8 +52,9 @@ in the repository (rule 2). Synapse ships the machinery and the config path.
 
 On 14 Dec the operator's Krea2 (Turbo) editor workflow was converted to API format as
 `data\comfy\synapse_krea2_turbo_api.json`, and the live config points at it. It has the full
-Krea2 int8 model, the style-switch prompt path, the Unload Properly stage, and the previous
-SeedVR2 cleanup stage enabled for the freed card: DiT attention `sageattn_2` with
+Krea2 int8 model, the style-switch prompt path, the Unload Properly stage, the previous four
+LoRA rows (off by default, paths under `NS\Krea2`), and the previous SeedVR2 cleanup stage
+enabled for the freed card: DiT attention `sageattn_2` with
 `cache_model` on, VAE `cache_model` on, both offloading to CPU, resolution the shorter side
 of the drawn image, max_resolution 2160. The old API graph remains as a fallback. The editor
 file itself was not edited; re-exporting it would drop the SeedVR2 stage again.
@@ -111,7 +119,7 @@ does anything.
   variable for one.
 - **Warm.** The template's own cleanup nodes (`unload_all_models`, `offload_model`,
   `offload_cache`) are switched off when `keepWarm` is on. The default is off, because the
-  chat model is loaded back into the card after the render; with no model host, a warm
+  chat model is loaded back into the card after the render; with no local model loaded, a warm
   renderer is still faster for a loop.
 - **The picture's tail: base → [upscale] → [key] → the nodes that consume it.** The editor's
   Fast Groups Bypasser has no API form: an export taken while a group is bypassed drops those
@@ -356,7 +364,7 @@ The render also writes the current model's handoff into the tool reply, so an it
 overhead is not hidden in the chat's prefill after the reload. The SeedVR2 stage was enabled
 after this measurement; its settings are the ones the 10 Dec squeezing section measured
 (cached DiT and VAE, SageAttention), now with the freed system RAM and no chat model beside
-it. A second call at the same 2160×1440, with SeedVR2 in the graph and the model host
+it. A second call at the same 2160×1440, with SeedVR2 in the graph and Glia's model
 unloaded first:
 
 | | measured |
@@ -375,8 +383,8 @@ unloaded first:
   The stage itself is built to survive: `ImageUpscaleWithModel` tiles at 512 with 32 px
   overlap and halves the tile on OOM down to 128. The unload pair now sits *before* it, so
   the unet is released first — that order is the operator's, and it is what makes it fit.
-- **The LORAs.** The current full Krea2 copy has no LoRA rows. The previous imagegen graph
-  had four, off unless a call asked; whether the card holds them beside Krea2 at a full-size
+- **The LORAs.** The current full Krea2 copy carries the previous four rows (all off unless a
+  call asks; paths under `NS\Krea2`). Whether the card holds them beside Krea2 at a full-size
   render is still unknown.
 
 `scripts\comfy-smoke.mjs` is the bench: it posts a graph, waits, and reports the time, the
@@ -427,9 +435,9 @@ A render needs about 7 GB of free video memory. An allow that would fail inside 
 permission the harness should not have offered, so the card is drawn *after* asking the
 driver, and a card that arrives with less than that is not answerable:
 
-This check runs when there is no model to unload. When the tool is about to unload the model
-host's model, the gate is skipped — the free number would be counting memory that is about
-to be freed, and the operator's card must not be blocked by the model it is about to remove.
+This check runs when there is no model to unload. When the tool is about to unload Glia's
+model, the gate is skipped — the free number would be counting memory that is about to be
+freed, and the operator's card must not be blocked by the model it is about to remove.
 
 - **Allow and Always Allow are refused** — disabled on the card, and refused again in
   `answer()`, because a stale tab or a script does not get to say yes on a full card.
@@ -608,7 +616,7 @@ The scoping limit worth knowing: the engine's MCP servers and skill paths are wr
 engine-wide (`ensureEngineConfig`), so there is no per-model tool or skill list to hide
 behind. The binding is still the brief: the `imagegen_create` tool is visible to every
 session, but only the Architect and the Designer are told it exists. The call-time gate is
-now the model host and the operator's permission card, not the model's name.
+the operator's permission card; the model's name no longer decides.
 
 ## On a machine that has none of this
 
@@ -618,9 +626,8 @@ nobody can act on, and the order matters:
 | what is missing | what happens |
 |---|---|
 | the `imagegen` block, or `enabled` false | the server is never registered: no tool, no card, nothing to fail |
-| the model host is not answering | nothing to unload; the render goes ahead with no handoff |
-| the model host answers as something other than Glia | refused before the card, naming the host |
-| the model host is working or loading | refused before the card, naming its state |
+| Glia is not answering, or has no model loaded | nothing to unload; the render goes ahead with no handoff |
+| Glia's stop API rejects the call | the render is not started; the reply names the error |
 | ComfyUI, and no `launch` configured | the card asks; the answer is "not running and no launcher is configured" |
 | ComfyUI, and a `launch` that does not exist | the card asks; the launch reports the path that is missing |
 | a launcher path with a space or `&` | refused before anything is spawned — a shell command built from a path is a second command waiting to happen |
@@ -637,7 +644,7 @@ where it belongs.
 "imagegen": {
   "enabled": false,          // the harness offers the tool to every session when true
   "url": "http://127.0.0.1:8188",
-  "engine": "http://127.0.0.1:8080",   // asked what holds the card
+  "engine": "http://127.0.0.1:8080",   // Glia; its control API unloads and reloads the model
   "workflow": "",            // empty = data\comfy\synapse_imagegen_api.json
   "editWorkflow": "",        // empty = data\comfy\synapse_image_edit_api.json
   "output": "",              // ComfyUI's output root; the prefix picks the subfolder

@@ -1,11 +1,10 @@
-// The unload experiment: stop the model host after permission, load the same model back
-// after the render. These are the facts the tool relies on, against a fake host.
+// Taking the card from Glia around a render: force-stop the loaded model after
+// permission, load the same model back after the render. No state refusal.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  inspectHost,
-  releaseVerdict,
+  loadedModels,
   releaseHost,
   restoreHost,
 } from '../src/imagegen/engine-release.js';
@@ -35,7 +34,7 @@ function fakeGlia({
         data: world.loaded.map((row) => ({
           id: row.id,
           owned_by: row.ownedBy,
-          status: { value: 'loaded' },
+          status: { value: row.status || 'loaded' },
         })),
       });
     }
@@ -68,6 +67,11 @@ test('the loaded model is stopped, and the same one is loaded back', async () =>
     host.calls.filter((call) => call.path === '/api/server/stop'),
     [{ method: 'PUT', path: '/api/server/stop', body: null }],
   );
+  assert.equal(
+    host.calls.some((call) => call.path === '/api/health'),
+    false,
+    'releasing never asks whether Glia is busy or loading',
+  );
   assert.deepEqual(host.world.loaded, [], 'the host really was emptied');
 
   const restored = await restoreHost(HOST, released.models[0], {
@@ -90,67 +94,36 @@ test('a quiet host is not stopped, and nothing is loaded back', async () => {
   assert.equal(host.calls.some((call) => call.path === '/api/server/stop'), false);
 });
 
-test('a host that is working is refused rather than interrupted', async () => {
+test("a host that says it is working is force-stopped; the card is imagegen's", async () => {
   const host = fakeGlia({ state: 'working' });
-  const released = await releaseHost(HOST, { fetchImpl: host.fetchImpl, waitMs: 5, pollMs: 1 });
-  assert.equal(released.ok, false);
-  assert.match(released.why, /generating for another request/);
-  assert.equal(host.calls.some((call) => call.path === '/api/server/stop'), false);
-  assert.equal(host.world.loaded.length, 1, 'the running model was left alone');
-});
-
-test('a host finishing the request that produced the tool call is waited for, not called busy', async () => {
-  // Measured on 14 Dec: the tool call begins a few milliseconds after the model's
-  // response closes, and the host can still say `working` for that moment. The wait
-  // must let that pass; only a request that really is running for the whole grace is a
-  // refusal.
-  const host = fakeGlia({ state: 'working' });
-  setTimeout(() => (host.world.state = 'ready'), 20);
-  const released = await releaseHost(HOST, { fetchImpl: host.fetchImpl, waitMs: 500, pollMs: 2 });
+  const released = await releaseHost(HOST, { fetchImpl: host.fetchImpl });
   assert.equal(released.ok, true, released.why);
   assert.equal(released.released, true);
   assert.equal(released.models[0], MODEL);
-  assert.ok(host.calls.some((call) => call.path === '/api/server/stop'), 'the host was stopped once it was ready');
+  assert.equal(host.calls.some((call) => call.path === '/api/server/stop'), true);
+  assert.equal(host.calls.some((call) => call.path === '/api/health'), false);
 });
 
-test('a loading or broken host is refused, and says what it saw', async () => {
-  const loading = fakeGlia({ state: 'loading' });
-  assert.match(releaseVerdict({ health: loading.world, loaded: loading.world.loaded }).why, /still loading/);
-  const broken = releaseVerdict({
-    health: { state: 'error', problem: 'weights unreadable' },
-    loaded: [],
+test('a loading model is one of the models the card takes', async () => {
+  const host = fakeGlia({
+    state: 'loading',
+    loaded: [{ id: MODEL, ownedBy: 'basalt', status: 'loading' }],
   });
-  assert.equal(broken.ok, false);
-  assert.match(broken.why, /weights unreadable/);
-});
-
-test('an external endpoint cannot be unloaded by stopping Glia', async () => {
-  const host = fakeGlia({ loaded: [{ id: 'remote-qwen', ownedBy: 'openai' }] });
+  assert.deepEqual(await loadedModels(HOST, { fetchImpl: host.fetchImpl }), [MODEL]);
   const released = await releaseHost(HOST, { fetchImpl: host.fetchImpl });
-  assert.equal(released.ok, false);
-  assert.match(released.why, /external endpoint Glia only proxies/);
-  assert.equal(host.calls.some((call) => call.path === '/api/server/stop'), false);
+  assert.equal(released.ok, true, released.why);
+  assert.equal(released.released, true);
+  assert.deepEqual(released.models, [MODEL]);
 });
 
-test('a host that is not Glia is refused; a host that cannot be reached has nothing to unload', async () => {
-  const other = fakeGlia({ service: 'somethingelse' });
-  const notGlia = await inspectHost(HOST, { fetchImpl: other.fetchImpl });
-  assert.equal(notGlia.ok, false);
-  assert.match(notGlia.why, /does not answer as Glia/);
-  const refused = await releaseHost(HOST, { fetchImpl: other.fetchImpl });
-  assert.equal(refused.ok, false, 'a reachable host that is not Glia cannot be released by this tool');
-
+test('a host that cannot be reached has nothing to unload', async () => {
   const downFetch = async () => {
     throw new Error('connect ECONNREFUSED');
   };
-  const down = await inspectHost(HOST, { fetchImpl: downFetch });
-  assert.equal(down.ok, false);
-  assert.equal(down.unreachable, true);
-  assert.match(down.why, /could not be asked/);
+  assert.deepEqual(await loadedModels(HOST, { fetchImpl: downFetch }), []);
   const skipped = await releaseHost(HOST, { fetchImpl: downFetch });
   assert.equal(skipped.ok, true, 'a render can go ahead with no host answering');
   assert.equal(skipped.released, false);
-  assert.equal(skipped.skipped, true);
 });
 
 test('a stop that fails does not claim to have unloaded the model', async () => {

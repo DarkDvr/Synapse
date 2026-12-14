@@ -2,14 +2,13 @@
 // lands in the project where the model can look at it.
 //
 // This server is deliberately thin. The graph work is in src/imagegen.js; here we
-// only answer JSON-RPC, check that the card is in a state where a render is safe,
-// and phrase the result for a model to read.
+// only answer JSON-RPC, note what the card holds, and phrase the result for a model to read.
 //
 // The renderer and the chat model are never resident on the card together. Before a
-// render the model host is asked to release its current model, and the same model is
-// loaded back afterwards. A host that is mid-generation is left alone, and the gate
-// before the permission card says why. Any model may use the tool; the Architect and
-// Designer roles are the only ones told it exists (src/plans.js).
+// render Glia is force-stopped if it has a model loaded, and the same profile is loaded
+// back afterwards. No state of Glia refuses a render; the imagegen call owns the card.
+// Any model may use the tool; the Architect and Designer roles are the only ones told it
+// exists (src/plans.js).
 //
 // stdout carries JSON-RPC and nothing else. All logging goes to stderr.
 import fs from 'node:fs';
@@ -28,11 +27,9 @@ import {
 import { waitForComfy } from '../imagegen/launch.js';
 import { createQueue } from '../imagegen/queue.js';
 import {
-  inspectHost,
-  releaseVerdict,
+  loadedModels,
   releaseHost,
   restoreHost,
-  WORKING_WAIT_MS,
 } from '../imagegen/engine-release.js';
 
 const PROTOCOL_VERSION = '2024-11-05';
@@ -223,25 +220,6 @@ function controlUrl() {
   }
 }
 
-/**
- * The gate before the permission card.
- *
- * The model is removed before the render, so the only questions are whether the host
- * can release it, and whether it is busy with another request that must not be cut.
- * A host with nothing loaded, or no host answering at all, needs no handoff.
- */
-async function enginePreflight(cfg) {
-  const host = await inspectHost(cfg.engine, { waitMs: WORKING_WAIT_MS });
-  if (!host.ok) {
-    if (host.unreachable) return { ok: true, why: '', loaded: [] };
-    return { ok: false, why: host.why };
-  }
-  const verdict = releaseVerdict(host);
-  return verdict.ok ? { ...verdict, loaded: verdict.loaded || [] } : verdict;
-}
-
-
-
 // One render at a time, across every session this engine serves — see ./queue.js for why.
 const inQueue = createQueue();
 const seconds = (ms) => `${(ms / 1000).toFixed(1)}s`;
@@ -252,8 +230,7 @@ const seconds = (ms) => `${(ms / 1000).toFixed(1)}s`;
  * can hold it — see `inQueue`.
  */
 async function renderOne({ id, cfg, args, prompt }) {
-  const pre = await enginePreflight(cfg);
-  if (!pre.ok) return toolText(id, pre.why, true);
+  const loadedBefore = await loadedModels(cfg.engine);
 
   // Every render is asked for: the card is the permission, and the launch — when it is
   // needed at all — is what the harness does after the answer. The harness knows
@@ -272,9 +249,9 @@ async function renderOne({ id, cfg, args, prompt }) {
     ? `edit ${path.basename(String(args.images[0]))}` +
       (args.images.length > 1 ? ` + ${args.images.length - 1} reference${args.images.length > 2 ? 's' : ''}` : '')
     : '';
-  const freeing = (pre.loaded?.length || 0) > 0;
+  const freeing = loadedBefore.length > 0;
   let why = [about, prompt.slice(0, editing ? 80 : 120)].filter(Boolean).join(': ');
-  if (freeing) why += ' (the local model host will be unloaded first)';
+  if (freeing) why += ' (the loaded local model will be unloaded first)';
   const marks = [
     args.transparent === true && 'cut-out',
     args.transparent === true && args.key && `keying ${args.key}`,
@@ -321,7 +298,7 @@ async function renderOne({ id, cfg, args, prompt }) {
       released = done;
       if (done.released) {
         process.stderr.write(
-          `imagegen: unloaded ${done.models.join(', ')} from the model host in ${seconds(done.unloadMs)}\n`,
+          `imagegen: unloaded ${done.models.join(', ')} from Glia in ${seconds(done.unloadMs)}\n`,
         );
       }
     }

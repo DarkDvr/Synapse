@@ -375,7 +375,7 @@ function settingsImagegen(c) {
       }) +
       `<p class="set-note">The tool appears in a session after Synapse restarts. Any model chosen for the ` +
       `Architect or Designer role may use it; a coder is never told the tool exists. Each render unloads the ` +
-      `model host's current model and loads the same model back when the render ends.</p>`,
+      `model Glia has loaded and loads the same model back when the render ends.</p>`,
     undefined,
     'A model writes a prompt, your ComfyUI draws it, and the picture lands in the project where the model ' +
       'can open it. Nothing leaves this machine, and nothing is drawn without you allowing it first.',
