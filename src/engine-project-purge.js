@@ -19,6 +19,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 
 /** The engine's way of writing a directory: forward slashes, no trailing one. */
 export function engineDir(dir) {
@@ -40,6 +41,45 @@ export function projectIdForDir(db, dir) {
     .prepare("select id from project where replace(lower(worktree), '\\', '/') = ?")
     .get(wanted);
   return row?.id ? String(row.id) : '';
+}
+
+/**
+ * The instruction blobs a live session can still ask for.
+ *
+ * `instruction_state` maps each watched key to the blob hash in that session's
+ * instruction set; `instruction_entry` holds the text and its SHA-256 is the blob's
+ * hash. Either is a live reference, whatever the blob's text says. Returns null when
+ * this store lacks either table (or a state row cannot be read): without proof of what
+ * is referenced, the caller leaves every blob alone.
+ */
+function liveInstructionHashes(db) {
+  const table = (name) => Boolean(
+    db.prepare("select 1 from sqlite_master where type = 'table' and name = ?").get(name),
+  );
+  const hasState = table('instruction_state');
+  const hasEntry = table('instruction_entry');
+  if (!hasState || !hasEntry) return null;
+  const live = new Set();
+  for (const row of db.prepare('select initial_values, current_values from instruction_state').all()) {
+    for (const raw of [row.initial_values, row.current_values]) {
+      let values;
+      try {
+        values = JSON.parse(raw);
+      } catch {
+        // An unreadable reference map cannot prove which blobs are still in use.
+        return null;
+      }
+      for (const hash of Object.values(values || {})) {
+        if (typeof hash === 'string' && hash) live.add(hash);
+      }
+    }
+  }
+  for (const row of db.prepare('select value from instruction_entry where value is not null').all()) {
+    if (typeof row.value === 'string') {
+      live.add(createHash('sha256').update(row.value).digest('hex'));
+    }
+  }
+  return live;
 }
 
 /**
@@ -84,6 +124,10 @@ export async function purgeProjectTraces({ dataDir, dir, log = null } = {}) {
       // JSON, so their backslashes are escaped (once, twice, depending on the writer),
       // which rules out a LIKE on the path: candidates are found by the folder's name,
       // then compared on a flattened form.
+      //
+      // A blob is an orphan only if no session still references it. Another project's
+      // own instructions can name the deleted folder, and removing that blob broke the
+      // live session's compaction ("Instruction blob not found", 14 Dec).
       const base = path.basename(String(dir));
       if (base) {
         const folder = String(dir).replace(/\\+/g, '\\').replace(/\\/g, '/').toLowerCase();
@@ -94,13 +138,19 @@ export async function purgeProjectTraces({ dataDir, dir, log = null } = {}) {
         const rows = db
           .prepare('select hash, value from instruction_blob where value like ?')
           .all(`%${base}%`);
+        const live = liveInstructionHashes(db);
         const drop = db.prepare('delete from instruction_blob where hash = ?');
-        for (const row of rows) {
-          const flat = String(row.value).replace(/\\+/g, '\\').replace(/\\/g, '/').toLowerCase();
-          if (atPath.test(flat)) {
-            drop.run(row.hash);
-            result.briefs += 1;
+        if (live) {
+          for (const row of rows) {
+            if (live.has(row.hash)) continue;
+            const flat = String(row.value).replace(/\\+/g, '\\').replace(/\\/g, '/').toLowerCase();
+            if (atPath.test(flat)) {
+              drop.run(row.hash);
+              result.briefs += 1;
+            }
           }
+        } else {
+          log?.warn?.('could not check which instruction blobs are still in use; leaving them');
         }
       }
     } catch (err) {

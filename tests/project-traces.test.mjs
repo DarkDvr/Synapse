@@ -10,6 +10,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 
 import { engineDir, projectIdForDir, purgeProjectTraces } from '../src/engine-project-purge.js';
@@ -18,6 +19,7 @@ import { tmpdir } from './tmpdir.mjs';
 const ID = '981a91527f8f885401ec8a7c0b096f0bad39a97f';
 const OTHER = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const DIR = 'F:\\dev\\Synapse.Projects\\abc123_test';
+const LIVE = 'F:\\dev\\Synapse.Projects\\kept';
 
 /** An engine data home with the tables this touches and one shell file each. */
 function store({ projectDir = DIR, otherDir = 'F:\\dev\\Synapse.Projects\\kept' } = {}) {
@@ -28,6 +30,8 @@ function store({ projectDir = DIR, otherDir = 'F:\\dev\\Synapse.Projects\\kept' 
   db.exec('create table project (id text primary key, worktree text)');
   db.exec('create table worktree (project_id text, directory text)');
   db.exec('create table instruction_blob (hash text primary key, value text)');
+  db.exec('create table instruction_state (session_id text primary key, initial_values text, current_values text)');
+  db.exec('create table instruction_entry (session_id text, key text, value text, primary key (session_id, key))');
   db.prepare('insert into project values (?, ?)').run(ID, projectDir.replace(/\\/g, '/'));
   db.prepare('insert into project values (?, ?)').run(OTHER, otherDir.replace(/\\/g, '/'));
   db.prepare('insert into worktree values (?, ?)').run(ID, projectDir.replace(/\\/g, '/'));
@@ -42,13 +46,30 @@ function store({ projectDir = DIR, otherDir = 'F:\\dev\\Synapse.Projects\\kept' 
   // A live project whose name starts with the deleted one: a prefix match would
   // take its brief too, and its session then failed with "Instruction blob not found".
   db.prepare('insert into instruction_blob values (?, ?)').run('h3', brief(`${projectDir}2`.replace(/\\/g, '\\\\')));
+  // A live project's own instructions that merely name the deleted folder. Its core
+  // instructions blob is referenced by the session's instruction state; deleting it
+  // broke the live session's compaction with "Instruction blob not found" (14 Dec).
+  const liveCore = JSON.stringify([{
+    path: `${otherDir}/AGENTS.md`,
+    content: `A note mentions ${projectDir} as an old test.`,
+  }]);
+  db.prepare('insert into instruction_blob values (?, ?)').run('h4', liveCore);
+  const liveEntry = JSON.stringify({ text: `Synapse note: ${projectDir} was a test.` });
+  const liveEntryHash = createHash('sha256').update(liveEntry).digest('hex');
+  db.prepare('insert into instruction_blob values (?, ?)').run(liveEntryHash, liveEntry);
+  db.prepare('insert into instruction_state values (?, ?, ?)').run(
+    'ses_live',
+    JSON.stringify({ 'core/instructions': 'h4' }),
+    JSON.stringify({ 'core/instructions': 'h4' }),
+  );
+  db.prepare('insert into instruction_entry values (?, ?, ?)').run('ses_live', 'synapse.harness', liveEntry);
   db.close();
   for (const id of [ID, OTHER]) {
     const shells = path.join(opencode, 'shell', id);
     fs.mkdirSync(shells, { recursive: true });
     fs.writeFileSync(path.join(shells, 'sh_1.out'), 'ASCII truck');
   }
-  return { data, opencode };
+  return { data, opencode, liveEntryHash };
 }
 
 test('the engine names a folder its own way', () => {
@@ -66,8 +87,8 @@ test('a project row is found whatever the slashes or the casing', () => {
   db.close();
 });
 
-test('purging removes the row, its worktrees and its shell output — and nothing else', async () => {
-  const { data, opencode } = store();
+test('purging removes the deleted project\'s traces and keeps every referenced instruction blob', async () => {
+  const { data, opencode, liveEntryHash } = store();
   const result = await purgeProjectTraces({ dataDir: data, dir: DIR });
 
   assert.equal(result.projectId, ID);
@@ -94,6 +115,36 @@ test('purging removes the row, its worktrees and its shell output — and nothin
     1,
     'a live project whose name starts with the deleted one keeps its brief',
   );
+  assert.equal(
+    blobs.prepare('select count(*) c from instruction_blob where hash = ?').get('h4').c,
+    1,
+    'a live session\'s instruction state keeps its referenced blob',
+  );
+  assert.equal(
+    blobs.prepare('select count(*) c from instruction_blob where hash = ?').get(liveEntryHash).c,
+    1,
+    'a live instruction entry keeps its blob, even without a state map',
+  );
+  blobs.close();
+});
+
+test('a store without the instruction tables leaves its blobs alone', async () => {
+  const { data, opencode } = store();
+  const db = new DatabaseSync(path.join(opencode, 'opencode.db'));
+  db.exec('drop table instruction_state');
+  db.exec('drop table instruction_entry');
+  db.close();
+  const warned = [];
+  const result = await purgeProjectTraces({
+    dataDir: data,
+    dir: DIR,
+    log: { warn: (m) => warned.push(m) },
+  });
+  assert.equal(result.briefs, 0);
+  assert.equal(warned.length, 1, 'the caller is told that no blob could be judged an orphan');
+  assert.match(warned[0], /instruction blobs/);
+  const blobs = new DatabaseSync(path.join(opencode, 'opencode.db'));
+  assert.equal(blobs.prepare('select count(*) c from instruction_blob where hash = ?').get('h1').c, 1);
   blobs.close();
 });
 

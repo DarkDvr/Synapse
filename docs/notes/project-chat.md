@@ -460,7 +460,11 @@ things came back. Each is removed at delete now:
   rewrites those lines out, at the switch and again at delete;
 - **the orphaned brief blob** — the text handed to a session is stored twice, as the
   session's entry and as a content-addressed blob; the blob survived a delete on 16 Nov,
-  still naming the folder, and `forgetProject` removes one whose text names it.
+  still naming the folder, and `forgetProject` removes one whose text names it. It only
+  removes a blob no live session still references. Another project's own instructions can
+  name the deleted folder; on 14 Dec taking such a blob broke that live session's
+  compaction with "Instruction blob not found". Without the reference tables to prove a
+  blob is an orphan, the delete leaves blobs alone.
 
 What still survives a delete, and why: **the folder in the Recycle Bin** (that is the
 undo, and it holds `project.md`, whose Log keeps every request verbatim), **the SQLite
