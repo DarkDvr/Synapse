@@ -240,6 +240,11 @@ clock and picker joined into one row.
 - **Only conversation is chat.** User and assistant turns, and errors whatever type carries
   them; system prompts, scaffolding and context dumps are filtered — one leak put AGENTS.md
   prose and diff hunks above the operator's own message.
+- **A row that is not inside a post is still on the chat's grid.** The red "Message not
+  sent" block, the alarms and the compaction row are nodes of the transcript, not members
+  of a `.msg`, so they inherit the *page's* 14px unless their own rules say otherwise
+  (14 Dec: the error note stayed at 11.5px under a 20px message). `tests/chat-text` now
+  matches `.chat-error` too, so a fixed px there fails instead of drifting.
 - **A tool row is deliberately small:** `.tool-head` is `padding: 2px 7px`, a 7px flat
   status dot (no ring), mono at `0.84 × --chat-fs`, a name that differs by weight and colour
   only, and a state pill at `0.72 × --chat-fs`. A busy turn emits dozens, which is why the

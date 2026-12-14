@@ -36,7 +36,7 @@ test('the chat text size is clamped to the range the form offers', () => {
 // it was the one card still drawn at fixed px — its headline, its options and its
 // descriptions stayed put while the answer above them grew.
 const CHAT_SELECTOR =
-  /(^|[\s,>~+])(\.msg|\.chat-post|\.trace|\.reasoning|\.tool-(card|head|chev|target|perm|body|detail|state)|\.perm-(card|head|who|lead|why|note|res|actions|reason)|\.ask-|\.state-pill|\.chat-alarm)/;
+  /(^|[\s,>~+])(\.msg|\.chat-post|\.trace|\.reasoning|\.tool-(card|head|chev|target|perm|body|detail|state)|\.perm-(card|head|who|lead|why|note|res|actions|reason)|\.ask-|\.state-pill|\.chat-alarm|\.chat-error|\.load-earlier)/;
 
 test('every size in the transcript is a multiple of the chat text size', () => {
   const css = read('web/synapse.css').replace(/\/\*[\s\S]*?\*\//g, '');
