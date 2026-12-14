@@ -92,11 +92,25 @@ test('a quiet host is not stopped, and nothing is loaded back', async () => {
 
 test('a host that is working is refused rather than interrupted', async () => {
   const host = fakeGlia({ state: 'working' });
-  const released = await releaseHost(HOST, { fetchImpl: host.fetchImpl });
+  const released = await releaseHost(HOST, { fetchImpl: host.fetchImpl, waitMs: 5, pollMs: 1 });
   assert.equal(released.ok, false);
   assert.match(released.why, /generating for another request/);
   assert.equal(host.calls.some((call) => call.path === '/api/server/stop'), false);
   assert.equal(host.world.loaded.length, 1, 'the running model was left alone');
+});
+
+test('a host finishing the request that produced the tool call is waited for, not called busy', async () => {
+  // Measured on 14 Dec: the tool call begins a few milliseconds after the model's
+  // response closes, and the host can still say `working` for that moment. The wait
+  // must let that pass; only a request that really is running for the whole grace is a
+  // refusal.
+  const host = fakeGlia({ state: 'working' });
+  setTimeout(() => (host.world.state = 'ready'), 20);
+  const released = await releaseHost(HOST, { fetchImpl: host.fetchImpl, waitMs: 500, pollMs: 2 });
+  assert.equal(released.ok, true, released.why);
+  assert.equal(released.released, true);
+  assert.equal(released.models[0], MODEL);
+  assert.ok(host.calls.some((call) => call.path === '/api/server/stop'), 'the host was stopped once it was ready');
 });
 
 test('a loading or broken host is refused, and says what it saw', async () => {

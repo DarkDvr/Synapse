@@ -32,7 +32,13 @@ import {
 } from '../imagegen.js';
 import { waitForComfy } from '../imagegen/launch.js';
 import { createQueue } from '../imagegen/queue.js';
-import { inspectHost, releaseVerdict, releaseHost, restoreHost } from '../imagegen/engine-release.js';
+import {
+  inspectHost,
+  releaseVerdict,
+  releaseHost,
+  restoreHost,
+  WORKING_WAIT_MS,
+} from '../imagegen/engine-release.js';
 
 const PROTOCOL_VERSION = '2024-11-05';
 const PROJECT_ROOT = path.resolve(process.cwd());
@@ -247,7 +253,7 @@ async function loadedModels(engineUrl) {
  */
 async function enginePreflight(cfg) {
   if (cfg.unloadEngine === true) {
-    const host = await inspectHost(cfg.engine);
+    const host = await inspectHost(cfg.engine, { waitMs: WORKING_WAIT_MS });
     if (!host.ok) return { ok: false, why: host.why };
     return releaseVerdict(host);
   }

@@ -39,8 +39,10 @@ when the render ends. The loaded-model gate and the marker are then waived for m
 the address in `imagegen.engine`: those weights are about to leave the card. A model on another
 local server is not waived, because nothing here can unload it. The free-VRAM refusal is skipped
 for that render too, because it would be judging memory that is about to be freed. The host is
-refused while it is working or loading, when its model is an adopted external endpoint, when it
-does not answer as Glia, and — with the switch on — when it cannot be asked at all. Every render
+given a short grace to finish the request that produced the tool call — it can still read as
+working for a moment after the model has already answered — and is then refused if it is really
+working or loading, when its model is an adopted external endpoint, when it does not answer as
+Glia, and — with the switch on — when it cannot be asked at all. Every render
 pays an unload and a reload, and Glia's context cache is gone after the reload: the next chat
 turn reads its prompt again. The reply names the model, the time out and the time back, and the
 total added to the call; the same lines go to the tool's stderr log. `unloadEngine: false`

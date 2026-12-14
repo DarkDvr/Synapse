@@ -13,7 +13,14 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** How long the host may take to answer a stop or a load, after the call returns. */
 export const RELOAD_WAIT_MS = 240_000;
+/**
+ * The tool call starts in the same instant the model's earlier request closes, so the
+ * host can still report `working` for a moment after the tool has already begun. Waiting
+ * this long tells that apart from a different request that is really running.
+ */
+export const WORKING_WAIT_MS = 10_000;
 const POLL_MS = 500;
+const IDLE_POLL_MS = 250;
 
 const baseOf = (url) => String(url || '').trim().replace(/\/+$/, '');
 
@@ -54,13 +61,24 @@ async function loadedOf(base, fetchImpl) {
  * Returns `{ ok, health, loaded }` or `{ ok: false, why }`. A host that cannot be
  * reached is a refusal in unload mode: the tool cannot promise the card is free.
  */
-export async function inspectHost(engineUrl, { fetchImpl = fetch } = {}) {
+export async function inspectHost(
+  engineUrl,
+  { fetchImpl = fetch, waitMs = 0, pollMs = IDLE_POLL_MS } = {},
+) {
   const base = baseOf(engineUrl);
   if (!base) return { ok: false, why: 'No local model host is configured (imagegen.engine).' };
   let health = null;
   let loaded = null;
+  let waitedMs = 0;
   try {
-    [health, loaded] = await Promise.all([healthOf(base, fetchImpl), loadedOf(base, fetchImpl)]);
+    const started = Date.now();
+    for (;;) {
+      [health, loaded] = await Promise.all([healthOf(base, fetchImpl), loadedOf(base, fetchImpl)]);
+      waitedMs = Date.now() - started;
+      const state = String(health?.state || '').toLowerCase();
+      if (state !== 'working' || waitedMs >= waitMs) break;
+      await sleep(pollMs);
+    }
   } catch (err) {
     return { ok: false, why: `The model host at ${base} could not be asked (${err.message}).` };
   }
@@ -72,7 +90,7 @@ export async function inspectHost(engineUrl, { fetchImpl = fetch } = {}) {
         'and start it again, and this one did not say it can.',
     };
   }
-  return { ok: true, base, health, loaded };
+  return { ok: true, base, health, loaded, waitedMs };
 }
 
 /**
@@ -86,10 +104,12 @@ export async function inspectHost(engineUrl, { fetchImpl = fetch } = {}) {
 export function releaseVerdict(host) {
   const state = String(host?.health?.state || '').toLowerCase();
   if (state === 'working') {
+    const waited = Number(host?.waitedMs) || 0;
+    const note = waited >= 1000 ? ` (waited ${Math.round(waited / 1000)}s)` : '';
     return {
       ok: false,
       why:
-        'The model host is generating for another request right now. An image render would stop ' +
+        `The model host is still generating for another request${note}. An image render would stop ` +
         'that work, so this render was not started — wait for it to finish and call again.',
     };
   }
@@ -123,8 +143,11 @@ export function releaseVerdict(host) {
  * Returns `{ ok, released, models, unloadMs }` or `{ ok: false, why }`. When it returns
  * `released: true`, the caller must call `restoreHost` with `models[0]` afterwards.
  */
-export async function releaseHost(engineUrl, { fetchImpl = fetch } = {}) {
-  const host = await inspectHost(engineUrl, { fetchImpl });
+export async function releaseHost(
+  engineUrl,
+  { fetchImpl = fetch, waitMs = WORKING_WAIT_MS, pollMs = IDLE_POLL_MS } = {},
+) {
+  const host = await inspectHost(engineUrl, { fetchImpl, waitMs, pollMs });
   if (!host.ok) return { ok: false, why: host.why };
   const verdict = releaseVerdict(host);
   if (!verdict.ok) return { ok: false, why: verdict.why };
