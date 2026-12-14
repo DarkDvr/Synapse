@@ -106,6 +106,35 @@ test('the row keeps the same breath above and below, wherever it lands', () => {
   assert.match(css, /\.msg:has\(\+ \.tool-card\.is-compact-card\) \{ margin-bottom: 0; \}/);
 });
 
+test('a completed row says what it changed to, or that the next step measures it', () => {
+  // Both numbers when there are both: the prompt that caused it, and the prompt that
+  // followed it.
+  const both = compactRow({ id: 'c1', running: false, count: 1, size: 428000, limit: 717000, after: 56000, status: 'completed' });
+  assert.match(both, /context at 428K\/717K → 56K\/717K/, 'the change is not printed');
+  // The engine does not report the new context when a compaction finishes, so a
+  // compaction with no step after it has no honest second number — it says where the
+  // number will come from rather than looking truncated (14 Dec).
+  const waiting = compactRow({ id: 'c2', running: false, count: 1, size: 428000, limit: 717000, status: 'completed' });
+  assert.match(waiting, /context at 428K\/717K → next step/, 'a row with no second number says nothing');
+  assert.doesNotMatch(waiting, /→ 0\b/, 'an unknown size was printed as zero');
+  assert.match(waiting, /the engine does not report it when the compaction finishes/, 'the tooltip does not explain the gap');
+  // A running row has no second number either, and must not promise one.
+  const running = compactRow({ id: 'c3', running: true, count: 1, size: 428000, limit: 717000 });
+  assert.doesNotMatch(running, /next step/);
+});
+
+test('the row fills in the new size once a step has measured it', () => {
+  state.messages = [
+    { type: 'compaction', id: 'c1', created: 1000, raw: { status: 'completed' } },
+    { type: 'assistant', id: 'a1', created: 2000, raw: { tokens: { input: 40115, cache: { read: 0 } } } },
+  ];
+  // The size the compaction's own prompt reported, from the step before it.
+  state.messages.unshift({ type: 'assistant', id: 'a0', created: 500, raw: { tokens: { input: 304000, cache: { read: 0 } } } });
+  const html = renderMessage(state.messages[1]);
+  assert.match(html, /context at 304K → 40K/, 'the measured change is not drawn');
+  assert.doesNotMatch(html, /next step/, 'a measured row still says the size is missing');
+});
+
 test('the card keeps the tool shape and the yellow tint', () => {
   const css = read('web/synapse.css');
   assert.match(css, /\.tool-card\.is-compact-card \.tool-name \{ color: var\(--yellow\); \}/);

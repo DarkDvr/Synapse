@@ -39,8 +39,15 @@ export function compactRow({
   const n = Math.max(1, Number(count) || 1);
   const action = running ? 'Compacting' : 'Compacted';
   const window = Number(limit) ? `/${compactK(Number(limit))}` : '';
-  const context = Number(size)
-    ? `context at ${compactK(Number(size))}${window}${Number(after) ? ` → ${compactK(Number(after))}${window}` : ''}`
+  const afterTokens = Number(after) || 0;
+  const before = Number(size) || 0;
+  // A finished compaction with no measured second number yet. The engine does not report
+  // the new context when it finishes — `session.compaction.ended` carries only the
+  // summary call's own usage — so the first honest figure is the next step's prompt.
+  // The row says so instead of looking like it lost half of itself (14 Dec).
+  const nextStep = !running && Boolean(before) && !afterTokens;
+  const context = before
+    ? `context at ${compactK(before)}${window}${afterTokens ? ` → ${compactK(afterTokens)}${window}` : nextStep ? ' → next step' : ''}`
     : 'the conversation is being summarised';
   const sinceMs = Number(since) || 0;
   const elapsed = running && sinceMs ? Math.max(0, Date.now() - sinceMs) : Math.max(0, Number(durationMs) || 0);
@@ -51,6 +58,9 @@ export function compactRow({
       : '';
   const where = `${context}${elapsed ? ` · ${durationText(elapsed)}` : ''}`;
   const failed = !running && (String(status) === 'failed' || Boolean(error));
+  const tip = nextStep
+    ? `${where}. The new size is measured by the chat's next step — the engine does not report it when the compaction finishes.`
+    : where;
   const cls = running ? 'warn' : failed ? 'err' : 'ok';
   const stateLabel = running ? 'running' : failed ? 'failed' : 'completed';
   const key = `compact:${id || 'latest'}`;
@@ -63,7 +73,7 @@ export function compactRow({
     <div class="tool-head" role="button" tabindex="0" data-tool-toggle="${esc(key)}" aria-expanded="${open ? 'true' : 'false'}" aria-controls="${esc(key)}-detail">
       <span class="status-dot ${cls}" role="img" aria-label="${esc(stateLabel)}"></span>
       <span class="tool-name">${esc(action)} ×${n}</span>
-      <span class="tool-target" title="${esc(where)}">${esc(context)}${clock ? ` · ${clock}` : ''}</span>
+      <span class="tool-target" title="${esc(tip)}">${esc(context)}${clock ? ` · ${clock}` : ''}</span>
       <span class="tool-state state-pill ${cls}">${esc(stateLabel)}</span>
       <span class="tool-chev" aria-hidden="true">›</span>
     </div>

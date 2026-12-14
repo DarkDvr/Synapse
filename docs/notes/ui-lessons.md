@@ -516,6 +516,15 @@ clock and picker joined into one row.
 - **A compaction says how full the window was while it runs** —
   `⏳ Compacting ×3 · context at 47K/205K` — from the last prompt the run reported, handed to
   the trace with `session.compaction.started`. The finished line keeps the engine's number.
+- **The finished row says what it changed to: `428K/717K → 56K/717K`** (14 Dec). The second
+  number is the first prompt measured after the compaction — the step before it reports the
+  prompt that caused it, and the step after reports the new context. The engine does **not**
+  report the new size when a compaction finishes: `session.compaction.ended` carries only the
+  summary call's own usage (checked against the engine's own schema, 14 Dec), and
+  `rate-view.js` says the same about the context card ("the card says compacted until the
+  next step reports the real size"). So a compaction with no step after it yet shows
+  `→ next step` rather than a made-up number, and fills in by itself when the next turn's
+  first step lands. No estimate: the summary's tokens plus `keep.tokens` is not the context.
 
 ## The ask panel
 
