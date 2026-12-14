@@ -235,9 +235,9 @@ async function renderOne({ id, cfg, args, prompt }) {
   // The card is the operator's chance to see what this render is asking for beyond the
   // prompt itself — a cut-out is work they are paying for.
   //
-  // No scale argument and no LORAs in `args`: the cleanup pass (SeedVR2) runs at the
-  // resolution drawn and is never optional, so there is nothing to expose (9 Dec), and the
-  // LORAs flag is the operator's alone.
+  // No scale argument and no cleanup switch: a cleanup stage the operator's template points
+  // at runs at the resolution drawn and is not a per-render choice here (9 Dec). The LORAs
+  // flag is the operator's alone.
   // The card names what it is about: an edit says which picture changes and how many
   // references it borrows, because that is the question the operator is answering. The
   // prompt itself is cut short either way — the card is a permission, not a reading.

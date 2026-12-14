@@ -52,12 +52,16 @@ in the repository (rule 2). Synapse ships the machinery and the config path.
 
 On 14 Dec the operator's Krea2 (Turbo) editor workflow was converted to API format as
 `data\comfy\synapse_krea2_turbo_api.json`, and the live config points at it. It has the full
-Krea2 int8 model, the style-switch prompt path, the Unload Properly stage, the previous four
-LoRA rows (off by default, paths under `NS\Krea2`), and the previous SeedVR2 cleanup stage
-enabled for the freed card: DiT attention `sageattn_2` with
-`cache_model` on, VAE `cache_model` on, both offloading to CPU, resolution the shorter side
-of the drawn image, max_resolution 2160. The old API graph remains as a fallback. The editor
-file itself was not edited; re-exporting it would drop the SeedVR2 stage again.
+Krea2 int8 model, the style-switch prompt path, the Unload Properly stage, and the previous
+four LoRA rows (off by default, paths under `NS\Krea2`). It also carries the previous SeedVR2
+cleanup stage (DiT attention `sageattn_2`, `cache_model` on, VAE `cache_model` on, CPU
+offload, shorter-side resolution, max_resolution 2160), but since 14 Dec the stage is
+**bypassed**: the save node and the output previews read the pre-SeedVR2 picture (node
+`910:908`), so ComfyUI prunes it. The operator judged SeedVR2's output worse in this setup.
+The nodes and settings stay in the file for an easy re-enable; the SeedVR2-on copy is
+`synapse_krea2_turbo_api.before-seedvr2-off.json`. The old API graph remains as a fallback and
+still has SeedVR2 enabled, as does the imagegen edit workflow. The editor file itself was not
+edited; re-exporting it would drop the SeedVR2 nodes again.
 
 It must be **API format**. ComfyUI's `POST /prompt` accepts only that, and the workflow a
 person saves from the editor is a different shape entirely — it has `nodes`, `links`,
@@ -392,6 +396,10 @@ unloaded first:
 | SeedVR2 peak | 9.74 GB VRAM, 10.70 GB RAM |
 | free VRAM after the render | 14.7 GB of 16 GB |
 | Glia loaded back | 22.8 s |
+
+On 14 Dec the operator judged SeedVR2's output worse for this setup, and the live graph is
+back to the pre-SeedVR2 picture; the nodes stay in the file, bypassed. The first table is the
+base-only path; the second is when the stage ran.
 
 ## Not measured here yet
 

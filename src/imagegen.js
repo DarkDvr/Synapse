@@ -191,10 +191,10 @@ const freeId = (graph, wanted) => (graph[wanted] ? `${wanted}_${Math.random().to
 /**
  * The sizes this workflow draws at.
  *
- * Krea 2 draws at the latent size, and SeedVR2 — the cleanup pass that follows it at the
- * same resolution — accepts only a fixed set of shapes. Any other request is snapped to
- * the nearest of them by aspect ratio, so the model always gets the size it expects rather
- * than one it refuses (9 Dec).
+ * Krea 2 draws at the latent size, and the cleanup pass the workflow was built around —
+ * SeedVR2, at the same resolution — accepts only a fixed set of shapes. Any other request is
+ * snapped to the nearest of them by aspect ratio, so the model always gets the size it
+ * expects rather than one it refuses (9 Dec).
  */
 export const SIZES = [
   [1440, 1440],
@@ -458,7 +458,8 @@ function tailOf(graph, consumer) {
  *
  *  * the prompt, seed and size are written where the sampler reads them;
  *  * the picture's tail is re-pointed at the stage this render asked for (the colour key)
- *    — nothing else rewires the picture; the cleanup pass is always in the chain;
+ *    — nothing else rewires the picture; any cleanup stage the template contains stays as it
+ *    was saved;
  *  * every LORA row is turned off unless this render asked for them;
  *  * the save node is given a name only this attempt can have.
  */
