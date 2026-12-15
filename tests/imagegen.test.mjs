@@ -14,6 +14,7 @@ import path from 'node:path';
 import {
   fitSize,
   buildGraph,
+  parseLoras,
   jobPrefix,
   jobName,
   freePath,
@@ -352,6 +353,11 @@ test('every render clears the Lora Loader Stack, and the template is never edite
 });
 
 test('the loras argument is name:strength, and only the first four are used', () => {
+  assert.deepEqual(
+    parseLoras(['NS\\Krea2\\kera2_Unlocked_V4.safetensors:0.7']),
+    [{ name: 'NS\\Krea2\\kera2_Unlocked_V4.safetensors', strength: 0.7 }],
+    'the folder and extension were lost on the way in',
+  );
   const g = buildGraph(liveTemplate(), {
     prompt: 'x',
     loras: [

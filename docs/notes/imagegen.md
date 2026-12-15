@@ -148,6 +148,11 @@ does anything.
   are used (the tool description says limit: 4). The tool does not check that a file exists;
   ComfyUI validates the value against its LoRA list when the prompt is submitted and rejects
   an unknown name with `Value not in list`. `None` or strength 0 skips a slot.
+  The tool never strips or shortens the name: `NS\Krea2\name.safetensors:0.8` arrives with its
+  folder and extension intact. The model must send the exact entry as shown in the guide; on
+  15 Dec a model sent three bare stems (`kera2_Unlocked_V4`, no folder or extension) and
+  ComfyUI refused the graph with `Value not in list` for each. Its error names the received
+  value and the list length, not the available names.
 
 ## Editing a picture
 

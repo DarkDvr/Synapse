@@ -113,7 +113,11 @@ test('the image tool advertises both forms for transparent and a list for loras'
     assert.equal(loras.type, 'array');
     assert.deepEqual(loras.items, { type: 'string' });
     assert.match(loras.description, /limit: 4/);
+    assert.match(loras.description, /exact full relative entry/);
+    assert.match(loras.description, /folder and file extension included/);
+    assert.match(loras.description, /NS\\Krea2\\my-lora\.safetensors:0\.8/);
     assert.match(create.description, /limit: 4/);
+    assert.match(create.description, /NS\\Krea2\\my-lora\.safetensors:0\.8/);
   } finally {
     child.stdin.end();
     child.kill();

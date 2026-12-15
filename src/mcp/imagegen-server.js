@@ -57,7 +57,9 @@ const TOOL = {
     '`imagegen_edit`, which takes the pictures and a prompt. `transparent: true` keys out a plain ' +
     'background, and `key` names that colour; the prompt must ask for that colour, and never the ' +
     "subject's own. Use either of those only when the operator asked for a cut-out. `loras` takes a list " +
-    'of `name:strength` entries (limit: 4) for LoRAs on this render; every render starts with none, so ' +
+    'of `name:strength` entries (limit: 4) for LoRAs on this render; the name must be the full relative ' +
+    'entry the renderer lists, folder and file extension included — for example ' +
+    '`NS\\Krea2\\my-lora.safetensors:0.8` — never a shortened stem. Every render starts with none, so ' +
     'list them again when a picture needs them, and only if the operator asked. Only the Architect and ' +
     'the Designer are told this tool exists; if you are neither, leave it alone. The ' +
     '`image-prompting` skill carries the craft of writing these prompts; a thin prompt also gets ' +
@@ -88,11 +90,13 @@ const TOOL = {
         type: 'array',
         items: { type: 'string' },
         description:
-          'LoRAs for this render, each as "name:strength" (for example "my-lora.safetensors:0.8"). ' +
+          'LoRAs for this render, each as "name:strength" — for example ' +
+          '"NS\\Krea2\\my-lora.safetensors:0.8". The name must be the exact full relative entry ' +
+          'the renderer lists, folder and file extension included; never shorten it to the stem. ' +
           'limit: 4 — the first four are used and any after that are ignored. Every render starts ' +
           'with no LoRAs, so list the ones this picture needs on each call. Strength is a number ' +
-          'from -10 to 10. The name is not checked here; the renderer accepts the name its LoRA ' +
-          'list shows. Use only when the operator asked for specific LoRAs.',
+          'from -10 to 10. The name is not checked here. Use only when the operator asked for ' +
+          'specific LoRAs.',
       },
       width: {
         type: 'integer',
