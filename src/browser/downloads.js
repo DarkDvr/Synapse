@@ -46,6 +46,37 @@ export function formatBytes(value) {
 /** How recent a finished download still counts as "the one that just landed". */
 export const RECENT_DOWNLOAD_MS = 2 * 60 * 1000;
 
+/** The states a download is still running in. Everything else is settled. */
+export const ACTIVE_DOWNLOAD_STATES = new Set(['starting', 'inProgress', 'saving']);
+
+export function isActiveDownload(rec) {
+  return Boolean(rec && ACTIVE_DOWNLOAD_STATES.has(String(rec.state || '')));
+}
+
+/**
+ * Wait for a download record to settle, always reading the map's newest copy.
+ *
+ * The host replaces a download's map entry on every progress line, so holding the first
+ * object and polling its `state` saw `inProgress` forever: the file finished on disk, the
+ * call timed out, and the model got the stale starting text instead of the saved path
+ * (15 Dec). The id stays the identity; the state comes from whatever is in the map now.
+ */
+export async function waitForSettledDownload(
+  records,
+  rec,
+  { timeoutMs = 120_000, pollMs = 100, now = () => Date.now(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {},
+) {
+  const id = String(rec?.id || '');
+  const current = () => (records instanceof Map && id ? records.get(id) : null) || rec;
+  const began = now();
+  let latest = current();
+  while (isActiveDownload(latest) && now() - began < timeoutMs) {
+    await sleep(pollMs);
+    latest = current();
+  }
+  return latest;
+}
+
 /**
  * The download that has just finished, when nothing is in flight.
  *

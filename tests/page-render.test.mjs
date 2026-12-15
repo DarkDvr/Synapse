@@ -39,6 +39,7 @@ const reset = (messages = []) => {
   state.loadedEarlier = false;
   state.sessionId = 'ses_test';
   state.sessionTrace = { key: '', stream: null };
+  state.downloadLive = null;
   state.traces = new Map();
   state.alarms = [];
   state.errors = [];
@@ -530,14 +531,47 @@ test('a finished imagegen card without a saved file gets no Open chip', () => {
   assert.match(menu, /export async function openProjectFile/, 'the chip cannot reuse the file opener');
 });
 
-test('a download draws its bar from the bytes the browser reports', () => {
+test('a download draws the bytes, percentage and speed it has', () => {
   const page = reset([
     { id: 'a1', type: 'assistant', completed: false, created: 1, parts: [{ type: 'tool', id: 't1', name: 'synabrowse_download', status: 'running', input: { url: 'https://example.com/file.zip' } }] },
   ]);
   state.busy = true;
-  state.downloadLive = { name: 'file.zip', received: 300, total: 1000, state: 'inProgress', at: Date.now() };
+  // 4.5 GB of 13.2 GB at 5 MB/s: one cell of the ten-cell bar still has every number beside it.
+  state.downloadLive = {
+    id: 'd1',
+    name: 'file.zip',
+    received: 4.5 * 1024 * 1024 * 1024,
+    total: 14132270197,
+    state: 'inProgress',
+    speed: 5 * 1024 * 1024,
+    at: Date.now(),
+  };
   renderTranscript();
-  assert.match(page.innerHTML, /Downloading \[###-------\]/, 'the download bar is not the byte count');
+  assert.match(
+    page.innerHTML,
+    /Downloading \[###-------\] 4\.5 GB \/ 13\.2 GB · 34% · 5\.0 MB\/s/,
+    'the row is missing one of its bytes, percentage or speed',
+  );
+
+  // Total unknown, speed still measured: show what exists and omit the rest.
+  state.downloadLive = {
+    id: 'd1',
+    name: 'file.zip',
+    received: 512 * 1024,
+    total: 0,
+    state: 'inProgress',
+    speed: 256 * 1024,
+    at: Date.now(),
+  };
+  renderTranscript();
+  assert.match(page.innerHTML, /Downloading 512 KB · 256 KB\/s/, 'unknown total hid the current size or speed');
+  assert.doesNotMatch(page.innerHTML, /512 KB \/ · /, 'an unknown total was drawn as a value');
+
+  // Speed unknown, total known: sizes and percentage still show, without a made-up rate.
+  state.downloadLive = { id: 'd1', name: 'file.zip', received: 300, total: 1000, state: 'inProgress', speed: null, at: Date.now() };
+  renderTranscript();
+  assert.match(page.innerHTML, /Downloading \[###-------\] 300 B \/ 1000 B · 30%</, 'missing speed hid the sizes');
+  assert.doesNotMatch(page.innerHTML, /\d+(?:\.\d+)? (?:B|KB|MB|GB)\/s/, 'a missing speed was drawn as a rate');
 
   state.downloadLive = null;
   renderTranscript();
@@ -616,11 +650,11 @@ test('a download names the browser’s own states', () => {
     const html = page.innerHTML;
     return (/class="tool-live"[^>]*>([^<]*)</.exec(html) || [])[1] || '';
   };
-  assert.equal(card({ name: 'f.zip', received: 0, total: 0, state: 'starting' }), 'Starting');
-  assert.equal(card({ name: 'f.zip', received: 300, total: 1000, state: 'inProgress' }), 'Downloading [###-------]');
+  assert.equal(card({ name: 'f.zip', received: 0, total: 0, state: 'starting' }), 'Starting 0 B');
+  assert.equal(card({ name: 'f.zip', received: 300, total: 1000, state: 'inProgress' }), 'Downloading [###-------] 300 B / 1000 B · 30%');
   // The bytes are all in and the file is being written: a full bar beside Saving is the
   // truth, not an accident.
-  assert.equal(card({ name: 'f.zip', received: 1000, total: 1000, state: 'saving' }), 'Saving [##########]');
+  assert.equal(card({ name: 'f.zip', received: 1000, total: 1000, state: 'saving' }), 'Saving [##########] 1000 B / 1000 B · 100%');
 });
 
 test('a second render at the same time says Queued, not the first one’s progress', () => {

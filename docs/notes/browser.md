@@ -31,9 +31,22 @@ browser chrome: no downloads panel, no first-run or crash bubbles, no Edge taskb
 - **Downloads are the host's**: `DownloadStarting` sets the project path; the host appends
   `starting`/`progress`/`completed` to `data\browser\webview2-downloads.jsonl`, which the
   provider reads. The **call that fetched the file** is what the chat shows: it stays open
-  until the bytes are saved and its pill says **Downloading**, then **Downloaded** — there
-  is no separate download card (30 Nov). Do **not** call `Browser.setDownloadBehavior`: on
-  WebView2 it is accepted and then cancels the host's download (measured 22 Nov).
+  until the bytes are saved and its pill says **Downloading**, then **Downloaded** - there
+  is no separate download card (30 Nov). While it runs the row also says the sizes,
+  percentage and speed it has (`Downloading [###-------] 4.5 GB / 13.2 GB · 34% · 5.0 MB/s`);
+  a field the host did not send is left out, and the speed is measured from recent byte
+  samples because the host carries no speed field (15 Dec). Do **not** call
+  `Browser.setDownloadBehavior`: on WebView2 it is accepted and then cancels the host's
+  download (measured 22 Nov).
+- **A host progress line keeps what the starting line knew.** Progress lines name only the
+  id, bytes and state, so the provider merges them into the existing record instead of
+  replacing it - otherwise the name, path and start time reset to `download`, null and now
+  on every report (15 Dec).
+- **The waiting call follows the newest record by id.** The host used to replace the map
+  entry on every event; the wait held the first object, polled its stale `inProgress`
+  state until the five-minute timeout, and told the model `Downloading ... 0 B` after the
+  file had already completed on disk. `waitForSettledDownload` looks the id up each poll,
+  so a completion reaches the model with the saved path and the real byte count (15 Dec).
 - **The first download fails** (`FileFailed`); the host absorbs it with a tiny data-URL
   warm-up in `%TEMP%` at startup, deleted afterwards. `DefaultDownloadFolderPath` must be
   set before the first download or `DownloadStarting` never fires.

@@ -21,9 +21,14 @@ test('a host download event becomes the record the page draws', () => {
     { state: started.state, name: started.name, received: started.received, total: started.total, path: started.path, startedAt: started.startedAt },
     { state: 'inProgress', name: 'mod.zip', received: 0, total: 10, path: 'C:\\p\\mod.zip', startedAt: 5 },
   );
-  const progress = downloadRecord({ event: 'progress', id: 'a1', received: 4, total: 10, startedAt: 5 });
+  const progress = downloadRecord({ event: 'progress', id: 'a1', received: 4, total: 10 }, started);
   assert.equal(progress.state, 'inProgress');
   assert.equal(progress.received, 4);
+  // A progress line carries only bytes and state: it must not forget the name, path or
+  // start time the starting line gave.
+  assert.equal(progress.name, 'mod.zip');
+  assert.equal(progress.path, 'C:\\p\\mod.zip');
+  assert.equal(progress.startedAt, 5);
   const done = downloadRecord({ event: 'completed', id: 'a1', name: 'mod.zip', path: 'C:\\p\\mod.zip', received: 10, total: 10, startedAt: 5, endedAt: 9 });
   assert.equal(done.state, 'completed');
   assert.equal(done.endedAt, 9);

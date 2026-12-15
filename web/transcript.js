@@ -13,6 +13,7 @@ import { state } from './state.js';
 import { turnLive } from './turn-live.js';
 import { $ } from './dom.js';
 import { esc, hhmm, hhmmss, toolTarget, toolFile, toolGeneratedImage, toolNameLabel, fileChip, shortName, reasoningGist, stepBar } from './format.js';
+import { downloadDetail, downloadLiveKey } from './download-live.js';
 import { renderMarkdown } from './md.js';
 import { waitPostHtml } from './wait-post.js';
 import { modeNoteHtml } from './mode-note.js';
@@ -659,7 +660,7 @@ export function renderTranscript() {
     ? `1:${state.removeInfo.messageID || ''}:${state.removeInfo.notes || 0}`
     : '0';
   const sig = hasHistory
-    ? `${showable.map((m) => `${m.id}:${m.completed || 0}:${messageSig(m)}`).join(',')}|${pending.length}|${(state.pendingSteers || []).map((m) => `${m.id}:${m.pending === false ? 'read' : 'waiting'}`).join(',')}|${modeNote ? state.modeNote?.at || 1 : 0}|${waitPost ? 1 : 0}|${state.streaming}|${traceSig()}|${alarmsHere().length}|${state.decisionSeq}|${state.comfyProgress ? `${state.comfyProgress.step}/${state.comfyProgress.steps}` : ''}|${state.comfyPhase || ''}|${state.downloadLive ? `${state.downloadLive.received}/${state.downloadLive.total}` : ''}|${
+    ? `${showable.map((m) => `${m.id}:${m.completed || 0}:${messageSig(m)}`).join(',')}|${pending.length}|${(state.pendingSteers || []).map((m) => `${m.id}:${m.pending === false ? 'read' : 'waiting'}`).join(',')}|${modeNote ? state.modeNote?.at || 1 : 0}|${waitPost ? 1 : 0}|${state.streaming}|${traceSig()}|${alarmsHere().length}|${state.decisionSeq}|${state.comfyProgress ? `${state.comfyProgress.step}/${state.comfyProgress.steps}` : ''}|${state.comfyPhase || ''}|${downloadLiveKey(state.downloadLive)}|${
         compactPost ? `${compactPost.at}:${compactPost.summary.length}` : ''
       }|${state.earlierCursor ? 1 : 0}|${timerSig}|${powerSig}|${turnSig}|${removeSig}`
     : '';
@@ -1766,14 +1767,19 @@ export function renderTool(part) {  const status = String(part.status || 'unknow
   let live = null;
   if (downloading && running) {
     const record = state.downloadLive || null;
-    const bytes = Number(record?.total) > 0 ? Number(record.received) / Number(record.total) : null;
+    const received = Number(record?.received);
+    const total = Number(record?.total);
+    const bytes = Number.isFinite(received) && Number.isFinite(total) && total > 0
+      ? Math.max(0, Math.min(1, received / total))
+      : null;
     // The browser's own four states for a download: starting, inProgress, saving, done.
     const word = /saving/i.test(String(record?.state || ''))
       ? 'Saving'
       : /starting/i.test(String(record?.state || ''))
         ? 'Starting'
         : 'Downloading';
-    live = { word, ratio: bytes };
+    // The bar is only the shape; the row also says the sizes, percentage and speed it has.
+    live = { word, ratio: bytes, detail: downloadDetail(record) };
   } else if (drawingCall && running) {
     // A model often sends several renders at once; the renderer runs one. The first card
     // takes the renderer's number, and every card behind it says Queued — sharing one bar
@@ -1808,8 +1814,18 @@ export function renderTool(part) {  const status = String(part.status || 'unknow
   // The word sits between the name and the target, the way the operator reads a call:
   // what it is doing, then what it is doing it to. One element, one colour, whatever the
   // state: Starting, Queued, Rendering, Generating with a bar, Saving, Downloading.
+  const liveTitle = live
+    ? live.ratio !== null
+      ? `${live.word} ${Math.round(live.ratio * 100)}%${live.detail ? ` · ${live.detail}` : ''}`
+      : live.detail
+        ? `${live.word} · ${live.detail}`
+        : ''
+    : '';
+  const liveText = live
+    ? `${esc(live.word)}${live.ratio !== null ? ` ${esc(stepBar(live.ratio))}` : ''}${live.detail ? ` ${esc(live.detail)}` : ''}`
+    : '';
   const liveHtml = running && !failed && live
-    ? `<span class="tool-live" data-live="${downloading ? 'download' : drawingCall && live.word !== 'Queued' ? 'imagegen' : ''}"${live.ratio !== null ? ` title="${esc(`${live.word} ${Math.round(live.ratio * 100)}%`)}"` : ''}>${esc(live.word)}${live.ratio !== null ? ` ${esc(stepBar(live.ratio))}` : ''}</span>`
+    ? `<span class="tool-live" data-live="${downloading ? 'download' : drawingCall && live.word !== 'Queued' ? 'imagegen' : ''}"${liveTitle ? ` title="${esc(liveTitle)}"` : ''}>${liveText}</span>`
     : '';
   // How long the render took, from end to end (the cleanup pass included): the tool's own
   // sentence carries it, and a finished card says it in one yellow word at the end of the

@@ -1228,8 +1228,14 @@ run — so they get `Allow Screen` / `Allow Sign-In` and **no Always Allow**.
   **Downloading**, then **Downloaded**. Before adding a card for something, ask which
   node already represents it; if one does, the card is a duplicate with a placement
   problem attached.
+- **The download row carries its numbers, not just its bar.** A ten-cell bar at 6% is
+  still one `#`, which the operator read as stuck while a 13 GB file downloaded. The same
+  one yellow element now reads `Downloading [###-------] 4.5 GB / 13.2 GB · 34% · 5.0 MB/s`;
+  the speed is measured from a three-second window of the browser's byte reports (no
+  speed field exists), and missing total/speed fields are omitted rather than shown as
+  zero. The target URL gives way first so the numbers stay readable (15 Dec).
 - **If a card does remain, it may never be appended after the conversation.** A card in
-  that position can never scroll away — the page keeps it at the bottom for its whole
+  that position can never scroll away - the page keeps it at the bottom for its whole
   life. A per-post window is the only place it can belong.
 
 ## A toast is for what is on screen

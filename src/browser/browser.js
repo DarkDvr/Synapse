@@ -10,7 +10,7 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { connect, connectBrowser, waitForPort, readPort } from './cdp.js';
-import { safeDownloadName, uniqueDownloadPath, formatBytes } from './downloads.js';
+import { safeDownloadName, uniqueDownloadPath, formatBytes, waitForSettledDownload } from './downloads.js';
 import { screenState, restoreFocus, hideBrowserWindow } from './handoff.js';
 import { createAgent } from './agent.js';
 import { launchHost, hostBinary, readHostState, hostAlive, stopHostProcess, downloadRecord } from './webview2.js';
@@ -513,11 +513,9 @@ export function createBrowser({
       await sleep(75);
     }
     if (!rec) return null;
-    while (Date.now() - began < timeoutMs) {
-      if (!['starting', 'inProgress', 'saving'].includes(rec.state)) return rec;
-      await sleep(100);
-    }
-    return rec;
+    return waitForSettledDownload(downloads, rec, {
+      timeoutMs: Math.max(0, timeoutMs - (Date.now() - began)),
+    });
   }
 
   /** A URL that is itself a file, rather than a page: navigate and wait for the download. */
@@ -548,10 +546,20 @@ export function createBrowser({
   // The host owns the bytes and appends one JSON line per download event. The provider
   // reads only the new lines, so progress is cheap and a restart is not a re-read.
   function applyHostDownload(event) {
-    const rec = downloadRecord(event);
+    const id = String(event?.id || '');
+    if (!id) return;
+    const previous = downloads.get(id) || null;
+    const rec = downloadRecord(event, previous);
     if (!rec) return;
-    downloads.set(rec.id, rec);
-    emitDownload(rec);
+    // Host progress lines carry only bytes and state: the name, path and start time from
+    // the starting line have to stay, or every progress line forgets what the file is.
+    if (previous) {
+      Object.assign(previous, rec);
+      emitDownload(previous);
+    } else {
+      downloads.set(rec.id, rec);
+      emitDownload(rec);
+    }
   }
 
   function ensureHostDownloads() {

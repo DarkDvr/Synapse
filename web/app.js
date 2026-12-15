@@ -140,6 +140,7 @@ import {
   settleCompaction,
 } from './transcript.js';
 import { toast } from './toast.js';
+import { nextDownloadLive, downloadLiveKey } from './download-live.js';
 // The permission card lives in its own module: it is the one piece of the chat that
 // decides which project draws it, and that rule is tested without a page.
 import { renderPermissionCards } from './permission-card.js';
@@ -2112,21 +2113,22 @@ function connectStream() {
       const rec = ev.download || ev.raw?.download || null;
       const dir = ev.dir || ev.raw?.dir || '';
       const running = rec && /starting|inProgress|saving/i.test(String(rec.state || ''));
-      const before = state.downloadLive ? Math.round((state.downloadLive.received / (state.downloadLive.total || 1)) * 100) : -1;
+      const before = downloadLiveKey(state.downloadLive);
       if (running && samePath(dir, currentProject()?.directory || '')) {
-        state.downloadLive = {
-          name: String(rec.name || ''),
-          received: Number(rec.received) || 0,
-          total: Number(rec.total) || 0,
-          state: String(rec.state || ''),
-          at: Date.now(),
-        };
-      } else if (!running && state.downloadLive && rec && rec.name === state.downloadLive.name) {
+        state.downloadLive = nextDownloadLive(state.downloadLive, rec, Date.now());
+      } else if (
+        !running &&
+        state.downloadLive &&
+        rec &&
+        (rec.id && state.downloadLive.id
+          ? String(rec.id) === String(state.downloadLive.id)
+          : rec.name === state.downloadLive.name)
+      ) {
         state.downloadLive = null;
       }
-      // The browser reports four times a second; a bar that moves a cell is worth a draw,
-      // a byte count that does not is not.
-      const after = state.downloadLive ? Math.round((state.downloadLive.received / (state.downloadLive.total || 1)) * 100) : -1;
+      // The browser reports four times a second; every byte, percentage and speed change
+      // is worth a draw, or the row would sit on its first sample (15 Dec).
+      const after = downloadLiveKey(state.downloadLive);
       if (after !== before) renderTranscript();
       return;
     }

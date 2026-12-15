@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { installPage } from './fake-page.mjs';
-import { safeDownloadName, uniqueDownloadPath, formatBytes, recentDownload, newestFileIn } from '../src/browser/downloads.js';
+import { safeDownloadName, uniqueDownloadPath, formatBytes, recentDownload, newestFileIn, waitForSettledDownload } from '../src/browser/downloads.js';
 import { createApi } from '../src/api.js';
 import { PROJECTS_ROOT } from '../src/paths.js';
 import { tmpdir } from './tmpdir.mjs';
@@ -39,6 +39,71 @@ test('bytes are one number the operator can read', () => {
   assert.equal(formatBytes(512), '512 B');
   assert.equal(formatBytes(2048), '2.0 KB');
   assert.equal(formatBytes(5 * 1024 * 1024), '5.0 MB');
+  assert.equal(formatBytes(1.5 * 1024 * 1024 * 1024), '1.5 GB');
+});
+
+// 15 Dec: the host replaced a download's map entry on every progress line, and the
+// waiting call kept polling the stale first object - the file finished, the call timed
+// out at its full five minutes, and the model got "Downloading ... 0 B" instead of the
+// saved path. The wait must follow the id to whatever record the map holds now.
+test('waiting for a download follows the latest map record, not the first object', async () => {
+  const records = new Map();
+  const first = {
+    id: 'd1',
+    name: 'snofs_krea_v1_6.safetensors',
+    received: 0,
+    total: 1562410216,
+    state: 'starting',
+    startedAt: 100,
+  };
+  records.set(first.id, first);
+  let now = 0;
+  let ticks = 0;
+  const sleep = async (ms) => {
+    now += ms;
+    ticks += 1;
+    if (ticks === 1) {
+      // A fresh object, as the host's next JSONL line used to produce.
+      records.set('d1', {
+        ...first,
+        received: 1562410216,
+        total: 1562410216,
+        state: 'completed',
+        path: 'F:\\dev\\Synapse.Projects\\image-model\\.project\\downloads\\snofs_krea_v1_6.safetensors',
+        startedAt: 100,
+        endedAt: 165100,
+      });
+    }
+  };
+  const settled = await waitForSettledDownload(records, first, {
+    timeoutMs: 300000,
+    pollMs: 100,
+    now: () => now,
+    sleep,
+  });
+  assert.equal(ticks, 1, 'the wait did not stop as soon as the new record settled');
+  assert.equal(settled.state, 'completed', 'the wait answered from the stale starting record');
+  assert.equal(settled.received, 1562410216);
+  assert.match(settled.path, /snofs_krea_v1_6\.safetensors$/);
+});
+
+test('a timed-out download answers with its newest bytes, not the starting object', async () => {
+  const records = new Map();
+  const first = { id: 'd2', name: 'big.bin', received: 0, total: 10_000, state: 'inProgress', startedAt: 1 };
+  records.set(first.id, first);
+  let now = 0;
+  const sleep = async (ms) => {
+    now += ms;
+    records.set('d2', { ...first, received: 9000, state: 'inProgress' });
+  };
+  const latest = await waitForSettledDownload(records, first, {
+    timeoutMs: 250,
+    pollMs: 100,
+    now: () => now,
+    sleep,
+  });
+  assert.equal(latest.received, 9000, 'the timeout returned the stale first record');
+  assert.equal(latest.state, 'inProgress');
 });
 
 test('the download call says Downloading, then Downloaded', () => {

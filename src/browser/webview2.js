@@ -131,26 +131,35 @@ export async function launchHost({
   return { child, state, port: Number(state.port), stateFile, downloadsFile };
 }
 
-/** One JSONL line from the host to the provider's download record. */
-export function downloadRecord(event) {
+/**
+ * One JSONL line from the host to the provider's download record.
+ *
+ * `previous` is the record this download already has: host progress lines name only the
+ * id, bytes and state, so the starting line's name, path and `startedAt` are carried
+ * forward instead of resetting to `download` and `Date.now()` on every report.
+ */
+export function downloadRecord(event, previous = null) {
   if (!event || !event.id) return null;
+  const prev = previous && typeof previous === 'object' ? previous : null;
+  const given = (key) => Object.prototype.hasOwnProperty.call(event, key) && event[key] !== undefined && event[key] !== null;
   const state = event.event === 'completed'
     ? 'completed'
     : event.event === 'interrupted'
       ? 'interrupted'
       : 'inProgress';
+  const ended = event.event === 'completed' || event.event === 'interrupted';
   return {
     id: String(event.id),
-    name: String(event.name || 'download'),
-    path: event.path ? String(event.path) : null,
-    received: Number(event.received) || 0,
-    total: Number(event.total) || 0,
+    name: given('name') ? String(event.name) : String(prev?.name || 'download'),
+    path: given('path') ? String(event.path) : (prev?.path ? String(prev.path) : null),
+    received: given('received') ? Number(event.received) || 0 : Number(prev?.received) || 0,
+    total: given('total') ? Number(event.total) || 0 : Number(prev?.total) || 0,
     state,
-    startedAt: Number(event.startedAt) || Date.now(),
-    endedAt: event.event === 'completed' || event.event === 'interrupted'
-      ? (Number(event.endedAt) || Date.now())
+    startedAt: Number(event.startedAt) || Number(prev?.startedAt) || Date.now(),
+    endedAt: ended
+      ? (Number(event.endedAt) || Number(prev?.endedAt) || Date.now())
       : null,
-    error: event.error ? String(event.error) : null,
+    error: given('error') ? String(event.error) : (prev?.error ? String(prev.error) : null),
   };
 }
 

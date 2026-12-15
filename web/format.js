@@ -53,12 +53,14 @@ export function shortSpan(ms) {
   return `${Math.floor(s / 86400)}d`;
 }
 
-/** Bytes as the operator reads them: 940 B, 12 KB, 1.4 MB. */
+/** Bytes as the operator reads them: 940 B, 12 KB, 1.4 MB, 1.5 GB. */
 export function fmtBytes(n) {
   const v = Number(n) || 0;
   if (v < 1024) return `${v} B`;
   if (v < 1024 * 1024) return `${Math.round(v / 1024)} KB`;
-  return `${(v / (1024 * 1024)).toFixed(1)} MB`;
+  if (v < 1024 * 1024 * 1024) return `${(v / (1024 * 1024)).toFixed(1)} MB`;
+  if (v < 1024 * 1024 * 1024 * 1024) return `${(v / (1024 * 1024 * 1024)).toFixed(1)} GB`;
+  return `${(v / (1024 * 1024 * 1024 * 1024)).toFixed(1)} TB`;
 }
 
 /**
