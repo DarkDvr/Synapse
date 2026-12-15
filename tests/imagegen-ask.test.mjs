@@ -14,7 +14,9 @@ import { createImagegenAsks, GRANT_FILE } from '../src/imagegen/ask.js';
 import { vcsIgnore } from '../src/project-vcs.js';
 import { tmpdir } from './tmpdir.mjs';
 
-const DIR = 'F:\\dev\\Synapse.Projects\\test';
+// A temp folder, not a real project: a grant in the operator's own `test` project used
+// to turn its first ask into an automatic allow and made the suite depend on their data.
+const DIR = tmpdir('synapse-imagegen-ask-dir-');
 
 test('a render is asked for, and the answer comes back', async () => {
   const asks = createImagegenAsks({});
