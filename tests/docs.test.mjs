@@ -64,7 +64,6 @@ const NOTES = [
   'docs/notes/git.md',
   'docs/notes/backlog.md',
   'docs/notes/findings.md',
-  'docs/notes/handover.md',
 ];
 const agents = read('AGENTS.md');
 const slashed = (rel) => [rel, rel.replace(/\//g, '\\')];

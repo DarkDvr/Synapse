@@ -186,7 +186,7 @@ filter force-killed the operator's editor on every restart for several rounds.
 ## Where the rest lives
 
 The detail is in `docs/notes/`, read **on demand** - a document an agent does not know to
-open is a document that does not exist; where things stand is `docs/notes/handover.md`:
+open is a document that does not exist:
 
 | Read this | before |
 |---|---|
