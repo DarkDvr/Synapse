@@ -16,12 +16,11 @@ import { lastExchange } from './session-remove.js';
 import { rulesFor, decide, resolvePath, refusalNote, SINGLE_RULES } from './permissions.js';
 import { stopTargets, createStopper } from './stop.js';
 import { PROJECTS_ROOT, SKILLS_DIR, ROOT, scratchDir, normDir, WEB_DIR, COMFY_LAUNCH_TEMPLATE, COMFY_LAUNCH_FILE } from './paths.js';
-import { mayRender, blockedNote } from './imagegen.js';
+import { mayRender } from './imagegen.js';
 import { configureImagegenAsks } from './imagegen/ask.js';
 import { launchComfy, comfyUp, comfyQueue, comfyBusy, stopComfy, writeLauncher } from './imagegen/launch.js';
 import { openComfySocket } from './comfy-ws.js';
 import { applyComfyEvent, comfyProgress, clearComfyProgress, progressKind } from './imagegen/progress.js';
-import { DEFAULT_MIN_FREE_GB, readFreeVram, requiredFreeGb } from './imagegen/vram.js';
 import { EV, turnOver } from '../web/events.js';
 import { fail, refuseBusy } from './errors.js';
 import { createTurnGuard } from './turn-guard.js';
@@ -4419,10 +4418,10 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       if (out.released) app.info(`the screen was taken back by the operator (${out.held?.dir || 'unknown'})`);
       return out;
     },
-    // Using the image tool is a permission, asked every time: a render is the operator's
-    // GPU for half a minute, and starting ComfyUI opens a window on their desktop. The
-    // card comes first either way; the renderer is started only when it is not already
-    // answering, so a normal render costs one click and no window.
+    // Using the image tool is the standard permission card: Allow once, Always Allow saved
+    // in the project, or a refusal. Once the project holds the grant, the ask answers
+    // itself with no card. The renderer is started only when it is not already answering,
+    // so a normal render costs one click and no window.
     imagegenUse: async (body) => {
       const box = (getConfig() || {}).imagegen || {};
       if (box.enabled !== true) {
@@ -4446,24 +4445,6 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       const underRoot = askedIn
         ? path.resolve(askedIn).toLowerCase().startsWith(`${path.resolve(PROJECTS_ROOT).toLowerCase()}${path.sep}`)
         : false;
-      // What the driver says about the card, before the card is drawn: a render needs about
-      // 7 GB free, and an allow that would fail inside ComfyUI is a permission the harness
-      // should not have offered. An unreadable card is not a refusal (no NVIDIA driver, no
-      // nvidia-smi): the answer is then "assume there is room", never "never mind".
-      // The operator's own number — Settings → Tools → Image Gen. Zero turns the check off;
-      // a missing or nonsense value means the renderer's default, not "no check".
-      const wantedGb = Number(box.minFreeGb);
-      const minFreeGb = Number.isFinite(wantedGb) && wantedGb >= 0 ? wantedGb : DEFAULT_MIN_FREE_GB;
-      // A renderer that is already running holds its weights: the free memory it needs is
-      // smaller by that much, and counting the full number against a warm card refused a
-      // render that fit (9 Dec).
-      // The tool unloads the model host after this card is answered, so the free-VRAM
-      // refusal would be judging a card that is about to be empty. Only when the tool
-      // says a model will actually be unloaded; a render with no model loaded keeps the
-      // ordinary check.
-      const freeing = body?.freesCard === true;
-      const neededGb = freeing ? 0 : requiredFreeGb(minFreeGb, { running: up });
-      const vram = readFreeVram({ minFreeGb: neededGb });
       const count = Math.max(1, Math.floor(Number(body?.count) || 1));
       const answer = await imageAsks.ask({
         why: String(body?.why || ''),
@@ -4471,21 +4452,8 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
         directory: underRoot ? askedIn : '',
         launch: up ? '' : script,
         running: up,
-        freeGb: vram ? vram.freeGb : null,
-        minFreeGb: neededGb,
-        warm: up && neededGb < minFreeGb,
       });
       if (!answer.allow) {
-        if (answer.expired) {
-          // Five minutes of a full card. The model is told what happened, what to do
-          // instead, and when to stop rather than work around it.
-          return {
-            ok: false,
-            allowed: false,
-            blocked: true,
-            reason: blockedNote(answer.freeGb, neededGb, { warm: up && neededGb < minFreeGb }),
-          };
-        }
         return {
           ok: false,
           allowed: false,
@@ -4520,10 +4488,6 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
         message: String(body?.reason || '').trim(),
       });
       if (imageAnswer.ok) return { ok: true, imagegen: true };
-      // An open image card that refused the answer: the card is full, and the click came
-      // from a page drawn before the memory dropped. Nothing goes to the engine — it does
-      // not know this id — and the operator is told why.
-      if (imageAnswer.open) return { ok: false, imagegen: true, reason: imageAnswer.error };
 
       // A screen ask is the harness's own card too (7 Dec): the model's tool is waiting on
       // the answer, so the id is answered here and nothing goes to the engine.

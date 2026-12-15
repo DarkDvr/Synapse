@@ -11,12 +11,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { createImagegenAsks, GRANT_FILE } from '../src/imagegen/ask.js';
-import { DEFAULT_MIN_FREE_GB } from '../src/imagegen/vram.js';
 import { vcsIgnore } from '../src/project-vcs.js';
 import { tmpdir } from './tmpdir.mjs';
 
 const DIR = 'F:\\dev\\Synapse.Projects\\test';
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 test('a render is asked for, and the answer comes back', async () => {
   const asks = createImagegenAsks({});
@@ -100,38 +98,19 @@ test('Always Allow means this project, without a second card, and survives a res
   assert.equal((await other).allow, false);
 });
 
-test('a standing grant still waits for the memory check, then answers itself', async () => {
+test('Always Allow answers a new turn with no card, like any other permission', async () => {
   const dir = tmpdir('synapse-imagegen-ask-');
-  let now = { freeGb: 2, enough: false };
-  const asks = createImagegenAsks({ readVram: () => now, blockMs: 60_000, pollMs: 20 });
-  const first = asks.ask({ why: 'one', directory: dir, running: true, freeGb: 9 });
+  const asks = createImagegenAsks({});
+  const first = asks.ask({ why: 'one', directory: dir, running: true });
   asks.answer(asks.list()[0].requestId, { allow: true, always: true });
   assert.equal((await first).allow, true);
 
-  // Enough memory plus the project's Always Allow: no card is made at all.
-  const roomy = await asks.ask({ why: 'two', directory: dir, running: true, freeGb: 9 });
-  assert.equal(roomy.allow, true);
-  assert.equal(roomy.granted, true);
-  assert.equal(asks.list().length, 0, 'no card when there is room');
-
-  // A new turn: a full card is still drawn, because the grant does not outrank the
-  // memory check.
+  // The next turn is still the same project: the grant answers it, no card is made.
   asks.clearTurn(dir);
-  const waiting = asks.ask({ why: 'three', directory: dir, running: true, freeGb: 2 });
-  const card = asks.list()[0];
-  assert.ok(card, 'the full card is produced');
-  assert.equal(card.imagegenBlocked.freeGb, 2, 'it names the number the card is short of');
-  let settled = false;
-  waiting.then(() => { settled = true; });
-  await sleep(30);
-  assert.equal(settled, false, 'the grant does not allow a full card');
-
-  // The memory check passes: the project grant answers it with no click.
-  now = { freeGb: 9, enough: true };
-  const result = await Promise.race([waiting, sleep(1000).then(() => ({ late: true }))]);
-  assert.equal(result.allow, true, 'the grant answers once there is room');
-  assert.equal(settled, true);
-  assert.equal(asks.list().length, 0, 'the card went on its own');
+  const second = await asks.ask({ why: 'two', directory: dir, running: true });
+  assert.equal(second.allow, true);
+  assert.equal(second.granted, true);
+  assert.equal(asks.list().length, 0, 'no card');
 });
 
 test('Auto-Permissions arms the card instead of answering at once', () => {
@@ -179,16 +158,13 @@ test('one card per turn: the next render rides on the answer already given', asy
   assert.equal((await third).allow, false);
 });
 
-test('the turn grant is one project, and it outranks a full card', async () => {
-  const low = { freeGb: 1, enough: false };
-  const asks = createImagegenAsks({ readVram: () => low, blockMs: 60_000, pollMs: 60_000 });
+test('the turn grant is one project, and it outranks a second card', async () => {
+  const asks = createImagegenAsks({});
   const first = asks.ask({ why: 'a', directory: DIR, running: true });
   asks.answer(asks.list()[0].requestId, { allow: true });
   await first;
 
-  // The first render loaded the model, so the free memory is the render's own — the
-  // second picture in the same turn is not "a full card".
-  const second = await asks.ask({ why: 'b', directory: DIR, running: true, freeGb: 1 });
+  const second = await asks.ask({ why: 'b', directory: DIR, running: true });
   assert.equal(second.allow, true);
   assert.equal(second.turn, true);
 
@@ -203,88 +179,4 @@ test('the turn grant is one project, and it outranks a full card', async () => {
   asks.ask({ why: 'd', directory: DIR, running: true });
   assert.equal(asks.list().length, 1, 'a cleared grant asks again');
   asks.answer(asks.list()[0].requestId, { allow: false });
-});
-
-// ── a full card ──────────────────────────────────────────────────
-// A render needs ~7 GB free, and an allow that would fail inside ComfyUI is a permission
-// the harness should not have offered.
-
-test('a card with no free memory is held, and Auto-Permissions cannot answer it', () => {
-  const asks = createImagegenAsks({
-    autoTerms: () => 1000,
-    readVram: () => ({ freeGb: 1, enough: false }),
-    blockMs: 60_000,
-    pollMs: 60_000,
-  });
-  asks.ask({ why: 'x', directory: DIR, running: true, freeGb: 2.4 });
-  const card = asks.list()[0];
-  assert.equal(card.imagegenBlocked.freeGb, 2.4, 'the page shows the number it is short of');
-  assert.equal(card.imagegenBlocked.minGb, DEFAULT_MIN_FREE_GB);
-  assert.ok(card.imagegenBlocked.denyAt > Date.now(), 'and when the wait ends');
-  assert.equal(card.autoPermissionsAt, null, 'auto would have to answer the same no');
-  asks.answer(card.requestId, { allow: false });
-});
-
-test('an allow on a full card is refused, and the card stays open', () => {
-  const asks = createImagegenAsks({
-    readVram: () => ({ freeGb: 1.2, enough: false }),
-    blockMs: 60_000,
-    pollMs: 60_000,
-  });
-  asks.ask({ why: 'x', directory: DIR, running: true, freeGb: 1.2 });
-  const refused = asks.answer(asks.list()[0].requestId, { allow: true });
-  assert.equal(refused.ok, false);
-  assert.equal(refused.open, true, 'not an answer — the card is still there');
-  assert.match(refused.error, /1\.2 GB free/);
-  assert.match(refused.error, /needs 7 GB/);
-  assert.equal(asks.list().length, 1);
-  asks.answer(asks.list()[0].requestId, { allow: false });
-});
-
-test('the operator\'s own minimum decides whether the card is full', () => {
-  // Settings can lower the requirement for a smaller card; the card then compares against
-  // that number, not against the renderer's default.
-  const asks = createImagegenAsks({ readVram: () => ({ freeGb: 5, enough: true }), blockMs: 60_000, pollMs: 60_000 });
-  asks.ask({ why: 'x', directory: DIR, running: true, freeGb: 5, minFreeGb: 4 });
-  assert.equal(asks.list()[0].imagegenBlocked, null, '5 GB is enough when the operator says 4');
-  asks.answer(asks.list()[0].requestId, { allow: true });
-
-  const strict = createImagegenAsks({ readVram: () => ({ freeGb: 5, enough: false }), blockMs: 60_000, pollMs: 60_000 });
-  strict.ask({ why: 'x', directory: DIR, running: true, freeGb: 5, minFreeGb: 8 });
-  assert.equal(strict.list()[0].imagegenBlocked.minGb, 8, 'and the card names their number');
-  strict.answer(strict.list()[0].requestId, { allow: false });
-});
-
-test('a card that cannot be read is not a full card', () => {
-  const asks = createImagegenAsks({ readVram: () => null });
-  asks.ask({ why: 'x', directory: DIR, running: true, freeGb: null });
-  assert.equal(asks.list()[0].imagegenBlocked, null, 'unknown memory is assumed to be enough');
-  asks.answer(asks.list()[0].requestId, { allow: false });
-});
-
-test('the wait ends in a denial that says what it was', async () => {
-  const asks = createImagegenAsks({
-    readVram: () => ({ freeGb: 1, enough: false }),
-    blockMs: 30,
-    pollMs: 60_000,
-  });
-  const waiting = asks.ask({ why: 'x', directory: DIR, running: true, freeGb: 1 });
-  // The timer is unref'd, so a ref'd one keeps the loop alive while it fires.
-  const result = await Promise.race([waiting, sleep(2000).then(() => ({ late: true }))]);
-  assert.equal(result.expired, true);
-  assert.equal(result.blocked, true);
-  assert.equal(result.allow, false);
-  assert.equal(result.freeGb, 1, 'the number travels, so the model can be told');
-  assert.equal(asks.list().length, 0);
-});
-
-test('freeing memory while the card waits makes it answerable again', async () => {
-  let now = { freeGb: 2, enough: false };
-  const asks = createImagegenAsks({ readVram: () => now, blockMs: 60_000, pollMs: 20 });
-  const waiting = asks.ask({ why: 'x', directory: DIR, running: true, freeGb: 2 });
-  now = { freeGb: 9, enough: true };
-  await sleep(80);
-  assert.equal(asks.list()[0].imagegenBlocked, null, 'the page stops saying it is full');
-  assert.equal(asks.answer(asks.list()[0].requestId, { allow: true }).ok, true);
-  assert.equal((await waiting).allow, true);
 });

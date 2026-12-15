@@ -184,11 +184,6 @@ export const DEFAULTS = {
     // Leave the renderer's models in memory between batches. Off by default: the model
     // host's model is loaded back after a batch, so the renderer must hand the card back.
     keepWarm: false,
-    // A render card is not answerable while the card has less than this many GB free: the
-    // allows are refused, Auto-Permissions is not armed, and the card counts down to a
-    // denial. The renderer's own size (~5.7 GB) plus its buffers, read from the graphics
-    // driver — never estimated. 0 turns the check off (docs/notes/imagegen.md).
-    minFreeGb: 7,
   },
   automation: {
     // The four switches in Settings → Automation, in seconds (and minutes for the
@@ -452,6 +447,7 @@ export function normalize(raw) {
   delete cfg.imagegen.marker;
   delete cfg.imagegen.remote;
   delete cfg.imagegen.unloadEngine;
+  delete cfg.imagegen.minFreeGb;
   cfg.imagegen.enabled = cfg.imagegen.enabled === true;
   cfg.imagegen.url = String(cfg.imagegen.url || DEFAULTS.imagegen.url).trim();
   // A hand-typed address usually arrives without a scheme, and "127.0.0.1:8188" is not a

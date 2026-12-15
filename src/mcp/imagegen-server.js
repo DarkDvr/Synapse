@@ -251,11 +251,8 @@ const batchOps = {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
-        why: why + (marks.length ? ` — ${marks.join(', ')}` : ''),
+        why: why + (marks.length ? ` - ${marks.join(', ')}` : ''),
         directory: PROJECT_ROOT,
-        // The card will be freed by the unload this batch is about to do, so the full-card
-        // refusal is looking at memory that is about to stop being used.
-        freesCard: freeing,
         count: jobs.length,
       }),
       // Long, because this request stays open while the operator reads the card — but not
@@ -300,9 +297,6 @@ const batchOps = {
 };
 
 function batchPermissionText(allowed) {
-  // A full card is not a refusal to argue with: the sentence already says what to do
-  // instead and when to stop, and "carry on without the picture" would contradict it.
-  if (allowed?.blocked) return String(allowed.reason || 'Image generation is not available.');
   return `${allowed?.reason || 'The operator did not allow an image render.'} Carry on without the picture.`;
 }
 

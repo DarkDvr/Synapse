@@ -94,30 +94,27 @@ test('the composer is blocked by this chat’s card, not another project’s', a
   assert.equal(globalThis.document.getElementById('promptInput').disabled, true, 'this chat’s own card must block it');
 });
 
-test('a full render card cannot be allowed, and says what it is short of', () => {
+test('a render card is an ordinary permission card', () => {
   page();
   state.permissions = [
     {
-      requestId: 'p_full',
+      requestId: 'p_render',
       sessionId: 'ses_a',
       directory: A,
       scope: 'imagegen',
       action: 'image',
       imagegenAsk: true,
-      imagegenBlocked: { freeGb: 2.6, minGb: 7, denyAt: Date.now() + 300_000 },
+      autoPermissionsAt: Date.now() + 5000,
     },
   ];
   const html = renderPermissionCards();
-  assert.match(html, /Free VRAM 2\.6 GB/, 'the number is on the card');
-  assert.match(html, /a render needs at least 7 GB/);
-  assert.match(html, /data-perm-deny=/, 'and when the wait ends');
-  assert.match(html, /data-perm-id="p_full" disabled title="Not now/, 'Allow Once is off the table');
-  assert.match(html, /data-perm="always" data-perm-id="p_full" disabled/, 'so is Always Allow');
-  assert.match(html, /data-perm="reject"/, 'rejecting is still a real answer');
-  assert.equal(/data-perm-due=/.test(html), false, 'auto-permission is not counting down on a full card');
+  assert.match(html, /data-perm="once" data-perm-id="p_render" title="Do it this time only\."/, 'Allow Once is answerable');
+  assert.match(html, /data-perm="always" data-perm-id="p_render"/, 'Always Allow is answerable');
+  assert.match(html, /data-perm-due=/, 'auto-permission counts down like any card');
+  assert.match(html, /data-perm="always"[^>]*title="Do it, and stop asking for image renders in this project\."/);
 });
 
-test('only this chat’s cards are drawn', () => {
+test('only this chat\'s cards are drawn', () => {
   page();
   state.permissions = [
     { requestId: 'p_alpha', sessionId: 'ses_a_worker', directory: A, scope: 'outside', action: 'read', resources: ['F:\\temp\\x'] },
@@ -373,20 +370,21 @@ test('the waiting post says how many turns are ahead', async () => {
   assert.doesNotMatch(html, /starts when that turn ends/, 'only the next in line may say that');
 });
 
-test('a warm renderer says why the number is smaller', () => {
+// A render card carries no memory figure: the image model and chat model are never
+// resident together, so there is nothing to check before asking.
+test('a render card carries no memory refusal', () => {
   page();
   state.permissions = [
     {
-      requestId: 'p_warm',
+      requestId: 'p_render2',
       sessionId: 'ses_a',
       directory: A,
       scope: 'imagegen',
       action: 'image',
       imagegenAsk: true,
-      imagegenBlocked: { freeGb: 5.6, minGb: 5, denyAt: Date.now() + 300_000, warm: true },
     },
   ];
   const html = renderPermissionCards();
-  assert.match(html, /a render needs at least 5 GB/, 'the warm number is not the one shown');
-  assert.match(html, /the renderer is already running, so its weights are loaded/, 'the card does not say why');
+  assert.equal(/Free VRAM/.test(html), false);
+  assert.equal(/disabled/.test(html), false);
 });

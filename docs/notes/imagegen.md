@@ -39,9 +39,6 @@ reports.
 starting Glia does not touch that lease: the turn waiting for the image keeps it, and a local
 project queued behind it stays queued. The image tool never calls the lease.
 
-The permission card's free-VRAM refusal is skipped for a batch whose model is about to be
-unloaded; with no model to unload it still applies.
-
 Stopping Glia drops its context cache. After the model is loaded back the next chat turn
 reads its prompt again — part of the real cost of an iteration, and not in the handoff line.
 
@@ -292,8 +289,8 @@ the next batch starts clean.
 of three is one card, one answer, three renders. The grant is cleared when the engine says
 the turn is over (`onEngineEvent` → `turnOver`; the session's directory is remembered from
 the pages that ask for it), and a turn nobody can place clears every grant, which is the safe
-direction. It is checked *before* the full-card rule, deliberately: the memory the first
-render loaded is the render's own, not room somebody else took.
+direction. A project's Always Allow outlives the turn — the marker in `.project` — so the
+next turn asks only where that grant was never given.
 
 ## Finding the file
 
@@ -468,61 +465,27 @@ the reply says so, because the word is the evidence and the cheapest place to ca
 
 ## Permission, and starting the renderer
 
-## The full card
+**The card is an ordinary permission card** - Allow, Always Allow, Reject, Reject With
+Reason, Stop Run - with scope `imagegen`, drawn in the chat that asked. There is no memory
+check before it: the chat model and the image model are never resident together, so a
+render asks for the operator's GPU and a window, not for room.
 
-A render needs about 7 GB of free video memory. An allow that would fail inside ComfyUI is a
-permission the harness should not have offered, so the card is drawn *after* asking the
-driver, and a card that arrives with less than that is not answerable:
+**A batch is asked for** unless the project already holds its Always Allow grant; a batch
+of more than one names its count on the card:
 
-This check runs when there is no model to unload. When the tool is about to unload Glia's
-model, the gate is skipped — the free number would be counting memory that is about to be
-freed, and the operator's card must not be blocked by the model it is about to remove.
-
-- **Allow and Always Allow are refused** — disabled on the card, and refused again in
-  `answer()`, because a stale tab or a script does not get to say yes on a full card.
-- **Auto-Permissions does not arm it.** The gate would have to answer the same "no"; the
-  five-minute clock is the operator's instead.
-- **The red line names the number** — "Free VRAM 2.6 GB — a render needs at least 7 GB" —
-  and the head counts down: *Permission will be auto-denied in 300 seconds…*
-- **The card is re-read every 5 s while it waits**, so closing a game or unloading a model
-  makes it answerable again instead of wasting the wait. The clock is cleared when it does.
-- **When the five minutes run out** the answer is a denial, and the model is told what the
-  card had, to use placeholders, and to stop and say why if the picture is the task itself
-  (`blockedNote`, `src/imagegen.js`) — a bare "no" leaves it to guess which, and a model
-  that guesses keeps calling.
-
-**Unknown is not zero.** `nvidia-smi` is the route (ComfyUI only runs during a render, so it
-cannot answer when the question matters; the driver counts every process on the card and
-costs 30–45 ms). On a machine with no NVIDIA driver there is no reading at all, and that
-treats the card as **usable** — a safeguard that read "cannot tell" as "refuse" would block
-the tool on every machine without it.
-
-The number is `imagegen.minFreeGb`, in Settings → Tools → Image Gen, default 7 (the renderer
-itself, ~5.7 GB, plus its buffers). `0` turns the check off; a value that is not a number
-falls back to the default rather than quietly removing the safeguard.
-
-**A batch is asked for** unless the project already holds its Always Allow grant and the
-card has room; a batch of more than one names its count on the card. The card is the
-standard permission card - Allow, Reject, Reject With Reason, Stop Run - with scope
-`imagegen`, drawn in the chat that asked:
-
-- renderer already running: *"wants to make a picture"* — half a minute of GPU, nothing opens;
+- renderer already running: *"wants to make a picture"* - half a minute of GPU, nothing opens;
 - renderer down: *"wants to start ComfyUI and make a picture"* — the renderer starts
   hidden and loads for ~20 s before the render begins.
 
 Whether it is up is asked of ComfyUI itself (`/system_stats`), never inferred from a port
 being open.
 
-`Always Allow` grants **that project from then on**. The grant is a marker file,
-`.project\imagegen-allow`, inside the project itself: it survives a Synapse restart,
-travels with a rename, and goes when the folder is deleted or wiped. Deleting the marker
-revokes it. A render loop is eight pictures, and eight cards would teach the operator to
-click without reading, which is the opposite of what a permission is for.
-
-**The memory check comes first (15 Dec).** A standing grant answers an ask with no card
-only when the card has room — the free-VRAM check runs before the card is produced. If
-there is not enough memory, the full card is still drawn (and counts down to a denial);
-as soon as the card has room, the project's grant answers it with no click.
+`Always Allow` grants **that project from then on**, like any other permission card's
+Always Allow. The grant is a marker file, `.project\imagegen-allow`, inside the project
+itself: it survives a Synapse restart, travels with a rename, and goes when the folder is
+deleted or wiped. Deleting the marker revokes it. A render loop is eight pictures, and
+eight cards would teach the operator to click without reading, which is the opposite of
+what a permission is for.
 
 Auto-Permissions arms this card on the same terms as the engine's own (`autoTermsFor` on the
 gate), so it counts down and answers itself when the switch is on for the project. The screen

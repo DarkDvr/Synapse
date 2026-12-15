@@ -1133,8 +1133,7 @@
     "args": "--windows-standalone-build --force-fp16 --preview-method none --disable-auto-launch",
     "launch": "",
     "readySec": 120,
-    "keepWarm": false,
-    "minFreeGb": 6
+    "keepWarm": false
   },
   "automation": {
     "keepBuildingSec": 0,
