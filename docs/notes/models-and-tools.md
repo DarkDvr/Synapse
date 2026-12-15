@@ -625,5 +625,18 @@ from — "live, thinking" or "from the last finished request".
 assistant step carries `tokens` and `firstToken`/`streamed`; the rate is the step's own
 tokens over that window, read from the transcript for the Architect and sent by the
 runner as `run.rate` for a worker. The old usage-event path believed `tokens.output` was
-a session total — it is per step (measured: 861, then 328, then 270) — so every step
+a session total - it is per step (measured: 861, then 328, then 270) - so every step
 looked like a new baseline and no cloud rate was ever taken.
+
+**The card shows a recent average of those steps, never the newest alone** (15 Dec).
+One cloud step swings 151-330 tok/s (measured on oc-go/deepseek-v4.1-flash: median 166,
+p10-p90 103-281), so showing a single step read as noise. The card now keeps the newest
+10 finished steps per role and shows their weighted sum - tokens over time. Steps under
+a second or under the tally's 40-token floor are skipped, a repeated step id (a
+transcript re-read after a reload, a replayed event) is ignored, and the stored window
+is what a reload reads back. For a cloud model `session.usage.updated` is ignored for
+speed: its tokens are per step, so subtracting one event from the next invents a rate
+and overwrote the good one. The runner sends the step sample (`written`, `ms`,
+`stepId`) in `run.rate`; the page keeps the same window for a worker. A single-step
+`tps` event from an older server is still accepted until the server is restarted. Local
+servers keep the ladder above, untouched.

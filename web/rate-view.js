@@ -7,7 +7,7 @@
 // one number.
 import { state } from './state.js';
 import { EV } from './events.js';
-import { addSample, rateOf, stepRateOf } from './rate.js';
+import { addRecentStep, addSample, rateOf, recentRateOf, stepRateOf } from './rate.js';
 import { api } from './api.js';
 import { isLocalServer } from './settings-data.js';
 import { isBusy } from './projects.js';
@@ -142,8 +142,9 @@ function measureSession(sessionId, ev, { consumeWindow = true } = {}) {
 export function rateText(rec) {
   // A provider's own counter may be below the tally's floor (a slow local model
   // still writes a real 20 tok/s), so a stored rate wins over one derived from a tally.
-  const tps = Number(rec?.tps) || rateOf(rec);
-  return tps ? `${Math.round(tps)} tok/s` : '';
+  if (Number(rec?.tps)) return `${Math.round(Number(rec.tps))} tok/s`;
+  const tps = Array.isArray(rec?.samples) && rec.samples.length ? recentRateOf(rec.samples) : rateOf(rec);
+  return tps ? `${tps} tok/s` : '';
 }
 
 /** The last rate this session was measured at, however long ago that was. */
@@ -157,6 +158,16 @@ function providerFor(ref) {
   if (!id) return null;
   return (state.config?.engine?.opencode?.providers || [])
     .find((p) => String(p?.id || '') === id) || null;
+}
+
+/**
+ * A model whose provider is a cloud endpoint: it has no local server to ask for
+ * a rate, and its stream's usage event carries per-step tokens rather than a
+ * session total. Its speed comes only from the engine's finished steps.
+ */
+function isCloudModel(ref) {
+  const provider = providerFor(ref);
+  return Boolean(provider) && !isLocalServer(provider);
 }
 
 /** Is a person holding this session — a question or a permission card? */
@@ -228,16 +239,37 @@ export async function pollLiveRate({ final = false } = {}) {
 // same step must not be added twice.
 const measuredSteps = new Set();
 
-/** Remember one measured step against its role; the last reading is kept. */
-function rememberStep(dir, role, model, step) {
+/** Tokens and time across a window of steps, for the store's legacy fields too. */
+function totalsOf(samples) {
+  let tokens = 0;
+  let ms = 0;
+  for (const s of samples) {
+    tokens += Number(s?.written) || 0;
+    ms += Number(s?.ms) || 0;
+  }
+  return { tokens, ms };
+}
+
+/** Write a role's rolling window of finished steps. */
+function storeStepSamples(dir, role, model, samples, at = Date.now()) {
+  const totals = totalsOf(samples);
+  rememberRoleRate(dir, role, model, {
+    tokens: totals.tokens,
+    ms: totals.ms,
+    samples,
+    at,
+    source: 'step',
+  });
+}
+
+/** Remember one measured step against its role in the recent-steps window. */
+function rememberStep(dir, role, model, step, { id = '', at = 0 } = {}) {
   const prev = getRoleRate(dir, role, model);
-  // A provider's own reading is a rate, not a tally: a measured step starts its own.
-  const base = prev && !Number(prev.tps)
-    ? { tokens: Number(prev.tokens) || 0, ms: Number(prev.ms) || 0 }
-    : { tokens: 0, ms: 0 };
-  const tally = addSample(base, { written: step.written, ms: step.ms });
-  if (tally.tokens <= base.tokens || tally.ms <= base.ms) return false;
-  rememberRoleRate(dir, role, model, { ...tally, at: Date.now(), source: 'step' });
+  // A provider's own reading is a rate, not a step window: a measured step starts its own.
+  const base = prev && !Number(prev.tps) && Array.isArray(prev.samples) ? prev.samples : [];
+  const samples = addRecentStep(base, { id, written: step.written, ms: step.ms, at });
+  if (samples === base) return false;
+  storeStepSamples(dir, role, model, samples, at || Date.now());
   return true;
 }
 
@@ -261,7 +293,7 @@ export function noteTranscriptRates(messages, { sessionId = '' } = {}) {
     const step = stepRateOf(m.raw?.tokens, m.raw?.time);
     if (!step) continue;
     measuredSteps.add(m.id);
-    if (rememberStep(dir, role, model, step)) added += 1;
+    if (rememberStep(dir, role, model, step, { id: m.id, at: Number(m.created) || Date.now() })) added += 1;
   }
   if (measuredSteps.size > 4000) measuredSteps.clear();
   if (added) paintRates();
@@ -274,10 +306,23 @@ export function noteTranscriptRates(messages, { sessionId = '' } = {}) {
  * The page never loads a worker's own transcript, so the number has to come to it as
  * an event — the same per-step tokens and window, measured where the transcript is.
  */
-export function noteRunRate({ dir = '', role = '', model = '', tps = 0, at = 0 } = {}) {
+export function noteRunRate({ dir = '', role = '', model = '', written = 0, ms = 0, stepId = '', tps = 0, at = 0 } = {}) {
+  if (!dir || !role) return false;
+  const stamp = Number(at) || Date.now();
+  if (Number(written) > 0 && Number(ms) > 0) {
+    const prev = getRoleRate(dir, role, model);
+    const base = prev && !Number(prev.tps) && Array.isArray(prev.samples) ? prev.samples : [];
+    const samples = addRecentStep(base, { id: stepId, written: Number(written), ms: Number(ms), at: stamp });
+    if (samples === base) return false;
+    storeStepSamples(dir, role, model, samples, stamp);
+    paintRates();
+    return true;
+  }
+  // A single-step rate from an older runner (before the recent window): keep it
+  // working until the server is restarted, rather than dropping the reading.
   const value = Number(tps) || 0;
-  if (!dir || !role || !value) return false;
-  rememberRoleRate(dir, role, model, { tps: value, at: Number(at) || Date.now(), source: 'step' });
+  if (!value) return false;
+  rememberRoleRate(dir, role, model, { tps: value, at: stamp, source: 'step' });
   paintRates();
   return true;
 }
@@ -338,6 +383,10 @@ export function forgetUsageSamples() {
 export function noteArchitectUsage(ev) {
   const tokens = ev.raw?.data?.tokens;
   if (!tokens) return;
+  // A cloud provider's usage event carries the step's own tokens, not the
+  // session's running total, so subtracting one event from the next is wrong.
+  // Its speed comes only from the finished steps in the transcript.
+  if (isCloudModel(modelFor('architect'))) return;
   const measured = measureSession(ev.sessionId, ev);
   if (measured) rememberRoleRate(projectDir(), 'architect', modelFor('architect'), measured);
   paintRates();
@@ -434,6 +483,12 @@ export function noteWorkerUsage(ev) {
   if (!run || !ev.sessionId || ev.sessionId !== run.workerId) return;
   const tokens = ev.raw?.data?.tokens;
   if (!tokens) return;
+  // A cloud worker is measured by the runner from the engine's finished steps and
+  // sent as `run.rate`; its usage event is per-step and would only corrupt that.
+  if (isCloudModel(run.model || modelFor(run.role))) {
+    deltaWindow.delete(ev.sessionId);
+    return;
+  }
   measureSession(ev.sessionId, ev, { consumeWindow: false });
   const total = (Number(tokens.output) || 0) + (Number(tokens.reasoning) || 0);
   const key = wired.dirKey(run.dir);
@@ -504,7 +559,7 @@ export function paintRates(now = Date.now()) {
           : own?.source === 'recent'
             ? 'recent average'
             : own?.source === 'step'
-              ? 'measured from the step'
+              ? 'average of recent steps'
               : 'measured from the stream';
       rateTip = `Speed: ${words} (${how}).`;
     }

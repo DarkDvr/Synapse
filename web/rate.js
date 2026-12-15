@@ -27,6 +27,44 @@ export function rateOf(tally, { minMs = 1000, minTokens = 40 } = {}) {
   return Math.round((tally.tokens / tally.ms) * 1000);
 }
 
+/** How many finished steps the card's recent average is taken over. */
+export const RECENT_STEPS = 10;
+
+/**
+ * Add one finished step to a recent window, skipping what is not a sample.
+ *
+ * A step under a second or under the tally's token floor is mostly overhead, not a
+ * rate: it would read as 400 tok/s beside a 166 tok/s chat. A repeated step id (a
+ * transcript re-read after a page reload, or a replayed run event) is not added
+ * twice. The window keeps the newest steps, weighted by their own tokens over time.
+ */
+export function addRecentStep(samples, step, { limit = RECENT_STEPS, minMs = 1000, minTokens = 40 } = {}) {
+  const list = Array.isArray(samples) ? samples : [];
+  if (!step || typeof step !== 'object') return list;
+  const written = Number(step.written);
+  const ms = Number(step.ms);
+  if (!Number.isFinite(written) || written < minTokens) return list;
+  if (!Number.isFinite(ms) || ms < minMs) return list;
+  const id = String(step.id || '');
+  if (id && list.some((s) => String(s?.id || '') === id)) return list;
+  return [
+    ...list,
+    { id, written, ms, at: Number(step.at) || 0 },
+  ].slice(-Math.max(1, limit));
+}
+
+/** Weighted tokens per second over a recent window of finished steps. */
+export function recentRateOf(samples, opts) {
+  const list = Array.isArray(samples) ? samples : [];
+  let tokens = 0;
+  let ms = 0;
+  for (const s of list) {
+    tokens += Number(s?.written) || 0;
+    ms += Number(s?.ms) || 0;
+  }
+  return rateOf({ tokens, ms }, opts);
+}
+
 /**
  * One completed step's speed, from the engine's own record.
  *

@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { addSample, rateOf, stepRateOf } from '../web/rate.js';
+import { addSample, rateOf, stepRateOf, addRecentStep, recentRateOf, RECENT_STEPS } from '../web/rate.js';
 
 test('a run averages its measured steps', () => {
   // Two steps, 500 tokens in 6.5 s and 1,500 in 19.5 s: 2,000 / 26 s = 77 tok/s.
@@ -66,4 +66,29 @@ test('a step without the engine’s own window is not a rate', () => {
   assert.equal(stepRateOf({ output: 100 }, { firstToken: 1000, streamed: 1000 }), null);
   assert.equal(stepRateOf(null, { firstToken: 1, streamed: 1000 }), null);
   assert.equal(stepRateOf({ output: 100 }, { firstToken: 1000, streamed: 1200 }), null);
+});
+
+test('a cloud rate is the weighted average of its recent finished steps', () => {
+  // Real shapes from a cloud turn: a step swings 128-330 tok/s, and a 950 ms
+  // tool-call step reads 428 — the card must not follow the newest step.
+  const steps = [
+    { id: 's1', written: 2473, ms: 19315 },
+    { id: 's2', written: 6622, ms: 21448 },
+    { id: 's3', written: 407, ms: 950 }, // under a second: overhead, not a sample
+    { id: 's4', written: 1066, ms: 3226 },
+  ];
+  let window = [];
+  for (const s of steps) window = addRecentStep(window, s);
+  assert.equal(window.length, 3, 'the sub-second step is skipped');
+  assert.equal(recentRateOf(window), 231, '10,161 tokens over 43.989 s');
+});
+
+test('the same finished step is added once, and only the newest stay', () => {
+  let window = [];
+  for (let i = 1; i <= 12; i++) window = addRecentStep(window, { id: `s${i}`, written: 1000, ms: 5000 });
+  assert.equal(window.length, RECENT_STEPS);
+  assert.equal(window[0].id, 's3', 'the oldest two fell out of the window');
+  assert.equal(addRecentStep(window, { id: 's12', written: 1000, ms: 5000 }), window, 'a replayed id is not added');
+  assert.equal(addRecentStep(window, { id: 'tiny', written: 20, ms: 5000 }), window, 'under the token floor');
+  assert.equal(addRecentStep(window, { id: 'short', written: 900, ms: 600 }), window, 'under the time floor');
 });

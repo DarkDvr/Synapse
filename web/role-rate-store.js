@@ -10,6 +10,7 @@
 // Synapse restart, and it is keyed by project so two projects' cards cannot borrow each
 // other's figure.
 import { state } from './state.js';
+import { RECENT_STEPS } from './rate.js';
 
 const STORAGE_KEY = 'synapse.roleRates.v1';
 export const normDir = (dir) => String(dir || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
@@ -57,6 +58,17 @@ export function getRoleRate(dir, role, model = '') {
 /** A new step's tally replaces the role's reading, and is saved. */
 export function rememberRoleRate(dir, role, model, tally) {
   if (!dir || !role || !tally) return null;
+  const samples = Array.isArray(tally.samples)
+    ? tally.samples
+      .map((s) => ({
+        id: String(s?.id || ''),
+        written: Math.max(0, Number(s?.written) || 0),
+        ms: Math.max(0, Number(s?.ms) || 0),
+        at: Math.max(0, Number(s?.at) || 0),
+      }))
+      .filter((s) => s.written > 0 && s.ms > 0)
+      .slice(-RECENT_STEPS)
+    : [];
   const rec = {
     role,
     model: String(model || ''),
@@ -69,6 +81,9 @@ export function rememberRoleRate(dir, role, model, tally) {
     tps: Math.max(0, Number(tally.tps) || 0),
     source: String(tally.source || ''),
     phase: String(tally.phase || ''),
+    // A step-based reading keeps its recent finished steps, so the card can show
+    // their weighted average and a reload cannot add the same step twice.
+    samples,
   };
   if (!state.roleRates) state.roleRates = new Map();
   state.roleRates.set(roleRateKey(dir, role), rec);

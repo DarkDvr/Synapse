@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { withinWindow, cacheShare, lastPromptOf, noteArchitectCompaction, noteArchitectUsage, rateViewWiring, noteDelta, noteStepStart, writingWindowMs, noteWorkerUsage, resetRate, forgetUsageSamples, sessionRate, rateText, noteTranscriptRates, noteRunRate } from '../web/rate-view.js';
-import { getRoleRate } from '../web/role-rate-store.js';
+import { getRoleRate, roleRateKey } from '../web/role-rate-store.js';
 import { state } from '../web/state.js';
 import { promptParts } from '../src/runs.js';
 
@@ -219,6 +219,8 @@ test('a rate the operator has seen stays, however old the sample is', () => {
   // ten minutes later, and it still reads.
   const old = { tokens: 900, ms: 3000, at: Date.now() - 10 * 60 * 1000 };
   assert.equal(rateText(old), '300 tok/s');
+  // A tally saved by the new store carries an empty step window; it is still a tally.
+  assert.equal(rateText({ ...old, tps: 0, samples: [] }), '300 tok/s');
   assert.equal(rateText({ tokens: 0, ms: 0, at: Date.now() }), '', 'nothing measured: nothing invented');
   assert.equal(rateText(null), '');
 });
@@ -253,9 +255,130 @@ test('a finished cloud step gives its own speed, once', () => {
   assert.equal(rateText(getRoleRate('F:/p', 'architect', '')), '100 tok/s');
 });
 
-test('a worker’s step arrives as a rate of its own', () => {
-  noteRunRate({ dir: 'F:/p', role: 'designer', model: 'm1', tps: 73.4, at: 5 });
+test('a worker’s steps average in a recent window, not the newest alone', () => {
+  state.roleRates = new Map();
+  noteRunRate({ dir: 'F:/p', role: 'designer', model: 'm1', written: 2000, ms: 10000, stepId: 'w1', at: 5 });
+  noteRunRate({ dir: 'F:/p', role: 'designer', model: 'm1', written: 1000, ms: 10000, stepId: 'w2', at: 6 });
+  assert.equal(rateText(getRoleRate('F:/p', 'designer', 'm1')), '150 tok/s');
+  assert.equal(
+    noteRunRate({ dir: 'F:/p', role: 'designer', model: 'm1', written: 1000, ms: 10000, stepId: 'w2', at: 7 }),
+    false,
+    'the same finished step is not added twice',
+  );
+  assert.equal(rateText(getRoleRate('F:/p', 'designer', 'm1')), '150 tok/s');
+  assert.equal(
+    noteRunRate({ dir: 'F:/p', role: 'designer', model: 'm1', written: 400, ms: 900, stepId: 'w3', at: 8 }),
+    false,
+    'a sub-second step is skipped',
+  );
+  assert.equal(rateText(getRoleRate('F:/p', 'designer', 'm1')), '150 tok/s');
+  // A single-step rate from an older runner still works until the server restarts.
+  noteRunRate({ dir: 'F:/p', role: 'designer', model: 'm1', tps: 73.4, at: 9 });
   assert.equal(rateText(getRoleRate('F:/p', 'designer', 'm1')), '73 tok/s');
+});
+
+test('the recent step window survives a page reload with the same reading', () => {
+  state.roleRates = new Map();
+  noteRunRate({ dir: 'F:/q', role: 'coder-1', model: 'm2', written: 2000, ms: 10000, stepId: 'p1', at: 1 });
+  noteRunRate({ dir: 'F:/q', role: 'coder-1', model: 'm2', written: 1000, ms: 10000, stepId: 'p2', at: 2 });
+  const saved = getRoleRate('F:/q', 'coder-1', 'm2');
+  // A fresh page loads the same record from storage.
+  state.roleRates = new Map([[roleRateKey('F:/q', 'coder-1'), { ...saved }]]);
+  assert.equal(rateText(getRoleRate('F:/q', 'coder-1', 'm2')), '150 tok/s');
+  assert.equal(
+    noteRunRate({ dir: 'F:/q', role: 'coder-1', model: 'm2', written: 1000, ms: 10000, stepId: 'p2', at: 3 }),
+    false,
+    'a replayed step does not change the window after reload',
+  );
+  assert.equal(rateText(getRoleRate('F:/q', 'coder-1', 'm2')), '150 tok/s');
+});
+
+test('a cloud usage event never overwrites the step average', () => {
+  const previousConfig = state.config;
+  state.config = {
+    engine: { opencode: { providers: [
+      { id: 'oc-go', type: 'openai', baseURL: 'https://opencode.ai/zen/go/v1' },
+    ] } },
+  };
+  rateViewWiring({
+    currentProject: () => ({ directory: 'F:/p' }),
+    selectionFor: () => ({ ref: 'oc-go/deepseek-v4.1-flash' }),
+  });
+  state.roleRates = new Map();
+  state.sessionId = 'cloud_2';
+  state.archCtx = null;
+  const messages = [
+    { id: 'a-c1', type: 'assistant', created: 1, raw: { tokens: { output: 1000, reasoning: 1000 }, time: { firstToken: 1000, streamed: 11000 } } },
+    { id: 'a-c2', type: 'assistant', created: 2, raw: { tokens: { output: 600, reasoning: 400 }, time: { firstToken: 1000, streamed: 11000 } } },
+  ];
+  noteTranscriptRates(messages, { sessionId: 'cloud_2' });
+  assert.equal(rateText(getRoleRate('F:/p', 'architect', 'oc-go/deepseek-v4.1-flash')), '150 tok/s');
+  // The engine's per-step usage event (a later bigger step) must not move it.
+  noteDelta({ sessionId: 'cloud_2' });
+  noteArchitectUsage({ sessionId: 'cloud_2', raw: { data: { tokens: { output: 1200, reasoning: 1500 } } } });
+  assert.equal(sessionRate('cloud_2'), null, 'no stream sample for a cloud session');
+  assert.equal(rateText(getRoleRate('F:/p', 'architect', 'oc-go/deepseek-v4.1-flash')), '150 tok/s');
+  // A new finished step joins the recent window: (2000 + 1000 + 1000) / 25 s = 160.
+  const more = [...messages, {
+    id: 'a-c3',
+    type: 'assistant',
+    created: 3,
+    raw: { tokens: { output: 500, reasoning: 500 }, time: { firstToken: 1000, streamed: 6000 } },
+  }];
+  noteTranscriptRates(more, { sessionId: 'cloud_2' });
+  assert.equal(rateText(getRoleRate('F:/p', 'architect', 'oc-go/deepseek-v4.1-flash')), '160 tok/s');
+  state.config = previousConfig;
+});
+
+test('a cloud worker usage event never overwrites its step average', async () => {
+  const previousConfig = state.config;
+  state.config = {
+    engine: { opencode: { providers: [
+      { id: 'oc-go', type: 'openai', baseURL: 'https://opencode.ai/zen/go/v1' },
+    ] } },
+  };
+  rateViewWiring({
+    currentRun: () => ({ dir: 'F:/p', workerId: 'w-cloud', role: 'designer', model: 'oc-go/deepseek-v4.1-flash' }),
+    dirKey: (d) => String(d || '').toLowerCase(),
+    currentProject: () => ({ directory: 'F:/p' }),
+    selectionFor: () => ({ ref: 'oc-go/deepseek-v4.1-flash' }),
+    fmtTokens: (n) => String(n),
+  });
+  state.roleRates = new Map();
+  state.rates.clear();
+  noteRunRate({ dir: 'F:/p', role: 'designer', model: 'oc-go/deepseek-v4.1-flash', written: 2000, ms: 10000, stepId: 'r1', at: 1 });
+  noteDelta({ sessionId: 'w-cloud' });
+  await new Promise((r) => setTimeout(r, 450));
+  noteDelta({ sessionId: 'w-cloud' });
+  noteWorkerUsage({ sessionId: 'w-cloud', raw: { data: { tokens: { output: 2500, reasoning: 1000 } } } });
+  assert.equal(state.rates.get('f:/p'), undefined, 'no stream-measured sample');
+  assert.equal(rateText(getRoleRate('F:/p', 'designer', 'oc-go/deepseek-v4.1-flash')), '200 tok/s');
+  state.config = previousConfig;
+});
+
+test('a local server still feeds its speed from the usage event', async () => {
+  const previousConfig = state.config;
+  state.config = {
+    engine: { opencode: { providers: [
+      { id: 'glia', type: 'openai', baseURL: 'http://127.0.0.1:8080/v1' },
+    ] } },
+  };
+  rateViewWiring({
+    currentProject: () => ({ directory: 'F:/p' }),
+    selectionFor: () => ({ ref: 'glia/qwen' }),
+  });
+  state.roleRates = new Map();
+  state.sessionId = 'local_1';
+  noteArchitectUsage({ sessionId: 'local_1', raw: { data: { tokens: { input: 10, output: 80 } } } });
+  noteDelta({ sessionId: 'local_1' });
+  await new Promise((r) => setTimeout(r, 1050));
+  noteDelta({ sessionId: 'local_1' });
+  noteArchitectUsage({ sessionId: 'local_1', raw: { data: { tokens: { input: 10, output: 180 } } } });
+  const rec = getRoleRate('F:/p', 'architect', 'glia/qwen');
+  assert.ok(rec, 'the usage event still gives a local reading');
+  assert.equal(rec.tokens, 100, 'the session total still yields a step sample');
+  assert.match(rateText(rec), /tok\/s$/, 'the local card still reads its rate');
+  state.config = previousConfig;
 });
 
 test('a role card keeps its own rate, not the active worker\'s', async () => {
