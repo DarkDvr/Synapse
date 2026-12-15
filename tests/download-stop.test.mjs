@@ -1,4 +1,4 @@
-// Stop With Reason on a running browser download.
+// The Stop chip on a running browser download (it opens the Stop With Reason dialog).
 //
 // The page's chip opens the same reason dialog as "Reject With Reason", refuses
 // an empty sentence, and sends the request through the API. The API writes one
@@ -88,7 +88,7 @@ test('the API refuses a download stop without a reason, and records the operator
   assert.ok(logs.some((line) => /download stop requested/.test(line) && /ANDREWS/.test(line)), JSON.stringify(logs));
 });
 
-test('the Stop With Reason chip is on the running download, and only while it runs', () => {
+test('the Stop chip is on the running download before its link, and only while it runs', () => {
   state.sessionId = 'ses_test';
   state.downloadLive = { id: 'd1', name: 'file.zip', received: 10, total: 100, state: 'inProgress', speed: 5, at: Date.now() };
   state.busy = true;
@@ -97,12 +97,15 @@ test('the Stop With Reason chip is on the running download, and only while it ru
     input: { url: 'https://example.com/file.zip' },
   };
   const html = renderTool(running);
-  assert.match(html, /class="tool-stop"/, 'the running download has no Stop With Reason chip');
-  assert.match(html, />Stop With Reason</, 'the chip is not labelled Stop With Reason');
+  assert.match(html, /class="tool-stop"/, 'the running download has no Stop chip');
+  assert.match(html, />Stop</, 'the chip is not labelled Stop');
+  assert.ok(
+    html.indexOf('class="tool-stop"') < html.indexOf('class="tool-target"'),
+    'the Stop chip is not before the link address',
+  );
   assert.match(html, /data-download-stop="ses_test"/);
   assert.match(html, /data-download-call="call-dl"/);
   assert.match(html, /data-download-id="d1"/);
-  assert.doesNotMatch(html, /data-download-stop[^>]*>Stop</, 'a plain Stop chip exists');
 
   // A stale streaming call from a cut turn is history, not something to stop.
   state.busy = false;
@@ -122,6 +125,11 @@ test('the Stop With Reason chip is on the running download, and only while it ru
   ], 'm1:call-open');
   assert.match(group, /tool-group-row has-stop/);
   assert.match(group, /class="tool-stop" data-download-stop="ses_test"/);
+  assert.match(
+    group,
+    /class="tool-stop"[^>]*>Stop<\/button><span class="tool-group-target"/,
+    'the grouped Stop chip is not before the link address',
+  );
   state.busy = false;
   state.downloadLive = null;
 });

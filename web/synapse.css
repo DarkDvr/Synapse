@@ -2232,7 +2232,7 @@ details:not([open]) > [data-fold-body] { display: none; }
   font-family: var(--mono); font-size: calc(var(--chat-fs) * 0.8);
   border-top: 1px solid rgba(255, 255, 255, 0.045);
 }
-.tool-group-row.has-stop { grid-template-columns: 10px minmax(0, max-content) minmax(0, 1fr) auto; }
+.tool-group-row.has-stop { grid-template-columns: 10px minmax(0, max-content) auto minmax(0, 1fr); }
 .tool-group-row:first-child { border-top: none; }
 .tool-group-row .status-dot { width: 6px; height: 6px; box-shadow: none; }
 /* The name is a literal: "SynaBrowse · Click" is one token, not two lines. The old
@@ -2296,16 +2296,19 @@ details:not([open]) > [data-fold-body] { display: none; }
 /* Yellow once a note is on it: the operator's own words are waiting to be delivered. */
 .timer-chip.is-noted { color: var(--yellow); border-color: rgba(237, 194, 90, 0.4); }
 
-/* The Stop With Reason chip on a running download. Red because it throws the
-   transfer away, whether or not the pointer is over it. */
-.tool-head .tool-stop {
+/* The Stop chip on a running download. Red because it throws the transfer away,
+   whether or not the pointer is over it. */
+.tool-head .tool-stop,
+.tool-group-row .tool-stop {
   font: inherit; font-size: calc(var(--chat-fs) * 0.78); line-height: 1.55;
-  padding: 0 7px; border-radius: 5px; cursor: pointer; white-space: nowrap; flex: none;
-  align-self: stretch; margin: -2px 0;
+  padding: 0 7px; border-radius: 5px; cursor: pointer; white-space: nowrap;
   background: #23262b; color: #ff8f7f; border: 1px solid rgba(226, 96, 76, 0.45);
 }
-.tool-head .tool-stop:hover { background: rgba(226, 96, 76, 0.14); color: #ffb4a6; }
-.tool-head .tool-stop:focus-visible { outline: 2px solid rgba(124, 108, 255, 0.8); outline-offset: 1px; }
+.tool-head .tool-stop { flex: none; align-self: stretch; margin: -2px 0; }
+.tool-head .tool-stop:hover,
+.tool-group-row .tool-stop:hover { background: rgba(226, 96, 76, 0.14); color: #ffb4a6; }
+.tool-head .tool-stop:focus-visible,
+.tool-group-row .tool-stop:focus-visible { outline: 2px solid rgba(124, 108, 255, 0.8); outline-offset: 1px; }
 .tool-group-row .tool-stop { font: inherit; font-size: calc(var(--chat-fs) * 0.76); line-height: 1.5; }
 
 .tool-detail { border-top: 1px solid #2a2d33; }
@@ -4126,7 +4129,7 @@ body { overflow-anchor: none; }
 }
 /* The link gives way first: its width is the row's free space, not a share of the live
    numbers the operator is reading. */
-.tool-live[data-live="download"] + .tool-target { flex: 1 1 0; }
+.tool-live[data-live="download"] ~ .tool-target { flex: 1 1 0; }
 .console-open {
   align-self: center; margin-left: 1px;
   display: inline-grid; place-items: center;

@@ -47,8 +47,8 @@ browser chrome: no downloads panel, no first-run or crash bubbles, no Edge taskb
   state until the five-minute timeout, and told the model `Downloading ... 0 B` after the
   file had already completed on disk. `waitForSettledDownload` looks the id up each poll,
   so a completion reaches the model with the saved path and the real byte count (15 Dec).
-- **Stop With Reason is the only way to stop a download (15 Dec).** The red chip on the
-  running download call opens the same reason dialog as `Reject With Reason`; an empty
+- **Stop is the only way to stop a download (15 Dec).** The red **Stop** chip, before the
+  link on the running download call, opens the same reason dialog as `Reject With Reason`; an empty
   reason cannot submit, and `stopDownload` in `src/api.js` refuses one too. The API writes
   one project-scoped request file in `data\browser\stop` (`src/browser/stop-request.js`);
   the SynaBrowse server takes it on its wait tick and calls `cancelDownload`. In CDP

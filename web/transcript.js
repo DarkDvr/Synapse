@@ -1594,8 +1594,8 @@ export function renderBrowserGroup(items, key = '') {
     const target = toolTarget(part);
     const stop = downloadStopChip(part);
     return `<div class="tool-group-row${stop ? ' has-stop' : ''}"><span class="status-dot ${state}" role="img" aria-label="${esc(state)}"></span>` +
-      `<span class="tool-group-name">${esc(toolLabel(part))}</span>` +
-      `<span class="tool-group-target" title="${esc(target)}">${esc(target || '—')}</span>${stop}</div>`;
+      `<span class="tool-group-name">${esc(toolLabel(part))}</span>${stop}` +
+      `<span class="tool-group-target" title="${esc(target)}">${esc(target || '—')}</span></div>`;
   }).join('');
   return `<div class="tool-card tool-group${open ? ' open' : ''}"${line} data-tool-card="${esc(id)}">
     <div class="tool-head" role="button" tabindex="0" data-tool-toggle="${esc(id)}" aria-expanded="${open}" aria-controls="${esc(id)}-detail">
@@ -1718,12 +1718,12 @@ export function resetToolSlots() {
 export { stepBar } from './format.js';
 
 /**
- * The red Stop With Reason chip on a running download.
+ * The red Stop chip on a running download.
  *
  * Only the running call shows it, and only while the chat is busy: a stale
  * streaming call from a cut turn is history, not something to stop. It sits in the
- * card's head like the timer chips, so the click handler in app.js runs before the
- * fold toggle and the keydown guard keeps Enter on it from folding the card.
+ * card's head, just before the link it stops, so the click handler in app.js runs
+ * before the fold toggle and the keydown guard keeps Enter on it from folding the card.
  */
 export function downloadStopChip(part) {
   const status = String(part?.status || 'unknown').toLowerCase();
@@ -1734,7 +1734,7 @@ export function downloadStopChip(part) {
   const sessionId = String(state.sessionId || '');
   const callId = String(part?.id || '');
   const downloadId = String(state.downloadLive?.id || '');
-  return `<button type="button" class="tool-stop" data-download-stop="${esc(sessionId)}" data-download-call="${esc(callId)}" data-download-id="${esc(downloadId)}" title="Stop this download and tell the model why">Stop With Reason</button>`;
+  return `<button type="button" class="tool-stop" data-download-stop="${esc(sessionId)}" data-download-call="${esc(callId)}" data-download-id="${esc(downloadId)}" title="Stop this download and tell the model why">Stop</button>`;
 }
 
 // A tool call is one line until you ask for the detail - you rarely need the
@@ -1901,8 +1901,8 @@ export function renderTool(part) {  const status = String(part.status || 'unknow
       ${timerClock(part, timerFor(part), timerGone(part))}
       ${timerChips(part)}
       ${liveHtml}${tookHtml}
-      <span class="tool-target" title="${esc(target)}">${esc(target)}</span>
-      ${stopChip}${permChip}${openChip}
+      ${stopChip}<span class="tool-target" title="${esc(target)}">${esc(target)}</span>
+      ${permChip}${openChip}
       ${quietPill ? '' : `<span class="tool-state state-pill ${cls}"${failNote ? ` title="${esc(failNote.slice(0, 240))}"` : ''}>${esc(label)}</span>`}
       <span class="tool-chev" aria-hidden="true">›</span>
     </div>
@@ -1973,4 +1973,3 @@ export function attachmentImage(message, index) {
   if (!data || !/^image\//i.test(mime)) return null;
   return { mime, data };
 }
-
