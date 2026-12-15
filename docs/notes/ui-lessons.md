@@ -456,11 +456,11 @@ clock and picker joined into one row.
   call has no path and no chip. The Open chip sits before the prompt, like Stop before a
   download's link. Opening a plain file goes through `src/desktop/open-file.ps1`, which brings
   the opened window to the front: the server is a hidden child process, so launching it from
-  `explorer.exe` left it behind Synapse (15 Dec). A picture goes through the same helper with
-  Edge by full path: the Photos association on this machine spun forever on a valid PNG while
-  the file decoded correctly, so pictures no longer use the association (16 Dec). Chips on a
-  tool card — Open, state, permission, Stop, timer — use regular weight; only the node's own
-  name is bold (16 Dec).
+  `explorer.exe` left it behind Synapse (15 Dec). The helper goes through `explorer.exe` to
+  start the file and its association: PowerShell's `Start-Process` on the file opened Photos
+  without the picture and left it spinning on a valid PNG (16 Dec). Spawn the helper attached
+  — a detached helper opened no visible window. Chips on a tool card use regular weight, and
+  the state chips and Open label are lower case (16 Dec); only the node's own name is bold.
 - **The whole chat takes a dropped file.** Drag from Explorer onto the transcript or the
   composer and it lands in the same attachment strip as the paperclip and Ctrl+V, under the
   same 8MB/48MB/24-file rules. The dock is the target, not the one-line box: aiming at a text

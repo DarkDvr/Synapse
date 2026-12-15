@@ -499,7 +499,7 @@ test('both image tools wear the yellow words, under their new names', () => {
   assert.match(html, /\(194 sec\)/, 'a finished edit does not say how long it took');
   assert.match(html, /base\.png \+ 1 reference/, 'the row does not name the picture it changed');
   assert.match(html, /class="tool-open state-pill ok"[^>]*data-open-file="\.project\/art\/edit\.png"/);
-  assert.match(html, />Open<\/button>/, 'the finished edit has no Open chip');
+  assert.match(html, />open<\/button>/, 'the finished edit has no Open chip');
   assert.ok(
     html.indexOf('class="tool-open') < html.indexOf('class="tool-target"'),
     'the Open chip is not before the prompt',
@@ -768,7 +768,7 @@ test('a worker’s image call opens like the chat card, and names the picture it
   assert.match(html, /saved to \.project\/art\/x\.png/, 'the result is not in the body');
   assert.match(html, /data-file="\.project\/art\/x\.png"/, 'the worker card does not name the saved picture');
   assert.match(html, /data-open-file="\.project\/art\/x\.png"/, 'the worker card has no Open chip');
-  assert.match(html, />Open<\/button>/, 'the worker card Open chip is not a button');
+  assert.match(html, />open<\/button>/, 'the worker card Open chip is not a button');
   assert.ok(
     html.indexOf('class="tool-open') < html.indexOf('class="tool-target"'),
     'the worker card Open chip is not before the prompt',

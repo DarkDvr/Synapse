@@ -8,19 +8,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { findEdge } from './browser/browser.js';
+import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
 /** `src/desktop/open-file.ps1` - starts a file and brings its window to the front. */
 export const OPEN_FILE_SCRIPT = path.join(HERE, 'desktop', 'open-file.ps1');
-
-/** Picture files open in Edge: the Photos app on this machine spins on a valid PNG (16 Dec). */
-const PICTURE_FILE = /\.(png|jpe?g|webp|gif|bmp|avif|svg)$/i;
-export function isPictureFile(file) {
-  return PICTURE_FILE.test(String(file || ''));
-}
 
 /** Is `child` the same as, or under, `parent`? Case-insensitive on Windows. */
 export function inside(child, parent) {
@@ -108,7 +101,7 @@ export function explorerArgs(resolved, { select = false } = {}) {
 
 /**
  * Open a resolved path: folders and `/select` through Explorer, a plain file through the
- * association helper, and a picture in Edge by full path (Photos spun on a valid PNG).
+ * association helper (which brings the window forward).
  *
  * Explorer is spawned directly with an argument array — never a shell string — so
  * a file name cannot become a command.
@@ -120,18 +113,14 @@ export function openInExplorer(resolved, { select = false } = {}) {
   // through the helper that starts it through the shell association and then brings the
   // new window forward; folders and /select stay on Explorer's own arguments.
   if (process.platform === 'win32' && !select && !resolved.isDir) {
-    const viewer = isPictureFile(resolved.path) ? findEdge() : '';
-    const argsForHelper = [
-      '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden',
-      '-File', OPEN_FILE_SCRIPT, '-Path', resolved.path,
-    ];
-    if (viewer) {
-      argsForHelper.push('-Viewer', viewer, '-Url', pathToFileURL(resolved.path).href);
-    }
     const child = spawn(
       'powershell.exe',
-      argsForHelper,
-      { detached: true, stdio: 'ignore', windowsHide: true },
+      [
+        '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden',
+        '-File', OPEN_FILE_SCRIPT, '-Path', resolved.path,
+      ],
+      // A detached helper cannot launch a visible app window on this machine (16 Dec).
+      { stdio: 'ignore', windowsHide: true },
     );
     child.unref();
     return args;

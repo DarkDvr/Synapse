@@ -114,7 +114,7 @@ and the commits, not the code. One reason per sentence.
   hovered, and Settings' **Revert** is red too — the controls that throw work away.
 - **The live path is one colour: a yellow arrow with yellow ants**, told apart from the
   orange accent by their glow; delegation cards wear it too, and **red means blocked only**.
-- **All button labels are Title Case.** Buttons only — not headings, body text or tooltips. **Chips on nodes use regular weight**, never bold; only the node's own name is heavier.
+- **All button labels are Title Case.** Buttons only — not headings, body text or tooltips. **State chips on nodes use regular weight and lower-case labels** (Open included); only the node's own name is heavier.
 
 ### Working style
 

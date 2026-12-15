@@ -128,7 +128,7 @@ export function renderTrace(t) {
     const file = String(tool?.file || '').trim() || made;
     const fileAttr = file ? ` data-file="${esc(file)}"` : '';
     const openChip = made
-      ? `<button type="button" class="tool-open state-pill ok" data-open-file="${esc(made)}" title="Open the generated picture: ${esc(made)}">Open</button>`
+      ? `<button type="button" class="tool-open state-pill ok" data-open-file="${esc(made)}" title="Open the generated picture: ${esc(made)}">open</button>`
       : '';
     const key = line ? line.replace(/^ data-line="|"$/g, '') : '';
     const open = key && state.open.has(key);

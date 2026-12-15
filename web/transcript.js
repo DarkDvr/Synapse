@@ -1883,7 +1883,7 @@ export function renderTool(part) {  const status = String(part.status || 'unknow
   const decision = part.id ? state.permissionDecisions?.get(part.id) : null;
   const permChip = decision?.outside ? permissionChip(decision) : '';
   const openChip = made
-    ? `<button type="button" class="tool-open state-pill ok" data-open-file="${esc(made)}" title="Open the generated picture: ${esc(made)}">Open</button>`
+    ? `<button type="button" class="tool-open state-pill ok" data-open-file="${esc(made)}" title="Open the generated picture: ${esc(made)}">open</button>`
     : '';
   const stopChip = downloadStopChip(part);
   // A failed call put its reason in the collapsed detail, so a card said "Failed" and

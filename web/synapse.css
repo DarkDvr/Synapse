@@ -2325,6 +2325,7 @@ details:not([open]) > [data-fold-body] { display: none; }
 .state-pill {
   display: inline-flex; align-items: center; gap: 4px;
   font-size: calc(var(--chat-fs) * 0.72); font-weight: 400; border-radius: 5px; padding: 0 5px;
+  text-transform: lowercase;
   border: 1px solid var(--line); color: var(--muted);
 }
 .state-pill.ok    { color: var(--green); border-color: #26543f; background: var(--green-soft); }
@@ -2334,7 +2335,7 @@ details:not([open]) > [data-fold-body] { display: none; }
 /* The green Open chip on a finished imagegen card: a button in the card's head, handled
    before the fold toggle like the timer chips. */
 .tool-head .tool-open {
-  flex: none; align-self: stretch; margin: -2px 0; padding: 0 5px; line-height: inherit; cursor: pointer;
+  flex: none; margin: 0; padding: 0 5px; line-height: inherit; cursor: pointer;
   font-family: inherit; appearance: none;
 }
 .tool-head .tool-open:hover { filter: brightness(1.3); }

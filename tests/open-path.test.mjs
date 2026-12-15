@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { resolveProjectPath, explorerArgs, inside, OPEN_FILE_SCRIPT, isPictureFile } from '../src/open-path.js';
+import { resolveProjectPath, explorerArgs, inside, OPEN_FILE_SCRIPT } from '../src/open-path.js';
 import { tmpdir } from './tmpdir.mjs';
 
 test('a file inside the project resolves, and says what it is', () => {
@@ -55,25 +55,16 @@ test('a file is revealed with the path attached to /select, and a folder opens a
 test('opening a file uses the helper that brings its window forward', () => {
   assert.ok(fs.existsSync(OPEN_FILE_SCRIPT), 'the open-file helper script is missing');
   const ps = fs.readFileSync(OPEN_FILE_SCRIPT, 'utf8');
-  assert.match(ps, /Start-Process -FilePath \$Path/);
-  assert.match(ps, /Start-Process -FilePath \$Viewer/);
-  assert.match(ps, /--new-window/);
+  assert.match(ps, /Start-Process -FilePath \$explorer -ArgumentList/);
+  assert.match(ps, /Join-Path \$env:WINDIR 'explorer\.exe'/);
+  assert.doesNotMatch(ps, /Start-Process -FilePath \$Path/, 'the helper started the file directly');
   assert.match(ps, /SetForegroundWindow/);
   assert.match(ps, /SwitchToThisWindow/);
   const src = fs.readFileSync(path.join(process.cwd(), 'src/open-path.js'), 'utf8');
   assert.match(src, /process\.platform === 'win32' && !select && !resolved\.isDir/);
   assert.match(src, /'open-file\.ps1'/);
-  assert.match(src, /isPictureFile\(resolved\.path\) \? findEdge\(\)/);
-  assert.match(src, /pathToFileURL\(resolved\.path\)\.href/);
-});
-
-test('pictures are the files that go to Edge, not the Photos association', () => {
-  assert.equal(isPictureFile('.project/art/test_00-04-44.png'), true);
-  assert.equal(isPictureFile('C:\\p\\shot.JPG'), true);
-  assert.equal(isPictureFile('.project/art/edit.webp'), true);
-  assert.equal(isPictureFile('.project/project.md'), false);
-  assert.equal(isPictureFile('report.txt'), false);
-  assert.equal(isPictureFile(''), false);
+  assert.match(src, /spawn\(\s*'powershell\.exe'[\s\S]*?\{ stdio: 'ignore', windowsHide: true \}/, 'the helper is detached or hidden differently');
+  assert.doesNotMatch(src, /findEdge|isPictureFile/, 'a picture still goes to Edge');
 });
 
 test('a drive root is still a parent', () => {

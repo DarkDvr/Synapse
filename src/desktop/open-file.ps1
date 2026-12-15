@@ -1,17 +1,13 @@
 # open-file.ps1 - open a project file and bring its window to the front.
-# A picture is launched in Edge (`-Viewer` plus `-Url`) because the Photos association on
-# this machine spun forever on a valid PNG (16 Dec); other files use their association.
 #
 # Why this exists: the server is a hidden child process, so when it asks Explorer to
 # open a file Windows does not give the launched app the right to take the foreground.
 # The picture opens behind Synapse and the operator has to click its taskbar button.
 # Explorer still opens the file, and then this helper asks the window that appeared (a
-# new top-level window, the started process's main window, or an existing window whose
-# title changed to this file) to come forward. Nothing is found by process name.
+# new top-level window, or an existing window whose title changed to this file) to come
+# forward. Nothing is found by process name.
 param(
-  [Parameter(Mandatory = $true)][string]$Path,
-  [string]$Viewer = '',
-  [string]$Url = ''
+  [Parameter(Mandatory = $true)][string]$Path
 )
 $ErrorActionPreference = 'Stop'
 if (-not (Test-Path -LiteralPath $Path)) { exit 1 }
@@ -99,14 +95,12 @@ foreach ($w in [SynapseOpen.Win32]::Windows()) {
   $before[[string]$w.Hwnd] = [string]$w.Title
 }
 
-$launched = $null
 try {
-  if ($Viewer -and $Url) {
-    # A picture goes to Edge: the Photos association spun on a valid PNG (16 Dec).
-    $launched = Start-Process -FilePath $Viewer -ArgumentList @('--new-window', $Url) -PassThru -ErrorAction SilentlyContinue
-  } else {
-    $launched = Start-Process -FilePath $Path -PassThru -ErrorAction SilentlyContinue
-  }
+  # Go through Explorer, as the operator's own double-click does: PowerShell's
+  # Start-Process on a file association opened Photos without the picture and left it
+  # spinning on a valid PNG (16 Dec).
+  $explorer = Join-Path $env:WINDIR 'explorer.exe'
+  Start-Process -FilePath $explorer -ArgumentList ('"' + $Path + '"') -ErrorAction SilentlyContinue
 } catch { }
 
 $base = [System.IO.Path]::GetFileNameWithoutExtension($Path)
@@ -114,15 +108,6 @@ $deadline = (Get-Date).AddMilliseconds(4500)
 $found = [long]0
 while ((Get-Date) -lt $deadline) {
   Start-Sleep -Milliseconds 150
-  if ($launched) {
-    try {
-      $launched.Refresh()
-      if (-not $launched.HasExited) {
-        $handle = $launched.MainWindowHandle
-        if ($handle -ne [IntPtr]::Zero) { $found = $handle.ToInt64(); break }
-      }
-    } catch { }
-  }
   $now = [SynapseOpen.Win32]::Windows()
   foreach ($w in $now) {
     $key = [string]$w.Hwnd
