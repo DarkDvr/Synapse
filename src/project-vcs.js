@@ -54,6 +54,7 @@ export function vcsIgnore() {
     'cache/',
     'runs.jsonl',
     'persona.json',
+    'imagegen-allow',
     '*.log',
     '',
   ].join('\n');

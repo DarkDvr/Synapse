@@ -20,12 +20,24 @@
 // A registry, not a promise on the request: the card is drawn from `list()` on the next
 // poll, the answer arrives on a different request, and the asking call is holding the
 // line between the two.
+import fs from 'node:fs';
+import path from 'node:path';
 import { DEFAULT_MIN_FREE_GB, readFreeVram } from './vram.js';
 
 /** How long a full card waits before the answer is a denial. */
 export const BLOCK_WAIT_MS = 5 * 60_000;
 /** How often the card is re-read while it waits. One process start, ~30–45 ms. */
 export const BLOCK_POLL_MS = 5000;
+
+/**
+ * A project's "Always Allow" marker. It lives inside the project's own `.project`
+ * folder, so a restart keeps the answer, a rename moves it with the folder and a
+ * delete or wipe takes it away. Deleting the file revokes the grant.
+ */
+export const GRANT_FILE = path.join('.project', 'imagegen-allow');
+export function grantFile(directory) {
+  return path.join(String(directory || ''), GRANT_FILE);
+}
 
 export function createImagegenAsks({
   notify = null,
@@ -36,13 +48,39 @@ export function createImagegenAsks({
   pollMs = BLOCK_POLL_MS,
 } = {}) {
   const pending = new Map();
-  // "Always Allow" on a render card means this project, until Synapse restarts. A render
-  // loop is eight pictures; eight cards would teach the operator to allow without reading,
-  // which is the opposite of what a permission is for.
+  // "Always Allow" on a render card is the project's, written to its `.project` folder so
+  // it survives a restart. A render loop is eight pictures; eight cards would teach the
+  // operator to allow without reading, which is the opposite of what a permission is for.
+  // The set is only the fallback for a folder the marker could not be written to.
   const granted = new Set();
+  const grantKey = (directory) => path.resolve(String(directory || '')).toLowerCase();
   // Allowed for the rest of the turn that asked: one card for a batch, cleared when the
-  // model's turn ends. A project grant lives until restart; this one lives until `idle`.
+  // model's turn ends. A project grant lives in the folder; this one lives until `idle`.
   const turnGranted = new Set();
+
+  function hasGrant(directory) {
+    if (!directory) return false;
+    if (granted.has(grantKey(directory))) return true;
+    try {
+      return fs.existsSync(grantFile(directory));
+    } catch {
+      // An unreadable folder is not a grant: asking again is the safe half.
+      return false;
+    }
+  }
+
+  function keepGrant(directory) {
+    try {
+      const file = grantFile(directory);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, `${new Date().toISOString()}\n`, 'utf8');
+      return true;
+    } catch (err) {
+      granted.add(grantKey(directory));
+      log?.warn?.(`image tool: could not save Always Allow for this project: ${err.message}`);
+      return false;
+    }
+  }
 
   function clearTimers(entry) {
     if (entry.timer) clearTimeout(entry.timer);
@@ -85,6 +123,13 @@ export function createImagegenAsks({
     entry.denyTimer = null;
     entry.poll = null;
     log?.info?.('image tool: the card has room now — a render may be allowed');
+    // The memory check has passed: a standing Always Allow for this project answers it
+    // now, with no click — the same result as an ask that arrived with room to spare.
+    if (hasGrant(entry.directory)) {
+      log?.info?.(`image tool: allowed for this project already — ${entry.why}`);
+      answer(id, { allow: true, message: '' });
+      return;
+    }
     armAuto(entry, Date.now());
   }
 
@@ -135,7 +180,10 @@ export function createImagegenAsks({
       poll: null,
       blocked: low ? { freeGb, minGb: need, denyAt: at + blockMs, warm: Boolean(warm) } : null,
     };
-    if (entry.directory && granted.has(entry.directory)) {
+    // The memory check comes first: a standing Always Allow answers the ask with no card
+    // only when the card has room. When it is full, the card below is still drawn and
+    // unlock() answers it with the grant once memory is freed.
+    if (!entry.blocked && entry.directory && hasGrant(entry.directory)) {
       log?.info?.(`image tool: allowed for this project already — ${entry.why}`);
       return Promise.resolve({ allow: true, message: '', granted: true });
     }
@@ -208,8 +256,8 @@ export function createImagegenAsks({
       turnGranted.add(entry.directory);
     }
     if (always && allow && entry.directory) {
-      granted.add(entry.directory);
-      log?.info?.(`image tool: allowed for ${entry.directory} until restart`);
+      const saved = keepGrant(entry.directory);
+      log?.info?.(`image tool: allowed for ${entry.directory} from now on${saved ? '' : ' (not saved to disk)'}`);
     }
     notify?.({ kind: 'imagegen-ask', type: 'imagegen.answered', id, allow: Boolean(allow), auto, at: Date.now() });
     entry.resolve({ allow: Boolean(allow), message: String(message || '') });

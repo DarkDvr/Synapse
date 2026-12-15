@@ -7,9 +7,13 @@
 // the same terms as the engine's own.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 
-import { createImagegenAsks } from '../src/imagegen/ask.js';
+import { createImagegenAsks, GRANT_FILE } from '../src/imagegen/ask.js';
 import { DEFAULT_MIN_FREE_GB } from '../src/imagegen/vram.js';
+import { vcsIgnore } from '../src/project-vcs.js';
+import { tmpdir } from './tmpdir.mjs';
 
 const DIR = 'F:\\dev\\Synapse.Projects\\test';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -68,22 +72,66 @@ test('a refusal carries the operator"s words back', async () => {
   assert.deepEqual(await waiting, { allow: false, message: 'not now' });
 });
 
-test('Always Allow means this project, without a second card', async () => {
+test('Always Allow means this project, without a second card, and survives a restart', async () => {
+  const dir = tmpdir('synapse-imagegen-ask-');
   const asks = createImagegenAsks({});
-  const first = asks.ask({ why: 'one', directory: DIR, running: true });
+  const first = asks.ask({ why: 'one', directory: dir, running: true });
   asks.answer(asks.list()[0].requestId, { allow: true, always: true });
   await first;
+  assert.ok(fs.existsSync(path.join(dir, GRANT_FILE)), 'the grant is a marker inside the project');
+  assert.match(vcsIgnore(), /imagegen-allow/, 'the records repository does not version it');
 
-  const second = await asks.ask({ why: 'two', directory: DIR, running: true });
+  const second = await asks.ask({ why: 'two', directory: dir, running: true });
   assert.equal(second.allow, true);
   assert.equal(second.granted, true);
   assert.equal(asks.list().length, 0, 'no card the second time');
+
+  // A new process reads the marker from the project: a restart is not a new question.
+  const restarted = createImagegenAsks({});
+  const afterRestart = await restarted.ask({ why: 'two again', directory: dir, running: true });
+  assert.equal(afterRestart.allow, true);
+  assert.equal(afterRestart.granted, true);
+  assert.equal(restarted.list().length, 0, 'no card after a restart');
 
   // Another project is another question: a grant is not a machine-wide permission.
   const other = asks.ask({ why: 'three', directory: 'F:\\dev\\Synapse.Projects\\elsewhere', running: true });
   assert.equal(asks.list().length, 1);
   asks.answer(asks.list()[0].requestId, { allow: false });
   assert.equal((await other).allow, false);
+});
+
+test('a standing grant still waits for the memory check, then answers itself', async () => {
+  const dir = tmpdir('synapse-imagegen-ask-');
+  let now = { freeGb: 2, enough: false };
+  const asks = createImagegenAsks({ readVram: () => now, blockMs: 60_000, pollMs: 20 });
+  const first = asks.ask({ why: 'one', directory: dir, running: true, freeGb: 9 });
+  asks.answer(asks.list()[0].requestId, { allow: true, always: true });
+  assert.equal((await first).allow, true);
+
+  // Enough memory plus the project's Always Allow: no card is made at all.
+  const roomy = await asks.ask({ why: 'two', directory: dir, running: true, freeGb: 9 });
+  assert.equal(roomy.allow, true);
+  assert.equal(roomy.granted, true);
+  assert.equal(asks.list().length, 0, 'no card when there is room');
+
+  // A new turn: a full card is still drawn, because the grant does not outrank the
+  // memory check.
+  asks.clearTurn(dir);
+  const waiting = asks.ask({ why: 'three', directory: dir, running: true, freeGb: 2 });
+  const card = asks.list()[0];
+  assert.ok(card, 'the full card is produced');
+  assert.equal(card.imagegenBlocked.freeGb, 2, 'it names the number the card is short of');
+  let settled = false;
+  waiting.then(() => { settled = true; });
+  await sleep(30);
+  assert.equal(settled, false, 'the grant does not allow a full card');
+
+  // The memory check passes: the project grant answers it with no click.
+  now = { freeGb: 9, enough: true };
+  const result = await Promise.race([waiting, sleep(1000).then(() => ({ late: true }))]);
+  assert.equal(result.allow, true, 'the grant answers once there is room');
+  assert.equal(settled, true);
+  assert.equal(asks.list().length, 0, 'the card went on its own');
 });
 
 test('Auto-Permissions arms the card instead of answering at once', () => {

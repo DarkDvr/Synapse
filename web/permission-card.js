@@ -187,9 +187,11 @@ export function renderPermissionCards() {
                 )}" ${blocked ? 'disabled ' : ''}title="${
                   blocked
                     ? `Not now: the card has ${blocked.freeGb} GB free and a render needs at least ${blocked.minGb} GB.`
-                    : p.action === 'shell' || p.action === 'bash'
-                      ? 'Do it, and stop asking for this command and the files it names in this chat — extra arguments do not ask again.'
-                      : 'Do it, and stop asking for this exact request in this chat.'
+                    : p.scope === 'imagegen'
+                      ? 'Do it, and stop asking for image renders in this project.'
+                      : p.action === 'shell' || p.action === 'bash'
+                        ? 'Do it, and stop asking for this command and the files it names in this chat - extra arguments do not ask again.'
+                        : 'Do it, and stop asking for this exact request in this chat.'
                 }">Always Allow</button>`
           }
           <button class="btn btn-warn btn-sm" data-perm="reject" data-perm-id="${esc(

@@ -501,9 +501,10 @@ The number is `imagegen.minFreeGb`, in Settings → Tools → Image Gen, default
 itself, ~5.7 GB, plus its buffers). `0` turns the check off; a value that is not a number
 falls back to the default rather than quietly removing the safeguard.
 
-**Every batch is asked for**, whether or not the renderer is up; a batch of more than one
-names its count on the card. The card is the standard permission card — Allow, Reject, Reject
-With Reason, Stop Run — with scope `imagegen`, drawn in the chat that asked:
+**A batch is asked for** unless the project already holds its Always Allow grant and the
+card has room; a batch of more than one names its count on the card. The card is the
+standard permission card - Allow, Reject, Reject With Reason, Stop Run - with scope
+`imagegen`, drawn in the chat that asked:
 
 - renderer already running: *"wants to make a picture"* — half a minute of GPU, nothing opens;
 - renderer down: *"wants to start ComfyUI and make a picture"* — the renderer starts
@@ -512,9 +513,16 @@ With Reason, Stop Run — with scope `imagegen`, drawn in the chat that asked:
 Whether it is up is asked of ComfyUI itself (`/system_stats`), never inferred from a port
 being open.
 
-`Always Allow` grants **that project until Synapse restarts**. A render loop is eight
-pictures, and eight cards would teach the operator to click without reading, which is the
-opposite of what a permission is for.
+`Always Allow` grants **that project from then on**. The grant is a marker file,
+`.project\imagegen-allow`, inside the project itself: it survives a Synapse restart,
+travels with a rename, and goes when the folder is deleted or wiped. Deleting the marker
+revokes it. A render loop is eight pictures, and eight cards would teach the operator to
+click without reading, which is the opposite of what a permission is for.
+
+**The memory check comes first (15 Dec).** A standing grant answers an ask with no card
+only when the card has room — the free-VRAM check runs before the card is produced. If
+there is not enough memory, the full card is still drawn (and counts down to a denial);
+as soon as the card has room, the project's grant answers it with no click.
 
 Auto-Permissions arms this card on the same terms as the engine's own (`autoTermsFor` on the
 gate), so it counts down and answers itself when the switch is on for the project. The screen
