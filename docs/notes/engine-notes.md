@@ -391,8 +391,9 @@ records the evidence, and wakes the Architect.
   and broadcast at the press; the prompt is awaited in the background, and a refusal takes the line back
   with a toast. An Architect steer paints the sentence at once, with a purple dot
   breathing beside it. The engine's own `[steer]` message is the read receipt; when it
-  lands the page opens the next Architect post, so the steer moves above the thinking
-  pane at the read rather than at the end of the step. A second `run.steer` with
+  lands, the page stops the breath in place: the steer sits above the thinking pane from
+  the press, never below it, and the next Architect step opens beneath it. A second
+  `run.steer` with
   `delivered: true` follows for a worker, which is the boundary where it reads it; that
   is what ends the UI's breathing, not the first event. A file-only steer is the same
   path with an empty sentence: the marker is `[steer]`, the files carry it, and

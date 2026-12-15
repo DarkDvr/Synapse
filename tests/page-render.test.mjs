@@ -360,7 +360,7 @@ test('a cancelled timer stops counting, drops its chips, and the chat redraws it
   assert.doesNotMatch(page.innerHTML, /data-timer-at=/);
 });
 
-test('a waiting steer is its own post under the live one, and the live post keeps its line', () => {
+test('a waiting steer sits above the thinking pane inside the live post, and the live post keeps its line', () => {
   // The turn has just started and is prefilling its prompt: nothing has been written.
   const page = reset([
     { id: 'local-live-1', type: 'assistant', live: true, created: 1, parts: [] },
@@ -375,21 +375,33 @@ test('a waiting steer is its own post under the live one, and the live post keep
   const waiting = html.indexOf('stop the wetness');
   assert.ok(waiting > -1, 'the steer is missing');
   assert.match(html, /is-steer is-pending/, 'the waiting steer does not breathe');
-  // Drawn *inside* the turn, the steer took the post's tail for itself — and a live post
-  // with a tail says no waiting line — so a steer sent during prefill replaced the status
-  // with itself and read as the Architect's own words (operator, 14 Dec).
-  assert.match(
-    html,
-    /<\/div><\/div>\s*<div class="msg user is-steer is-pending/,
-    'the steer is nested inside the Architect post instead of being its own post',
-  );
+  // It is kept separate from the post's tail, so a steer sent during prefill does not
+  // replace the waiting line with itself (operator, 14 Dec).
   assert.ok(status > -1, 'the prefill status was destroyed by the steer');
   assert.ok(status < waiting, 'the status is not above the steer that interrupted it');
 
+  // When the thinking pane is on screen the steer is above it, never below it.
+  state.sessionTrace = { key: 'sess:ses_test', stream: { kind: 'think', text: 'model thinking now' } };
+  state.busy = true;
+  renderTranscript();
+  const withPane = page.innerHTML;
+  assert.ok(withPane.indexOf('model thinking now') > -1, 'the live thinking pane is missing');
+  assert.ok(
+    withPane.indexOf('stop the wetness') < withPane.indexOf('model thinking now'),
+    'the waiting steer fell below the thinking pane',
+  );
+  assert.match(
+    withPane,
+    /<div class="msg assistant[\s\S]*<div class="msg user is-steer is-pending[\s\S]*model thinking now/,
+    'the steer is not inside the live post above its pane',
+  );
+
   // Read: the engine's copy is a message in its own place, and the overlay is gone in the
-  // same draw — never a steer drawn above and breathing at once (9 Dec).
+  // same draw - never a steer drawn above and breathing at once (9 Dec).
   state.pendingSteers = [];
   state.wait = null;
+  state.busy = false;
+  state.sessionTrace = { key: '', stream: null };
   state.messages = [
     { id: 's1', type: 'user', created: 2, text: '[steer 10:00:00] stop the wetness' },
     { id: 'a2', type: 'assistant', completed: true, created: 3, parts: [{ type: 'text', text: 'Wetness is off.' }] },
@@ -398,6 +410,7 @@ test('a waiting steer is its own post under the live one, and the live post keep
   const after = page.innerHTML;
   assert.ok(after.indexOf('stop the wetness') < after.indexOf('Wetness is off.'), 'the read steer sits above the answer');
   assert.doesNotMatch(after, /is-steer is-pending/, 'a read steer still breathes');
+  assert.doesNotMatch(after, /steer-dot/, 'a read steer still shows its dot');
 });
 
 test('the imagegen card says the renderer’s step while it draws', () => {
@@ -531,14 +544,15 @@ test('a download draws its bar from the bytes the browser reports', () => {
   assert.match(page.innerHTML, /Downloading<\/span>/, 'a download with no bytes does not say its state');
 });
 
-test('a read steer keeps its place, without the breath, until a step follows it', () => {
-  // The engine's copy arrives after the step it interrupted, so drawn from the transcript it
-  // sits below the pane until the next step starts and the pane moves under it — the jump
-  // the operator saw. While the page holds the copy, the engine's twin is skipped.
+test('a read steer keeps its place above the pane, without the breath, until a step follows it', () => {
+  // The engine's copy arrives after the step it interrupted, so the page holds the painted
+  // copy, read and no longer breathing, above the pane until the next step opens below it.
   const page = reset([
     { id: 'a1', type: 'assistant', completed: false, created: 1, parts: [{ type: 'text', text: 'Working on it.' }] },
     { id: 's1', type: 'user', created: 2, text: '[steer 10:00:00] stop the wetness' },
   ]);
+  state.busy = true;
+  state.sessionTrace = { key: 'sess:ses_test', stream: { kind: 'think', text: 'model thinking now' } };
   state.pendingSteers = [
     { id: 'local-steer-1', type: 'user', created: 3, pending: false, read: true, text: '[steer 10:00:00] stop the wetness' },
   ];
@@ -546,10 +560,17 @@ test('a read steer keeps its place, without the breath, until a step follows it'
   const html = page.innerHTML;
   assert.equal((html.match(/stop the wetness/g) || []).length, 1, 'the sentence is drawn twice');
   assert.doesNotMatch(html, /is-steer is-pending/, 'a read steer still breathes');
-  assert.ok(html.indexOf('Working on it.') < html.indexOf('stop the wetness'), 'the held steer is not above the pane');
+  assert.doesNotMatch(html, /steer-dot/, 'a read steer still shows its dot');
+  assert.ok(html.indexOf('Working on it.') < html.indexOf('stop the wetness'), 'the work it interrupted is not above it');
+  assert.ok(
+    html.indexOf('stop the wetness') < html.indexOf('model thinking now'),
+    'the read steer fell below the thinking pane',
+  );
 
   // The step after it lands: the page lets go, and the engine's message draws in that place.
   state.pendingSteers = [];
+  state.busy = false;
+  state.sessionTrace = { key: '', stream: null };
   state.messages = [
     { id: 'a1', type: 'assistant', completed: true, created: 1, parts: [{ type: 'text', text: 'Working on it.' }] },
     { id: 's1', type: 'user', created: 2, text: '[steer 10:00:00] stop the wetness' },

@@ -293,13 +293,14 @@ clock and picker joined into one row.
   trace *before* the request, marked `pending`; a purple dot breathes beside the
   `STEER:` tag, and the rule goes faint, until the model has it. The dot is the same
   "this is still happening" mark a compaction wears, in the operator's own colour —
-  the tag alone was too quiet to see. For the Architect the engine's own `[steer]`
-  message is the read receipt, and the painted copy is its **own post, drawn under the
-  live one** — where the engine's copy lands, so nothing moves when it is read. It must
-  not be drawn inside the live post (14 Dec: there it took the post's tail, and a live
-  post with a tail says no waiting line — so a steer sent during prefill replaced
-  `Reading the prompt 3/5` with itself, inside the Architect's green rule, reading as
-  something the Architect had said). A worker
+  the tag alone was too quiet to see. For the Architect the painted copy sits **inside the
+  live turn immediately above the thinking pane, never below it** (the operator's rule, 9
+  Dec; 15 Dec restored it after a regression put it under the pane). It is passed to the
+  post's body as the piece before the pane tail, not as the tail itself, so the post still
+  shows its waiting line during prefill instead of the steer replacing `Reading the prompt
+  3/5`. The engine's own `[steer]` message is the read receipt: while the page holds the
+  copy the engine's twin is skipped and the breath stops in the same place, then the next
+  step opens below it. A worker
   reports `run.steer` twice — once when the server took it, once with `delivered`
   when the worker reached the boundary where it reads it. Only the second ends the
   breath. A

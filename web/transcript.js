@@ -734,10 +734,14 @@ export function renderTranscript() {
   // watched at every step (14 Nov).
   const liveTail = renderSessionStream();
   const paneAt = panePostIndex(showable);
-  // The waiting steers, rendered as posts of their own: they are drawn inside the turn
-  // above the pane, never appended after it.
-  // A waiting steer breathes; one that has been read keeps its place and stops. The engine's
-  // own message for a held copy is suppressed below, so the line is drawn once.
+  // A waiting steer is drawn inside the turn it interrupts, immediately ABOVE the thinking
+  // pane - never below it (the operator's rule, 9 Dec; a steer under the pane reads as if
+  // the model had already answered it). It is kept apart from the post's `tail` so the
+  // live post still carries its waiting line during prefill: the steer is passed as the
+  // piece that goes BEFORE the pane tail, not as the tail itself (15 Dec).
+  // A waiting steer breathes; one that has been read keeps its place, stops breathing,
+  // and awaits the next step. The engine's own message for a held copy is suppressed below,
+  // so the line is drawn once.
   const steerHtml = (Array.isArray(state.pendingSteers) ? state.pendingSteers : [])
     .map((m) => renderMessage({ ...m, pending: m.pending !== false }))
     .join('');
@@ -801,16 +805,13 @@ export function renderTranscript() {
       : [];
     for (const n of here) n.placed = true;
     if (!movedCompactions.has(m)) {
-      // A steer that has not been read yet is its own post, drawn *after* the live one and
-      // never inside it. Inside, it took the post's tail for itself — and a live post with a
-      // tail says no waiting line — so a steer sent while the model was prefilling replaced
-      // "Reading prompt 3/5" with itself inside the Architect's green rule, and read as
-      // something the Architect had said (operator, 14 Dec). Under the post is also where the
-      // engine's own copy lands when the model reads it: one position, and only the breath
-      // changes (9 Dec).
+      // The pane's post carries the pane tail, and any waiting or read-but-held steer goes
+      // immediately BEFORE that tail: above the thinking pane, never under it. Keeping the
+      // steer out of `tail` means a live post with a steer still shows its waiting line
+      // ("Reading the prompt...") during prefill instead of letting the steer replace it.
       const tailHere = i === paneAt ? paneTail : '';
-      html += renderMessage(m, tailHere, removeFrom >= 0 && i >= removeFrom, runs.get(m) || null, here);
-      if (i === paneAt || (paneAt === -1 && i === showable.length - 1)) html += steerHtml;
+      const steerHere = i === paneAt ? steerHtml : '';
+      html += renderMessage(m, tailHere, removeFrom >= 0 && i >= removeFrom, runs.get(m) || null, here, steerHere);
     }
   }
   while (next < items.length) {
@@ -820,6 +821,9 @@ export function renderTranscript() {
   // A note that landed before any turn has nowhere to be a row, so it is drawn as the
   // small post it used to be rather than dropped.
   for (const row of turnRows) if (!row.placed) html += row.post;
+  // No assistant post yet: the steer still belongs at the end, above the pane that is
+  // about to open.
+  if (paneAt === -1 && steerHtml) html += steerHtml;
   if (liveTail && paneAt === -1) html += liveTail;
   // A lease that belongs to a run still on this page is drawn in that run's trace, beside its
   // thinking; the line is for a lease whose run has folded or is not here at all (21 Nov).
@@ -1202,7 +1206,7 @@ export function powerNodeHtml() {
 }
 
 // The role label shares the first line with the text; the time rides the right.
-export function renderMessage(m, tail = '', remove = false, runs = null, notes = []) {
+export function renderMessage(m, tail = '', remove = false, runs = null, notes = [], beforeTail = '') {
   const t = hhmm(m.created);
   const stamp = t ? `<span class="msg-time">${t}</span>` : '';
   // The name this post travels under while it slides in. Every message the page draws
@@ -1511,7 +1515,7 @@ export function renderMessage(m, tail = '', remove = false, runs = null, notes =
       const note = errorNote(m.error, shownHints);
       if (note) body.push(note);
     }
-    return `<div class="msg assistant${taken}"${line}${takenAttr} data-msg="assistant"><div class="msg-body">${body.join('')}${tail}</div></div>`;
+    return `<div class="msg assistant${taken}"${line}${takenAttr} data-msg="assistant"><div class="msg-body">${body.join('')}${beforeTail}${tail}</div></div>`;
   }
   const shownHints = new Set();
   const body = m.error
