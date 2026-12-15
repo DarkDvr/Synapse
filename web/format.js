@@ -271,8 +271,9 @@ function stemOf(name) {
 export function fileChip(file, { src = '', msgId = '', index = 0 } = {}) {
   const f = file || {};
   const tag = fileTag(f.name, f.mime);
-  // The chip shows the operator's name; the title carries the name on disk, which is
-  // the one an agent will quote. See `displayName`.
+  // The chip shows the operator's name; a file's title carries the name on disk, which
+  // is the one an agent will quote. A picture has a hover preview instead, and the
+  // browser's own tooltip covered that preview (16 Dec). See `displayName`.
   const shown = displayName(f.name);
   const name = esc(shortName(stemOf(shown)));
   const alt = esc(f.name || '');
@@ -284,12 +285,12 @@ export function fileChip(file, { src = '', msgId = '', index = 0 } = {}) {
   if (image && msgId) {
     // The bytes are on the message's own record: the chip carries the message and
     // the file's index, not a second copy of the base64.
-    return `<span class="chat-image" data-msg="${esc(msgId)}" data-file="${Number(index) || 0}" data-alt="${alt}" title="${tip}">${inner}</span>`;
+    return `<span class="chat-image" data-msg="${esc(msgId)}" data-file="${Number(index) || 0}" data-alt="${alt}">${inner}</span>`;
   }
   if (image && src) {
     // The bytes are a file in the project — a kept attachment, a steer's picture —
     // and `/api/image` reads it. Same chip, different place to look.
-    return `<span class="chat-image" data-src="${esc(src)}" data-alt="${alt}" title="${tip}">${inner}</span>`;
+    return `<span class="chat-image" data-src="${esc(src)}" data-alt="${alt}">${inner}</span>`;
   }
   return `<span class="chat-image is-file" title="${tip}">${inner}</span>`;
 }

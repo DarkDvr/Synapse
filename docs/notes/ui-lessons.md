@@ -482,7 +482,9 @@ clock and picker joined into one row.
 - **A picture is a chip and the picture is the hover.** A project-relative markdown image is
   one violet chip in the sentence; hovering shows it centred above the chip. `/api/image`
   serves only images inside the projects root (no SVG, 24MB cap, realpath checked). Inline
-  put a wall of chat on screen for every screenshot.
+  put a wall of chat on screen for every screenshot. A picture chip carries no `title`: the
+  browser's own tooltip drew over the preview (16 Dec). A file chip with no picture keeps its
+  title.
 
 ## The live pane
 

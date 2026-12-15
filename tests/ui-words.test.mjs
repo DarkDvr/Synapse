@@ -118,11 +118,14 @@ contract('a file chip is one function, and its source says where the picture is'
   // picture), or no picture at all — one chip, three sources (7 Nov).
   const attached = fileChip({ name: 'shot.png', mime: 'image/png' }, { msgId: 'msg_1', index: 2 });
   assert.match(attached, /class="chat-image" data-msg="msg_1" data-file="2"/);
+  assert.doesNotMatch(attached, /\btitle=/, 'a picture with a preview has no native tooltip');
   const saved = fileChip({ name: 'shot.png', mime: 'image/png' }, { src: '.project/attachments/shot.png' });
   assert.match(saved, /class="chat-image" data-src="\.project\/attachments\/shot\.png"/);
+  assert.doesNotMatch(saved, /\btitle=/, 'a picture with a preview has no native tooltip');
   const plain = fileChip({ name: 'notes.txt', mime: 'text/plain' });
   assert.match(plain, /class="chat-image is-file"/);
   assert.match(plain, />TXT</, 'the tag is the extension');
+  assert.match(plain, /title="notes\.txt"/, 'a file without a preview keeps its title');
   // 2 Dec: an attachment's name carries the second it was sent, so two days' pic1.png
   // cannot be confused on disk. The chip shows the name the operator typed; the title
   // carries the name on disk, which is the one an agent will quote back.
@@ -911,4 +914,3 @@ test('a tool left streaming after the run stops says Stopped', () => {
   assert.match(js, /running && !state\.busy/, 'the renderer checks the chat is still busy');
   assert.match(js, /'Stopped'/, 'and does not keep a streaming dot alive');
 });
-

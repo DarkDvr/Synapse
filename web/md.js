@@ -54,8 +54,10 @@ function inline(source) {
     const name = alt || src.split('/').filter(Boolean).pop() || 'image';
     const ext = (src.split(/[?#]/)[0].split('.').pop() || '').toUpperCase();
     const tag = ext === 'JPG' ? 'JPEG' : ext || 'IMG';
+    // No title: the hover picture is the explanation, and the browser's own
+    // tooltip was drawn over it (16 Dec).
     return (
-      `<span class="chat-image" data-src="${src}" data-alt="${alt}" title="${name}">` +
+      `<span class="chat-image" data-src="${src}" data-alt="${alt}">` +
       `<span class="chat-image-tag" aria-hidden="true">${tag}</span>` +
       `<span class="chat-image-name">${name}</span></span>`
     );

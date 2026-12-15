@@ -16,6 +16,7 @@ test('a local image becomes a chip carrying its path, not an inline picture', ()
   assert.match(html, /the mock/);
   assert.match(html, /class="chat-image-tag"[^>]*>PNG</, 'the tag is the extension');
   assert.doesNotMatch(html, /<img/);
+  assert.doesNotMatch(html, /\btitle=/, 'the hover preview replaces the native tooltip');
 });
 
 test('the tag is the file extension, JPEG for both spellings', () => {
