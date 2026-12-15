@@ -95,6 +95,15 @@ the woken chat — a busy private project that no check could find, because that
 the one living on timers. `engine-notes` had promised "runs and wakes wait in the queue"
 since 20 Nov; only runs did.
 
+**A wake is a new turn even for the session that still holds the lease.** `localLease.acquire`
+returns a session's existing lease for a second ask from that session, but a timer wake
+fired while the same chat's long tool call held it inherited the busy turn's lease instead
+of waiting (`newTurn: true` in `src/index.js`). The wake then sent its synthetic prompt into
+the live turn and replaced its turn watcher with a clock starting at the wake's time; six
+minutes later the watcher interrupted a healthy download as "No response from the model
+within 360 seconds" (15 Dec). The timer now waits for the running turn to release the lease,
+then starts its own watcher with the right start time.
+
 ## Waiting inside a run
 
 `waitForIdle` in `src/runs.js` holds the turn open past its own `idle` while a timer is

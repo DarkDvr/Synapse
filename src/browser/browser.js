@@ -447,6 +447,8 @@ export function createBrowser({
     if (msg.method !== 'Browser.downloadProgress') return;
     const rec = downloads.get(String(p.guid || ''));
     if (!rec) return;
+    // The operator's stop is final: a late protocol event must not bring the record back.
+    if (rec.canceledBy === 'operator' && rec.state === 'canceled') return;
     rec.received = Number(p.receivedBytes) || 0;
     rec.total = Number(p.totalBytes) || 0;
     const state = String(p.state || 'inProgress');
@@ -465,7 +467,7 @@ export function createBrowser({
       for (const file of [path.join(downloadDir, rec.id), path.join(downloadDir, `${rec.id}.crdownload`)]) {
         try { fs.rmSync(file, { force: true }); } catch { /* a partial that is already gone */ }
       }
-      rec.error = state;
+      rec.error = rec.reason || state;
       rec.endedAt = Date.now();
     }
     emitDownload(rec);
@@ -501,7 +503,7 @@ export function createBrowser({
   }
 
   /** Wait for a download that began at or after `since`; null when none began. */
-  async function waitForDownload({ since = 0, graceMs = 1500, timeoutMs = 120_000 } = {}) {
+  async function waitForDownload({ since = 0, graceMs = 1500, timeoutMs = 120_000, onTick = null } = {}) {
     if (!downloadDir) return null;
     const began = Date.now();
     let rec = null;
@@ -515,11 +517,12 @@ export function createBrowser({
     if (!rec) return null;
     return waitForSettledDownload(downloads, rec, {
       timeoutMs: Math.max(0, timeoutMs - (Date.now() - began)),
+      onTick,
     });
   }
 
   /** A URL that is itself a file, rather than a page: navigate and wait for the download. */
-  async function downloadFrom(url, { timeoutMs = 120_000 } = {}) {
+  async function downloadFrom(url, { timeoutMs = 120_000, onTick = null } = {}) {
     const p = await start();
     used();
     const since = Date.now();
@@ -527,14 +530,73 @@ export function createBrowser({
       // The host's DownloadStarting writes the file; navigation aborts as a download,
       // exactly as it does on Edge, so the event is the answer and not the error.
       try { await p.send('Page.navigate', { url }); } catch { /* the download is the answer */ }
-      return waitForDownload({ since, graceMs: 4000, timeoutMs });
+      return waitForDownload({ since, graceMs: 4000, timeoutMs, onTick });
     }
     try {
       await p.send('Page.navigate', { url });
     } catch {
       // A download aborts the navigation; the event is the answer, not the error.
     }
-    return waitForDownload({ since, graceMs: 4000, timeoutMs });
+    return waitForDownload({ since, graceMs: 4000, timeoutMs, onTick });
+  }
+
+  /**
+   * Stop a running download with the operator's reason.
+   *
+   * In CDP mode Chromium itself cancels the guid and the protocol's canceled event
+   * settles the record. The WebView2 host has no cancel operation the provider can
+   * reach without a host API: stopping its process is what ends the bytes, and the
+   * next browser call starts a fresh host on the same profile. The record is marked
+   * canceled with the operator's sentence so the waiting call and the model learn why.
+   */
+  async function cancelDownload(id, reason = '') {
+    const why = String(reason || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+    if (!why) return { ok: false, error: 'a reason is required' };
+    const target = downloads.get(String(id || ''));
+    if (!target || !['starting', 'inProgress', 'saving'].includes(String(target.state || ''))) {
+      return { ok: false, error: 'that download is not running' };
+    }
+    const active = [...downloads.values()].filter((d) => ['starting', 'inProgress', 'saving'].includes(String(d.state || '')));
+    if (host) {
+      await stopHostMode();
+      const at = Date.now();
+      for (const rec of active) {
+        if (!['starting', 'inProgress', 'saving'].includes(String(rec.state || ''))) continue;
+        rec.state = 'canceled';
+        rec.canceledBy = 'operator';
+        rec.reason = why;
+        rec.error = why;
+        rec.endedAt = at;
+        for (const file of [rec.path, rec.path ? `${rec.path}.crdownload` : null]) {
+          if (!file) continue;
+          try { fs.rmSync(file, { force: true }); } catch { /* the host may still hold the file */ }
+        }
+        emitDownload(rec);
+      }
+      return { ok: true, canceled: active.map((d) => d.id) };
+    }
+    // Set the operator's words before the protocol call: the canceled event can
+    // arrive before the command's own answer, and it must already carry the reason.
+    target.canceledBy = 'operator';
+    target.reason = why;
+    if (browserConn) {
+      try { await browserConn.send('Browser.cancelDownload', { guid: target.id }); } catch { /* older browser */ }
+    }
+    const alreadySettled =
+      String(target.state || '') === 'canceled' &&
+      target.canceledBy === 'operator' &&
+      target.reason === why &&
+      Number(target.endedAt) > 0;
+    if (String(target.state || '') !== 'completed') {
+      for (const file of [path.join(downloadDir, target.id), path.join(downloadDir, `${target.id}.crdownload`)]) {
+        try { fs.rmSync(file, { force: true }); } catch { /* already gone */ }
+      }
+      target.state = 'canceled';
+      target.error = why;
+      target.endedAt = target.endedAt || Date.now();
+      if (!alreadySettled) emitDownload(target);
+    }
+    return { ok: true, canceled: [target.id] };
   }
 
   const downloadList = () => {
@@ -1813,5 +1875,5 @@ export function createBrowser({
   }, 30000);
   reaper.unref?.();
 
-  return { start, running, alive, pageState, goto, read, captureFull, snapshot, click, type, press, wait, scroll, screenshot, watch, tabs, clearSite, hideWindow, stop, downloadFrom, waitForDownload, saveFrom, saveDir, domQuery, downloads: downloadList, profile, hostMode: Boolean(host), isAttached: () => attached };
+  return { start, running, alive, pageState, goto, read, captureFull, snapshot, click, type, press, wait, scroll, screenshot, watch, tabs, clearSite, hideWindow, stop, downloadFrom, waitForDownload, cancelDownload, saveFrom, saveDir, domQuery, downloads: downloadList, profile, hostMode: Boolean(host), isAttached: () => attached };
 }

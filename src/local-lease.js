@@ -106,10 +106,16 @@ export function createLocalLease({ log = null, notify = null, maxHoldMs = 6 * 60
     signal = null,
     quiet = false,
     kind = 'turn',
+    // A timer wake is a NEW turn even when it wakes the session that still holds
+    // the server: it must wait for that turn to end, not inherit its lease. Without
+    // this the wake ran inside the busy turn's lease, queued its prompt, and then
+    // reset the turn watcher - which six minutes later stopped a healthy long
+    // download as "no response" (15 Dec).
+    newTurn = false,
   } = {}) {
     if (!serverKey) return Promise.resolve(null);
     // A session has one turn open at a time, so a second ask from it is the same lease.
-    const existing = sessionId ? bySession.get(sessionId) : null;
+    const existing = sessionId && !newTurn ? bySession.get(sessionId) : null;
     if (existing) return Promise.resolve(existing);
     const waiter = { id: ++seq, key: serverKey, label, sessionId, holder, dir, quiet, signal, kind };
     return new Promise((resolve) => {

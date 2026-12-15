@@ -1592,9 +1592,10 @@ export function renderBrowserGroup(items, key = '') {
   const rows = items.map((part) => {
     const state = /error|fail/.test(String(part.status || '')) ? 'err' : 'ok';
     const target = toolTarget(part);
-    return `<div class="tool-group-row"><span class="status-dot ${state}" role="img" aria-label="${esc(state)}"></span>` +
+    const stop = downloadStopChip(part);
+    return `<div class="tool-group-row${stop ? ' has-stop' : ''}"><span class="status-dot ${state}" role="img" aria-label="${esc(state)}"></span>` +
       `<span class="tool-group-name">${esc(toolLabel(part))}</span>` +
-      `<span class="tool-group-target" title="${esc(target)}">${esc(target || '—')}</span></div>`;
+      `<span class="tool-group-target" title="${esc(target)}">${esc(target || '—')}</span>${stop}</div>`;
   }).join('');
   return `<div class="tool-card tool-group${open ? ' open' : ''}"${line} data-tool-card="${esc(id)}">
     <div class="tool-head" role="button" tabindex="0" data-tool-toggle="${esc(id)}" aria-expanded="${open}" aria-controls="${esc(id)}-detail">
@@ -1716,7 +1717,27 @@ export function resetToolSlots() {
  *  imported the transcript would be a cycle (11 Dec). */
 export { stepBar } from './format.js';
 
-// A tool call is one line until you ask for the detail — you rarely need the
+/**
+ * The red Stop With Reason chip on a running download.
+ *
+ * Only the running call shows it, and only while the chat is busy: a stale
+ * streaming call from a cut turn is history, not something to stop. It sits in the
+ * card's head like the timer chips, so the click handler in app.js runs before the
+ * fold toggle and the keydown guard keeps Enter on it from folding the card.
+ */
+export function downloadStopChip(part) {
+  const status = String(part?.status || 'unknown').toLowerCase();
+  const running = /run|stream|pend|progress/.test(status);
+  const failed = Boolean(part?.failed) || /error|fail/.test(status);
+  const downloading = /(^|[_:])download$/i.test(String(part?.name || ''));
+  if (!downloading || !running || failed || (running && !state.busy)) return '';
+  const sessionId = String(state.sessionId || '');
+  const callId = String(part?.id || '');
+  const downloadId = String(state.downloadLive?.id || '');
+  return `<button type="button" class="tool-stop" data-download-stop="${esc(sessionId)}" data-download-call="${esc(callId)}" data-download-id="${esc(downloadId)}" title="Stop this download and tell the model why">Stop With Reason</button>`;
+}
+
+// A tool call is one line until you ask for the detail - you rarely need the
 // full payload, and a busy turn produces dozens of them.
 export function renderTool(part) {  const status = String(part.status || 'unknown').toLowerCase();
   const failed = Boolean(part.failed) || /error|fail/.test(status);
@@ -1864,6 +1885,7 @@ export function renderTool(part) {  const status = String(part.status || 'unknow
   const openChip = made
     ? `<button type="button" class="tool-open state-pill ok" data-open-file="${esc(made)}" title="Open the generated picture: ${esc(made)}">Open</button>`
     : '';
+  const stopChip = downloadStopChip(part);
   // A failed call put its reason in the collapsed detail, so a card said "Failed" and
   // nothing else. The pill carries the first line on hover — the tool's own words, not a
   // summary (30 Nov).
@@ -1880,7 +1902,7 @@ export function renderTool(part) {  const status = String(part.status || 'unknow
       ${timerChips(part)}
       ${liveHtml}${tookHtml}
       <span class="tool-target" title="${esc(target)}">${esc(target)}</span>
-      ${permChip}${openChip}
+      ${stopChip}${permChip}${openChip}
       ${quietPill ? '' : `<span class="tool-state state-pill ${cls}"${failNote ? ` title="${esc(failNote.slice(0, 240))}"` : ''}>${esc(label)}</span>`}
       <span class="tool-chev" aria-hidden="true">›</span>
     </div>

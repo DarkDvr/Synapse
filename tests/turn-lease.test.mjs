@@ -35,6 +35,9 @@ test('the server hands the wake\'s lease back on its own idle', () => {
   assert.match(index, /releaseServer: \(sessionId\) => \{ localLease\.releaseSession\(sessionId\); \}/, 'a failed wake cannot give the server back');
   // The one release point for every turn, wake included.
   assert.match(index, /if \(turnEnded\(type\)\) \{[\s\S]{0,400}?localLease\.releaseSession\(ev\.sessionId\)/);
+  // A wake is a new turn even for the session that still holds the lease: without
+  // this it inherited the running turn's lease and reset that turn's watcher (15 Dec).
+  assert.match(index, /kind: 'timer', quiet: true, newTurn: true/, 'the wake can share the running turn\'s lease');
 });
 
 test('a failure nudge takes the server too', () => {

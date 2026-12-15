@@ -215,6 +215,13 @@ test('the API keeps a download and refuses a folder outside the projects', async
   const listed = await api.browserDownloads(dir);
   assert.equal(listed.length, 1, 'the API lost the download it was told about');
   assert.equal(listed[0].name, 'file.zip');
+  await api.browserDownload({
+    id: 'd1', dir, name: 'file.zip', state: 'canceled',
+    canceledBy: 'operator', reason: 'wrong file', error: 'wrong file', startedAt: 5,
+  });
+  const stopped = (await api.browserDownloads(dir)).find((d) => d.id === 'd1');
+  assert.equal(stopped?.canceledBy, 'operator', 'the API lost who stopped the download');
+  assert.equal(stopped?.reason, 'wrong file', 'the API lost the operator\'s reason');
 
   const outside = await api.browserDownload({ id: 'd2', dir: 'C:\\Windows\\System32', name: 'x.dll', state: 'completed' });
   assert.equal(outside.ok, false, 'a path outside the projects is accepted');

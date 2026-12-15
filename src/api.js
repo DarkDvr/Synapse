@@ -43,6 +43,7 @@ import { loadQueued, putQueued, dropQueued, renameQueuedDir } from './queued-sen
 import { providerApiKey } from './config.js';
 import { configureBrowserAsks } from './browser/ask.js';
 import { browserSettings } from './browser/settings.js';
+import { writeDownloadStop } from './browser/stop-request.js';
 import { readProjectRoles, writeProjectRoles, effectiveRoles, roleModel, mergeRoles } from './project-roles.js';
 import { readPersona, writePersona } from './project-persona.js';
 import * as windows from './windows.js';
@@ -1878,6 +1879,8 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       state,
       path: String(body?.path || previous?.path || '').replace(/[\r\n]/g, ' ').slice(0, 300),
       error: String(body?.error || '').replace(/[\r\n]/g, ' ').slice(0, 200),
+      reason: String(body?.reason || '').replace(/[\r\n]/g, ' ').slice(0, 300),
+      canceledBy: String(body?.canceledBy || '').replace(/[^\w-]/g, '').slice(0, 24),
       startedAt: Number(body?.startedAt) || previous?.startedAt || Date.now(),
       at: Number(body?.at) || Date.now(),
       ...(state === 'completed' || state === 'canceled' || state === 'interrupted' ? { endedAt: Date.now() } : {}),
@@ -1907,6 +1910,34 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       out.push(rec);
     }
     return out.sort((a, b) => (a.startedAt || 0) - (b.startedAt || 0));
+  }
+
+  /**
+   * Stop a running browser download with the operator's sentence.
+   *
+   * The page's Stop With Reason chip cannot reach the browser process directly:
+   * the download is held by the SynaBrowse MCP server. This writes the request to
+   * that project's file (src/browser/stop-request.js), where the waiting tool takes
+   * it and cancels the download. An empty reason is refused here as well as in the
+   * dialog: there is no way to stop a download without telling the model why.
+   */
+  async function stopDownload(sessionId, body = {}, actor = null) {
+    requireReady();
+    const reason = String(body?.reason ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
+    if (!reason) throw fail(400, 'A reason is required to stop a download.');
+    const session = await engine.getSession(sessionId).catch(() => null);
+    const dir = String(session?.directory || '').trim();
+    if (!dir) throw fail(404, 'That chat has no project folder to stop a download in.');
+    const written = writeDownloadStop(dir, {
+      reason,
+      downloadId: String(body?.downloadId || '').trim(),
+      callId: String(body?.callId || '').trim(),
+    });
+    if (!written) throw fail(400, 'A reason is required to stop a download.');
+    app.info(
+      `download stop requested in ${dir}${actor?.name ? ` by ${actor.name}` : ''}: ${reason}`,
+    );
+    return { ok: true, requested: true };
   }
 
   /** The browser opened a host with a session: move "Last used" and nothing else. */
@@ -2115,6 +2146,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
     browserSignInAsk,
     browserDownload,
     browserDownloads,
+    stopDownload,
     /**
      * Ask the app's window to blink in the taskbar.
      *

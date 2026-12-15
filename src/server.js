@@ -733,6 +733,11 @@ export function createServer({ api, engine, logger, config, remote, onRemote }) 
       // POST /api/sessions/{id}/stop — the first Stop: finish the step, then end.
       // The second Stop is still /interrupt.
       if (seg[2] === 'stop' && method === 'POST') return sendJson(res, 200, await api.stop(sessionId));
+      // POST /api/sessions/{id}/download/stop - stop one running download with the
+      // operator's reason. The reason is required; the model is told what it was.
+      if (seg[2] === 'download' && seg[3] === 'stop' && method === 'POST') {
+        return sendJson(res, 200, await api.stopDownload(sessionId, await readBody(req), actorOf(req)));
+      }
       // POST /api/sessions/{id}/compact — discard the conversation, leave a
       // handover, start a fresh one. Slow by nature (the engine summarises), so
       // the client shows "Compacting…" and this answer arrives when it is done.

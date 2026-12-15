@@ -1542,21 +1542,51 @@ function updateBusyFromMessages() {
 
 
 // ── reject with reason ─────────────────────────────────────────
-// The refusal's sentence, typed in a small dialog rather than in the card. The
-// card stays pending until Submit; Cancel (or a click outside, or Escape) leaves
-// it exactly as it was.
+// The operator's sentence, typed in a small dialog rather than in the card. The
+// same dialog serves a refused permission and a stopped download: the card (or
+// the running download node) stays as it is until Submit; Cancel (or a click
+// outside, or Escape) leaves it exactly as it was. An empty sentence never
+// submits, so a download has no path that stops it without a reason.
+const REASON_COPY = {
+  permission: {
+    title: 'Reject With Reason',
+    sub: 'The request is refused and the reason is read by whoever asked.',
+    placeholder: 'Why are you refusing it?',
+  },
+  download: {
+    title: 'Stop With Reason',
+    sub: 'The download is stopped and the reason is read by the model.',
+    placeholder: 'Why are you stopping the download?',
+  },
+};
 let permReasonFor = null;
 
-function openPermReason(requestId) {
+function openReasonDialog(target) {
   const modal = $('permReasonModal');
   const input = $('permReasonInput');
-  if (!modal || !input || !requestId) return;
-  permReasonFor = requestId;
+  if (!modal || !input || !target) return;
+  const copy = REASON_COPY[target.kind] || REASON_COPY.permission;
+  const title = $('permReasonTitle');
+  const sub = $('permReasonSub');
+  if (title) title.textContent = copy.title;
+  if (sub) sub.textContent = copy.sub;
+  input.placeholder = copy.placeholder;
+  permReasonFor = target;
   input.value = '';
   const send = $('permReasonSend');
   if (send) send.disabled = true; // nothing to send until a word is typed
   modal.hidden = false;
   input.focus();
+}
+
+function openPermReason(requestId) {
+  if (!requestId) return;
+  openReasonDialog({ kind: 'permission', requestId });
+}
+
+function openDownloadStopReason({ sessionId, callId = '', downloadId = '' } = {}) {
+  if (!sessionId) return;
+  openReasonDialog({ kind: 'download', sessionId, callId, downloadId });
 }
 
 function closePermReason() {
@@ -1568,16 +1598,36 @@ function closePermReason() {
 }
 
 /** Submit is a one-shot: a second click while the answer is in flight must not
- *  send the same refusal twice. */
+ *  send the same refusal or stop twice. */
 async function submitPermReason() {
-  const requestId = permReasonFor;
+  const target = permReasonFor;
   const send = $('permReasonSend');
-  if (!requestId || send?.disabled) return;
-  const reason = String($('permReasonInput')?.value || '').trim();
+  if (!target || send?.disabled) return;
+  const reason = String($('permReasonInput')?.value || '').replace(/\s+/g, ' ').trim().slice(0, 300);
   if (!reason) return;
   if (send) send.disabled = true;
   closePermReason();
-  await replyPermission(requestId, 'reject', reason);
+  if (target.kind === 'download') {
+    await stopDownloadWithReason(target, reason);
+    return;
+  }
+  await replyPermission(target.requestId, 'reject', reason);
+}
+
+/** Stop a running download and hand the model the operator's sentence. */
+async function stopDownloadWithReason(target, reason) {
+  if (!canReach('Stopping the download')) return;
+  try {
+    const out = await api('POST', `/api/sessions/${encodeURIComponent(target.sessionId)}/download/stop`, {
+      reason,
+      callId: target.callId || '',
+      downloadId: target.downloadId || state.downloadLive?.id || '',
+    });
+    if (out?.ok) toast('Stopping The Download', 'The download is stopping and the model is told why.');
+    else toast('Could Not Stop The Download', out?.error || 'The server did not accept the request.');
+  } catch (err) {
+    toast('Could Not Stop The Download', err.message);
+  }
 }
 
 /** Stop the work that asked, not just the request: a worker refused a write
@@ -2904,6 +2954,18 @@ setInterval(() => { pollLiveRate().catch(() => {}); }, 1000);
       openProjectFile(openChip.dataset.openFile, false);
       return;
     }
+    // Stop With Reason on a running download: opens the reason dialog before the
+    // head toggle, so pressing it never folds the download card.
+    const downloadStop = e.target.closest('[data-download-stop]');
+    if (downloadStop) {
+      e.preventDefault();
+      openDownloadStopReason({
+        sessionId: downloadStop.dataset.downloadStop,
+        callId: downloadStop.dataset.downloadCall || '',
+        downloadId: state.downloadLive?.id || downloadStop.dataset.downloadId || '',
+      });
+      return;
+    }
     // The two chips on a timer's call. They are inside the card's head, so they are
     // handled before the toggle below - otherwise cancelling a timer would also fold
     // the card it sits on.
@@ -2935,7 +2997,7 @@ setInterval(() => { pollLiveRate().catch(() => {}); }, 1000);
     if (e.key !== 'Enter' && e.key !== ' ') return;
     // A chip inside the card's head is its own button: Enter on it must open, cancel or
     // note, not fold the card the head belongs to.
-    if (e.target.closest('[data-open-file], [data-timer-cancel], [data-timer-note]')) return;
+    if (e.target.closest('[data-open-file], [data-timer-cancel], [data-timer-note], [data-download-stop]')) return;
     const head = e.target.closest('[data-tool-toggle]');
     if (head) { e.preventDefault(); toggleTool(head.dataset.toolToggle); }
   });

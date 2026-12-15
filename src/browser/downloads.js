@@ -64,16 +64,24 @@ export function isActiveDownload(rec) {
 export async function waitForSettledDownload(
   records,
   rec,
-  { timeoutMs = 120_000, pollMs = 100, now = () => Date.now(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {},
+  { timeoutMs = 120_000, pollMs = 100, now = () => Date.now(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)), onTick = null } = {},
 ) {
   const id = String(rec?.id || '');
   const current = () => (records instanceof Map && id ? records.get(id) : null) || rec;
   const began = now();
   let latest = current();
+  const tick = async () => {
+    if (typeof onTick !== 'function') return;
+    try { await onTick(latest); } catch { /* a full poll must not end the wait */ }
+  };
   while (isActiveDownload(latest) && now() - began < timeoutMs) {
+    await tick();
+    latest = current();
+    if (!isActiveDownload(latest)) break;
     await sleep(pollMs);
     latest = current();
   }
+  await tick();
   return latest;
 }
 

@@ -161,3 +161,23 @@ test('a rename moves the queued turn and the name it shows', async () => {
   lease.release(held);
   lease.release(await waiting);
 });
+
+test('a timer wake is a new turn and waits for the same session\'s running turn', async () => {
+  const lease = createLocalLease();
+  const server = localServer(CONFIG, 'polystrata/a');
+  const turn = await lease.acquire({ serverKey: server.key, label: server.label, sessionId: 's1', holder: 'image-model - Architect' });
+  let woke = false;
+  const timer = lease.acquire({
+    serverKey: server.key, label: server.label, sessionId: 's1', holder: 'image-model - timer',
+    kind: 'timer', newTurn: true,
+  }).then((handle) => { woke = true; return handle; });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(woke, false, 'the wake took the running turn\'s lease and started beside it');
+  assert.equal(lease.waiting('s1'), true, 'the wake did not queue behind the current turn');
+  lease.releaseSession('s1');
+  const wakeHandle = await timer;
+  assert.equal(woke, true);
+  assert.equal(lease.holderOf(server.key), wakeHandle, 'the wake got the server once the turn ended');
+  assert.equal(lease.holderOf(server.key)?.kind, 'timer');
+  lease.release(wakeHandle);
+});

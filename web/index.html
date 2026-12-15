@@ -379,13 +379,13 @@
   </div>
 </div>
 
-<!-- Reject With Reason: the refusal's sentence, typed here rather than in the
-     chat. Cancel returns to the pending card; Submit refuses the request with
-     this text, and the role is told. -->
+<!-- Reject With Reason / Stop With Reason: the operator's sentence, typed here
+     rather than in the chat. Cancel returns to the pending state; Submit sends the
+     reason with the refusal or the stopped download, and the model is told. -->
 <div class="modal-backdrop" id="permReasonModal" hidden>
   <div class="modal panel perm-reason-modal" role="dialog" aria-modal="true" aria-labelledby="permReasonTitle">
     <h3 id="permReasonTitle">Reject With Reason</h3>
-    <p class="modal-sub">The request is refused and the reason is read by whoever asked.</p>
+    <p class="modal-sub" id="permReasonSub">The request is refused and the reason is read by whoever asked.</p>
     <label class="field perm-reason-field">
       <input class="perm-reason-input" type="text" id="permReasonInput" maxlength="300" placeholder="Why are you refusing it?" autocomplete="off" />
     </label>

@@ -21,6 +21,7 @@ import { artifactDir, shotDir } from '../browser/artifacts.js';
 import { browserDownloadsPanel, clickSummary, createBrowser, findEdge, savedAnswer, requestAnswer, domAnswer } from '../browser/browser.js';
 import { askToSignIn } from '../browser/signin.js';
 import { browserSettings } from '../browser/settings.js';
+import { takeDownloadStop } from '../browser/stop-request.js';
 import { formatBytes, recentDownload, newestFileIn, RECENT_DOWNLOAD_MS, safeDownloadName, uniqueDownloadPath } from '../browser/downloads.js';
 import { checkUrl, hostOf, localPageAllowed } from '../browser/allow.js';
 import { askOperator } from '../browser/handoff.js';
@@ -86,10 +87,47 @@ function reportDownload(rec) {
       state: rec.state,
       path: rel,
       error: rec.error || '',
+      reason: rec.reason || '',
+      canceledBy: rec.canceledBy || '',
       startedAt: rec.startedAt,
       at: now,
     }),
   }).catch(() => { /* the app may be down; the file is still saved */ });
+}
+
+// The operator's Stop With Reason on a running download arrives as a small file
+// written by the API (src/browser/stop-request.js). Keep the request this server
+// has taken but not yet matched, so a download that is still starting is caught as
+// soon as its record appears.
+let pendingStop = null;
+function stopRequestFor(callStartedAt) {
+  if (!IN_PROJECT) return null;
+  const fresh = takeDownloadStop(START_DIR);
+  if (fresh) pendingStop = fresh;
+  const req = pendingStop;
+  if (!req) return null;
+  if (Date.now() - req.at > 60_000) {
+    pendingStop = null;
+    return null;
+  }
+  // A request written before this call started belongs to an older call, if any.
+  if (callStartedAt && req.at < callStartedAt - 1000) return null;
+  return req;
+}
+async function stopRunningDownload(callStartedAt) {
+  const req = stopRequestFor(callStartedAt);
+  if (!req) return false;
+  const active = browser.downloads().filter((d) => ['starting', 'inProgress', 'saving'].includes(String(d.state || '')));
+  const target = req.downloadId
+    ? active.find((d) => String(d.id) === req.downloadId)
+    : active.sort((a, b) => (Number(b.startedAt) || 0) - (Number(a.startedAt) || 0))[0];
+  if (!target) return false;
+  pendingStop = null;
+  const out = await browser.cancelDownload(target.id, req.reason).catch((err) => ({ ok: false, error: err.message }));
+  process.stderr.write(
+    `download stop ${out?.ok ? 'canceled' : 'failed'} ${target.id || '?'}${out?.error ? `: ${out.error}` : ''}\n`,
+  );
+  return Boolean(out?.ok);
 }
 
 const browser = createBrowser({
@@ -207,6 +245,10 @@ function downloadAnswer(rec) {  if (!rec) return '';
     const took = spent > 0 ? ` in ${spent.toFixed(1)}s` : '';
     return `Downloaded ${rec.name} (${formatBytes(rec.received || rec.total)}) to ${rel}${took}. ` +
       `In the chat, cite it as [${rec.name}](${rel}).`;
+  }
+  if (rec.state === 'canceled' && rec.canceledBy === 'operator') {
+    return `The operator stopped the download of ${rec.name}. They said: "${rec.reason || 'no reason given'}". ` +
+      'Do not try it again unless the operator asks.';
   }
   if (rec.state === 'canceled' || rec.state === 'interrupted') {
     return `The download of ${rec.name} ${rec.state}: ${rec.error || 'the browser stopped it'}.`;
@@ -476,6 +518,8 @@ async function handle(msg) {
           case 'download': {
             // A direct file URL, or the download a page button just started. The click
             // path already waits; this is the explicit route for a URL that is a file.
+            const callStartedAt = Date.now();
+            const onTick = () => stopRunningDownload(callStartedAt);
             const url = String(args.url || '').trim();
             const timeoutMs = Math.min(600_000, Math.max(1000, Number(args.timeoutMs) || 120_000));
             let rec = null;
@@ -485,11 +529,11 @@ async function handle(msg) {
             let landedRatherThanWaiting = false;
             if (url) {
               guard(url);
-              rec = await browser.downloadFrom(url, { timeoutMs });
+              rec = await browser.downloadFrom(url, { timeoutMs, onTick });
             } else {
               const active = browser.downloads().find((d) => ['starting', 'inProgress', 'saving'].includes(d.state));
               if (active) {
-                rec = await browser.waitForDownload({ since: active.startedAt, graceMs: 1000, timeoutMs });
+                rec = await browser.waitForDownload({ since: active.startedAt, graceMs: 1000, timeoutMs, onTick });
               } else {
                 // Nothing in flight does not mean nothing happened: a small file lands
                 // between the click and this call, and the old answer was "No download

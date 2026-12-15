@@ -625,7 +625,7 @@ async function main() {
     // it. Before 14 Dec a wake started its turn with no lease at all, so a woken chat
     // ran beside another project's turn and both crawled.
     waitForServer: ({ serverKey, label, sessionId, holder, dir }) =>
-      localLease.acquire({ serverKey, label, sessionId, holder, dir, kind: 'timer', quiet: true }),
+      localLease.acquire({ serverKey, label, sessionId, holder, dir, kind: 'timer', quiet: true, newTurn: true }),
     releaseServer: (sessionId) => { localLease.releaseSession(sessionId); },
     // The rail's timer glyph and the chips on the call are drawn from this list, so
     // it is sent whenever the armed set changes — armed, cancelled, noted, woken.

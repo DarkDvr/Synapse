@@ -47,6 +47,18 @@ browser chrome: no downloads panel, no first-run or crash bubbles, no Edge taskb
   state until the five-minute timeout, and told the model `Downloading ... 0 B` after the
   file had already completed on disk. `waitForSettledDownload` looks the id up each poll,
   so a completion reaches the model with the saved path and the real byte count (15 Dec).
+- **Stop With Reason is the only way to stop a download (15 Dec).** The red chip on the
+  running download call opens the same reason dialog as `Reject With Reason`; an empty
+  reason cannot submit, and `stopDownload` in `src/api.js` refuses one too. The API writes
+  one project-scoped request file in `data\browser\stop` (`src/browser/stop-request.js`);
+  the SynaBrowse server takes it on its wait tick and calls `cancelDownload`. In CDP
+  mode Chromium cancels the download guid. The WebView2 host has no cancel operation the
+  provider can reach without changing the host binary, so `cancelDownload` stops the host
+  process: the bytes stop, the partial file is removed, the record is marked canceled
+  with the operator's sentence, and the next browser call starts a fresh host on the same
+  profile. The waiting tool answers the model with `The operator stopped the download of
+  ... They said: "..."` as an error, and the page clears its live row from the canceled
+  report.
 - **The first download fails** (`FileFailed`); the host absorbs it with a tiny data-URL
   warm-up in `%TEMP%` at startup, deleted afterwards. `DefaultDownloadFolderPath` must be
   set before the first download or `DownloadStarting` never fires.
