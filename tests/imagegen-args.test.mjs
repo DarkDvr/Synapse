@@ -58,16 +58,26 @@ test('a JSON boolean and its text spellings read the same, and other values do n
 });
 
 test('normalization keeps the other arguments and refuses a value that is neither spelling', () => {
-  const ok = normalizeBooleanArguments({ prompt: 'x', loras: 'True', transparent: 'False', width: 1440 });
+  const ok = normalizeBooleanArguments({
+    prompt: 'x',
+    loras: ['a.safetensors:0.8'],
+    transparent: 'False',
+    width: 1440,
+  });
   assert.equal(ok.error, undefined);
-  assert.deepEqual(ok.args, { prompt: 'x', loras: true, transparent: false, width: 1440 });
+  assert.deepEqual(ok.args, {
+    prompt: 'x',
+    loras: ['a.safetensors:0.8'],
+    transparent: false,
+    width: 1440,
+  });
 
   const absent = normalizeBooleanArguments({ prompt: 'x' });
   assert.equal(absent.error, undefined);
   assert.equal('loras' in absent.args, false, 'an omitted flag stays omitted');
   assert.equal('transparent' in absent.args, false);
 
-  const bad = normalizeBooleanArguments({ prompt: 'x', loras: 'on' });
+  const bad = normalizeBooleanArguments({ prompt: 'x', transparent: 'on' });
   assert.match(bad.error, /must be true or false/);
 });
 
@@ -81,7 +91,7 @@ test('the tool schema allows a JSON boolean and the text forms a serializer may 
   });
 });
 
-test('the image tool advertises both forms for transparent and loras', async () => {
+test('the image tool advertises both forms for transparent and a list for loras', async () => {
   const child = spawn(process.execPath, [path.join(ROOT, 'src', 'mcp', 'imagegen-server.js')], {
     cwd: ROOT,
     stdio: ['pipe', 'pipe', 'pipe'],
@@ -94,13 +104,16 @@ test('the image tool advertises both forms for transparent and loras', async () 
     assert.ok(edit, 'imagegen_edit is listed');
     assert.match(create.description, /Up to three image calls in one step/);
     assert.match(edit.description, /Up to three image calls in one step/);
-    for (const field of ['transparent', 'loras']) {
-      const prop = create.inputSchema.properties[field];
-      assert.ok(Array.isArray(prop.anyOf), `${field} is a union`);
-      assert.ok(prop.anyOf.some((branch) => branch.type === 'boolean'), `${field} accepts a boolean`);
-      const text = prop.anyOf.find((branch) => branch.type === 'string');
-      assert.ok(text.enum.includes('True'), `${field} accepts the capitalized spelling`);
-    }
+    const transparent = create.inputSchema.properties.transparent;
+    assert.ok(Array.isArray(transparent.anyOf), 'transparent is a union');
+    assert.ok(transparent.anyOf.some((branch) => branch.type === 'boolean'), 'transparent accepts a boolean');
+    const text = transparent.anyOf.find((branch) => branch.type === 'string');
+    assert.ok(text.enum.includes('True'), 'transparent accepts the capitalized spelling');
+    const loras = create.inputSchema.properties.loras;
+    assert.equal(loras.type, 'array');
+    assert.deepEqual(loras.items, { type: 'string' });
+    assert.match(loras.description, /limit: 4/);
+    assert.match(create.description, /limit: 4/);
   } finally {
     child.stdin.end();
     child.kill();

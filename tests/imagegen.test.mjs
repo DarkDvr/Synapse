@@ -102,11 +102,16 @@ const liveTemplate = () => ({
   '1113': { class_type: 'GGUFLoaderKJ', inputs: { model_name: 't2i\\krea2.gguf' } },
   '1114': { class_type: 'CLIPTextEncode', inputs: { text: '', clip: ['1137', 1] } },
   '1137': {
-    class_type: 'Power Lora Loader (rgthree)',
+    class_type: 'Lora Loader Stack (rgthree)',
     inputs: {
-      PowerLoraLoaderHeaderWidget: { type: 'PowerLoraLoaderHeaderWidget' },
-      lora_1: { on: false, lora: 'NS\\Krea2\\MysticXXX_KREA2_v2.safetensors', strength: 1 },
-      lora_2: { on: false, lora: '', strength: 0.6 },
+      lora_01: 'None',
+      strength_01: 1,
+      lora_02: 'None',
+      strength_02: 1,
+      lora_03: 'None',
+      strength_03: 1,
+      lora_04: 'None',
+      strength_04: 1,
     },
   },
   // Two previews: the picture as drawn, and after the cleanup pass.
@@ -325,25 +330,58 @@ test('there is no upscale stage: the cleanup pass runs at the same size', () => 
   assert.doesNotMatch(graph, /ImageUpscaleWithModel/, 'the upscaler path is still in the graph code');
 });
 
-test('the LORA flag is the editor\'s toggle-all, and nothing else', () => {
-  // The workflow is the operator's file and the rows are off in it. The flag is what turns
-  // them on — the same edit the button in the editor makes — and nothing switches them off
-  // behind the operator's back, because a `synapse_` workflow is not used for anything else.
-  const off = buildGraph(liveTemplate(), { prompt: 'x' });
-  assert.equal(off['1137'].inputs.lora_1.on, false, 'the template\'s own state is kept');
-
-  const on = buildGraph(liveTemplate(), { prompt: 'x', loras: true });
-  assert.equal(on['1137'].inputs.lora_1.on, true, 'asked for, so the named row comes on');
-  assert.equal(on['1137'].inputs.lora_2.on, false, 'but a row with no file is not something to load');
-  assert.deepEqual(on['1137'].inputs.PowerLoraLoaderHeaderWidget, { type: 'PowerLoraLoaderHeaderWidget' });
+test('every render clears the Lora Loader Stack, and the template is never edited', () => {
+  // A row saved in the workflow is not a default: every render starts with no LORAs.
+  const clean = buildGraph(liveTemplate(), { prompt: 'x' });
+  for (const slot of ['01', '02', '03', '04']) {
+    assert.equal(clean['1137'].inputs[`lora_${slot}`], 'None', `slot ${slot} is not empty`);
+    assert.equal(clean['1137'].inputs[`strength_${slot}`], 1, `slot ${slot} strength is not 1`);
+  }
 
   const mine = liveTemplate();
-  mine['1137'].inputs.lora_1.on = true;
+  mine['1137'].inputs.lora_01 = 'NS\\Krea2\\MysticXXX_KREA2_v2.safetensors';
+  mine['1137'].inputs.strength_01 = 0.8;
+  const cleared = buildGraph(mine, { prompt: 'x' });
+  assert.equal(cleared['1137'].inputs.lora_01, 'None', 'a saved row leaked into the render');
+  assert.equal(cleared['1137'].inputs.strength_01, 1);
   assert.equal(
-    buildGraph(mine, { prompt: 'x' })['1137'].inputs.lora_1.on,
-    true,
-    'a row the operator turned on is left alone',
+    mine['1137'].inputs.lora_01,
+    'NS\\Krea2\\MysticXXX_KREA2_v2.safetensors',
+    'the template itself was edited',
   );
+});
+
+test('the loras argument is name:strength, and only the first four are used', () => {
+  const g = buildGraph(liveTemplate(), {
+    prompt: 'x',
+    loras: [
+      'NS\\Krea2\\a.safetensors:0.8',
+      'NS\\Krea2\\b.safetensors',
+      'c.safetensors:0.5',
+      'd.safetensors:1.2',
+      'e.safetensors:0.2',
+    ],
+  });
+  const input = g['1137'].inputs;
+  assert.equal(input.lora_01, 'NS\\Krea2\\a.safetensors');
+  assert.equal(input.strength_01, 0.8);
+  assert.equal(input.lora_02, 'NS\\Krea2\\b.safetensors');
+  assert.equal(input.strength_02, 1, 'a missing strength is 1');
+  assert.equal(input.lora_03, 'c.safetensors');
+  assert.equal(input.strength_03, 0.5);
+  assert.equal(input.lora_04, 'd.safetensors');
+  assert.equal(input.strength_04, 1.2);
+  assert.equal(
+    Object.keys(input).filter((key) => /^lora_0\d$/.test(key)).length,
+    4,
+    'more than four slots were written',
+  );
+
+  assert.throws(() => buildGraph(liveTemplate(), { prompt: 'x', loras: ['bad:abc'] }), /numeric strength/);
+  assert.throws(() => buildGraph(liveTemplate(), { prompt: 'x', loras: true }), /list of/);
+  assert.throws(() => buildGraph(template(), { prompt: 'x', loras: ['a:1'] }), /no Lora Loader Stack/);
+  // No LoRAs and no stack is fine: an older template does not need the node.
+  assert.ok(buildGraph(template(), { prompt: 'x' }));
 });
 
 test('a prompt that says "transparent" without the flag is noticed', () => {

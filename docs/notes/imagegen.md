@@ -50,10 +50,11 @@ in the repository (rule 2). Synapse ships the machinery and the config path.
 
 On 14 Dec the operator's Krea2 (Turbo) editor workflow was converted to API format as
 `data\comfy\synapse_krea2_turbo_api.json`, and the live config points at it. It has the full
-Krea2 int8 model, the style-switch prompt path, the Unload Properly stage, and the previous
-four LoRA rows (off by default, paths under `NS\Krea2`). It also carries the previous SeedVR2
-cleanup stage (DiT attention `sageattn_2`, `cache_model` on, VAE `cache_model` on, CPU
-offload, shorter-side resolution, max_resolution 2160), but since 14 Dec the stage is
+Krea2 int8 model, the style-switch prompt path, the Unload Properly stage, and the
+`Lora Loader Stack (rgthree)` LORA node (four slots, cleared on every render). It also
+carries the previous SeedVR2 cleanup stage (DiT attention `sageattn_2`, `cache_model` on,
+VAE `cache_model` on, CPU offload, shorter-side resolution, max_resolution 2160), but since
+14 Dec the stage is
 **bypassed**: the save node and the output previews read the pre-SeedVR2 picture (node
 `910:908`), so ComfyUI prunes it. The operator judged SeedVR2's output worse in this setup.
 The nodes and settings stay in the file for an easy re-enable; the SeedVR2-on copy is
@@ -138,13 +139,15 @@ does anything.
   `upscale: true`, and the factor is the model's — the export's `RealESRGAN_x2plus` doubles.
   The reply reports the size the file actually came out at, from the PNG header, never the
   request; a template with no upscaler refuses the flag by name instead of rendering smaller.
-- **LORAs.** The editor's "Toggle All" is a canvas button that flips each row's `on` flag;
-  the API has no button, but the flag is an input, so `loras: true` is the same edit in the
-  copy: every row that names a file is switched on at its saved strength. Nothing is switched
-  off — a `synapse_` workflow is not used for anything else, so its rows are off in the file
-  until the operator turns one on, and the copy keeps that state. A row with no file named is
-  never switched on. The gate is one sentence in the tool description: use the flag only if
-  the operator asked.
+- **LORAs.** The Synapse workflow uses `Lora Loader Stack (rgthree)` in the model path
+  (node `911` in `data\comfy\synapse_krea2_turbo_api.json`): four fixed slots, `lora_01` to
+  `lora_04` naming a file or `None`, with `strength_01` to `strength_04` (-10 to 10). The
+  image tool's `loras` argument is a list of `name:strength` strings. Before writing it,
+  Synapse clears all four slots to `None` and strength 1 in the copy, so no LORA is the
+  default and a row saved in the template is never inherited. Only the first four entries
+  are used (the tool description says limit: 4). The tool does not check that a file exists;
+  ComfyUI validates the value against its LoRA list when the prompt is submitted and rejects
+  an unknown name with `Value not in list`. `None` or strength 0 skips a slot.
 
 ## Editing a picture
 
@@ -257,12 +260,13 @@ JSON boolean. The same failure is [anomalyco/opencode#70561](https://github.com/
 where the triager could not find a conversion in the tool path and suspected the
 provider/model.
 
-The tool therefore advertises `transparent` and `loras` as either a JSON boolean or one of
-the strings `true`/`false`/`True`/`False` (`src/imagegen/args.js`), and converts them
-before the render. A JSON boolean is unchanged; an unrecognized string (for example `"on"`)
-is a clear tool error, not a silent false. This is a compatibility shim for the model's
-serialization, not a change to what LORAs or transparency mean. Other MCP tools that
-declare booleans have the same exposure if the same model call reaches them.
+The tool therefore advertises `transparent` as either a JSON boolean or one of the strings
+`true`/`false`/`True`/`False` (`src/imagegen/args.js`), and converts it before the render.
+A JSON boolean is unchanged; an unrecognized string (for example `"on"`) is a clear tool
+error, not a silent false. `loras` is not a boolean: it is a list of `name:strength`
+strings. This is a compatibility shim for the model's serialization, not a change to what
+transparency means. Other MCP tools that declare booleans have the same exposure if the
+same model call reaches them.
 
 ## A batch of renders at a time (15 Dec)
 
@@ -417,8 +421,8 @@ base-only path; the second is when the stage ran.
   The stage itself is built to survive: `ImageUpscaleWithModel` tiles at 512 with 32 px
   overlap and halves the tile on OOM down to 128. The unload pair now sits *before* it, so
   the unet is released first — that order is the operator's, and it is what makes it fit.
-- **The LORAs.** The current full Krea2 copy carries the previous four rows (all off unless a
-  call asks; paths under `NS\Krea2`). Whether the card holds them beside Krea2 at a full-size
+- **The LORAs.** The workflow's `Lora Loader Stack` has four slots, cleared and filled per
+  call by the image tool. Whether the card holds selected LORAs beside Krea2 at a full-size
   render is still unknown.
 - **Batch handoff.** Three calls queued in one step now share one local-model handoff and a
   warm renderer; the old per-call figures do not measure that batch yet.

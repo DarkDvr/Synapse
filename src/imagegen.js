@@ -429,6 +429,43 @@ function tailOf(graph, consumer) {
 }
 
 /**
+ * Read the `loras` argument: a list of "name:strength" entries.
+ *
+ * Synapse does not check the files — the renderer's own LoRA list is the authority, and
+ * ComfyUI rejects an unknown name when the prompt is submitted. What this enforces is the
+ * shape: a name, an optional numeric strength (1 when left out), the last colon as the
+ * split (Windows paths have none of their own), and the node's four slots. Entries after
+ * the fourth are ignored.
+ */
+export function parseLoras(value) {
+  if (value === undefined || value === null || value === '') return [];
+  if (!Array.isArray(value)) {
+    throw new Error('The `loras` argument must be a list of "name:strength" strings.');
+  }
+  const rows = [];
+  for (const item of value) {
+    if (rows.length >= 4) break;
+    const text = String(item ?? '').trim();
+    if (!text) continue;
+    const at = text.lastIndexOf(':');
+    const name = (at < 0 ? text : text.slice(0, at)).trim();
+    if (!name) {
+      throw new Error(`A LoRA entry needs a name before its strength: "${text}".`);
+    }
+    const raw = at < 0 ? '' : text.slice(at + 1).trim();
+    const strength = raw === '' ? 1 : Number(raw);
+    if (!Number.isFinite(strength)) {
+      throw new Error(
+        `The LoRA "${name}" has no numeric strength ("${raw}"). Use "name:strength", ` +
+          'for example "my-lora.safetensors:0.8".',
+      );
+    }
+    rows.push({ name, strength });
+  }
+  return rows;
+}
+
+/**
  * Turn the template into the graph for one attempt.
  *
  * The copy is what Synapse owns; the template is never edited in place. Four things happen
@@ -438,7 +475,7 @@ function tailOf(graph, consumer) {
  *  * the picture's tail is re-pointed at the stage this render asked for (the colour key)
  *    — nothing else rewires the picture; any cleanup stage the template contains stays as it
  *    was saved;
- *  * every LORA row is turned off unless this render asked for them;
+ *  * the Lora Loader Stack is cleared to no LORAs, then this render's list is written;
  *  * the save node is given a name only this attempt can have.
  */
 export function buildGraph(template, opts = {}) {
@@ -452,7 +489,7 @@ export function buildGraph(template, opts = {}) {
     folder = '',
     keepWarm = false,
     transparent = false,
-    loras = false,
+    loras = [],
     key,
   } = opts;
   const graph = clone(template);
@@ -514,18 +551,31 @@ export function buildGraph(template, opts = {}) {
 
   if (prefix) applySave(patched, { prefix, folder });
 
-  // The editor's "Toggle All" is a canvas button that flips each row's `on` flag; the API has
-  // no button, but the flag is an input, so asking for LORAs is the same edit here. Nothing
-  // is switched off: the template is the operator's file and a workflow named for this tool
-  // has its rows off until they turn one on. A row with no file named is never switched on.
-  if (loras === true) {
-    for (const node of Object.values(patched)) {
-      if (!node?.inputs) continue;
-      for (const [name, row] of Object.entries(node.inputs)) {
-        if (!/^lora_\d+$/i.test(name) || !row || typeof row !== 'object' || !('on' in row)) continue;
-        if (String(row.lora || '').trim()) row.on = true;
-      }
+  // No LORA is the default on every render: clear the stack's four slots first, then write
+  // the render's own list. A value left in the template is never inherited. The first stack
+  // is the one this render fills; any other stack is still cleared so no saved row leaks in.
+  const loraRows = parseLoras(loras);
+  const stacks = Object.values(patched).filter(
+    (node) => node?.class_type === 'Lora Loader Stack (rgthree)' && node.inputs,
+  );
+  for (const stack of stacks) {
+    for (let slot = 1; slot <= 4; slot += 1) {
+      const key = String(slot).padStart(2, '0');
+      stack.inputs[`lora_${key}`] = 'None';
+      stack.inputs[`strength_${key}`] = 1;
     }
+  }
+  if (stacks.length) {
+    loraRows.forEach((row, index) => {
+      const key = String(index + 1).padStart(2, '0');
+      stacks[0].inputs[`lora_${key}`] = row.name;
+      stacks[0].inputs[`strength_${key}`] = row.strength;
+    });
+  } else if (loraRows.length) {
+    throw new Error(
+      'This workflow has no Lora Loader Stack (rgthree) node, so the requested loras cannot be ' +
+        'applied. Use a workflow whose Lora Loader Stack is wired into the model and clip path.',
+    );
   }
 
   // The picture's path: base -> [upscale] -> [key] -> the nodes that consume it. Rewiring
@@ -1257,7 +1307,7 @@ export async function renderImage(cfg, call, { projectDir, templateFile }) {
             keepWarm: cfg.keepWarm === true,
             transparent: call.transparent === true,
             upscale: call.upscale === true,
-            loras: call.loras === true,
+            loras: call.loras,
             key: call.key,
           });
     } catch (err) {

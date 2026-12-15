@@ -36,7 +36,7 @@ export function readBoolean(value) {
  * spelling is an error rather than silently false: a render requested with "yes" must
  * not quietly run without the flag.
  */
-export function normalizeBooleanArguments(args, names = ['transparent', 'loras']) {
+export function normalizeBooleanArguments(args, names = ['transparent']) {
   const out = { ...args };
   for (const name of names) {
     if (!(name in out)) continue;

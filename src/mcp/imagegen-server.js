@@ -23,6 +23,7 @@ import {
   TRANSPARENCY_NOTE,
   askedForKey,
   KEY_COLOUR_NOTE,
+  parseLoras,
 } from '../imagegen.js';
 import { freeComfy, waitForComfy } from '../imagegen/launch.js';
 import { createBatchQueue } from '../imagegen/queue.js';
@@ -55,7 +56,9 @@ const TOOL = {
     'a new picture from a prompt: it cannot change a picture that already exists — that is ' +
     '`imagegen_edit`, which takes the pictures and a prompt. `transparent: true` keys out a plain ' +
     'background, and `key` names that colour; the prompt must ask for that colour, and never the ' +
-    "subject's own. Use either of those only when the operator asked for a cut-out. Only the Architect and " +
+    "subject's own. Use either of those only when the operator asked for a cut-out. `loras` takes a list " +
+    'of `name:strength` entries (limit: 4) for LoRAs on this render; every render starts with none, so ' +
+    'list them again when a picture needs them, and only if the operator asked. Only the Architect and ' +
     'the Designer are told this tool exists; if you are neither, leave it alone. The ' +
     '`image-prompting` skill carries the craft of writing these prompts; a thin prompt also gets ' +
     'the short version back in the reply.',
@@ -81,10 +84,16 @@ const TOOL = {
           'digits like #101010. Only useful if the prompt actually asks for that solid background — ' +
           'the key removes pixels, not intentions.',
       },
-      loras: booleanArgSchema(
-          'Apply the LORAs saved in the workflow, every row at its saved strength. Use the LORAs flag ' +
-          'only if the operator requested it: one changes the look and costs memory.',
-      ),
+      loras: {
+        type: 'array',
+        items: { type: 'string' },
+        description:
+          'LoRAs for this render, each as "name:strength" (for example "my-lora.safetensors:0.8"). ' +
+          'limit: 4 — the first four are used and any after that are ignored. Every render starts ' +
+          'with no LoRAs, so list the ones this picture needs on each call. Strength is a number ' +
+          'from -10 to 10. The name is not checked here; the renderer accepts the name its LoRA ' +
+          'list shows. Use only when the operator asked for specific LoRAs.',
+      },
       width: {
         type: 'integer',
         description:
@@ -484,6 +493,13 @@ async function handle(msg) {
       }
       if (prompt.length > 4000) {
         return toolText(id, 'That prompt is too long to be useful (over 4000 characters). Condense it to what matters.', true);
+      }
+      if (args.loras !== undefined) {
+        try {
+          parseLoras(args.loras);
+        } catch (err) {
+          return toolText(id, err.message, true);
+        }
       }
 
       // The references, resolved before the queue: a path outside the project or a file that
