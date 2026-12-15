@@ -1901,8 +1901,8 @@ export function renderTool(part) {  const status = String(part.status || 'unknow
       ${timerClock(part, timerFor(part), timerGone(part))}
       ${timerChips(part)}
       ${liveHtml}${tookHtml}
-      ${stopChip}<span class="tool-target" title="${esc(target)}">${esc(target)}</span>
-      ${permChip}${openChip}
+      ${stopChip}${openChip}<span class="tool-target" title="${esc(target)}">${esc(target)}</span>
+      ${permChip}
       ${quietPill ? '' : `<span class="tool-state state-pill ${cls}"${failNote ? ` title="${esc(failNote.slice(0, 240))}"` : ''}>${esc(label)}</span>`}
       <span class="tool-chev" aria-hidden="true">›</span>
     </div>

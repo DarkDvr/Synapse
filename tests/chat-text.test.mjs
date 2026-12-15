@@ -55,6 +55,15 @@ test('every size in the transcript is a multiple of the chat text size', () => {
   assert.deepEqual(fixed, [], 'a transcript rule with a fixed size ignores the setting');
 });
 
+test('the chips on chat nodes use regular weight', () => {
+  // The operator asked for every chip on a node to stop shouting; the tool's own name is
+  // the only heavier run in a tool card's head (16 Dec).
+  const css = read('web/synapse.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  const pill = /^\.state-pill\s*\{([^}]*)\}/m.exec(css);
+  assert.ok(pill, '.state-pill is missing');
+  assert.match(pill[1], /font-weight:\s*400\b/, 'a chip on a node is bold');
+});
+
 test('the transcript is drawn from var(--chat-fs), not from a copy of 12.5px', () => {
   const css = read('web/synapse.css');
   const uses = [...css.matchAll(/var\(--chat-fs\)/g)].length;

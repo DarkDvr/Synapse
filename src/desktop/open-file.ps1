@@ -1,4 +1,6 @@
 # open-file.ps1 - open a project file and bring its window to the front.
+# A picture is launched in Edge (`-Viewer` plus `-Url`) because the Photos association on
+# this machine spun forever on a valid PNG (16 Dec); other files use their association.
 #
 # Why this exists: the server is a hidden child process, so when it asks Explorer to
 # open a file Windows does not give the launched app the right to take the foreground.
@@ -7,7 +9,9 @@
 # new top-level window, the started process's main window, or an existing window whose
 # title changed to this file) to come forward. Nothing is found by process name.
 param(
-  [Parameter(Mandatory = $true)][string]$Path
+  [Parameter(Mandatory = $true)][string]$Path,
+  [string]$Viewer = '',
+  [string]$Url = ''
 )
 $ErrorActionPreference = 'Stop'
 if (-not (Test-Path -LiteralPath $Path)) { exit 1 }
@@ -97,7 +101,12 @@ foreach ($w in [SynapseOpen.Win32]::Windows()) {
 
 $launched = $null
 try {
-  $launched = Start-Process -FilePath $Path -PassThru -ErrorAction SilentlyContinue
+  if ($Viewer -and $Url) {
+    # A picture goes to Edge: the Photos association spun on a valid PNG (16 Dec).
+    $launched = Start-Process -FilePath $Viewer -ArgumentList @('--new-window', $Url) -PassThru -ErrorAction SilentlyContinue
+  } else {
+    $launched = Start-Process -FilePath $Path -PassThru -ErrorAction SilentlyContinue
+  }
 } catch { }
 
 $base = [System.IO.Path]::GetFileNameWithoutExtension($Path)

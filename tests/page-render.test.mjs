@@ -500,6 +500,10 @@ test('both image tools wear the yellow words, under their new names', () => {
   assert.match(html, /base\.png \+ 1 reference/, 'the row does not name the picture it changed');
   assert.match(html, /class="tool-open state-pill ok"[^>]*data-open-file="\.project\/art\/edit\.png"/);
   assert.match(html, />Open<\/button>/, 'the finished edit has no Open chip');
+  assert.ok(
+    html.indexOf('class="tool-open') < html.indexOf('class="tool-target"'),
+    'the Open chip is not before the prompt',
+  );
 });
 
 test('a finished imagegen card without a saved file gets no Open chip', () => {
@@ -765,6 +769,10 @@ test('a worker’s image call opens like the chat card, and names the picture it
   assert.match(html, /data-file="\.project\/art\/x\.png"/, 'the worker card does not name the saved picture');
   assert.match(html, /data-open-file="\.project\/art\/x\.png"/, 'the worker card has no Open chip');
   assert.match(html, />Open<\/button>/, 'the worker card Open chip is not a button');
+  assert.ok(
+    html.indexOf('class="tool-open') < html.indexOf('class="tool-target"'),
+    'the worker card Open chip is not before the prompt',
+  );
 
   // A finished trace has no live word: nothing is waiting on the renderer any more.
   assert.doesNotMatch(html, /data-live="imagegen"/, 'a finished trace still claims to be drawing');

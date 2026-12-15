@@ -157,9 +157,8 @@ export function renderTrace(t) {
       `aria-expanded="${open ? 'true' : 'false'}" aria-controls="${esc(key)}-detail">` +
       `<span class="status-dot ok" role="img" aria-label="tool call"></span>` +
       `<span class="tool-name">${esc(toolNameLabel(name))}</span>` +
-      `${liveHtml}${tookHtml}${leaseClock(tool, lease)}` +
+      `${liveHtml}${tookHtml}${leaseClock(tool, lease)}${openChip}` +
       `<span class="tool-target" title="${esc(target)}">${esc(target)}</span>` +
-      `${openChip}` +
       `${bodies ? '<span class="tool-chev" aria-hidden="true">›</span>' : ''}` +
       `</div>`;
     return (
