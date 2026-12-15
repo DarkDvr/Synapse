@@ -30,6 +30,7 @@ test('a project gets a records repository, with the debris ignored', async () =>
   write(path.join(dir, '.project', 'shots', 'a.png'), 'x');
   write(path.join(dir, '.project', 'reports', 'diffs', 't1.diff'), 'x');
   write(path.join(dir, '.project', 'runs.jsonl'), '{}\n');
+  write(path.join(dir, '.project', 'downloads', 'Dirty-MossV3.safetensors'), 'model bytes');
   const made = await ensureVcs(dir);
   assert.equal(made.ok, true, made.error);
   assert.equal(hasVcs(dir), true);
@@ -37,6 +38,8 @@ test('a project gets a records repository, with the debris ignored', async () =>
   assert.equal(committed.committed, true, committed.error);
   const files = (await git(dir, ['ls-files'])).out.split('\n').map((s) => s.trim()).filter(Boolean).sort();
   assert.deepEqual(files, ['.gitignore', 'plan.json'], `tracked the wrong files: ${files.join(', ')}`);
+  const status = (await git(dir, ['status', '--short'])).out.trim();
+  assert.equal(status, '', `the download was left staged or dirty: ${status}`);
 });
 
 test('nothing is committed when nothing changed, and the message is the label', async () => {

@@ -29,8 +29,10 @@ the coder wired `mock-2.html`, and the newest was neither).
 - **The label reads without a rule:** `2026-11-20 03:12 t3#2 before` — date, task,
   attempt (the ladder's count), event.
 - **What is versioned:** `plan.json`, `design/`, `ideas/`, `qc_findings/`, `reports/*`,
-  `project.md`. What is not: `scratch/`, `shots/`, `attachments/`, `reports/diffs/`,
-  `runs.jsonl`, `cache/`, `*.log`.
+  `project.md`. What is not: `scratch/`, `shots/`, `attachments/`, `downloads/`,
+  `reports/diffs/`, `runs.jsonl`, `cache/`, `*.log`. `downloads/` is the browser and
+  tools' designated save folder; a multi-GB model left there was hashed by `git add -A`
+  before the next send, stalling the operator's message for the 60-second timeout (15 Dec).
 - **Retention:** the newest 80 commits, pruned at 100 by rewriting *this* branch. Safe
   here because the repository is ours; the rule against rewriting the operator's
   history stands.

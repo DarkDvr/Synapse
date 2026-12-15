@@ -45,11 +45,17 @@ export function vcsIgnore() {
     '# Synapse records: version the documents, never the debris.',
     'scratch/',
     'shots/',
-    // A render is a picture, not a record: .project/art holds PNGs of 1.5–7 MB, and a
-    // checkpoint after every turn committed them — the "test" project's records repository
+    // A render is a picture, not a record: .project/art holds PNGs of 1.5-7 MB, and a
+    // checkpoint after every turn committed them - the "test" project's records repository
     // grew by ~10 MB in four renders (8 Dec). The file stays in the project; git does not.
     'art/',
     'attachments/',
+    // Saved downloads are payloads (models, archives), not records. A multi-GB file left
+    // here made `git add -A` hash it before the next operator message could reach the
+    // engine: the add timed out after 60 seconds and the chat sat idle-looking until then
+    // (15 Dec). The folder is the browser and tools' designated save place, so it belongs
+    // beside the other debris, never in the history.
+    'downloads/',
     'reports/diffs/',
     'cache/',
     'runs.jsonl',
