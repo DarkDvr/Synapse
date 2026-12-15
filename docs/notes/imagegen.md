@@ -480,6 +480,10 @@ of more than one names its count on the card:
 Whether it is up is asked of ComfyUI itself (`/system_stats`), never inferred from a port
 being open.
 
+Each finished `imagegen_create` or `imagegen_edit` card names the picture it saved in
+its reply and wears a green **Open** chip in its head that opens that file in its
+associated app; a failed, denied or still-running call has no saved path and no chip.
+
 `Always Allow` grants **that project from then on**, like any other permission card's
 Always Allow. The grant is a marker file, `.project\imagegen-allow`, inside the project
 itself: it survives a Synapse restart, travels with a rename, and goes when the folder is

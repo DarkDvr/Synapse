@@ -13,7 +13,7 @@
 import { state } from './state.js';
 import { EV } from './events.js';
 import { permissionChip } from './ask-note.js';
-import { esc, shortSpan, fileChip, reasoningGist, toolNameLabel, toolTarget, stepBar } from './format.js';
+import { esc, shortSpan, fileChip, reasoningGist, toolNameLabel, toolTarget, toolGeneratedImage, stepBar } from './format.js';
 
 import { renderMarkdown } from './md.js';
 import { paneMarkup } from './thinking-pane.js';
@@ -124,8 +124,12 @@ export function renderTrace(t) {
       parsed = null;
     }
     const target = (parsed && toolTarget({ name, input: parsed })) || String(tool?.target || '').trim() || fallback;
-    const file = String(tool?.file || '').trim();
+    const made = toolGeneratedImage({ ...tool, name });
+    const file = String(tool?.file || '').trim() || made;
     const fileAttr = file ? ` data-file="${esc(file)}"` : '';
+    const openChip = made
+      ? `<button type="button" class="tool-open state-pill ok" data-open-file="${esc(made)}" title="Open the generated picture: ${esc(made)}">Open</button>`
+      : '';
     const key = line ? line.replace(/^ data-line="|"$/g, '') : '';
     const open = key && state.open.has(key);
     // The renderer's own step, while this is the call the worker is waiting on: the
@@ -155,6 +159,7 @@ export function renderTrace(t) {
       `<span class="tool-name">${esc(toolNameLabel(name))}</span>` +
       `${liveHtml}${tookHtml}${leaseClock(tool, lease)}` +
       `<span class="tool-target" title="${esc(target)}">${esc(target)}</span>` +
+      `${openChip}` +
       `${bodies ? '<span class="tool-chev" aria-hidden="true">›</span>' : ''}` +
       `</div>`;
     return (

@@ -5,6 +5,7 @@
 // the page stopped doing something, not that a sentence moved.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { installPage } from './fake-page.mjs';
 import { mirrorSteer } from '../src/shell-mirror.js';
 
@@ -483,6 +484,37 @@ test('both image tools wear the yellow words, under their new names', () => {
   assert.match(html, /state-pill ok/, 'a finished edit has no green chip');
   assert.match(html, /\(194 sec\)/, 'a finished edit does not say how long it took');
   assert.match(html, /base\.png \+ 1 reference/, 'the row does not name the picture it changed');
+  assert.match(html, /class="tool-open state-pill ok"[^>]*data-open-file="\.project\/art\/edit\.png"/);
+  assert.match(html, />Open<\/button>/, 'the finished edit has no Open chip');
+});
+
+test('a finished imagegen card without a saved file gets no Open chip', () => {
+  const page = reset([
+    {
+      id: 'a1',
+      type: 'assistant',
+      completed: true,
+      created: 1,
+      parts: [
+        {
+          type: 'tool',
+          id: 't1',
+          name: 'imagegen_create',
+          status: 'failed',
+          failed: true,
+          input: { prompt: 'a cat' },
+          output: 'The render failed. (2.0s)',
+        },
+      ],
+    },
+  ]);
+  state.busy = false;
+  renderTranscript();
+  assert.doesNotMatch(page.innerHTML, /data-open-file=/, 'a failed render offered an Open chip');
+  const app = fs.readFileSync(new URL('../web/app.js', import.meta.url), 'utf8');
+  assert.match(app, /data-open-file/, 'the Open chip has no click handler');
+  const menu = fs.readFileSync(new URL('../web/context-menu.js', import.meta.url), 'utf8');
+  assert.match(menu, /export async function openProjectFile/, 'the chip cannot reuse the file opener');
 });
 
 test('a download draws its bar from the bytes the browser reports', () => {
@@ -675,6 +707,9 @@ test('a worker’s image call opens like the chat card, and names the picture it
   assert.match(html, /data-tool-card="[^"]+"/, 'the card cannot be opened');
   assert.match(html, /keep &lt;image1&gt; as it is/, 'the prompt is not in the body');
   assert.match(html, /saved to \.project\/art\/x\.png/, 'the result is not in the body');
+  assert.match(html, /data-file="\.project\/art\/x\.png"/, 'the worker card does not name the saved picture');
+  assert.match(html, /data-open-file="\.project\/art\/x\.png"/, 'the worker card has no Open chip');
+  assert.match(html, />Open<\/button>/, 'the worker card Open chip is not a button');
 
   // A finished trace has no live word: nothing is waiting on the renderer any more.
   assert.doesNotMatch(html, /data-live="imagegen"/, 'a finished trace still claims to be drawing');

@@ -8,6 +8,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+
+/** `src/desktop/open-file.ps1` - starts a file and brings its window to the front. */
+export const OPEN_FILE_SCRIPT = path.join(HERE, 'desktop', 'open-file.ps1');
 
 /** Is `child` the same as, or under, `parent`? Case-insensitive on Windows. */
 export function inside(child, parent) {
@@ -101,6 +107,22 @@ export function explorerArgs(resolved, { select = false } = {}) {
  */
 export function openInExplorer(resolved, { select = false } = {}) {
   const args = explorerArgs(resolved, { select });
+  // Opening a document through explorer.exe from this hidden server starts it without
+  // the foreground right, so it lands behind the Synapse window. A plain file goes
+  // through the helper that starts it through the shell association and then brings the
+  // new window forward; folders and /select stay on Explorer's own arguments.
+  if (process.platform === 'win32' && !select && !resolved.isDir) {
+    const child = spawn(
+      'powershell.exe',
+      [
+        '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden',
+        '-File', OPEN_FILE_SCRIPT, '-Path', resolved.path,
+      ],
+      { detached: true, stdio: 'ignore', windowsHide: true },
+    );
+    child.unref();
+    return args;
+  }
   const child = spawn('explorer.exe', args, { detached: true, stdio: 'ignore' });
   child.unref();
   return args;

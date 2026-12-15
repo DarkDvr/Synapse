@@ -446,10 +446,15 @@ clock and picker joined into one row.
   seconds matter as much as the words: `3s` and `90s` are different diagnoses.
 - **A file card is a door.** Right-clicking a tool card that named a `filePath`/`path` offers
   exactly **Open File** and **Open Folder**; a picture chip with a project-relative path does
-  too. The server resolves the path against the project and refuses anything outside it —
+  too. The server resolves the path against the project and refuses anything outside it -
   the model's string reaches `explorer.exe`, so the project fence is the permission. Open
   Folder passes `/select,<path>` as one argument, because Explorer treats a separated
-  `/select,` as "open the folder" and selects nothing.
+  `/select,` as "open the folder" and selects nothing. An imagegen card also names the
+  picture it saved in its reply (`toolGeneratedImage`, from the "saved to … (seed …)"
+  sentence) and wears a green **Open** chip in its head; a failed, denied or still-running
+  call has no path and no chip. Opening a plain file goes through
+  `src/desktop/open-file.ps1`, which brings the opened window to the front: the server is
+  a hidden child process, so launching it from `explorer.exe` left it behind Synapse (15 Dec).
 - **The whole chat takes a dropped file.** Drag from Explorer onto the transcript or the
   composer and it lands in the same attachment strip as the paperclip and Ctrl+V, under the
   same 8MB/48MB/24-file rules. The dock is the target, not the one-line box: aiming at a text

@@ -146,7 +146,7 @@ import { renderPermissionCards } from './permission-card.js';
 // What every chat is doing, and the two events worth a sound (20 Nov).
 import { chatStates, createAttention, holdFinish } from './attention.js';
 import { namePasted } from './attach-names.js';
-import { installContextMenu } from './context-menu.js';
+import { installContextMenu, openProjectFile } from './context-menu.js';
 import { installFoldMotion, animateHeight, FOLD_MS } from './folds.js';
 import { installPause, showPause, hidePause } from './pause.js';
 import { paneWiring, paneToggle } from './thinking-pane.js';
@@ -2894,8 +2894,16 @@ setInterval(() => { pollLiveRate().catch(() => {}); }, 1000);
     if (e.target.closest('.ask-panel')) return;
     const formBtn = e.target.closest('[data-form-reply]');
     if (formBtn) { replyForm(formBtn.dataset.formReply); return; }
+    // The green Open chip on a finished imagegen card: its own button inside the head,
+    // handled before the toggle so opening a picture does not also fold the card.
+    const openChip = e.target.closest('[data-open-file]');
+    if (openChip) {
+      e.preventDefault();
+      openProjectFile(openChip.dataset.openFile, false);
+      return;
+    }
     // The two chips on a timer's call. They are inside the card's head, so they are
-    // handled before the toggle below — otherwise cancelling a timer would also fold
+    // handled before the toggle below - otherwise cancelling a timer would also fold
     // the card it sits on.
     const cancelChip = e.target.closest('[data-timer-cancel]');
     if (cancelChip) { cancelTimer(cancelChip.dataset.timerCancel, cancelChip.dataset.timerCall); return; }
@@ -2923,9 +2931,9 @@ setInterval(() => { pollLiveRate().catch(() => {}); }, 1000);
   });
   $('transcript').addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' && e.key !== ' ') return;
-    // A chip inside the card's head is its own button: Enter on it must cancel or
+    // A chip inside the card's head is its own button: Enter on it must open, cancel or
     // note, not fold the card the head belongs to.
-    if (e.target.closest('[data-timer-cancel], [data-timer-note]')) return;
+    if (e.target.closest('[data-open-file], [data-timer-cancel], [data-timer-note]')) return;
     const head = e.target.closest('[data-tool-toggle]');
     if (head) { e.preventDefault(); toggleTool(head.dataset.toolToggle); }
   });

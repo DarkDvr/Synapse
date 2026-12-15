@@ -152,7 +152,7 @@ export function copyIntoChat(text) {
 }
 
 /** Ask the server to open a project file, or reveal it in Explorer. */
-async function openFile(relPath, reveal) {
+export async function openProjectFile(relPath, reveal = false) {
   if (!canReach(reveal ? 'Opening the folder' : 'Opening the file')) return;
   const project = currentProject();
   if (!project) {
@@ -270,7 +270,7 @@ function selectBlock(node) {
 function act(id, spot) {
   const { node, field, at } = spot;
   if (id === 'open-file' || id === 'open-folder') {
-    if (spot.file) openFile(spot.file, id === 'open-folder');
+    if (spot.file) openProjectFile(spot.file, id === 'open-folder');
     return;
   }
   if (id === 'copy') {

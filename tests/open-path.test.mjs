@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { resolveProjectPath, explorerArgs, inside } from '../src/open-path.js';
+import { resolveProjectPath, explorerArgs, inside, OPEN_FILE_SCRIPT } from '../src/open-path.js';
 import { tmpdir } from './tmpdir.mjs';
 
 test('a file inside the project resolves, and says what it is', () => {
@@ -50,6 +50,17 @@ test('a file is revealed with the path attached to /select, and a folder opens a
     'C:\\p\\report.md',
   ]);
   assert.deepEqual(explorerArgs({ path: 'C:\\p\\shots', isDir: true }, { select: true }), ['C:\\p\\shots']);
+});
+
+test('opening a file uses the helper that brings its window forward', () => {
+  assert.ok(fs.existsSync(OPEN_FILE_SCRIPT), 'the open-file helper script is missing');
+  const ps = fs.readFileSync(OPEN_FILE_SCRIPT, 'utf8');
+  assert.match(ps, /Start-Process -FilePath \$Path/);
+  assert.match(ps, /SetForegroundWindow/);
+  assert.match(ps, /SwitchToThisWindow/);
+  const src = fs.readFileSync(path.join(process.cwd(), 'src/open-path.js'), 'utf8');
+  assert.match(src, /process\.platform === 'win32' && !select && !resolved\.isDir/);
+  assert.match(src, /'open-file\.ps1'/);
 });
 
 test('a drive root is still a parent', () => {

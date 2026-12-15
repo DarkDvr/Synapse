@@ -12,7 +12,7 @@
 import { state } from './state.js';
 import { turnLive } from './turn-live.js';
 import { $ } from './dom.js';
-import { esc, hhmm, hhmmss, toolTarget, toolFile, toolNameLabel, fileChip, shortName, reasoningGist, stepBar } from './format.js';
+import { esc, hhmm, hhmmss, toolTarget, toolFile, toolGeneratedImage, toolNameLabel, fileChip, shortName, reasoningGist, stepBar } from './format.js';
 import { renderMarkdown } from './md.js';
 import { waitPostHtml } from './wait-post.js';
 import { modeNoteHtml } from './mode-note.js';
@@ -1730,8 +1730,10 @@ export function renderTool(part) {  const status = String(part.status || 'unknow
   const target = String(part.name) === 'question' ? questionSummary(part) : toolTarget(part);
   // The file this call names, if it names one: the card's right-click menu opens
   // it, or reveals it in Explorer. A path in the input is the only thing trusted
-  // here; the one-line target may be a command or a pattern.
-  const file = toolFile(part);
+  // here; the one-line target may be a command or a pattern. An imagegen call names
+  // the picture it saved in its reply, and wears a green Open chip in the head.
+  const made = toolGeneratedImage(part);
+  const file = toolFile(part) || made;
   const input = part.input !== null && part.input !== undefined ? JSON.stringify(part.input, null, 1) : '';
   const output = part.output !== null && part.output !== undefined
     ? (typeof part.output === 'string' ? part.output : JSON.stringify(part.output, null, 1))
@@ -1839,6 +1841,9 @@ export function renderTool(part) {  const status = String(part.status || 'unknow
   // one component (`permissionChip`), so a worker's trace wears the same one.
   const decision = part.id ? state.permissionDecisions?.get(part.id) : null;
   const permChip = decision?.outside ? permissionChip(decision) : '';
+  const openChip = made
+    ? `<button type="button" class="tool-open state-pill ok" data-open-file="${esc(made)}" title="Open the generated picture: ${esc(made)}">Open</button>`
+    : '';
   // A failed call put its reason in the collapsed detail, so a card said "Failed" and
   // nothing else. The pill carries the first line on hover — the tool's own words, not a
   // summary (30 Nov).
@@ -1855,7 +1860,7 @@ export function renderTool(part) {  const status = String(part.status || 'unknow
       ${timerChips(part)}
       ${liveHtml}${tookHtml}
       <span class="tool-target" title="${esc(target)}">${esc(target)}</span>
-      ${permChip}
+      ${permChip}${openChip}
       ${quietPill ? '' : `<span class="tool-state state-pill ${cls}"${failNote ? ` title="${esc(failNote.slice(0, 240))}"` : ''}>${esc(label)}</span>`}
       <span class="tool-chev" aria-hidden="true">›</span>
     </div>

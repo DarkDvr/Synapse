@@ -10,7 +10,7 @@ import { installPage } from './fake-page.mjs';
 
 installPage();
 const { state } = await import('../web/state.js');
-const { toolFile } = await import('../web/format.js');
+const { toolFile, toolGeneratedImage } = await import('../web/format.js');
 const { tracesWiring, renderTrace } = await import('../web/traces.js');
 const { fileTargetAt } = await import('../web/context-menu.js');
 
@@ -27,7 +27,30 @@ test('a read call names its file, from the arguments and not the label', () => {
   assert.equal(toolFile({ name: 'read', title: 'read the settings page' }), '');
 });
 
-test('a worker’s card carries the path, so its menu can open it', () => {
+test('an imagegen card names the picture it saved, and only when it made one', () => {
+  const made = {
+    name: 'synapse-imagegen_imagegen_create',
+    status: 'completed',
+    output: 'Rendered in 67.8s at 1216x2160 and saved to .project/art/pic.png (seed 9).\nOpen that file and look at it now.',
+  };
+  assert.equal(toolGeneratedImage(made), '.project/art/pic.png');
+  assert.equal(
+    toolGeneratedImage({
+      name: 'synapse-imagegen_imagegen_edit',
+      status: 'completed',
+      output: 'Edited in 118.6s at 1440x2160 and saved to .project/art/x.png (seed 9).',
+    }),
+    '.project/art/x.png',
+  );
+  // Still running, failed, denied, or not an image tool: no chip.
+  assert.equal(toolGeneratedImage({ ...made, status: 'running', output: '' }), '');
+  assert.equal(toolGeneratedImage({ ...made, failed: true }), '');
+  assert.equal(toolGeneratedImage({ ...made, ok: false }), '');
+  assert.equal(toolGeneratedImage({ ...made, output: 'The operator did not allow an image render. Carry on without the picture.' }), '');
+  assert.equal(toolGeneratedImage({ name: 'read', output: 'saved to .project/art/x.png (seed 1).' }), '');
+});
+
+test('a worker\'s card carries the path, so its menu can open it', () => {
   state.config = { ui: { workerCards: true } };
   const trace = {
     key: 'k1',

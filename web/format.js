@@ -115,6 +115,32 @@ export function toolFile(part) {
   return '';
 }
 
+/**
+ * The picture an imagegen call saved, when it made one.
+ *
+ * The output file is not an argument: the model only learns its name from the tool's
+ * reply. The reply's own success sentence carries it — "Rendered in 7.2s at ... and
+ * saved to .project/art/foo.png (seed 1)." — so a failed, denied or still-running call
+ * has no path and draws no Open chip. The path is project-relative; the server's open
+ * route still resolves and fences it inside the project.
+ */
+export function toolGeneratedImage(part) {
+  const name = String(part?.name || '');
+  if (!/(^|[_:])imagegen(_(create|edit))?$/i.test(name)) return '';
+  if (part?.failed || part?.ok === false) return '';
+  const status = String(part?.status || '').toLowerCase();
+  if (/run|stream|pend|progress|error|fail/.test(status)) return '';
+  const output = typeof part?.output === 'string'
+    ? part.output
+    : part?.output && typeof part.output === 'object'
+      ? JSON.stringify(part.output)
+      : '';
+  const match = /\bsaved to\s+([^\r\n]+?)\s+\(seed\s*[\d]/i.exec(output);
+  if (!match) return '';
+  const rel = match[1].trim().replace(/^[`'"]+|[`'"]+$/g, '');
+  return rel && !/[<>]/.test(rel) ? rel : '';
+}
+
 /** A tool's name as the operator reads it, without the MCP server prefix. */
 export function toolNameLabel(name) {
   const raw = String(name || 'tool');
