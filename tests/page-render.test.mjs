@@ -900,7 +900,7 @@ test('a server that predates compactionId still settles the newest running row',
   assert.match(page.innerHTML, /Compacting<\/span>/);
   noteCompactionLifecycle({ type: EV.compactionFailed, sessionId: 'ses_test', raw: { data: { error: { message: 'Compaction was interrupted' } } } }, at + 2000);
   renderTranscript();
-  assert.match(page.innerHTML, /Compaction failed<\/span>/);
+  assert.match(page.innerHTML, /Compaction failed:<\/span>/);
   assert.match(page.innerHTML, /Compaction was interrupted/);
 });
 
@@ -917,7 +917,8 @@ test('a failed compaction says so, shows the engine error in the row, and never 
   renderTranscript();
   const html = page.innerHTML;
   assert.match(html, /class="tool-card is-compact-card is-failed"/, 'the failed card has no failure state');
-  assert.match(html, /<span class="tool-name">Compaction failed<\/span>/, 'the failed card still claimed to have compacted');
+  assert.match(html, /<span class="tool-name">Compaction failed:<\/span>/, 'the failed card still claimed to have compacted');
+  assert.match(html, /tool-name">Compaction failed:<\/span>[\s\S]*tool-target"[^>]*>Compaction was interrupted/, 'the failure name runs into the error without punctuation');
   assert.match(html, /class="tool-target"[^>]*>Compaction was interrupted</, 'the engine error is not visible in the row');
   assert.match(html, /title="Compaction was interrupted"/, 'the full error is not in the tooltip');
   assert.match(html, /class="tool-state state-pill err">failed</);

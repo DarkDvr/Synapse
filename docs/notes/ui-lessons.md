@@ -330,7 +330,7 @@ clock and picker joined into one row.
   row appears with the first summary delta and its clock starts there (16 Dec). Loading
   and reading stay in the waiting line above. "The conversation is being summarised" is
   the **running** row's stand-in for a size it does not have yet. A failure is not
-  "Compacted": the name says `Compaction failed` and the engine's error sentence sits
+  "Compacted": the name says `Compaction failed:` and the engine's error sentence sits
   in the row's red target for as much width as the chat has, with the full text in its
   tooltip and fold. That is stronger than the old red pill beside a row that still said
   `Compacted`, and it gives an interrupted or failed summary a truthful ending (16 Dec).

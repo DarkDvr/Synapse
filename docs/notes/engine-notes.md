@@ -1485,7 +1485,7 @@ a finished row cannot be put back to `Compacting` by a poll that was already in 
 longer guesses a completion in the transcript read — a running message stays running there, because only
 the page knows whether it has seen the job's first delta.
 
-**A failure is not "Compacted".** The row says `Compaction failed`, shows the engine's own sentence
+**A failure is not "Compacted".** The row says `Compaction failed:`, shows the engine's own sentence
 (`Compaction was interrupted`, `Compaction cancelled`, the provider's error) on the head in red for as much
 width as it has, and keeps the full sentence in the tooltip and fold. A cancelled manual compaction is
 already named by the chip and toast and stays out of the chat. A compaction ended before its first delta

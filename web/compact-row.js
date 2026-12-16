@@ -40,7 +40,7 @@ export function compactRow({
   line = '',
 } = {}) {
   const failed = !running && (String(status) === 'failed' || Boolean(error));
-  const action = running ? 'Compacting' : failed ? 'Compaction failed' : 'Compacted';
+  const action = running ? 'Compacting' : failed ? 'Compaction failed:' : 'Compacted';
   const window = Number(limit) ? `/${compactK(Number(limit))}` : '';
   const afterTokens = Number(after) || 0;
   const before = Number(size) || 0;
