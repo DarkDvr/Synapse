@@ -28,7 +28,7 @@ const live = read('web/live-runs.js');
 const transcript = read('web/transcript.js');
 
 // ── the post is the page's, opened on the first delta ─────────────
-check('the page can open a post of its own', /function ensureLivePost\(force = false\)/.test(app));
+check('the page can open a post of its own', /function ensureLivePost\(\)/.test(app));
 check(
   'it opens on a thinking delta',
   /EV\.reasoningDelta\)\s*\{\s*ensureLivePost\(\);/.test(app),
@@ -40,14 +40,14 @@ check(
   /last\.type === 'assistant' && !last\.completed\) \{\s*return false/.test(app),
 );
 check(
-  'a steer is an overlay, never a message, and it is held until a step follows it',
+  'a steer is an overlay, never a message, and its engine echo retires it',
   /state\.messages = \[\.\.\.earlier, \.\.\.loaded, \.\.\.live\]/.test(app) &&
-    /state\.pendingSteers = pending/.test(app) &&
-    /m\.read && at\(m\) < loaded\.length - 1/.test(app),
+    /settleSteerCopies\(pending, loaded, state\.steerEchoes\)/.test(app) &&
+    /state\.pendingSteers = settled\.pending/.test(app),
 );
 check(
   'the echo is the receipt and opens nothing: the steer moves once, by disappearing',
-  !/ensureLivePost\(true\)/.test(app),
+  !/afterSteer|ensureLivePost\(true\)/.test(app),
 );
 check(
   'the placeholder is kept until the transcript ends with the engine\'s own message',

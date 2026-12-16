@@ -12,6 +12,7 @@ import { createRunner } from '../src/runs.js';
 import { briefSession, appendRun } from '../src/plans.js';
 import { OpenCodeEngine } from '../src/engines/opencode.js';
 import { steerNotes } from '../web/traces.js';
+import { settleSteerCopies, isSteerEcho } from '../web/steer.js';
 import { tmpdir } from './tmpdir.mjs';
 
 const ROOT = tmpdir('synapse-steer-test-');
@@ -471,26 +472,69 @@ test('a steer is painted before the request, and breathes until it is read', () 
   assert.ok(paint < request, 'the post is on screen before the request that can take minutes');
   assert.match(composer, /pending: true/, 'the new post starts pending');
   assert.doesNotMatch(composer, /delete post\.pending/, 'the request is treated as proof of the read');
-  // The echo is the switch, and the only one: no read heuristic opens a post, and a
-  // waiting copy is drawn *after* the live post so it sits below the pane until the engine
-  // echoes it. The heuristic is what made the line move four times — down, up, down, up
-  // (12 Dec).
+  // The engine echo is the switch, and the only one. One new echo retires one painted
+  // copy; the transcript lifts an echoed steer that still trails the pane.
   assert.doesNotMatch(page, /readSteer/, 'no read heuristic: the engine echo is the receipt');
-  // 9 Dec: the waiting copy lives in its own list and is drawn as a tail overlay, so no
-  // merge can move it into the middle of a turn and back out again.
   assert.match(page, /state\.messages = \[\.\.\.earlier, \.\.\.loaded, \.\.\.live\]/);
-  assert.ok(
-    page.includes('pending: false, read: true'),
-    'the echo stops the breath but does not move the line',
-  );
-  assert.match(page, /m\.read && at\(m\) < loaded\.length - 1/, 'the copy is handed back when anything follows it');
-  // The painted copy and the echo are matched on the sentence: the stamp differs by a
-  // second when the two clocks tick over, and a steer that never matches breathes forever.
-  assert.ok(page.includes("'[steer]'"), 'the echo is matched without the stamp');
+  assert.match(page, /settleSteerCopies\(pending, loaded, state\.steerEchoes\)/, 'the echo does not settle the painted copy');
+  assert.match(page, /state\.pendingSteers = settled\.pending/, 'the settled pending list is dropped');
+  assert.doesNotMatch(page, /pending: false, read: true/, 'the old read-held copy is back');
   assert.match(composer, /\[steer \$\{new Date\(\)/, 'the painted copy carries the sending time');
   assert.match(transcript, /is-pending/);
   assert.match(css, /steer-breathe/);
   assert.match(css, /\.trace-line\.is-steer\.is-pending \.msg-steer/);
+});
+
+test('one engine steer echo retires exactly one painted copy', () => {
+  const local = (text) => ({
+    id: 'local-steer-x',
+    type: 'user',
+    text: `[steer 10:00:00] ${text}`,
+    pending: true,
+  });
+  const echo = (id, text) => ({ id, type: 'user', text: `[steer 10:00:01] ${text}` });
+
+  const first = settleSteerCopies([local('faster'), local('faster')], [echo('e1', 'faster')], new Set());
+  assert.equal(first.pending.length, 1, 'one echo retired both painted copies');
+  assert.deepEqual([...first.seen], ['e1']);
+
+  // The same echo is old news on the next poll: it cannot retire the second copy.
+  const again = settleSteerCopies(first.pending, [echo('e1', 'faster')], first.seen);
+  assert.equal(again.pending.length, 1, 'the same echo retired the second copy');
+
+  const second = settleSteerCopies(
+    again.pending,
+    [echo('e1', 'faster'), echo('e2', 'Faster!')],
+    again.seen,
+  );
+  assert.equal(second.pending.length, 0, 'the second echo did not retire the second copy');
+  assert.deepEqual([...second.seen].sort(), ['e1', 'e2']);
+});
+
+test('an older steer with the same words does not retire a new painted copy', () => {
+  const old = { id: 'e-old', type: 'user', text: '[steer 09:00:00] faster' };
+  const seeded = settleSteerCopies([], [old], new Set());
+  const local = {
+    id: 'local-steer-new',
+    type: 'user',
+    text: '[steer 10:00:00] faster',
+    pending: true,
+  };
+  const waiting = settleSteerCopies([local], [old], seeded.seen);
+  assert.equal(waiting.pending.length, 1, 'the old echo retired the new copy');
+
+  const fresh = { id: 'e-new', type: 'user', text: '[steer 10:00:01] faster' };
+  const done = settleSteerCopies(waiting.pending, [old, fresh], waiting.seen);
+  assert.equal(done.pending.length, 0, 'the fresh echo did not retire the new copy');
+});
+
+test('only the engine’s own user message is a steer echo', () => {
+  assert.equal(isSteerEcho({ type: 'user', text: '[steer 10:00:00] stop' }), true);
+  assert.equal(isSteerEcho({ type: 'user', text: '[steer] stop' }), true);
+  assert.equal(isSteerEcho({ type: 'user', text: '[steer 10:00:00]' }), true);
+  assert.equal(isSteerEcho({ type: 'assistant', text: '[steer 10:00:00] stop' }), false);
+  assert.equal(isSteerEcho({ type: 'user', text: '[harness] stop' }), false);
+  assert.equal(isSteerEcho({ type: 'user', text: 'stop' }), false);
 });
 
 // 30 Oct: a steer fell into the trace's "N earlier steps" fold while the run went

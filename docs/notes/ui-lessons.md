@@ -298,9 +298,13 @@ clock and picker joined into one row.
   Dec; 15 Dec restored it after a regression put it under the pane). It is passed to the
   post's body as the piece before the pane tail, not as the tail itself, so the post still
   shows its waiting line during prefill instead of the steer replacing `Reading the prompt
-  3/5`. The engine's own `[steer]` message is the read receipt: while the page holds the
-  copy the engine's twin is skipped and the breath stops in the same place, then the next
-  step opens below it. A worker
+  3/5`. The engine's own `[steer]` message is the read receipt: when it appears the
+  painted copy comes off, and the engine's message takes its place. While that message
+  still trails the last assistant step the transcript lifts it above the pane too; once a
+  step follows, it is ordinary history above that step (16 Dec — two steers read together
+  had let one sit under the pane until the next step moved it up). `web/steer.js` matches
+  one new engine message to one painted copy, so repeated identical steers and an older
+  same-worded steer cannot consume the wrong receipt. A worker
   reports `run.steer` twice — once when the server took it, once with `delivered`
   when the worker reached the boundary where it reads it. Only the second ends the
   breath. A

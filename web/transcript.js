@@ -22,6 +22,7 @@ import { serverNow } from './api.js';
 import { permissionNote, permissionChip } from './ask-note.js';
 import { alarmsHere, renderAlarm, leasesHere, renderLease, chatErrorsHere, renderChatError, leaseClock, leaseFor, callLeaseClock, leaseOfMessages, timerClock } from './chat-notes.js';
 import { timerChips, timerFor, timerGone } from './timers-ui.js';
+import { isSteerEcho } from './steer.js';
 import { chatAtBottom, chatFollows, scrollChatToBottom, renderChatNav, captureChatSlack, restoreStreamView } from './chat-scroll.js';
 import { currentProject, roleLabel, groupTurns, currentForm } from './run-view.js';
 import { renderTrace, tracesFor, traceSig, renderSessionStream, settleTraces } from './traces.js';
@@ -578,16 +579,9 @@ export function renderTranscript() {
     }
   }
   const turnNotes = tagged.filter((m) => interior.has(m));
-  // A steer the page is still holding (see loadMessages) is drawn from that copy, in the
-  // place the engine's own message would jump out of. Its engine message is skipped here,
-  // so the sentence appears once.
-  const held = new Set(
-    (Array.isArray(state.pendingSteers) ? state.pendingSteers : []).map((m) => steerMarker(m)),
-  );
-  const withoutHeld = tagged.filter(
-    (m) => !(held.size && m.type === 'user' && held.has(steerMarker(m))),
-  );
-  const showable = groupTurns(withoutHeld.filter((m) => !interior.has(m)));
+  // Engine echoes stay in the timeline. The renderer lifts any steer that still trails
+  // the last assistant step above the live pane; a later step puts it back in history.
+  const showable = groupTurns(tagged.filter((m) => !interior.has(m)));
   // The posts the delete chip would take: the last operator prompt and every post
   // after it. The server names the boundary, so the page never guesses which user
   // message is the last exchange.
@@ -660,7 +654,7 @@ export function renderTranscript() {
     ? `1:${state.removeInfo.messageID || ''}:${state.removeInfo.notes || 0}`
     : '0';
   const sig = hasHistory
-    ? `${showable.map((m) => `${m.id}:${m.completed || 0}:${messageSig(m)}`).join(',')}|${pending.length}|${(state.pendingSteers || []).map((m) => `${m.id}:${m.pending === false ? 'read' : 'waiting'}`).join(',')}|${modeNote ? state.modeNote?.at || 1 : 0}|${waitPost ? 1 : 0}|${state.streaming}|${traceSig()}|${alarmsHere().length}|${state.decisionSeq}|${state.comfyProgress ? `${state.comfyProgress.step}/${state.comfyProgress.steps}` : ''}|${state.comfyPhase || ''}|${downloadLiveKey(state.downloadLive)}|${
+    ? `${showable.map((m) => `${m.id}:${m.completed || 0}:${messageSig(m)}`).join(',')}|${pending.length}|${(state.pendingSteers || []).map((m) => m.id || '').join(',')}|${modeNote ? state.modeNote?.at || 1 : 0}|${waitPost ? 1 : 0}|${state.streaming}|${traceSig()}|${alarmsHere().length}|${state.decisionSeq}|${state.comfyProgress ? `${state.comfyProgress.step}/${state.comfyProgress.steps}` : ''}|${state.comfyPhase || ''}|${downloadLiveKey(state.downloadLive)}|${
         compactPost ? `${compactPost.at}:${compactPost.summary.length}` : ''
       }|${state.earlierCursor ? 1 : 0}|${timerSig}|${powerSig}|${turnSig}|${removeSig}`
     : '';
@@ -735,17 +729,22 @@ export function renderTranscript() {
   // watched at every step (14 Nov).
   const liveTail = renderSessionStream();
   const paneAt = panePostIndex(showable);
-  // A waiting steer is drawn inside the turn it interrupts, immediately ABOVE the thinking
-  // pane - never below it (the operator's rule, 9 Dec; a steer under the pane reads as if
-  // the model had already answered it). It is kept apart from the post's `tail` so the
-  // live post still carries its waiting line during prefill: the steer is passed as the
-  // piece that goes BEFORE the pane tail, not as the tail itself (15 Dec).
-  // A waiting steer breathes; one that has been read keeps its place, stops breathing,
-  // and awaits the next step. The engine's own message for a held copy is suppressed below,
-  // so the line is drawn once.
-  const steerHtml = (Array.isArray(state.pendingSteers) ? state.pendingSteers : [])
-    .map((m) => renderMessage({ ...m, pending: m.pending !== false }))
+  // A steer is never below the thinking pane. The page paints its own pending copy
+  // immediately above the pane; an engine echo that still trails the last assistant
+  // step belongs there too, until a step follows it and makes it ordinary history.
+  // Both go before the pane tail, not into it, so the live post keeps its waiting line
+  // during prefill instead of letting a steer replace it (16 Dec).
+  const paintedSteers = (Array.isArray(state.pendingSteers) ? state.pendingSteers : [])
+    .map((m) => renderMessage({ ...m, pending: true }))
     .join('');
+  const trailingSteers = new Set();
+  if (paneAt >= 0 && turnLive()) {
+    for (let i = paneAt + 1; i < showable.length; i += 1) {
+      if (isSteerEcho(showable[i])) trailingSteers.add(showable[i]);
+    }
+  }
+  const beforePane =
+    [...trailingSteers].map((m) => renderMessage(m)).join('') + paintedSteers;
   // A compaction message arrives while the pane is still open, and it is created
   // after the assistant step it belongs to — so drawing it in message order put it
   // *under* the thinking pane until the next step pushed it up. It belongs above the
@@ -805,13 +804,13 @@ export function renderTranscript() {
       ? [...notesOf, ...turnRows].filter((n) => !n.placed && n.at >= at && n.at < until)
       : [];
     for (const n of here) n.placed = true;
-    if (!movedCompactions.has(m)) {
-      // The pane's post carries the pane tail, and any waiting or read-but-held steer goes
-      // immediately BEFORE that tail: above the thinking pane, never under it. Keeping the
-      // steer out of `tail` means a live post with a steer still shows its waiting line
-      // ("Reading the prompt...") during prefill instead of letting the steer replace it.
+    if (!movedCompactions.has(m) && !trailingSteers.has(m)) {
+      // The pane's post carries the pane tail, and every steer still awaiting or just
+      // read goes immediately BEFORE that tail: above the thinking pane, never under it.
+      // Keeping the steer out of `tail` means a live post with a steer still shows its
+      // waiting line ("Reading the prompt...") during prefill.
       const tailHere = i === paneAt ? paneTail : '';
-      const steerHere = i === paneAt ? steerHtml : '';
+      const steerHere = i === paneAt ? beforePane : '';
       html += renderMessage(m, tailHere, removeFrom >= 0 && i >= removeFrom, runs.get(m) || null, here, steerHere);
     }
   }
@@ -824,7 +823,7 @@ export function renderTranscript() {
   for (const row of turnRows) if (!row.placed) html += row.post;
   // No assistant post yet: the steer still belongs at the end, above the pane that is
   // about to open.
-  if (paneAt === -1 && steerHtml) html += steerHtml;
+  if (paneAt === -1 && paintedSteers) html += paintedSteers;
   if (liveTail && paneAt === -1) html += liveTail;
   // A lease that belongs to a run still on this page is drawn in that run's trace, beside its
   // thinking; the line is for a lease whose run has folded or is not here at all (21 Nov).
@@ -1692,16 +1691,6 @@ function newestLeaseCallId() {
   }
   leaseCallCache = { sig, id };
   return id;
-}
-
-/** The same identity `app.js` uses for an echoed steer: the sentence, not the stamp. */
-function steerMarker(m) {
-  return String(m?.text || '')
-    .replace(/^\[steer[^\]]*\]/i, '[steer]')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .replace(/[.!?]+$/, '')
-    .toLowerCase();
 }
 
 // One list of running imagegen calls per draw: the renderer runs one at a time, so the

@@ -642,8 +642,8 @@ contract('the Architect’s live reasoning is drawn inside its own post', () => 
   assert.match(js, /const downloading = \/\(\^\|\[_:\]\)download\$\/i\.test/, 'the download call is recognised');
   assert.match(js, /\? 'Downloading' : \/complet\|ok\|success\/i\.test\(status\) \? 'Downloaded' : ''/, 'the call does not say Downloaded');
   assert.match(js, /const liveTail = renderSessionStream\(\);/, 'the live step is computed once');
-  // 15 Dec: the waiting steer goes immediately before the pane tail inside the live post,
-  // never below the pane - and kept apart from `tail` so a prefill status still shows.
+  // 16 Dec: waiting and just-echoed steers go immediately before the pane tail inside the
+  // live post, never below the pane - and kept apart from `tail` so a prefill status shows.
   assert.match(
     js,
     /const tailHere = i === paneAt \? paneTail : ''/,
@@ -651,8 +651,8 @@ contract('the Architect’s live reasoning is drawn inside its own post', () => 
   );
   assert.match(
     js,
-    /const steerHere = i === paneAt \? steerHtml : ''/,
-    'the waiting steer is placed before the pane tail',
+    /const steerHere = i === paneAt \? beforePane : ''/,
+    'the waiting and echoed steers are placed before the pane tail',
   );
   assert.match(
     js,
@@ -661,8 +661,8 @@ contract('the Architect’s live reasoning is drawn inside its own post', () => 
   );
   assert.doesNotMatch(
     js,
-    /if \(i === paneAt \|\| \(paneAt === -1 && i === showable\.length - 1\)\) html \+= steerHtml/,
-    'the waiting steer is drawn below the thinking pane again',
+    /if \(i === paneAt \|\| \(paneAt === -1 && i === showable\.length - 1\)\) html \+= beforePane/,
+    'a steer is drawn below the thinking pane again',
   );
   assert.doesNotMatch(js, /html \+ downloadCardsHtml\(\)/, 'the old end-of-chat strip is gone');
   assert.match(js, /panePostIndex\(showable\)/, 'the newest assistant, not "the last message" — a compaction line can follow it');

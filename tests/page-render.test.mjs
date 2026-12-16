@@ -35,6 +35,7 @@ const reset = (messages = []) => {
   const page = installPage();
   state.messages = messages;
   state.pendingSteers = [];
+  state.steerEchoes = new Set();
   state.earlierCursor = null;
   state.loadedEarlier = false;
   state.sessionId = 'ses_test';
@@ -592,30 +593,28 @@ test('a download draws the bytes, percentage and speed it has', () => {
   assert.match(page.innerHTML, /Downloading<\/span>/, 'a download with no bytes does not say its state');
 });
 
-test('a read steer keeps its place above the pane, without the breath, until a step follows it', () => {
-  // The engine's copy arrives after the step it interrupted, so the page holds the painted
-  // copy, read and no longer breathing, above the pane until the next step opens below it.
+test('an echoed steer stays above the pane until a step follows it', () => {
+  // The engine's echo arrives while the model is reading the steer. Its message trails
+  // the live assistant step, so the transcript puts it before the pane — never under it.
   const page = reset([
     { id: 'a1', type: 'assistant', completed: false, created: 1, parts: [{ type: 'text', text: 'Working on it.' }] },
     { id: 's1', type: 'user', created: 2, text: '[steer 10:00:00] stop the wetness' },
   ]);
   state.busy = true;
   state.sessionTrace = { key: 'sess:ses_test', stream: { kind: 'think', text: 'model thinking now' } };
-  state.pendingSteers = [
-    { id: 'local-steer-1', type: 'user', created: 3, pending: false, read: true, text: '[steer 10:00:00] stop the wetness' },
-  ];
+  state.pendingSteers = [];
   renderTranscript();
   const html = page.innerHTML;
   assert.equal((html.match(/stop the wetness/g) || []).length, 1, 'the sentence is drawn twice');
-  assert.doesNotMatch(html, /is-steer is-pending/, 'a read steer still breathes');
-  assert.doesNotMatch(html, /steer-dot/, 'a read steer still shows its dot');
+  assert.doesNotMatch(html, /is-steer is-pending/, 'an echoed steer still breathes');
+  assert.doesNotMatch(html, /steer-dot/, 'an echoed steer still shows its dot');
   assert.ok(html.indexOf('Working on it.') < html.indexOf('stop the wetness'), 'the work it interrupted is not above it');
   assert.ok(
     html.indexOf('stop the wetness') < html.indexOf('model thinking now'),
-    'the read steer fell below the thinking pane',
+    'the echoed steer fell below the thinking pane',
   );
 
-  // The step after it lands: the page lets go, and the engine's message draws in that place.
+  // The step after it lands: the steer is ordinary history before that step.
   state.pendingSteers = [];
   state.busy = false;
   state.sessionTrace = { key: '', stream: null };
@@ -628,6 +627,50 @@ test('a read steer keeps its place above the pane, without the breath, until a s
   const after = page.innerHTML;
   assert.equal((after.match(/stop the wetness/g) || []).length, 1, 'the sentence is drawn twice after the handover');
   assert.ok(after.indexOf('stop the wetness') < after.indexOf('Then the config'), 'the read steer is not above the next step');
+});
+
+test('two steers being read both stay above the thinking pane, echoed or still waiting', () => {
+  // The engine may record the first steer while the second is still queued. Neither may
+  // drop below the pane in the gap before the model's next step (reported 16 Dec).
+  const page = reset([
+    { id: 'a1', type: 'assistant', completed: false, created: 1, parts: [{ type: 'text', text: 'Working on it.' }] },
+    { id: 's1', type: 'user', created: 2, text: '[steer 10:00:00] stop the wetness' },
+  ]);
+  state.busy = true;
+  state.sessionTrace = { key: 'sess:ses_test', stream: { kind: 'think', text: 'model thinking now' } };
+  state.pendingSteers = [
+    { id: 'local-steer-2', type: 'user', created: 3, pending: true, text: '[steer 10:00:01] also the taps' },
+  ];
+  renderTranscript();
+  const html = page.innerHTML;
+  assert.equal((html.match(/stop the wetness/g) || []).length, 1, 'the echoed steer is drawn twice');
+  assert.equal((html.match(/also the taps/g) || []).length, 1, 'the waiting steer is drawn twice');
+  assert.ok(
+    html.indexOf('stop the wetness') < html.indexOf('also the taps'),
+    'the echoed steer is below the waiting one',
+  );
+  assert.ok(
+    html.indexOf('also the taps') < html.indexOf('model thinking now'),
+    'a steer fell below the thinking pane',
+  );
+  assert.equal((html.match(/is-steer is-pending/g) || []).length, 1, 'the wrong steer is breathing');
+
+  // The second echo lands: both steers keep their place, neither one breathing.
+  state.pendingSteers = [];
+  state.messages = [
+    ...state.messages,
+    { id: 's2', type: 'user', created: 4, text: '[steer 10:00:01] also the taps' },
+  ];
+  renderTranscript();
+  const both = page.innerHTML;
+  assert.equal((both.match(/stop the wetness/g) || []).length, 1, 'the first echo is drawn twice');
+  assert.equal((both.match(/also the taps/g) || []).length, 1, 'the second echo is drawn twice');
+  assert.ok(
+    both.indexOf('stop the wetness') < both.indexOf('also the taps') &&
+      both.indexOf('also the taps') < both.indexOf('model thinking now'),
+    'the echoed steers are not both above the pane in order',
+  );
+  assert.doesNotMatch(both, /is-steer is-pending/, 'an echoed steer is breathing');
 });
 
 test('every renderer state is one yellow word, and only a step earns a bar', () => {

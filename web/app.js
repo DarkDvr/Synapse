@@ -18,6 +18,7 @@ import { startWaitMetrics, stopWaitMetrics } from './wait-metrics.js';
 import { loadPersona, clearPersonaState, renderPersonaCard } from './persona.js';
 import { setModeNote, clearModeNote } from './mode-note.js';
 import { esc, relTime, hhmm, hhmmss, toolTarget, versionTag, shortSpan, fmtBytes, samePath, ago, shortName, projectImageUrl } from './format.js';
+import { settleSteerCopies } from './steer.js';
 import { loadPlan, renderPlan, updatePlanOverflow, planPaneWiring } from './plan-pane.js';
 import {
   loadProjects,
@@ -986,6 +987,7 @@ async function openSession(id, { keepDraft = false } = {}) {
   state.messages = [];
   // A steer painted in the chat we are leaving is not this chat's overlay.
   state.pendingSteers = [];
+  state.steerEchoes = new Set();
   state.archCtx = null;
   state.earlierCursor = null;
   state.loadedEarlier = false;
@@ -1086,23 +1088,15 @@ async function openSession(id, { keepDraft = false } = {}) {
 // still, and the post appeared when the step ended — the operator's "harness just
 // sits there without even opening Architect's post, then it eventually appears"
 // (10 Nov). So the page opens the post itself, on the first delta of any kind, and
-// the engine's own message replaces it on the next transcript load. It is the same
-// promise a steer makes, kept in the same place: a `local-` message that lives
-// until the engine echoes it.
-function ensureLivePost(force = false) {
+// the engine's own message replaces it on the next transcript load.
+function ensureLivePost() {
   if (!state.sessionId) return false;
   const msgs = state.messages || [];
   const last = msgs[msgs.length - 1];
   // A turn that already has its post, or a placeholder from a moment ago, and there
   // is nothing to open. `completed` is the engine's own word for a message it will
   // not add to any more.
-  if (force) {
-    // A steer was just read: the model's next step belongs *below* it, even while
-    // the previous assistant message is still open. Only a user message at the end
-    // can be the steer; an assistant already there is the next step itself.
-    if (!last || last.type !== 'user') return false;
-    if (String(last.id || '').startsWith('local-live-')) return false;
-  } else if (last && last.type === 'assistant' && !last.completed) {
+  if (last && last.type === 'assistant' && !last.completed) {
     return false;
   }
   if (last && String(last.id || '').startsWith('local-live-')) return false;
@@ -1112,9 +1106,6 @@ function ensureLivePost(force = false) {
     created: Date.now(),
     completed: false,
     live: true,
-    // A post opened after a steer belongs after that steer in a reloaded transcript;
-    // the normal placeholder belongs before it (see loadMessages).
-    ...(force ? { afterSteer: true } : {}),
     parts: [],
   });
   return true;
@@ -1305,6 +1296,7 @@ function showNothing() {
   state.messages = [];
   // A steer painted in the chat we are leaving is not this chat's overlay.
   state.pendingSteers = [];
+  state.steerEchoes = new Set();
   state.earlierCursor = null;
   state.loadedEarlier = false;
   state.removeInfo = null;
@@ -1378,12 +1370,13 @@ async function loadMessages() {
     // The button is only meaningful while there is a page before the oldest one.
     // A poll does not move that cursor once earlier pages are loaded.
     if (!state.loadedEarlier) state.earlierCursor = answer.cursor?.older || null;
-    // A steer this page painted the moment it was sent is not in the engine's transcript
-    // until the model has read it. It lives in `state.pendingSteers`, never in `messages`:
-    // the transcript draws that list itself, last, under the live post, so a waiting steer
-    // cannot be merged into the middle of a turn and then jump out of it (9 Dec — the
-    // operator: "the whole chat shifts and moves, the steer drops above, then moves below").
-    // Ten minutes is the shelf life of a painted sentence with no receipt.
+    // A steer the page painted the moment it was sent lives in `state.pendingSteers`,
+    // not in `messages`, until the engine records its [steer] message. That echo is the
+    // read receipt: the painted copy comes off in this pass and the engine's message
+    // takes its place. One new echo retires one copy, so two identical steers cannot
+    // consume each other's receipt; `state.steerEchoes` keeps an older steer with the
+    // same words from retiring a new one. Ten minutes is the shelf life of a sentence
+    // that got no receipt.
     const pending = (state.pendingSteers || []).filter(
       (m) => Date.now() - Number(m.created || 0) < 10 * 60 * 1000,
     );
@@ -1391,41 +1384,10 @@ async function loadMessages() {
     // until the transcript ends with an assistant message — the engine's own record
     // of that turn — and no longer (see ensureLivePost).
     const tail = loaded[loaded.length - 1];
-    // Two kinds of page-opened post: the turn's placeholder, which belongs before
-    // a pending steer, and the post opened when the steer was read, which belongs
-    // after it. Dropping the second one put the steer back under the thinking pane
-    // until the engine committed the next assistant step (26 Nov).
     const localLive = (state.messages || []).filter((m) => String(m?.id || '').startsWith('local-live-'));
-    // The marker carries the time the operator sent it (`[steer 13:02:11]`), and the page
-    // paints its own copy before the server has stamped one. The sentence is the identity;
-    // the stamp is not, or the two never match and the steer breathes forever.
-    // Case and trailing punctuation are not identity either: the page paints what the
-    // operator typed and the engine stores its own copy (13 Dec).
-    const marker = (m) =>
-      String(m?.text || '')
-        .replace(/^\[steer[^\]]*\]/i, '[steer]')
-        .replace(/\s+/g, ' ')
-        .trim()
-        .replace(/[.!?]+$/, '')
-        .toLowerCase();
-    const echoed = new Set(loaded.map(marker));
-    // The echo stops the breath — it does not move the line. The engine's copy arrives as a
-    // message *after* the step it interrupted, so drawn from `loaded` it sits below the pane
-    // until the next step starts and the pane moves under it: the operator saw exactly that
-    // (down, then up several seconds later). The painted copy therefore keeps its place,
-    // read and no longer breathing, until a step exists after it — then the engine's own
-    // message is drawn in that place and the copy goes. One swap, same pixels (9 Dec).
-    // Held while it is the last message, and only then: the gap that hurt is the second
-    // between the engine recording the steer and the step that reads it appearing. In that
-    // gap the newest assistant is the *previous* step, whose pane is drawn at the bottom of
-    // its post — so the steer drawn from `loaded` lands under it, and the pane then moves
-    // down past it when the step arrives. Once anything follows the steer, the pane is in
-    // that later post and the engine's own copy is already in the right place.
-    const markers = loaded.map(marker);
-    const at = (m) => markers.lastIndexOf(marker(m));
-    state.pendingSteers = pending
-      .map((m) => (echoed.has(marker(m)) ? { ...m, pending: false, read: true } : m))
-      .filter((m) => !(m.read && at(m) < loaded.length - 1));
+    const settled = settleSteerCopies(pending, loaded, state.steerEchoes);
+    state.steerEchoes = settled.seen;
+    state.pendingSteers = settled.pending;
     const live = localLive.filter((m) => !(tail && tail.type === 'assistant'));
     state.messages = [...earlier, ...loaded, ...live];    // The engine's own per-step record is the one speed a cloud provider can give:
     // exact tokens over first-token-to-last-token, no provider endpoint needed.
@@ -1433,8 +1395,8 @@ async function loadMessages() {
     // The engine's own `[steer]` message is the read receipt, and the only one: the
     // /steer request can return while the previous tool is still streaming, so the
     // request is not proof (26 Nov). Nothing is opened here on a read — the engine's
-    // message is already in `loaded`, where the model read it, and the local copy above
-    // disappears in this same pass.
+    // message is already in `loaded`, where the model read it, and the painted copy
+    // above disappears in this same pass.
     // The chips on tool calls are a record that outlives the request, so a
     // transcript opened after the fact asks once. While the session is open they
     // arrive on the stream; this is only the catch-up.

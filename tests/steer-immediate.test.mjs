@@ -57,15 +57,13 @@ test('the page and the runner agree on the line, so one steer is one line', () =
   assert.match(body, /const sent = await api/, 'the steer is still sent');
   assert.doesNotMatch(body, /delete post\.pending/, 'the request is treated as proof of the read');
   const page = read('web/app.js');
-  // One switch: the engine's echo. No heuristic, and nothing opened on a read — the
-  // waiting copy is drawn after the live post and simply disappears when the engine's
-  // own message arrives in its place (12 Dec).
+  // One switch: the engine's echo. No heuristic; the painted copy goes one-for-one and
+  // the engine's own message takes its place.
   assert.match(page, /state\.messages = \[\.\.\.earlier, \.\.\.loaded, \.\.\.live\]/);
-  // 9 Dec: the echo stops the breath but the copy keeps its place until a step exists
-  // after it — the engine's message would be drawn below the pane and jump up later.
-  assert.match(page, /state\.pendingSteers = pending/, 'the painted copy is not kept across the echo');
-  assert.match(page, /pending: false, read: true/, 'the echo does not stop the breath');
-  assert.match(page, /m\.read && at\(m\) < loaded\.length - 1/, 'the copy is never handed back to the engine');
+  // The engine echo retires one painted copy; the transcript lifts an echoed steer
+  // that still trails the live pane above it.
+  assert.match(page, /settleSteerCopies\(pending, loaded, state\.steerEchoes\)/, 'the echo does not retire the painted copy');
+  assert.match(page, /state\.pendingSteers = settled\.pending/, 'the settled pending list is dropped');
   assert.doesNotMatch(page, /ensureLivePost\(true\)/, 'the read does not open a post under the steer');
   const runs = read('web/live-runs.js');
   assert.match(runs, /const existing = trace\.notes\.find\(\(n\) => n\?\.steer && n\.text === line\)/, 'the runner pushes a duplicate');
