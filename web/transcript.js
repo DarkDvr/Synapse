@@ -27,6 +27,7 @@ import { chatAtBottom, chatFollows, scrollChatToBottom, renderChatNav, captureCh
 import { currentProject, roleLabel, groupTurns, currentForm } from './run-view.js';
 import { renderTrace, tracesFor, traceSig, renderSessionStream, settleTraces } from './traces.js';
 import { compactRow, durationText } from './compact-row.js';
+import { compactionView, compactionVisible, compactionLifecycleSig } from './compaction-lifecycle.js';
 import { renderRemoveChip, removeButtonHtml } from './remove-exchange.js';
 import { nodeWindow, moreNodes, loadNodesHtml, settleWindow, LEAVE_HOLD_MS, LEAVE_FADE_MS } from './node-window.js';
 import { explainProviderError } from './provider-error.js';
@@ -108,7 +109,8 @@ function interruptRow(part, line = '') {
 }
 
 /** One compaction, in the same tool-shaped row a worker's trace uses. */
-function compactionLine(m, line = '') {  const list = state.messages || [];
+function compactionLine(m, line = '') {
+  const list = state.messages || [];
   // The size is the compaction's own prompt — what it summarised. The step before it can
   // carry a provider's cumulative cache figure (270K on a 262K window, measured 13 Nov),
   // and a number larger than the window it filled is not a number worth printing.
@@ -123,25 +125,6 @@ function compactionLine(m, line = '') {  const list = state.messages || [];
   // summary request instead of the history (measured 13 Nov: 882 tokens on a full window).
   // No number is better than a wrong one, so the line then says only that it happened.
   const size = summed && (!limit || summed <= limit) ? summed : 0;
-  // The engine records when the compaction started, not when it ended. Time the
-  // card the page actually watched; a compaction first seen already complete has
-  // no honest duration.
-  const status = String(m.raw?.status || '');
-  // Once the engine's end event has settled this compaction, a stale transcript
-  // reload must not put the row back to "Compacting": the message can keep saying
-  // "running" after the model has resumed (6 Dec).
-  const running = status === 'running' && !state.compactionDone.has(m.id);
-  const startedAt = Number(m.raw?.time?.created) || Number(m.created) || 0;
-  if (running && m.id && !state.compactionStarted.has(m.id)) {
-    state.compactionStarted.set(m.id, startedAt || Date.now());
-  }
-  if (!running && m.id && !state.compactionDone.has(m.id) && state.compactionStarted.has(m.id)) {
-    state.compactionDone.set(m.id, Math.max(0, Date.now() - state.compactionStarted.get(m.id)));
-    state.compactionStarted.delete(m.id);
-  }
-  const durationMs = running
-    ? (state.compactionStarted.has(m.id) ? Date.now() - state.compactionStarted.get(m.id) : 0)
-    : (state.compactionDone.get(m.id) || 0);
   // The summary's own usage is the prompt it summarised, not the new context. The
   // first assistant step after the compaction is the honest "after" figure.
   const later = list.find(
@@ -150,48 +133,22 @@ function compactionLine(m, line = '') {  const list = state.messages || [];
   const afterTokens = later ? (Number(later.raw.tokens.input) || 0) + (Number(later.raw.tokens.cache?.read) || 0) : 0;
   const after = afterTokens && (!limit || afterTokens <= limit) ? afterTokens : 0;
   const key = `compact:${m.id || 'latest'}`;
-  // A running row's seconds are ticked from the moment the page first saw it, so
-  // the line moves every second even when nothing else in the chat changes.
-  const since = running && m.id ? state.compactionStarted.get(m.id) || startedAt || 0 : 0;
+  const view = compactionView(m);
   return compactRow({
     id: m.id || '',
-    running,
+    running: view.running,
     size,
     limit,
     after,
-    since,
-    durationMs,
-    status,
-    error: String(m.error || m.raw?.error?.message || ''),
+    // The clock runs from the first summary delta, not from admission. A row first
+    // seen already finished has no duration to claim.
+    since: view.running ? view.since : 0,
+    durationMs: view.durationMs,
+    status: view.status,
+    error: view.error,
     open: state.open.has(key),
     line,
   });
-}
-
-/**
- * The engine says a compaction finished: settle its row now.
- *
- * The transcript message can keep `status: "running"` for as long as the session
- * continues, so a row driven only by the message said "Compacting" while the model
- * was already working — and its clock then counted the wait, not the compaction
- * (measured 6 Dec: 1m 11s on a row that had finished long before).
- */
-export function settleCompaction(status = 'completed') {
-  const list = state.messages || [];
-  const m = [...list]
-    .reverse()
-    .find((x) => x?.type === 'compaction' && String(x.raw?.status || '') === 'running');
-  if (!m) return false;
-  m.raw = { ...(m.raw && typeof m.raw === 'object' ? m.raw : {}), status };
-  if (m.id && state.compactionStarted.has(m.id) && !state.compactionDone.has(m.id)) {
-    // The duration is the time the row actually watched: from the page's own start
-    // to the engine's end event, not to whenever a later reload noticed.
-    state.compactionDone.set(m.id, Math.max(0, Date.now() - state.compactionStarted.get(m.id)));
-    state.compactionStarted.delete(m.id);
-  }
-  state.renderSig = '';
-  renderTranscript();
-  return true;
 }
 
 // ── transcript ──────────────────────────────────────────────────
@@ -471,7 +428,7 @@ export function renderTranscript() {
       // A compaction is part of the conversation's history, not scaffolding: the
       // operator asked why the context dropped and the chat said nothing (12 Nov).
       // A cancelled one is the exception — the toast and the chip already said so.
-      if (m.type === 'compaction') return Boolean(m.raw?.status);
+      if (m.type === 'compaction') return compactionVisible(m);
       if (String(m.description || '').trim().toUpperCase() === 'PROHIBITED') {
         const at = Number(m.created) || 0;
         if (refusals.some((covered) => Math.abs(covered - at) <= 15000)) return false;
@@ -656,7 +613,7 @@ export function renderTranscript() {
   const sig = hasHistory
     ? `${showable.map((m) => `${m.id}:${m.completed || 0}:${messageSig(m)}`).join(',')}|${pending.length}|${(state.pendingSteers || []).map((m) => m.id || '').join(',')}|${modeNote ? state.modeNote?.at || 1 : 0}|${waitPost ? 1 : 0}|${state.streaming}|${traceSig()}|${alarmsHere().length}|${state.decisionSeq}|${state.comfyProgress ? `${state.comfyProgress.step}/${state.comfyProgress.steps}` : ''}|${state.comfyPhase || ''}|${downloadLiveKey(state.downloadLive)}|${
         compactPost ? `${compactPost.at}:${compactPost.summary.length}` : ''
-      }|${state.earlierCursor ? 1 : 0}|${timerSig}|${powerSig}|${turnSig}|${removeSig}`
+      }|${state.earlierCursor ? 1 : 0}|${timerSig}|${powerSig}|${turnSig}|${removeSig}|${compactionLifecycleSig()}`
     : '';
   if (sig && sig === state.renderSig) {
     renderChatNav();

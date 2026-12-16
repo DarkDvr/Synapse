@@ -11,7 +11,9 @@ import { mirrorSteer } from '../src/shell-mirror.js';
 
 installPage();
 const { state } = await import('../web/state.js');
-const { renderTranscript, transcriptWiring, renderMessage, settleCompaction } = await import('../web/transcript.js');
+const { renderTranscript, transcriptWiring, renderMessage } = await import('../web/transcript.js');
+const { resetCompactions, noteCompactionLifecycle, reconcileCompactionMessages } = await import('../web/compaction-lifecycle.js');
+const { EV } = await import('../web/events.js');
 const { chatScrollWiring } = await import('../web/chat-scroll.js');
 const { traceKeyOf } = await import('../web/traces.js');
 
@@ -34,6 +36,7 @@ transcriptWiring({
 const reset = (messages = []) => {
   const page = installPage();
   state.messages = messages;
+  resetCompactions();
   state.pendingSteers = [];
   state.steerEchoes = new Set();
   state.earlierCursor = null;
@@ -130,35 +133,45 @@ test('a provider failure carries one plain sentence, not one per retry', () => {
   }
 });
 
-test('a compaction settles on the engine event, not on the next reload', () => {
-  // The message can keep saying "running" while the model is already working; the
-  // end event is the truth, and the clock stops there (6 Dec: a finished row said
-  // "Compacting · 1s" for over a minute, then jumped to 1m 11s).
+test('a compaction is hidden until its first delta, then settles on its own event', () => {
+  // The engine admits the job before a local model has even loaded. That is not a
+  // card yet. The first summary delta is the proof it is working; the clock starts
+  // there, and the terminal event settles the same row by job id.
   const at = Date.now();
   const messages = [{ id: 'c1', type: 'compaction', created: at, raw: { status: 'running' } }];
   const page = reset(messages);
-  state.compactionStarted.set('c1', at - 7000);
-  state.compactionDone.delete('c1');
+  noteCompactionLifecycle({ type: EV.compactionStarted, sessionId: 'ses_test', compactionId: 'c1' }, at - 10_000);
+  renderTranscript();
+  assert.doesNotMatch(page.innerHTML, /Compacting|Compacted/, 'an admitted compaction became a card before work began');
+
+  noteCompactionLifecycle({ type: EV.compactionDelta, sessionId: 'ses_test', compactionId: 'c1' }, at - 7000);
+  reconcileCompactionMessages(messages, at);
   renderTranscript();
   assert.match(page.innerHTML, /Compacting/);
 
-  assert.equal(settleCompaction('completed'), true, 'the running row was not settled');
-  assert.match(page.innerHTML, /Compacted/, 'the row still says Compacting after the event');
-  assert.ok(state.compactionDone.get('c1') >= 6000, 'the clock was not stopped at the event');
-  assert.equal(state.compactionStarted.has('c1'), false, 'the running clock was left behind');
+  const ended = noteCompactionLifecycle(
+    { type: EV.compactionEnded, sessionId: 'ses_test', compactionId: 'c1' },
+    at + 3000,
+  );
+  assert.equal(ended.terminal, 'completed');
+  assert.equal(state.compaction.terminal.get('c1').durationMs, 10_000, 'the clock did not run from the first delta to the end');
+  renderTranscript();
+  assert.match(page.innerHTML, /Compacted/, 'the row still says Compacting after its event');
+  assert.doesNotMatch(page.innerHTML, /Compacting/);
 });
 
 test('a stale reload cannot put a settled compaction back to running', () => {
   const at = Date.now();
-  state.compactionDone.set('c1', 6000);
-  try {
-    const page = reset([{ id: 'c1', type: 'compaction', created: at, raw: { status: 'running' } }]);
-    renderTranscript();
-    assert.match(page.innerHTML, /Compacted/, 'the settled row went back to Compacting');
-    assert.doesNotMatch(page.innerHTML, /Compacting/);
-  } finally {
-    state.compactionDone.delete('c1');
-  }
+  const page = reset([{ id: 'c1', type: 'compaction', created: at, raw: { status: 'running' } }]);
+  noteCompactionLifecycle({ type: EV.compactionDelta, sessionId: 'ses_test', compactionId: 'c1' }, at - 6000);
+  noteCompactionLifecycle({ type: EV.compactionEnded, sessionId: 'ses_test', compactionId: 'c1' }, at);
+  // A poll that was already in flight comes back with the old "running" status.
+  state.messages = [{ id: 'c1', type: 'compaction', created: at, raw: { status: 'running' } }];
+  reconcileCompactionMessages(state.messages, at + 2000);
+  state.renderSig = '';
+  renderTranscript();
+  assert.match(page.innerHTML, /Compacted/, 'the settled row went back to Compacting');
+  assert.doesNotMatch(page.innerHTML, /Compacting/);
 });
 
 test('a persona mode note is drawn as a harness line, with its Compact action', () => {
@@ -200,14 +213,16 @@ test('a worker trace renders its steer, its permission and one window', async ()
   assert.match(html, /outside the project/, 'the refusal reason is not in the tooltip');
 });
 
-test('a compaction status change redraws the card as Compacted', () => {
+test('a compaction terminal event redraws the card as Compacted', () => {
+  const at = Date.now();
   const page = reset([
     { id: 'a1', type: 'assistant', completed: true, created: 1, parts: [{ type: 'text', text: 'Before.' }] },
-    { id: 'c1', type: 'compaction', created: 2, raw: { status: 'running' } },
+    { id: 'c1', type: 'compaction', created: at, raw: { status: 'running' } },
   ]);
+  noteCompactionLifecycle({ type: EV.compactionDelta, sessionId: 'ses_test', compactionId: 'c1' }, at);
   renderTranscript();
   assert.match(page.innerHTML, /<span class="tool-name">Compacting<\/span>/);
-  state.messages[1].raw.status = 'completed';
+  noteCompactionLifecycle({ type: EV.compactionEnded, sessionId: 'ses_test', compactionId: 'c1' }, at + 1200);
   renderTranscript();
   assert.match(page.innerHTML, /<span class="tool-name">Compacted<\/span>/);
   assert.doesNotMatch(page.innerHTML, /Compacting<\/span>/);
@@ -857,4 +872,71 @@ test('a worker’s running image call wears the renderer’s step', async () => 
   } finally {
     state.comfyProgress = before;
   }
+});
+
+test('a compaction appears on its first delta without resetting the render guard', () => {
+  const at = Date.now();
+  const page = reset([
+    { id: 'u1', type: 'user', text: 'go', created: at },
+    { id: 'c1', type: 'compaction', created: at + 1, raw: { status: 'running' } },
+  ]);
+  renderTranscript();
+  assert.doesNotMatch(page.innerHTML, /Compacting|Compacted/, 'the admitted job was drawn before work began');
+  noteCompactionLifecycle({ type: EV.compactionStarted, sessionId: 'ses_test', compactionId: 'c1' }, at + 2);
+  renderTranscript();
+  assert.doesNotMatch(page.innerHTML, /Compacting|Compacted/, 'the start event itself drew a card');
+  noteCompactionLifecycle({ type: EV.compactionDelta, sessionId: 'ses_test', compactionId: 'c1' }, at + 5000);
+  renderTranscript();
+  assert.match(page.innerHTML, /<span class="tool-name">Compacting<\/span>/, 'the first delta did not draw the card');
+  assert.match(page.innerHTML, /data-compact-since="\d+"/, 'the running card has no clock');
+});
+
+test('a server that predates compactionId still settles the newest running row', () => {
+  const at = Date.now();
+  const messages = [{ id: 'c1', type: 'compaction', created: at, raw: { status: 'running' } }];
+  const page = reset(messages);
+  noteCompactionLifecycle({ type: EV.compactionDelta, sessionId: 'ses_test' }, at + 1000);
+  renderTranscript();
+  assert.match(page.innerHTML, /Compacting<\/span>/);
+  noteCompactionLifecycle({ type: EV.compactionFailed, sessionId: 'ses_test', raw: { data: { error: { message: 'Compaction was interrupted' } } } }, at + 2000);
+  renderTranscript();
+  assert.match(page.innerHTML, /Compaction failed<\/span>/);
+  assert.match(page.innerHTML, /Compaction was interrupted/);
+});
+
+test('a failed compaction says so, shows the engine error in the row, and never says Compacted', () => {
+  const at = Date.now();
+  const page = reset([{ id: 'c1', type: 'compaction', created: at, raw: { status: 'running' } }]);
+  noteCompactionLifecycle({ type: EV.compactionStarted, sessionId: 'ses_test', compactionId: 'c1' }, at);
+  noteCompactionLifecycle({ type: EV.compactionDelta, sessionId: 'ses_test', compactionId: 'c1' }, at + 1000);
+  const ended = noteCompactionLifecycle(
+    { type: EV.compactionFailed, sessionId: 'ses_test', compactionId: 'c1', raw: { data: { error: { message: 'Compaction was interrupted' } } } },
+    at + 4000,
+  );
+  assert.equal(ended.terminal, 'failed');
+  renderTranscript();
+  const html = page.innerHTML;
+  assert.match(html, /class="tool-card is-compact-card is-failed"/, 'the failed card has no failure state');
+  assert.match(html, /<span class="tool-name">Compaction failed<\/span>/, 'the failed card still claimed to have compacted');
+  assert.match(html, /class="tool-target"[^>]*>Compaction was interrupted</, 'the engine error is not visible in the row');
+  assert.match(html, /title="Compaction was interrupted"/, 'the full error is not in the tooltip');
+  assert.match(html, /class="tool-state state-pill err">failed</);
+  assert.doesNotMatch(html, /<span class="tool-name">Compacted<\/span>/);
+  assert.equal(state.compaction.terminal.get('c1').durationMs, 3000, 'the clock counts admission instead of work');
+});
+
+test('a terminal event settles a compaction before its message has been loaded', () => {
+  const page = reset([]);
+  const at = Date.now();
+  noteCompactionLifecycle({ type: EV.compactionStarted, sessionId: 'ses_test', compactionId: 'c2' }, at);
+  noteCompactionLifecycle({ type: EV.compactionDelta, sessionId: 'ses_test', compactionId: 'c2' }, at + 2000);
+  noteCompactionLifecycle({ type: EV.compactionEnded, sessionId: 'ses_test', compactionId: 'c2' }, at + 5000);
+  const late = [{ id: 'c2', type: 'compaction', created: at, raw: { status: 'running' } }];
+  reconcileCompactionMessages(late, at + 5000);
+  state.messages = late;
+  renderTranscript();
+  const html = page.innerHTML;
+  assert.match(html, /<span class="tool-name">Compacted<\/span>/, 'a late-loaded running message hid the known ending');
+  assert.doesNotMatch(html, /Compacting/);
+  assert.match(html, />3s<\/span>/, 'the card lost the duration it watched');
 });

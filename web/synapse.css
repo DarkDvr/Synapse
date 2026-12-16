@@ -1732,6 +1732,8 @@ body[data-mode="single"] #runAuto { display: none; }
 .trace-line.is-loop { position: relative; padding-left: 16px; margin: 5px 0; font-weight: 600; color: var(--amber); }
 .tool-card.is-compact-card .tool-name { color: var(--yellow); }
 .tool-card.is-compact-card .tool-target { color: rgba(237, 194, 90, 0.72); }
+.tool-card.is-compact-card.is-failed .tool-name { color: #ff8f7f; }
+.tool-card.is-compact-card.is-failed .tool-target { color: #ff9d8e; }
 /* One breath either side of the row, wherever the transcript puts it. A compaction
    lands in two different places: between two posts (a reload, no pane open), or in the
    tail of the post it happened in — the live pane moves it there so it never sits under

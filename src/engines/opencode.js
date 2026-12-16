@@ -102,6 +102,12 @@ export class OpenCodeEngine extends Engine {
     this.version = null;
     this._streamAbort = null;
     this._stopping = false;
+    // The engine's compaction events do not all name the transcript message they
+    // belong to: started carries inputID only for manual jobs, delta carries none,
+    // and ended carries none. Remember the id from start so every event of that job
+    // reaches Synapse with one `compactionId` the page can settle by, not by guessing
+    // "the newest running row" (which is wrong when the row is not loaded yet).
+    this._compactionIds = new Map();
   }
 
   // ── discovery ────────────────────────────────────────────────
@@ -1260,6 +1266,20 @@ export class OpenCodeEngine extends Engine {
       null;
     const directory = ev?.location?.directory || ev?.data?.location?.directory || null;
     const kind = classifyEvent(type);
+    let compactionId = '';
+    if (type.startsWith('session.compaction.')) {
+      const data = ev?.data || {};
+      const fromEvent = /^evt_/.test(String(ev?.id || '')) ? `msg_${String(ev.id).slice(4)}` : '';
+      if (type === 'session.compaction.started') {
+        compactionId = String(data.inputID || fromEvent || '');
+        if (sessionId && compactionId) this._compactionIds.set(sessionId, compactionId);
+      } else if (type === 'session.compaction.ended' || type === 'session.compaction.failed') {
+        compactionId = String(this._compactionIds.get(sessionId) || data.inputID || fromEvent || '');
+        if (sessionId) this._compactionIds.delete(sessionId);
+      } else if (type === 'session.compaction.delta') {
+        compactionId = String(this._compactionIds.get(sessionId) || '');
+      }
+    }
 
     // The raw event stream is a firehose — 24,000 reasoning deltas in one day. It is
     // the first thing to look at when something is wrong, and the last thing a log
@@ -1269,7 +1289,14 @@ export class OpenCodeEngine extends Engine {
     if (kind === 'tool') this.toolLog.debug(`event ${type}${sessionId ? ' ' + sessionId : ''} :: ${JSON.stringify(ev).slice(0, 900)}`);
     if (type === 'permission.asked') this.toolLog.info(`permission.asked ${sessionId ? sessionId + ' ' : ''}:: ${JSON.stringify(ev).slice(0, 600)}`);
 
-    this.emit('event', { ts: Date.now(), type, kind, sessionId, directory, raw: ev });
+    this.emit('event', {
+      ts: Date.now(),
+      type,
+      kind,
+      sessionId,
+      directory,
+      ...(compactionId ? { compactionId } : {}),
+      raw: ev,
+    });
   }
 }
-

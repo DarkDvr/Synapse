@@ -7,6 +7,8 @@ import fs from 'node:fs';
 import { withinWindow, cacheShare, lastPromptOf, noteArchitectCompaction, noteArchitectUsage, rateViewWiring, noteDelta, noteStepStart, writingWindowMs, noteWorkerUsage, resetRate, forgetUsageSamples, sessionRate, rateText, noteTranscriptRates, noteRunRate } from '../web/rate-view.js';
 import { getRoleRate, roleRateKey } from '../web/role-rate-store.js';
 import { state } from '../web/state.js';
+import { resetCompactions, noteCompactionLifecycle } from '../web/compaction-lifecycle.js';
+import { EV } from '../web/events.js';
 import { promptParts } from '../src/runs.js';
 
 const read = (rel) => fs.readFileSync(new URL(`../web/${rel}`, import.meta.url), 'utf8');
@@ -44,13 +46,22 @@ test('the cache share is read from the two halves the provider reports', () => {
 // context that came out at 10,121 — printing it would be the same lie in a new place.
 test('a compaction newer than the last step says so, and prints no size', () => {
   state.sessionId = 'sess_x';
+  resetCompactions();
   const step = { id: 'm1', type: 'assistant', created: 1000, raw: { tokens: { input: 160000, cache: { read: 7193 } } } };
   const pack = { id: 'c1', type: 'compaction', created: 2000, raw: { status: 'completed', tokens: { input: 167193, output: 2338 } } };
   const done = lastPromptOf([step, pack]);
   assert.equal(done.used, 0, 'no size is claimed');
   assert.equal(done.pending, 'compacted');
 
-  const running = lastPromptOf([step, { ...pack, raw: { ...pack.raw, status: 'running' } }]);
+  // An admitted compaction has not changed anything yet; a card appears only when
+  // its first summary delta proves the engine is working, and only then is the
+  // previous prompt size no longer the truth.
+  const admitted = { ...pack, raw: { ...pack.raw, status: 'running' } };
+  const before = lastPromptOf([step, admitted]);
+  assert.equal(before.used, 167193, 'an admitted compaction threw away the previous prompt size');
+  assert.equal(before.pending, undefined, 'an admitted compaction claimed it was already compacting');
+  noteCompactionLifecycle({ type: EV.compactionDelta, sessionId: 'sess_x', compactionId: 'c1' });
+  const running = lastPromptOf([step, admitted]);
   assert.equal(running.pending, 'compacting');
 
   // A step after it is the real context again: 10,121 tokens.

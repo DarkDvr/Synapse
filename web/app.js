@@ -10,7 +10,7 @@
 
 import { renderMarkdown } from './md.js';
 import { EV, turnEnded, turnOver, shortEvent } from './events.js';
-import { busyNow, endedOnCut } from './turn-live.js';
+import { busyNow, endedOnCut, idleTurnCanSettle, settleIdleView } from './turn-live.js';
 import { state } from './state.js';
 import { stashDraft, readDraft } from './drafts.js';
 import { waitBegin, waitStep, waitReasoning, waitWriting, waitRetry, waitMetrics, waitHolding, waitEnd, waitingText } from './waiting.js';
@@ -19,6 +19,7 @@ import { loadPersona, clearPersonaState, renderPersonaCard } from './persona.js'
 import { setModeNote, clearModeNote } from './mode-note.js';
 import { esc, relTime, hhmm, hhmmss, toolTarget, versionTag, shortSpan, fmtBytes, samePath, ago, shortName, projectImageUrl } from './format.js';
 import { settleSteerCopies } from './steer.js';
+import { resetCompactions, noteCompactionLifecycle, reconcileCompactionMessages } from './compaction-lifecycle.js';
 import { loadPlan, renderPlan, updatePlanOverflow, planPaneWiring } from './plan-pane.js';
 import {
   loadProjects,
@@ -138,7 +139,6 @@ import {
   browserLine,
   endsInProseToolCall,
   transcriptWiring,
-  settleCompaction,
 } from './transcript.js';
 import { toast } from './toast.js';
 import { nextDownloadLive, downloadLiveKey } from './download-live.js';
@@ -985,6 +985,7 @@ async function openSession(id, { keepDraft = false } = {}) {
   // chat until it lands — a Single project opened with the working project's ctx,
   // cache and timer on its Architect card (21 Nov).
   state.messages = [];
+  resetCompactions();
   // A steer painted in the chat we are leaving is not this chat's overlay.
   state.pendingSteers = [];
   state.steerEchoes = new Set();
@@ -1250,6 +1251,30 @@ function dropLivePost() {
 }
 
 /**
+ * The server says this chat has no turn. Drop the waiting line, its placeholder
+ * post and the live pane even when the turn ended on `execution.interrupted` and no
+ * turn-over event followed. A permission refusal is not this case: the engine is
+ * still active there, so `busyInfo.busy` is true and the guard leaves everything for
+ * the next execution. Stop's own `stop.done` is the proof that needs no poll first.
+ */
+function settleIdleTurn({ force = false } = {}) {
+  if (!state.sessionId) return false;
+  if (
+    !force &&
+    !idleTurnCanSettle({
+      busyInfo: state.busyInfo,
+      run: currentRun(),
+      streaming: state.streaming,
+      compacting: state.compacting,
+      lease: state.lease,
+    })
+  ) {
+    return false;
+  }
+  return settleIdleView({ state, endWait, dropLivePost, renderTranscript });
+}
+
+/**
  * The turn is over, so the reading is over: close every reasoning fold this conversation
  * left open.
  *
@@ -1294,6 +1319,7 @@ function showNothing() {
   state.view = 'none';
   state.sessionId = null;
   state.messages = [];
+  resetCompactions();
   // A steer painted in the chat we are leaving is not this chat's overlay.
   state.pendingSteers = [];
   state.steerEchoes = new Set();
@@ -1381,15 +1407,18 @@ async function loadMessages() {
       (m) => Date.now() - Number(m.created || 0) < 10 * 60 * 1000,
     );
     // The post the page opened for a turn the engine has not written yet. It stays
-    // until the transcript ends with an assistant message — the engine's own record
-    // of that turn — and no longer (see ensureLivePost).
+    // only while the page still thinks the turn is live, and until the transcript
+    // ends with an assistant message — the engine's own record of that turn. An idle
+    // snapshot never carries it, even when no turn-over event reached the page.
     const tail = loaded[loaded.length - 1];
     const localLive = (state.messages || []).filter((m) => String(m?.id || '').startsWith('local-live-'));
     const settled = settleSteerCopies(pending, loaded, state.steerEchoes);
     state.steerEchoes = settled.seen;
     state.pendingSteers = settled.pending;
-    const live = localLive.filter((m) => !(tail && tail.type === 'assistant'));
-    state.messages = [...earlier, ...loaded, ...live];    // The engine's own per-step record is the one speed a cloud provider can give:
+    const live = state.busy ? localLive.filter((m) => !(tail && tail.type === 'assistant')) : [];
+    state.messages = [...earlier, ...loaded, ...live];
+    reconcileCompactionMessages(loaded);
+    // The engine's own per-step record is the one speed a cloud provider can give:
     // exact tokens over first-token-to-last-token, no provider endpoint needed.
     noteTranscriptRates(state.messages, { sessionId: id });
     // The engine's own `[steer]` message is the read receipt, and the only one: the
@@ -1668,6 +1697,7 @@ function connectStream() {
       // written in (reported 21 Nov). They are re-derived from the server's own lists
       // and the transcript, which are clean.
       state.sessionTrace = { key: '', stream: null };
+      resetCompactions();
       state.toolsInFlight.clear();
       state.archCtx = null;
       endWait();
@@ -1865,6 +1895,11 @@ function connectStream() {
       if (ev.type === 'stop.done') {
         state.stopping = false;
         state.stoppingReason = null;
+        // The server says every session in this project is quiet. An interrupted
+        // turn has no turn-over event of its own, so settle the live view here
+        // instead of leaving its waiting line and placeholder Architect post up.
+        state.busy = false;
+        settleIdleTurn({ force: true });
         renderComposer();
         refreshPending();
         // The confirmation the operator asked for: they can use the machine again.
@@ -2199,37 +2234,39 @@ function connectStream() {
     // Only work moves the clock. A `session.deleted` or `session.named` is about
     // the rail, and the chip is about what a model is doing.
     if (WORK_EVENT.test(shortEvent(ev.type))) setEventChip(ev.type, ev.sessionId);
-    // A compaction is the engine's own decision, and the chip has always said so
-    // (`session.compaction.started`) while the chat said nothing at all. Taking it
-    // from here is the honest source: whatever asked for it — the engine's rule or
-    // our watchdog — this is the one event that proves one is happening.
-    if (ev.sessionId && [EV.compactionStarted, EV.compactionEnded, EV.compactionFailed].includes(ev.type)) {
-      // The size that caused it, from the run on screen: the compaction's own usage
-      // is only readable once the summary is written, and the operator wants the
-      // number while it runs (8 Nov).
+    // A compaction has a lifecycle, not one status on the transcript message. An
+    // admitted compaction stays out of the chat until its first summary delta (the
+    // model may still be loading); a terminal event settles it by job id, even when
+    // the transcript read that follows is older than the ending. Worker traces keep
+    // their own mark, fed from every session's event.
+    if (
+      ev.sessionId &&
+      [EV.compactionStarted, EV.compactionDelta, EV.compactionEnded, EV.compactionFailed].includes(ev.type)
+    ) {
       const run = currentRun();
       noteCompactionEvent(ev, { used: run?.ctx, limit: run?.ctxLimit });
-      // The open session's own compaction: its card stops printing a size that is no
-      // longer true, and says what is happening instead (13 Nov).
       if (ev.sessionId === state.sessionId) {
-        if (ev.type === EV.compactionStarted) {
+        const effect = noteCompactionLifecycle(ev);
+        if (effect.newlyActive) {
           noteArchitectCompaction(ev.sessionId, 'start');
-        } else {
-          noteArchitectCompaction(ev.sessionId, 'end');
-          // The row is settled from the event, not from the transcript message: that
-          // message can keep saying "running" while the model is already working, and
-          // the clock then counted the wait instead of the compaction (6 Dec).
-          settleCompaction(ev.type === EV.compactionFailed ? 'failed' : 'completed');
-          // The model reads the whole new prompt before it says anything. The card has
-          // just said "Compacted", and without this the chat is silent for however long
-          // that takes — which reads as a freeze (9 Dec).
-          if (state.busy && state.sessionId) {
+          // The first delta is proof the compaction is actually working. The message
+          // may not be in the transcript snapshot yet, so ask for that snapshot now.
+          reloadMessages();
+        }
+        if (effect.terminal) {
+          noteArchitectCompaction(ev.sessionId, effect.terminal === 'failed' ? 'failed' : 'end');
+          reloadMessages();
+          // After a successful summary the model reads the whole new prompt before it
+          // says anything. The card has just said "Compacted"; the next wait is the
+          // reading, not a freeze (9 Dec). A failed compaction has no new prompt to read.
+          if (effect.terminal === 'completed' && state.busy && state.sessionId) {
             if (!state.wait) beginWait(state.sessionId);
             state.wait = waitStep(state.wait, serverNow());
             feedWait();
             tickWait();
           }
         }
+        if (effect.changed) renderTranscript();
       }
     }
     const mine = !ev.sessionId || ev.sessionId === state.sessionId;
@@ -2357,6 +2394,11 @@ function connectStream() {
     }
 
     if (ev.kind === 'status') {
+      // An interrupt may end a turn (a hard Stop, a watchdog) or only end one
+      // execution before the next (a refused permission). Ask the server which:
+      // if the session is still active nothing is cleared; if it is not, the poll
+      // settles the waiting line and placeholder that no turn-over event reached.
+      if (ev.sessionId === state.sessionId && ev.type === EV.executionInterrupted) schedulePendingRefresh();
       // Track every session, not just the open one, so the rail can show which
       // project or session is actually working right now.
       let changed = false;
@@ -3570,7 +3612,7 @@ async function bootPage() {
   // The run's cards need their layout (they move with the stage) and the desk badge.
   liveRunsWiring({ applyRoleCardsLayout, renderDesk });
   // The poll for waiting cards needs the chime's answer and the status chip.
-  pendingWiring({ noteWorking, settleEventChip, playSound, blinkTaskbar, holdWait });
+  pendingWiring({ noteWorking, settleEventChip, playSound, blinkTaskbar, holdWait, settleIdleTurn });
   // The Settings window asks for the update actions, the model reload, the skills read,
   // the dialog, the status line and the preview sound.
   settingsWindowWiring({

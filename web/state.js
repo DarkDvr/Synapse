@@ -52,11 +52,11 @@ export const state = {
   // rather than replace it.
   earlierCursor: null,
   loadedEarlier: false,
-  // When each compaction was first seen running, and how long it took once it
-  // finished. The engine does not stamp an end time, so the page times the card it
-  // watched; a compaction first seen already complete has no duration to claim.
-  compactionStarted: new Map(),
-  compactionDone: new Map(),
+  // The open chat's compaction lifecycle: the admitted job, when its first summary
+  // delta actually began (the clock the card shows), and terminal results by message
+  // id so a stale transcript read cannot put a finished card back to running. Owned
+  // by web/compaction-lifecycle.js; reset with the chat and on reconnect.
+  compaction: { startedId: '', activeSince: new Map(), terminal: new Map() },
   // Whether the server would allow removing the last exchange, and where its
   // boundary is. It arrives with the transcript; the server checks again when the
   // operator confirms.

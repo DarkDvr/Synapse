@@ -33,6 +33,43 @@ export function busyNow(sessionId, active = state.busySessions) {
 }
 
 /**
+ * May the open chat's live leftovers be cleared because the server says it is idle?
+ *
+ * `execution.interrupted` is not an end: a refused permission is followed by the next
+ * execution of the same turn, and clearing between those two events made the pane
+ * flicker. But a hard Stop or a guard interrupt can end the turn with only that event.
+ * The polled busy answer and the runner are the authority for which one happened.
+ */
+export function idleTurnCanSettle({ busyInfo = null, run = null, streaming = false, compacting = false, lease = null } = {}) {
+  return Boolean(busyInfo && busyInfo.busy === false && !run && !streaming && !compacting && !(lease && lease.waiting));
+}
+
+/**
+ * Drop what the page was showing for a live turn after the server says it is over.
+ * The waiting line, its placeholder Architect post and the streaming pane all belong
+ * to that turn and none may outlive it — no matter which event (or no event) ended it.
+ */
+export function settleIdleView({
+  state: page = state,
+  endWait = () => {},
+  dropLivePost = () => false,
+  renderTranscript = () => {},
+} = {}) {
+  let changed = false;
+  if (page.wait) {
+    endWait();
+    changed = true;
+  }
+  if (dropLivePost()) changed = true;
+  if (page.sessionTrace?.stream || page.sessionTrace?.key) {
+    page.sessionTrace = { key: '', stream: null };
+    changed = true;
+  }
+  if (changed) renderTranscript();
+  return changed;
+}
+
+/**
  * Did this turn end on something the policy cut?
  *
  * A refused call ends the turn with "Step interrupted" on its last message, and the

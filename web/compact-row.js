@@ -39,7 +39,8 @@ export function compactRow({
   open = false,
   line = '',
 } = {}) {
-  const action = running ? 'Compacting' : 'Compacted';
+  const failed = !running && (String(status) === 'failed' || Boolean(error));
+  const action = running ? 'Compacting' : failed ? 'Compaction failed' : 'Compacted';
   const window = Number(limit) ? `/${compactK(Number(limit))}` : '';
   const afterTokens = Number(after) || 0;
   const before = Number(size) || 0;
@@ -63,18 +64,23 @@ export function compactRow({
     : elapsed
       ? `<span class="compact-for">${durationText(elapsed)}</span>`
       : '';
-  const where = [context, elapsed ? durationText(elapsed) : ''].filter(Boolean).join(' · ');
-  const target = [esc(context), clock].filter(Boolean).join(' · ');
-  const failed = !running && (String(status) === 'failed' || Boolean(error));
+  const failureText = error || 'The compaction did not finish.';
+  const where = failed
+    ? failureText
+    : [context, elapsed ? durationText(elapsed) : ''].filter(Boolean).join(' · ');
+  // A failed compaction is not "Compacted": say what went wrong on the row itself,
+  // with the full sentence in its tooltip. The row keeps reading the error for as
+  // much width as the chat has, and the fold still holds the same sentence.
+  const target = failed ? esc(failureText) : [esc(context), clock].filter(Boolean).join(' · ');
   const cls = running ? 'warn' : failed ? 'err' : 'ok';
   const stateLabel = running ? 'running' : failed ? 'failed' : 'completed';
   const key = `compact:${id || 'latest'}`;
   const detail = running
-    ? 'The engine is summarising this conversation. The chat continues in a new session when it finishes.'
+    ? 'The engine is summarising this conversation for a handover. The chat stays where it is.'
     : failed
-      ? (error || 'The compaction did not finish.')
-      : 'The conversation was compacted; the handover is in .project/project.md and the chat continues in a new session.';
-  return `<div class="tool-card is-compact-card${open ? ' open' : ''}" data-tool-card="${esc(key)}"${line}>
+      ? failureText
+      : 'The conversation was compacted; the handover is in .project/project.md and the chat stays in place.';
+  return `<div class="tool-card is-compact-card${failed ? ' is-failed' : ''}${open ? ' open' : ''}" data-tool-card="${esc(key)}"${line}>
     <div class="tool-head" role="button" tabindex="0" data-tool-toggle="${esc(key)}" aria-expanded="${open ? 'true' : 'false'}" aria-controls="${esc(key)}-detail">
       <span class="status-dot ${cls}" role="img" aria-label="${esc(stateLabel)}"></span>
       <span class="tool-name">${esc(action)}</span>

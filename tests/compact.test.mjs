@@ -104,21 +104,15 @@ test('only the chat being compacted is told it is compacting', () => {
   assert.match(api, /quietly\.has\(sessionId\)/, 'the flag is not asked about this session');
 });
 
-test('a compaction message the engine never closed stops saying "Compacting"', async () => {
+test('the server serves the engine\'s compaction status as written', async () => {
   const dir = project();
-  // The engine writes the message when a compaction starts and never closes it, and a
-  // quiet compaction's end event is not broadcast — so a page meeting that message
-  // later had a row that said "Compacting" with a clock that never stopped (13 Dec).
+  // The engine persists completed/failed on the message. The server must not guess an
+  // end for a running one: the page hides an admitted job until its first delta and
+  // settles it from the job's own events, so a read is only a read here.
   const stale = harness({ dir, runningCompaction: true });
   const page = await stale.api.messages('ses_old');
   const row = page.messages.find((m) => m.type === 'compaction');
-  assert.equal(row.raw.status, 'completed', 'a finished compaction is still served as running');
-
-  // The same message while the chat really is compacting stays running.
-  const live = harness({ dir, runningCompaction: true, active: ['ses_old'] });
-  const during = await live.api.messages('ses_old');
-  const still = during.messages.find((m) => m.type === 'compaction');
-  assert.equal(still.raw.status, 'running', 'a compaction in flight was called finished');
+  assert.equal(row.raw.status, 'running', 'the read rewrote the engine\'s own status');
   fs.rmSync(dir, { recursive: true, force: true });
 });
 

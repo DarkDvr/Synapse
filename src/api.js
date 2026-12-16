@@ -493,7 +493,9 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
     EV.toolFailed,
     EV.usageUpdated,
     EV.compactionStarted,
+    EV.compactionDelta,
     EV.compactionEnded,
+    EV.compactionFailed,
   ]);
   // A turn that ended with nothing in it is asked to carry on. `src/silent-turn.js`
   // says what that shape is and why it is not a finished turn; the rescue is here
@@ -918,50 +920,6 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       return null;
     },
   });
-
-  /**
-   * A compaction message that says "running" long after the compaction ended.
-   *
-   * The engine writes the message when a compaction starts and never closes it: its
-   * status stays "running" for the rest of the conversation. The page settles the row
-   * from the engine's end event — and the one compaction that has no end event is the
-   * harness's own, because a quiet compaction's frames are deliberately not broadcast
-   * (`src/server.js`). The page does not reload during it either, so it meets that
-   * message afterwards, on a later load, with nobody left to settle it: the row said
-   * "Compacting" with a clock that ran for ever (13 Dec, the automatic pre-compaction
-   * after the Architect's post).
-   *
-   * The server knows the answer, so it says it where the transcript is served rather
-   * than leaving every page to guess: a compaction is running only if it is the newest
-   * thing in the chat and something is compacting that session right now.
-   */
-  async function settleStaleCompactions(sessionId, messages) {
-    const list = Array.isArray(messages) ? messages : [];
-    const runningOnes = list.filter(
-      (m) => m?.type === 'compaction' && String(m.raw?.status || '') === 'running',
-    );
-    if (!runningOnes.length) return messages;
-    const newest = list[list.length - 1];
-    const newestRuns = Boolean(newest?.type === 'compaction' && String(newest.raw?.status || '') === 'running');
-    let live = compacting.has(sessionId) || quietlyCompacting(sessionId);
-    // The engine's own compaction runs inside a turn, so the session is active while
-    // it does. Only worth asking while the message could really be live: a compaction
-    // that started long ago cannot still be summarising (the harness gives up at 180s).
-    const startedAt = Number(newest?.raw?.time?.created) || Number(newest?.created) || 0;
-    if (newestRuns && !live && startedAt && Date.now() - startedAt < 15 * 60_000) {
-      const active = await engine.listActiveSessions().catch(() => []);
-      live = Array.isArray(active) && active.includes(sessionId);
-    }
-    if (newestRuns && live) return messages;
-    for (const m of runningOnes) {
-      m.raw = { ...(m.raw && typeof m.raw === 'object' ? m.raw : {}), status: 'completed' };
-    }
-    app.info(
-      `settled ${runningOnes.length} compaction message(s) in ${sessionId}: the engine still said running, ` +
-        'and nothing is compacting that chat now',
-    );
-    return messages;
-  }
 
   /**
    * The moment the workflow has stopped: a chat turn ended and nothing was handed
@@ -3747,7 +3705,6 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
         ? await engine.getMessagesPage(sessionId, cursor ? { cursor } : {})
         : { messages: await engine.getMessages(sessionId), cursor: null };
       const messages = Array.isArray(page.messages) ? page.messages : [];
-      await settleStaleCompactions(sessionId, messages);
       if (cursor) {
         return {
           messages,

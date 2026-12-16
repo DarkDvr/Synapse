@@ -12,6 +12,7 @@ import { api } from './api.js';
 import { isLocalServer } from './settings-data.js';
 import { isBusy } from './projects.js';
 import { clearRoleRate, getRoleRate, loadRoleRates, rememberRoleRate, roleRateKey } from './role-rate-store.js';
+import { compactionView, compactionVisible } from './compaction-lifecycle.js';
 
 // Five things this file needs from app.js: the folder key, the run on screen, the
 // model behind a ref, the role's selection, and the token formatter. Wired at boot.
@@ -450,6 +451,10 @@ export function noteArchitectCompaction(sessionId, phase) {
     state.archCtx = { ...(state.archCtx || {}), sessionId, used: 0, fresh: 0, cached: 0, pending: 'compacting', at: Date.now() };
   } else if (phase === 'end') {
     state.archCtx = { ...(state.archCtx || {}), sessionId, used: 0, fresh: 0, cached: 0, pending: 'compacted', at: Date.now() };
+  } else if (phase === 'failed') {
+    // A failed compaction did not replace the context. Let the next transcript read
+    // restore the last real prompt size; until then do not claim it was compacted.
+    state.archCtx = { ...(state.archCtx || {}), sessionId, used: 0, fresh: 0, cached: 0, pending: '', at: Date.now() };
   }
   paintRates();
 }
@@ -464,8 +469,15 @@ export function lastPromptOf(messages) {
   // fact. The card says "compacted" until the next step reports the real size.
   const pack = [...list].reverse().find((m) => m.type === 'compaction');
   if (pack && (!last || Number(pack.created) > Number(last.created))) {
-    const running = String(pack.raw?.status || '') === 'running';
-    return { sessionId: state.sessionId, used: 0, fresh: 0, cached: 0, pending: running ? 'compacting' : 'compacted', at: Date.now() };
+    const view = compactionView(pack);
+    if (compactionVisible(pack) && view.status === 'running') {
+      return { sessionId: state.sessionId, used: 0, fresh: 0, cached: 0, pending: 'compacting', at: Date.now() };
+    }
+    if (compactionVisible(pack) && view.status === 'completed') {
+      return { sessionId: state.sessionId, used: 0, fresh: 0, cached: 0, pending: 'compacted', at: Date.now() };
+    }
+    // An admitted-but-not-active compaction and a failed one changed nothing. The
+    // previous prompt's size is still the honest context figure.
   }
   const t = last?.raw?.tokens;
   if (!t) return null;

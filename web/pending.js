@@ -15,6 +15,7 @@ import { renderTranscript } from './transcript.js';
 import { renderComposer } from './composer.js';
 import { renderAskPanel, refreshAskPanel } from './ask-panel.js';
 import { currentRun, permissionsHere, formsHere, inChat, askDir, roleLabel, dirKey } from './run-view.js';
+import { idleTurnCanSettle } from './turn-live.js';
 import { findSession, renderTree } from './projects.js';
 import { renderMode } from './mode.js';
 import { syncRuns } from './live-runs.js';
@@ -27,6 +28,10 @@ const wired = {
   noteWorking: missing('noteWorking'),
   settleEventChip: missing('settleEventChip'),
   holdWait: missing('holdWait'),
+  // Drop a live turn's waiting line/pane once the server says this chat is idle. A
+  // Stop ends on `execution.interrupted` without a turn-over event; without this the
+  // bottom line stayed "Thinking…" for ever while the composer was already idle.
+  settleIdleTurn: () => false,
 };
 
 /** Hand this module the two things that live in app.js. Called once, at boot. */
@@ -258,6 +263,18 @@ export async function refreshPending() {
   if (state.sessionId && state.busy && state.busyInfo && !state.busyInfo.busy && !currentRun()) {
     state.busy = false;
     renderComposer();
+  }
+  if (
+    state.sessionId &&
+    idleTurnCanSettle({
+      busyInfo: state.busyInfo,
+      run: currentRun(),
+      streaming: state.streaming,
+      compacting: state.compacting,
+      lease: state.lease,
+    })
+  ) {
+    wired.settleIdleTurn();
   }
   if (state.view === 'session') {
     // Only what this poll can actually have changed is repainted. The transcript

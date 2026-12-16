@@ -1462,23 +1462,41 @@ cases prompt the model they are probing) and the model check `discoverToolsetFor
 time a model is selected). Both are short and both are started from the UI, so a collision there is a slow
 turn rather than a lost one — but they break the rule and are the next two to wire.
 
-## A compaction message the engine never closes
+## A compaction's status is its own lifecycle
 
-The engine writes one `compaction` message when a compaction starts, with `status: "running"`, and never
-writes to it again: it stays "running" for the rest of the conversation. Everything the page knows about the
-end of a compaction comes from `session.compaction.ended`.
+The engine inserts the `compaction` message with `status: "running"` when it **admits** the job
+(`session.compaction.started`), then updates that same message to `completed` or `failed` when it ends.
+Those statuses and `time.updated` are real in the store: on 16 Dec every one of 435 recorded jobs had
+`time.updated > time.created`, including 14 failed ones. The old note that the engine "never closes" the
+message was mistaken; what had actually happened was the page trying to infer the ending from a transcript
+snapshot that raced the update.
 
-**The harness's own compaction has no such event.** A quiet compaction's frames are deliberately not
-broadcast (`src/server.js`) — the operator must not see a turn they did not start — and the page does not
-reload during it either. So the page met that message afterwards, on a later load, still saying "running",
-with no event left to settle it: the row read **Compacting** with a clock that never stopped. The operator
-saw it on the automatic pre-compaction after the Architect's post (13 Dec).
+The start event means the work was admitted, not that the model is ready. On a local server the engine
+starts the provider request inside that job, and the weights may load for minutes first. So the chat's row
+stays out of the transcript until the first `session.compaction.delta` for the job arrives; that is proof
+the summary is actually being written. The running clock starts at that delta, never at the message's
+`time.created`. Loading and prefill belong to the waiting line, where the operator can already see them.
 
-`settleStaleCompactions` in `src/api.js` answers it where the transcript is served, because the server is
-the only part that knows: a "running" compaction is sent as `completed` unless it is the **newest** message
-*and* something is compacting that session now (`compacting`, the idle compactor, or the engine's active
-list, asked only while the message could really be live). Every page, every reload and a LAN view then read
-the same truth, and the engine's own event still settles a live row without waiting for a reload.
+All three jobs belong to one message id. The engine creates the message row at the start
+(manual jobs also pass `inputID`; automatic ones do not). `src/engines/opencode.js` therefore remembers
+that id per session and attaches one `compactionId` to every event in the job. The page settles by that id
+from `web/compaction-lifecycle.js`: a terminal event wins over a stale read that still says `running`, and
+a finished row cannot be put back to `Compacting` by a poll that was already in flight. The server no
+longer guesses a completion in the transcript read — a running message stays running there, because only
+the page knows whether it has seen the job's first delta.
+
+**A failure is not "Compacted".** The row says `Compaction failed`, shows the engine's own sentence
+(`Compaction was interrupted`, `Compaction cancelled`, the provider's error) on the head in red for as much
+width as it has, and keeps the full sentence in the tooltip and fold. A cancelled manual compaction is
+already named by the chip and toast and stays out of the chat. A compaction ended before its first delta
+(the model failed to load, Stop landed during the wait) appears straight away as its terminal row, with
+no duration claimed. A quiet or automatic job has the same lifecycle; a message first seen already
+finished has no honest duration to show.
+
+The lifecycle lives in `web/compaction-lifecycle.js`: it starts from the engine's own status; the old page maps
+`compactionStarted`/`compactionDone` and the server's `settleStaleCompactions` are gone. A page first opened
+after a compaction finished reads the persisted `completed`/`failed` status and shows it without a clock,
+because it did not witness the work.
 
 **The `compacting` flag on `/api/busy` is about one session.** It used to be a count of how many active
 sessions had been filtered out as quietly compacting, which put "Compacting…" on whatever chat asked — a

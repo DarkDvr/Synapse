@@ -16,6 +16,7 @@ export const EV = {
   idle: 'session.idle',
 
   compactionStarted: 'session.compaction.started',
+  compactionDelta: 'session.compaction.delta',
   compactionEnded: 'session.compaction.ended',
   compactionFailed: 'session.compaction.failed',
 

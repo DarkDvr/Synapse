@@ -325,10 +325,15 @@ clock and picker joined into one row.
   **No count, anywhere** (14 Dec): the name used to carry `×2`, the number of compactions
   the chat had had. The operator asked for it gone — "it's no longer relevant how many we
   had" — so the row, a worker's trace, its folded line and the server's note all lost the
-  tally. What is left is the fact, its sizes and its moment. "The conversation is being
-  summarised" is the **running** row's stand-in for a size it does not have yet; a failed
-  row with no size says nothing beside its red pill, because a sentence about work in
-  progress next to "failed" is a contradiction.
+  tally. What is left is the fact, its sizes and its moment. An admitted compaction is
+  not a card yet: the engine announces the job before a local model has loaded, so the
+  row appears with the first summary delta and its clock starts there (16 Dec). Loading
+  and reading stay in the waiting line above. "The conversation is being summarised" is
+  the **running** row's stand-in for a size it does not have yet. A failure is not
+  "Compacted": the name says `Compaction failed` and the engine's error sentence sits
+  in the row's red target for as much width as the chat has, with the full text in its
+  tooltip and fold. That is stronger than the old red pill beside a row that still said
+  `Compacted`, and it gives an interrupted or failed summary a truthful ending (16 Dec).
   **Both sides, because it lands in two places** (14 Dec): in a post's tail it inherited
   the post's bottom margin *and* the next post's divider on top of its own margins — 2px
   above and 33px below, which read as a hole under the row — and between two posts it
