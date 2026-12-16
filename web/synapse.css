@@ -2332,14 +2332,14 @@ details:not([open]) > [data-fold-body] { display: none; }
 .state-pill.warn  { color: var(--amber); border-color: #5a4725; background: var(--amber-soft); }
 .state-pill.err   { color: var(--red);   border-color: #5d2f27; background: var(--red-soft); }
 
-/* The green Open chip on a finished imagegen card: a button in the card's head, handled
-   before the fold toggle like the timer chips. */
-.tool-head .tool-open {
+/* The green Open and Get chips on a finished imagegen card: buttons in the card's head,
+   handled before the fold toggle like the timer chips. */
+.tool-head .tool-open, .tool-head .tool-get {
   flex: none; margin: 0; padding: 0 5px; line-height: inherit; cursor: pointer;
   font-family: inherit; appearance: none;
 }
-.tool-head .tool-open:hover { filter: brightness(1.3); }
-.tool-head .tool-open:focus-visible { outline: 2px solid var(--orange); outline-offset: 1px; }
+.tool-head .tool-open:hover, .tool-head .tool-get:hover { filter: brightness(1.3); }
+.tool-head .tool-open:focus-visible, .tool-head .tool-get:focus-visible { outline: 2px solid var(--orange); outline-offset: 1px; }
 
 /* A browser download, in the chat: the ordinary tool row — a dot, "download", the file,
    ten cells of progress, and how far it has got. It does not open: the bytes and the

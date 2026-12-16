@@ -130,6 +130,9 @@ export function renderTrace(t) {
     const openChip = made
       ? `<button type="button" class="tool-open state-pill ok" data-open-file="${esc(made)}" title="Open the generated picture: ${esc(made)}">open</button>`
       : '';
+    const getChip = made
+      ? `<button type="button" class="tool-get state-pill ok" data-get-file="${esc(made)}" title="Download the generated picture to this computer: ${esc(made)}">get</button>`
+      : '';
     const key = line ? line.replace(/^ data-line="|"$/g, '') : '';
     const open = key && state.open.has(key);
     // The renderer's own step, while this is the call the worker is waiting on: the
@@ -157,7 +160,7 @@ export function renderTrace(t) {
       `aria-expanded="${open ? 'true' : 'false'}" aria-controls="${esc(key)}-detail">` +
       `<span class="status-dot ok" role="img" aria-label="tool call"></span>` +
       `<span class="tool-name">${esc(toolNameLabel(name))}</span>` +
-      `${liveHtml}${tookHtml}${leaseClock(tool, lease)}${openChip}` +
+      `${liveHtml}${tookHtml}${leaseClock(tool, lease)}${openChip}${getChip}` +
       `<span class="tool-target" title="${esc(target)}">${esc(target)}</span>` +
       `${bodies ? '<span class="tool-chev" aria-hidden="true">›</span>' : ''}` +
       `</div>`;

@@ -48,6 +48,10 @@ engine's port (8720) is never exposed: the server proxies every engine call.
 5. **Countdowns follow the desktop's clock.** Every response's `Date` header becomes
    an offset (`state.clockSkew`), so a laptop minutes off counts from the same start.
 
+**Pictures on a remote view.** There is no Explorer on the laptop to open, so the imagegen
+card's **Open** opens a picture in the browser tab you are looking through; its **get** chip
+downloads the file, named as it is on the host. The host's Open still opens in Photos.
+
 Allow the firewall prompt on **Private** networks only. Do not port-forward 8700; for
 access outside the house use a private overlay such as Tailscale. The desktop must
 stay awake — Windows sleep stops it even with the window in the tray.

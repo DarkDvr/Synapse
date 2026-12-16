@@ -63,8 +63,9 @@ test('the chips on chat nodes use regular weight', () => {
   assert.ok(pill, '.state-pill is missing');
   assert.match(pill[1], /font-weight:\s*400\b/, 'a chip on a node is bold');
   assert.match(pill[1], /text-transform:\s*lowercase/, 'a chip label is not lower case');
-  const open = /\.tool-head \.tool-open\s*\{([^}]*)\}/.exec(css);
+  const open = /\.tool-head \.tool-open[^{]*\{([^}]*)\}/.exec(css);
   assert.ok(open, 'the Open chip has no rule of its own');
+  assert.match(open[0], /\.tool-get/, 'the Get chip does not share the Open chip rule');
   assert.doesNotMatch(open[1], /align-self:\s*stretch/, 'the Open chip is taller than the completed chip');
 });
 

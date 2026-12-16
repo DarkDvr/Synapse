@@ -10,8 +10,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { menuItemsFor } from '../web/context-menu.js';
+import { menuItemsFor, openProjectFile } from '../web/context-menu.js';
 import { toolFile } from '../web/format.js';
+import { state } from '../web/state.js';
 
 const read = (rel) => fs.readFileSync(path.join(process.cwd(), rel), 'utf8');
 const ids = (items) => items.map((i) => i.id).join(',');
@@ -67,6 +68,37 @@ test('a local path in a card is drawn as data the menu can find', () => {
   assert.match(transcript, /data-file="\$\{esc\(file\)\}"/);
   assert.match(read('web/context-menu.js'), /function fileTargetAt\(/);
   assert.match(read('web/context-menu.js'), /data-src/);
+});
+
+test('a remote view opens a picture in its own browser, not on this PC', async () => {
+  const before = { projects: state.projects, sessionId: state.sessionId, you: state.you, window: globalThis.window };
+  const calls = [];
+  globalThis.window = {
+    open: (url, target, features) => {
+      calls.push({ url, target, features });
+      return null;
+    },
+  };
+  state.projects = [
+    { id: 'p1', directory: 'F:/dev/Synapse.Projects/Yuliya NY quest', sessions: [{ id: 's1' }] },
+  ];
+  state.sessionId = 's1';
+  state.you = { id: 'v1', name: 'laptop', local: false };
+  try {
+    await openProjectFile('.project/art/bunny.png');
+  } finally {
+    state.projects = before.projects;
+    state.sessionId = before.sessionId;
+    state.you = before.you;
+    globalThis.window = before.window;
+  }
+  assert.equal(calls.length, 1, 'the picture did not open in a browser tab');
+  assert.equal(calls[0].target, '_blank');
+  assert.match(String(calls[0].features), /noopener/);
+  assert.equal(
+    calls[0].url,
+    '/api/image?dir=F%3A%2Fdev%2FSynapse.Projects%2FYuliya%20NY%20quest&path=.project%2Fart%2Fbunny.png',
+  );
 });
 
 test('Copy Into Chat fills the question panel’s Something Else field', () => {

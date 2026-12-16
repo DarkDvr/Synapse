@@ -225,6 +225,14 @@ export function cleanImageSrc(src) {
   return String(src || '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u00ad\u200b-\u200f\u202a-\u202e\u2060\ufeff]/g, '');
 }
 
+/** Where the server reads one project picture; the path is still fenced there. */
+export function projectImageUrl(dir, rel) {
+  const base = String(dir || '');
+  const file = cleanImageSrc(rel).replace(/^[\\/]+/, '');
+  if (!base || !file) return '';
+  return `/api/image?dir=${encodeURIComponent(base)}&path=${encodeURIComponent(file)}`;
+}
+
 export function shortName(name) {
   const s = String(name || '');
   return s.length <= 14 ? s : `${s.slice(0, 13)}…`;

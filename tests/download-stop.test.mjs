@@ -158,7 +158,7 @@ test('the dialog is the existing Reject With Reason modal, refusing an empty sen
     clickHandler.indexOf("closest('[data-download-stop]')") < clickHandler.indexOf("closest('[data-tool-toggle]')"),
     'the download stop chip falls through to the tool-card fold',
   );
-  assert.match(app, /\[data-open-file\], \[data-timer-cancel\], \[data-timer-note\], \[data-download-stop\]/);
+  assert.match(app, /\[data-open-file\], \[data-get-file\], \[data-timer-cancel\], \[data-timer-note\], \[data-download-stop\]/);
 });
 
 test('the browser tool takes the stop request while it waits, and tells the model the reason', () => {

@@ -34,6 +34,14 @@ const MIME = {
 // the 2 MB the rest of the API was written against.
 const MESSAGE_BODY_LIMIT = 70 * 1024 * 1024;
 
+/** A download's file name, with a plain ASCII fallback; no path byte may break the header. */
+function attachmentDisposition(name) {
+  const base = path.basename(String(name || 'image'));
+  const ascii = base.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
+  const utf8 = encodeURIComponent(base).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${utf8}`;
+}
+
 function readBody(req, limit = 2 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
     let data = '';
@@ -57,7 +65,7 @@ function readBody(req, limit = 2 * 1024 * 1024) {
   });
 }
 
-export function createServer({ api, engine, logger, config, remote, onRemote }) {
+export function createServer({ api, engine, logger, config, remote, onRemote, workspaceDir = WORKSPACE_DIR }) {
   const app = logger.channel('app');
   const sseClients = new Map(); // res -> view { id, address, name, local, since }
   // A reverse lookup finishes after the join frame has gone out; whenever a name
@@ -186,7 +194,7 @@ export function createServer({ api, engine, logger, config, remote, onRemote }) 
    * in the operator's page.
    */
   function sendProjectImage(res, query) {
-    const root = path.resolve(WORKSPACE_DIR);
+    const root = path.resolve(workspaceDir);
     const base = path.resolve(String(query?.get('dir') || ''));
     const rel = String(query?.get('path') || '').replace(/^[\\/]+/, '');
     const inside = (child, parent) => {
@@ -218,12 +226,18 @@ export function createServer({ api, engine, logger, config, remote, onRemote }) 
           res.end('Not found');
           return;
         }
-        res.writeHead(200, {
+        const headers = {
           'content-type': type,
           'content-length': st.size,
           'cache-control': 'no-store',
           'x-content-type-options': 'nosniff',
-        });
+        };
+        // A normal preview stays inline. `download=1` is the Get chip: the browser
+        // takes the bytes and writes the file on the computer that asked (16 Dec).
+        if (String(query?.get('download') || '') === '1') {
+          headers['content-disposition'] = attachmentDisposition(real);
+        }
+        res.writeHead(200, headers);
         fs.createReadStream(real).pipe(res);
       });
     });

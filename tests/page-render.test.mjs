@@ -501,13 +501,20 @@ test('both image tools wear the yellow words, under their new names', () => {
   assert.doesNotMatch(html, />base\.png \+ 1 reference</, 'the row still names the source picture');
   assert.match(html, /class="tool-open state-pill ok"[^>]*data-open-file="\.project\/art\/edit\.png"/);
   assert.match(html, />open<\/button>/, 'the finished edit has no Open chip');
+  assert.match(html, /class="tool-get state-pill ok"[^>]*data-get-file="\.project\/art\/edit\.png"/, 'the finished edit has no Get chip');
+  assert.match(html, />get<\/button>/, 'the Get chip is not a button');
   assert.ok(
     html.indexOf('class="tool-open') < html.indexOf('class="tool-target"'),
     'the Open chip is not before the prompt',
   );
+  assert.ok(
+    html.indexOf('class="tool-open') < html.indexOf('class="tool-get') &&
+      html.indexOf('class="tool-get') < html.indexOf('class="tool-target"'),
+    'the Get chip is not between Open and the prompt',
+  );
 });
 
-test('a finished imagegen card without a saved file gets no Open chip', () => {
+test('a finished imagegen card without a saved file gets no Open or Get chip', () => {
   const page = reset([
     {
       id: 'a1',
@@ -530,8 +537,10 @@ test('a finished imagegen card without a saved file gets no Open chip', () => {
   state.busy = false;
   renderTranscript();
   assert.doesNotMatch(page.innerHTML, /data-open-file=/, 'a failed render offered an Open chip');
+  assert.doesNotMatch(page.innerHTML, /data-get-file=/, 'a failed render offered a Get chip');
   const app = fs.readFileSync(new URL('../web/app.js', import.meta.url), 'utf8');
   assert.match(app, /data-open-file/, 'the Open chip has no click handler');
+  assert.match(app, /data-get-file/, 'the Get chip has no click handler');
   const menu = fs.readFileSync(new URL('../web/context-menu.js', import.meta.url), 'utf8');
   assert.match(menu, /export async function openProjectFile/, 'the chip cannot reuse the file opener');
 });
@@ -771,9 +780,16 @@ test('a worker’s image call opens like the chat card, and shows the prompt it 
   assert.match(html, /data-file="\.project\/art\/x\.png"/, 'the worker card does not name the saved picture');
   assert.match(html, /data-open-file="\.project\/art\/x\.png"/, 'the worker card has no Open chip');
   assert.match(html, />open<\/button>/, 'the worker card Open chip is not a button');
+  assert.match(html, /data-get-file="\.project\/art\/x\.png"/, 'the worker card has no Get chip');
+  assert.match(html, />get<\/button>/, 'the worker card Get chip is not a button');
   assert.ok(
     html.indexOf('class="tool-open') < html.indexOf('class="tool-target"'),
     'the worker card Open chip is not before the prompt',
+  );
+  assert.ok(
+    html.indexOf('class="tool-open') < html.indexOf('class="tool-get') &&
+      html.indexOf('class="tool-get') < html.indexOf('class="tool-target"'),
+    'the worker card Get chip is not between Open and the prompt',
   );
 
   // A finished trace has no live word: nothing is waiting on the renderer any more.

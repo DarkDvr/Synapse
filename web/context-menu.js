@@ -24,6 +24,7 @@ import { api } from './api.js';
 import { state } from './state.js';
 import { currentProject } from './run-view.js';
 import { canReach } from './link-guard.js';
+import { projectImageUrl } from './format.js';
 
 /**
  * What the menu offers, for a right-click at this spot.
@@ -158,6 +159,15 @@ export async function openProjectFile(relPath, reveal = false) {
   if (!project) {
     toast('No Project Open', 'Open a project chat before opening one of its files.');
     return;
+  }
+  // A remote view has no Explorer on this PC to open. For a picture, its own browser
+  // tab is the honest Open: the same route the hover preview uses (16 Dec).
+  if (state.you?.local === false && !reveal && /\.(png|jpe?g|webp|gif)$/i.test(String(relPath || ''))) {
+    const url = projectImageUrl(project.directory, relPath);
+    if (url) {
+      window.open(url, '_blank', 'noopener');
+      return;
+    }
   }
   try {
     const res = await api('POST', `/api/projects/${encodeURIComponent(project.id)}/open-path`, {

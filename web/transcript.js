@@ -1885,6 +1885,9 @@ export function renderTool(part) {  const status = String(part.status || 'unknow
   const openChip = made
     ? `<button type="button" class="tool-open state-pill ok" data-open-file="${esc(made)}" title="Open the generated picture: ${esc(made)}">open</button>`
     : '';
+  const getChip = made
+    ? `<button type="button" class="tool-get state-pill ok" data-get-file="${esc(made)}" title="Download the generated picture to this computer: ${esc(made)}">get</button>`
+    : '';
   const stopChip = downloadStopChip(part);
   // A failed call put its reason in the collapsed detail, so a card said "Failed" and
   // nothing else. The pill carries the first line on hover — the tool's own words, not a
@@ -1901,7 +1904,7 @@ export function renderTool(part) {  const status = String(part.status || 'unknow
       ${timerClock(part, timerFor(part), timerGone(part))}
       ${timerChips(part)}
       ${liveHtml}${tookHtml}
-      ${stopChip}${openChip}<span class="tool-target" title="${esc(target)}">${esc(target)}</span>
+      ${stopChip}${openChip}${getChip}<span class="tool-target" title="${esc(target)}">${esc(target)}</span>
       ${permChip}
       ${quietPill ? '' : `<span class="tool-state state-pill ${cls}"${failNote ? ` title="${esc(failNote.slice(0, 240))}"` : ''}>${esc(label)}</span>`}
       <span class="tool-chev" aria-hidden="true">›</span>

@@ -17,7 +17,7 @@ import { waitBegin, waitStep, waitReasoning, waitWriting, waitRetry, waitMetrics
 import { startWaitMetrics, stopWaitMetrics } from './wait-metrics.js';
 import { loadPersona, clearPersonaState, renderPersonaCard } from './persona.js';
 import { setModeNote, clearModeNote } from './mode-note.js';
-import { esc, relTime, hhmm, hhmmss, toolTarget, versionTag, shortSpan, fmtBytes, samePath, ago, shortName } from './format.js';
+import { esc, relTime, hhmm, hhmmss, toolTarget, versionTag, shortSpan, fmtBytes, samePath, ago, shortName, projectImageUrl } from './format.js';
 import { loadPlan, renderPlan, updatePlanOverflow, planPaneWiring } from './plan-pane.js';
 import {
   loadProjects,
@@ -2954,6 +2954,27 @@ setInterval(() => { pollLiveRate().catch(() => {}); }, 1000);
       openProjectFile(openChip.dataset.openFile, false);
       return;
     }
+    // Get on a finished imagegen card: a download to the computer showing this page,
+    // not a window on the host. It sits in the head, so handle it before the fold.
+    const getChip = e.target.closest('[data-get-file]');
+    if (getChip) {
+      e.preventDefault();
+      if (!canReach('Downloading the picture')) return;
+      const project = currentProject();
+      const url = projectImageUrl(project?.directory, getChip.dataset.getFile);
+      if (!url) {
+        toast('No Project Open', 'Open a project chat before getting one of its pictures.');
+        return;
+      }
+      const link = document.createElement('a');
+      link.href = `${url}&download=1`;
+      link.download = String(getChip.dataset.getFile || '').split(/[\\/]/).pop() || '';
+      link.style.display = 'none';
+      document.body.append(link);
+      link.click();
+      link.remove();
+      return;
+    }
     // Stop With Reason on a running download: opens the reason dialog before the
     // head toggle, so pressing it never folds the download card.
     const downloadStop = e.target.closest('[data-download-stop]');
@@ -2997,7 +3018,7 @@ setInterval(() => { pollLiveRate().catch(() => {}); }, 1000);
     if (e.key !== 'Enter' && e.key !== ' ') return;
     // A chip inside the card's head is its own button: Enter on it must open, cancel or
     // note, not fold the card the head belongs to.
-    if (e.target.closest('[data-open-file], [data-timer-cancel], [data-timer-note], [data-download-stop]')) return;
+    if (e.target.closest('[data-open-file], [data-get-file], [data-timer-cancel], [data-timer-note], [data-download-stop]')) return;
     const head = e.target.closest('[data-tool-toggle]');
     if (head) { e.preventDefault(); toggleTool(head.dataset.toolToggle); }
   });
@@ -3753,4 +3774,3 @@ async function restoreOpenSession() {
 }
 
 boot();
-
