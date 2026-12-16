@@ -304,7 +304,11 @@ clock and picker joined into one row.
   step follows, it is ordinary history above that step (16 Dec — two steers read together
   had let one sit under the pane until the next step moved it up). `web/steer.js` matches
   one new engine message to one painted copy, so repeated identical steers and an older
-  same-worded steer cannot consume the wrong receipt. A worker
+  same-worded steer cannot consume the wrong receipt. Both the waiting copies and that
+  seen-receipt set belong to the **session**, not to whichever project is open: switching
+  away parks them with their chat and switching back restores the post above the pane
+  (16 Dec: a glance at another project made a waiting steer vanish until the model read
+  it). A worker
   reports `run.steer` twice — once when the server took it, once with `delivered`
   when the worker reached the boundary where it reads it. Only the second ends the
   breath. A

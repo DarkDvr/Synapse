@@ -18,6 +18,7 @@ import { chatScroller, animateScroll } from './chat-scroll.js';
 import { currentProject, currentRun, roleLabel, currentForm, selectionFor, modelByRef, permissionsHere, inChat } from './run-view.js';
 import { renderTranscript, attachmentImage } from './transcript.js';
 import { traceOf, steerLine } from './traces.js';
+import { steerStore } from './steer.js';
 import { clearModeNote } from './mode-note.js';
 import { renderRemoveChip } from './remove-exchange.js';
 
@@ -304,6 +305,11 @@ export async function send() {
  */
 async function sendSteer(text, files, target) {
   const input = $('promptInput');
+  // The chat this steer belongs to. A project switch can land while the POST is in
+  // flight; the painted post and its answer id must stay with this session's store,
+  // not follow `state.sessionId` into the chat the operator moved to.
+  const sessionId = state.sessionId;
+  const steer = steerStore(sessionId);
   clearModeNote();
   // The line is painted the moment the operator presses Steer, before the request.
   // The engine's steer prompt does not come back until the model reaches its next
@@ -312,11 +318,13 @@ async function sendSteer(text, files, target) {
   // read as a lost steer rather than a late one. `pending` is the breath; it ends
   // when the server says the model has taken the turn.
   let painted = null;
+  let paintedTrace = null;
   let post = null;
   const chips = (files || []).map((f) => ({ name: f.name, mime: f.mime }));
   if (target?.kind === 'worker') {
     const trace = traceOf(currentRun());
     if (trace) {
+      paintedTrace = trace;
       painted = {
         at: Date.now(),
         steer: true,
@@ -348,7 +356,7 @@ async function sendSteer(text, files, target) {
     };
     // Not a message: the transcript draws pending steers at the end itself, so a steer
     // can never be sorted into the middle of a turn and then move (9 Dec).
-    state.pendingSteers.push(post);
+    steer.pending.push(post);
   }
   renderTranscript();
   scrollChatToEnd();
@@ -361,7 +369,7 @@ async function sendSteer(text, files, target) {
   state.attachments = [];
   renderAttachments();
   try {
-    const sent = await api('POST', `/api/sessions/${encodeURIComponent(state.sessionId)}/steer`, {
+    const sent = await api('POST', `/api/sessions/${encodeURIComponent(sessionId)}/steer`, {
       text,
       files: files.map((f) => ({ name: f.name, mime: f.mime, data: f.data })),
     });
@@ -370,13 +378,13 @@ async function sendSteer(text, files, target) {
       // as it does anywhere. The line stays pending until the worker reports that
       // the model reached it (run.steer delivered).
       if (Array.isArray(sent?.files) && sent.files.length) painted.files = sent.files;
-      renderTranscript();
+      if (state.sessionId === sessionId) renderTranscript();
     }
     // The inbox id is the handle for taking it back. Kept on the painted line so the ✕
     // knows what to withdraw, and dropped when the echo arrives (12 Dec).
     if (post && sent?.inboxID) {
       post.inboxID = String(sent.inboxID);
-      renderTranscript();
+      if (state.sessionId === sessionId) renderTranscript();
     }
     // An Architect steer stays pending here even after the request returns. The
     // request is an acknowledgement, not proof of the read: the engine's own
@@ -389,7 +397,7 @@ async function sendSteer(text, files, target) {
         ? `${roleLabel(sent.role)} will see it at its next step.`
         : 'The Architect will see it mid-turn.',
     );
-    if (sent?.target !== 'worker') {
+    if (sent?.target !== 'worker' && state.sessionId === sessionId) {
       await wired.loadMessages();
       scrollChatToEnd();
     }
@@ -397,16 +405,18 @@ async function sendSteer(text, files, target) {
     // The line was a promise, and the promise was refused: take it back off rather
     // than leave a sentence that no worker ever read.
     if (painted) {
-      const trace = traceOf(currentRun());
-      const at = trace ? trace.notes.indexOf(painted) : -1;
-      if (at >= 0) trace.notes.splice(at, 1);
+      // The trace the line was painted into, not whichever run is on screen now: a
+      // project switch during the request must not strand the failed line on the old
+      // trace (or try to remove it from the new project's).
+      const at = paintedTrace ? paintedTrace.notes.indexOf(painted) : -1;
+      if (at >= 0) paintedTrace.notes.splice(at, 1);
     }
     if (post) {
-      state.pendingSteers = (state.pendingSteers || []).filter((m) => m !== post);
+      steer.pending = steer.pending.filter((m) => m !== post);
     }
-    renderTranscript();
+    if (state.sessionId === sessionId) renderTranscript();
     // Only restore if they have not typed or attached something new meanwhile.
-    if (!input.value.trim() && !state.attachments.length) {
+    if (state.sessionId === sessionId && !input.value.trim() && !state.attachments.length) {
       input.value = draft.text;
       state.attachments = draft.files;
       renderAttachments();
@@ -418,7 +428,7 @@ async function sendSteer(text, files, target) {
     }
     toast('Steer Not Sent', err.message || 'The message did not reach the work.');
   } finally {
-    renderComposer();
+    if (state.sessionId === sessionId) renderComposer();
   }
 }
 

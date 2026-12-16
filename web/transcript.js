@@ -22,7 +22,7 @@ import { serverNow } from './api.js';
 import { permissionNote, permissionChip } from './ask-note.js';
 import { alarmsHere, renderAlarm, leasesHere, renderLease, chatErrorsHere, renderChatError, leaseClock, leaseFor, callLeaseClock, leaseOfMessages, timerClock } from './chat-notes.js';
 import { timerChips, timerFor, timerGone } from './timers-ui.js';
-import { isSteerEcho } from './steer.js';
+import { isSteerEcho, steerStore } from './steer.js';
 import { chatAtBottom, chatFollows, scrollChatToBottom, renderChatNav, captureChatSlack, restoreStreamView } from './chat-scroll.js';
 import { currentProject, roleLabel, groupTurns, currentForm } from './run-view.js';
 import { renderTrace, tracesFor, traceSig, renderSessionStream, settleTraces } from './traces.js';
@@ -610,8 +610,9 @@ export function renderTranscript() {
   const removeSig = state.removeInfo?.available
     ? `1:${state.removeInfo.messageID || ''}:${state.removeInfo.notes || 0}`
     : '0';
+  const localSteers = steerStore(state.sessionId).pending;
   const sig = hasHistory
-    ? `${showable.map((m) => `${m.id}:${m.completed || 0}:${messageSig(m)}`).join(',')}|${pending.length}|${(state.pendingSteers || []).map((m) => m.id || '').join(',')}|${modeNote ? state.modeNote?.at || 1 : 0}|${waitPost ? 1 : 0}|${state.streaming}|${traceSig()}|${alarmsHere().length}|${state.decisionSeq}|${state.comfyProgress ? `${state.comfyProgress.step}/${state.comfyProgress.steps}` : ''}|${state.comfyPhase || ''}|${downloadLiveKey(state.downloadLive)}|${
+    ? `${showable.map((m) => `${m.id}:${m.completed || 0}:${messageSig(m)}`).join(',')}|${pending.length}|${(Array.isArray(localSteers) ? localSteers : []).map((m) => m.id || '').join(',')}|${modeNote ? state.modeNote?.at || 1 : 0}|${waitPost ? 1 : 0}|${state.streaming}|${traceSig()}|${alarmsHere().length}|${state.decisionSeq}|${state.comfyProgress ? `${state.comfyProgress.step}/${state.comfyProgress.steps}` : ''}|${state.comfyPhase || ''}|${downloadLiveKey(state.downloadLive)}|${
         compactPost ? `${compactPost.at}:${compactPost.summary.length}` : ''
       }|${state.earlierCursor ? 1 : 0}|${timerSig}|${powerSig}|${turnSig}|${removeSig}|${compactionLifecycleSig()}`
     : '';
@@ -691,7 +692,7 @@ export function renderTranscript() {
   // step belongs there too, until a step follows it and makes it ordinary history.
   // Both go before the pane tail, not into it, so the live post keeps its waiting line
   // during prefill instead of letting a steer replace it (16 Dec).
-  const paintedSteers = (Array.isArray(state.pendingSteers) ? state.pendingSteers : [])
+  const paintedSteers = (Array.isArray(localSteers) ? localSteers : [])
     .map((m) => renderMessage({ ...m, pending: true }))
     .join('');
   const trailingSteers = new Set();

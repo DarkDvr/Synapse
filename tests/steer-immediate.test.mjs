@@ -62,8 +62,8 @@ test('the page and the runner agree on the line, so one steer is one line', () =
   assert.match(page, /state\.messages = \[\.\.\.earlier, \.\.\.loaded, \.\.\.live\]/);
   // The engine echo retires one painted copy; the transcript lifts an echoed steer
   // that still trails the live pane above it.
-  assert.match(page, /settleSteerCopies\(pending, loaded, state\.steerEchoes\)/, 'the echo does not retire the painted copy');
-  assert.match(page, /state\.pendingSteers = settled\.pending/, 'the settled pending list is dropped');
+  assert.match(page, /settleSteerCopies\(pending, loaded, steer\.echoes\)/, 'the echo does not retire the painted copy');
+  assert.match(page, /steer\.pending = settled\.pending/, 'the settled pending list is dropped');
   assert.doesNotMatch(page, /ensureLivePost\(true\)/, 'the read does not open a post under the steer');
   const runs = read('web/live-runs.js');
   assert.match(runs, /const existing = trace\.notes\.find\(\(n\) => n\?\.steer && n\.text === line\)/, 'the runner pushes a duplicate');

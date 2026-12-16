@@ -12,7 +12,8 @@ import { createRunner } from '../src/runs.js';
 import { briefSession, appendRun } from '../src/plans.js';
 import { OpenCodeEngine } from '../src/engines/opencode.js';
 import { steerNotes } from '../web/traces.js';
-import { settleSteerCopies, isSteerEcho } from '../web/steer.js';
+import { settleSteerCopies, isSteerEcho, steerStore } from '../web/steer.js';
+import { state } from '../web/state.js';
 import { tmpdir } from './tmpdir.mjs';
 
 const ROOT = tmpdir('synapse-steer-test-');
@@ -465,7 +466,7 @@ test('a steer is painted before the request, and breathes until it is read', () 
   const steerStart = composer.indexOf('async function sendSteer');
   assert.ok(steerStart > 0, 'the steer function is there');
   // 9 Dec: the painted copy goes to its own overlay list, not into the message merge.
-  const paint = composer.indexOf('state.pendingSteers.push(post)', steerStart);
+  const paint = composer.indexOf('steer.pending.push(post)', steerStart);
   const request = composer.indexOf('const sent = await api(', steerStart);
   assert.ok(paint > 0, 'the Architect steer is given a post');
   assert.ok(request > 0, 'the steer is still sent to the server');
@@ -476,8 +477,10 @@ test('a steer is painted before the request, and breathes until it is read', () 
   // copy; the transcript lifts an echoed steer that still trails the pane.
   assert.doesNotMatch(page, /readSteer/, 'no read heuristic: the engine echo is the receipt');
   assert.match(page, /state\.messages = \[\.\.\.earlier, \.\.\.loaded, \.\.\.live\]/);
-  assert.match(page, /settleSteerCopies\(pending, loaded, state\.steerEchoes\)/, 'the echo does not settle the painted copy');
-  assert.match(page, /state\.pendingSteers = settled\.pending/, 'the settled pending list is dropped');
+  assert.match(page, /const steer = steerStore\(id\)/, 'pending steers are not owned by the chat being loaded');
+  assert.match(page, /settleSteerCopies\(pending, loaded, steer\.echoes\)/, 'the echo does not settle the painted copy');
+  assert.match(page, /steer\.pending = settled\.pending/, 'the settled pending list is dropped');
+  assert.match(composer, /const sessionId = state\.sessionId;[\s\S]*steerStore\(sessionId\)/, 'the painted steer can follow a project switch');
   assert.doesNotMatch(page, /pending: false, read: true/, 'the old read-held copy is back');
   assert.match(composer, /\[steer \$\{new Date\(\)/, 'the painted copy carries the sending time');
   assert.match(transcript, /is-pending/);
@@ -526,6 +529,38 @@ test('an older steer with the same words does not retire a new painted copy', ()
   const fresh = { id: 'e-new', type: 'user', text: '[steer 10:00:01] faster' };
   const done = settleSteerCopies(waiting.pending, [old, fresh], waiting.seen);
   assert.equal(done.pending.length, 0, 'the fresh echo did not retire the new copy');
+});
+
+test('a waiting steer and its receipts belong to one chat, not to the open page', () => {
+  state.steerStores = new Map();
+  state.sessionId = 'ses_a';
+  const a = steerStore('ses_a');
+  a.pending.push({
+    id: 'local-steer-a',
+    type: 'user',
+    text: '[steer 10:00:00] faster',
+    pending: true,
+  });
+  // Switching to B reads only B's store; A's waiting copy is not emptied or shown.
+  state.sessionId = 'ses_b';
+  const b = steerStore('ses_b');
+  assert.equal(b.pending.length, 0);
+  assert.equal(a.pending.length, 1, 'leaving a chat emptied its waiting steer');
+
+  // An engine echo in B cannot retire A's copy; A's own echo still does.
+  const echoB = { id: 'e-b', type: 'user', text: '[steer 10:00:01] faster' };
+  const settledB = settleSteerCopies(b.pending, [echoB], b.echoes);
+  b.echoes = settledB.seen;
+  b.pending = settledB.pending;
+  assert.equal(a.pending.length, 1, 'another chat consumed the waiting steer');
+  state.sessionId = 'ses_a';
+  assert.equal(steerStore('ses_a').pending.length, 1, 'coming back lost the painted steer');
+  const echoA = { id: 'e-a', type: 'user', text: '[steer 10:00:02] faster' };
+  const settledA = settleSteerCopies(a.pending, [echoA], a.echoes);
+  assert.equal(settledA.pending.length, 0, 'the chat\'s own echo did not retire its copy');
+  assert.deepEqual([...settledA.seen], ['e-a']);
+  assert.equal(steerStore('ses_b').pending.length, 0);
+  assert.deepEqual([...steerStore('ses_b').echoes], ['e-b']);
 });
 
 test('only the engine’s own user message is a steer echo', () => {

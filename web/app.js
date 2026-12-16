@@ -18,7 +18,7 @@ import { startWaitMetrics, stopWaitMetrics } from './wait-metrics.js';
 import { loadPersona, clearPersonaState, renderPersonaCard } from './persona.js';
 import { setModeNote, clearModeNote } from './mode-note.js';
 import { esc, relTime, hhmm, hhmmss, toolTarget, versionTag, shortSpan, fmtBytes, samePath, ago, shortName, projectImageUrl } from './format.js';
-import { settleSteerCopies } from './steer.js';
+import { settleSteerCopies, steerStore } from './steer.js';
 import { resetCompactions, noteCompactionLifecycle, reconcileCompactionMessages } from './compaction-lifecycle.js';
 import { loadPlan, renderPlan, updatePlanOverflow, planPaneWiring } from './plan-pane.js';
 import {
@@ -986,9 +986,6 @@ async function openSession(id, { keepDraft = false } = {}) {
   // cache and timer on its Architect card (21 Nov).
   state.messages = [];
   resetCompactions();
-  // A steer painted in the chat we are leaving is not this chat's overlay.
-  state.pendingSteers = [];
-  state.steerEchoes = new Set();
   state.archCtx = null;
   state.earlierCursor = null;
   state.loadedEarlier = false;
@@ -1320,9 +1317,6 @@ function showNothing() {
   state.sessionId = null;
   state.messages = [];
   resetCompactions();
-  // A steer painted in the chat we are leaving is not this chat's overlay.
-  state.pendingSteers = [];
-  state.steerEchoes = new Set();
   state.earlierCursor = null;
   state.loadedEarlier = false;
   state.removeInfo = null;
@@ -1396,14 +1390,15 @@ async function loadMessages() {
     // The button is only meaningful while there is a page before the oldest one.
     // A poll does not move that cursor once earlier pages are loaded.
     if (!state.loadedEarlier) state.earlierCursor = answer.cursor?.older || null;
-    // A steer the page painted the moment it was sent lives in `state.pendingSteers`,
-    // not in `messages`, until the engine records its [steer] message. That echo is the
-    // read receipt: the painted copy comes off in this pass and the engine's message
-    // takes its place. One new echo retires one copy, so two identical steers cannot
-    // consume each other's receipt; `state.steerEchoes` keeps an older steer with the
-    // same words from retiring a new one. Ten minutes is the shelf life of a sentence
-    // that got no receipt.
-    const pending = (state.pendingSteers || []).filter(
+    // A steer the page painted lives in this session's store, not in `messages`,
+    // until the engine records its [steer] message. That echo is the read receipt:
+    // the painted copy comes off in this pass and the engine's message takes its
+    // place. One new echo retires one copy, so two identical steers cannot consume
+    // each other's receipt; each session's own seen set keeps an older steer with
+    // the same words from retiring a new one. Ten minutes is the shelf life of a
+    // sentence that got no receipt.
+    const steer = steerStore(id);
+    const pending = (steer.pending || []).filter(
       (m) => Date.now() - Number(m.created || 0) < 10 * 60 * 1000,
     );
     // The post the page opened for a turn the engine has not written yet. It stays
@@ -1412,9 +1407,9 @@ async function loadMessages() {
     // snapshot never carries it, even when no turn-over event reached the page.
     const tail = loaded[loaded.length - 1];
     const localLive = (state.messages || []).filter((m) => String(m?.id || '').startsWith('local-live-'));
-    const settled = settleSteerCopies(pending, loaded, state.steerEchoes);
-    state.steerEchoes = settled.seen;
-    state.pendingSteers = settled.pending;
+    const settled = settleSteerCopies(pending, loaded, steer.echoes);
+    steer.echoes = settled.seen;
+    steer.pending = settled.pending;
     const live = state.busy ? localLive.filter((m) => !(tail && tail.type === 'assistant')) : [];
     state.messages = [...earlier, ...loaded, ...live];
     reconcileCompactionMessages(loaded);
@@ -2606,14 +2601,25 @@ setInterval(() => { pollLiveRate().catch(() => {}); }, 1000);
     if (!btn) return;
     const id = String(btn.getAttribute('data-steer-cancel') || '');
     if (!id) return;
+    const sessionId = state.sessionId;
     btn.disabled = true;
     try {
-      await api('DELETE', `/api/sessions/${encodeURIComponent(state.sessionId)}/steer/${encodeURIComponent(id)}`);
+      await api('DELETE', `/api/sessions/${encodeURIComponent(sessionId)}/steer/${encodeURIComponent(id)}`);
+      if (state.sessionId !== sessionId) {
+        // The operator moved to another chat while the withdrawal was in flight.
+        // Withdraw the painted copy from the chat it belonged to, not from this one.
+        const away = steerStore(sessionId);
+        if ((away.pending || []).some((m) => m && m.inboxID === id)) {
+          away.pending = away.pending.filter((m) => m.inboxID !== id);
+        }
+        return;
+      }
       await loadMessages();
       // A waiting steer is an overlay, not a message: withdraw it from that list.
-      const waiting = (state.pendingSteers || []).some((m) => m && m.inboxID === id);
+      const steer = steerStore(sessionId);
+      const waiting = (steer.pending || []).some((m) => m && m.inboxID === id);
       if (waiting) {
-        state.pendingSteers = state.pendingSteers.filter((m) => m.inboxID !== id);
+        steer.pending = steer.pending.filter((m) => m.inboxID !== id);
         renderTranscript();
         toast('Steer Withdrawn', 'The model had not read it, and now it will not.');
       } else {

@@ -42,8 +42,8 @@ check(
 check(
   'a steer is an overlay, never a message, and its engine echo retires it',
   /state\.messages = \[\.\.\.earlier, \.\.\.loaded, \.\.\.live\]/.test(app) &&
-    /settleSteerCopies\(pending, loaded, state\.steerEchoes\)/.test(app) &&
-    /state\.pendingSteers = settled\.pending/.test(app),
+    /settleSteerCopies\(pending, loaded, steer\.echoes\)/.test(app) &&
+    /steer\.pending = settled\.pending/.test(app),
 );
 check(
   'the echo is the receipt and opens nothing: the steer moves once, by disappearing',

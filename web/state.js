@@ -26,13 +26,11 @@ export const state = {
   projects: [],
   sessionId: null,
   messages: [],
-  // Steers the page has painted and the engine has not echoed yet. Kept apart from
-  // `messages` so a waiting line is drawn only above the thinking pane, never as a
-  // message that can be merged into the middle of the turn.
-  pendingSteers: [],
-  // Engine steer message ids already matched or accounted for; one echo retires one
-  // painted copy, so repeated sentences cannot steal each other's receipt.
-  steerEchoes: new Set(),
+  // Painted chat steers and the engine steer ids already accounted for, per session.
+  // Kept apart from `messages` so a waiting line is drawn only above the thinking
+  // pane, never merged into the middle of the turn. Switching chats leaves each
+  // session's pair in this store; see `steerStore` in web/steer.js.
+  steerStores: new Map(),
   // The renderer's own step while a picture is drawing, or null. The rail row and the
   // imagegen card read this one field, so they cannot disagree (9 Dec).
   comfyProgress: null,

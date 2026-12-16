@@ -14,6 +14,7 @@ const { state } = await import('../web/state.js');
 const { renderTranscript, transcriptWiring, renderMessage } = await import('../web/transcript.js');
 const { resetCompactions, noteCompactionLifecycle, reconcileCompactionMessages } = await import('../web/compaction-lifecycle.js');
 const { EV } = await import('../web/events.js');
+const { steerStore } = await import('../web/steer.js');
 const { chatScrollWiring } = await import('../web/chat-scroll.js');
 const { traceKeyOf } = await import('../web/traces.js');
 
@@ -37,8 +38,7 @@ const reset = (messages = []) => {
   const page = installPage();
   state.messages = messages;
   resetCompactions();
-  state.pendingSteers = [];
-  state.steerEchoes = new Set();
+  state.steerStores = new Map();
   state.earlierCursor = null;
   state.loadedEarlier = false;
   state.sessionId = 'ses_test';
@@ -383,7 +383,7 @@ test('a waiting steer sits above the thinking pane inside the live post, and the
     { id: 'local-live-1', type: 'assistant', live: true, created: 1, parts: [] },
   ]);
   state.wait = { phase: 'prefill', at: Date.now() - 10_000, read: 8192, total: 108553, elapsed: 10 };
-  state.pendingSteers = [
+  steerStore('ses_test').pending = [
     { id: 'local-steer-1', type: 'user', created: Date.now(), pending: true, text: '[steer 10:00:00] stop the wetness' },
   ];
   renderTranscript();
@@ -415,7 +415,7 @@ test('a waiting steer sits above the thinking pane inside the live post, and the
 
   // Read: the engine's copy is a message in its own place, and the overlay is gone in the
   // same draw - never a steer drawn above and breathing at once (9 Dec).
-  state.pendingSteers = [];
+  steerStore('ses_test').pending = [];
   state.wait = null;
   state.busy = false;
   state.sessionTrace = { key: '', stream: null };
@@ -617,7 +617,7 @@ test('an echoed steer stays above the pane until a step follows it', () => {
   ]);
   state.busy = true;
   state.sessionTrace = { key: 'sess:ses_test', stream: { kind: 'think', text: 'model thinking now' } };
-  state.pendingSteers = [];
+  steerStore('ses_test').pending = [];
   renderTranscript();
   const html = page.innerHTML;
   assert.equal((html.match(/stop the wetness/g) || []).length, 1, 'the sentence is drawn twice');
@@ -630,7 +630,7 @@ test('an echoed steer stays above the pane until a step follows it', () => {
   );
 
   // The step after it lands: the steer is ordinary history before that step.
-  state.pendingSteers = [];
+  steerStore('ses_test').pending = [];
   state.busy = false;
   state.sessionTrace = { key: '', stream: null };
   state.messages = [
@@ -653,7 +653,7 @@ test('two steers being read both stay above the thinking pane, echoed or still w
   ]);
   state.busy = true;
   state.sessionTrace = { key: 'sess:ses_test', stream: { kind: 'think', text: 'model thinking now' } };
-  state.pendingSteers = [
+  steerStore('ses_test').pending = [
     { id: 'local-steer-2', type: 'user', created: 3, pending: true, text: '[steer 10:00:01] also the taps' },
   ];
   renderTranscript();
@@ -671,7 +671,7 @@ test('two steers being read both stay above the thinking pane, echoed or still w
   assert.equal((html.match(/is-steer is-pending/g) || []).length, 1, 'the wrong steer is breathing');
 
   // The second echo lands: both steers keep their place, neither one breathing.
-  state.pendingSteers = [];
+  steerStore('ses_test').pending = [];
   state.messages = [
     ...state.messages,
     { id: 's2', type: 'user', created: 4, text: '[steer 10:00:01] also the taps' },
@@ -686,6 +686,43 @@ test('two steers being read both stay above the thinking pane, echoed or still w
     'the echoed steers are not both above the pane in order',
   );
   assert.doesNotMatch(both, /is-steer is-pending/, 'an echoed steer is breathing');
+});
+
+test('a waiting steer belongs to its chat and is still above the pane after switching away and back', () => {
+  const page = reset([
+    { id: 'a1', type: 'assistant', completed: false, created: 1, parts: [{ type: 'text', text: 'Working on it.' }] },
+  ]);
+  state.busy = true;
+  state.sessionTrace = { key: 'sess:ses_test', stream: { kind: 'think', text: 'model thinking now' } };
+  steerStore('ses_test').pending = [
+    { id: 'local-steer-1', type: 'user', created: Date.now(), pending: true, text: '[steer 10:00:00] stop the wetness' },
+  ];
+  renderTranscript();
+  assert.ok(page.innerHTML.indexOf('stop the wetness') < page.innerHTML.indexOf('model thinking now'), 'the steer is not above its pane');
+
+  // Switch away: the other chat must not inherit the steer.
+  state.sessionId = 'ses_other';
+  state.messages = [{ id: 'u2', type: 'user', created: 1, text: 'another project' }];
+  state.busy = false;
+  state.sessionTrace = { key: '', stream: null };
+  state.renderSig = '';
+  renderTranscript();
+  assert.match(page.innerHTML, /another project/);
+  assert.doesNotMatch(page.innerHTML, /stop the wetness/, 'the steer followed the operator to another chat');
+
+  // Return before the engine has read it: the note is still on the chat that owns it.
+  state.sessionId = 'ses_test';
+  state.messages = [
+    { id: 'a1', type: 'assistant', completed: false, created: 1, parts: [{ type: 'text', text: 'Working on it.' }] },
+  ];
+  state.busy = true;
+  state.sessionTrace = { key: 'sess:ses_test', stream: { kind: 'think', text: 'model thinking now' } };
+  state.renderSig = '';
+  renderTranscript();
+  const back = page.innerHTML;
+  assert.match(back, /stop the wetness/, 'the waiting steer disappeared after switching back');
+  assert.match(back, /is-steer is-pending/, 'the returned steer lost its waiting state');
+  assert.ok(back.indexOf('stop the wetness') < back.indexOf('model thinking now'), 'the returned steer fell below the pane');
 });
 
 test('every renderer state is one yellow word, and only a step earns a bar', () => {
