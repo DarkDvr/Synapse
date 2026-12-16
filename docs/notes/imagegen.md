@@ -173,8 +173,8 @@ baseline. The encoder reads those tokens and splices that picture into the seque
 prompt that writes "the pilot" instead of "the pilot from `<image2>`" is asking the renderer
 to invent one. Proved on 10 Dec: a cover with `<image1>` as the frame and a portrait as
 `<image2>` came back as the frame with the portrait's pilot standing in it — the letters
-"image 2" in prose would not have done that. The tool's own text teaches the tokens, and the
-card names the baseline and how many references the attempt borrows.
+"image 2" in prose would not have done that. The tool's own text teaches the tokens; the
+card's row names the prompt, and its body names the baseline and the references.
 
 **Up to five pictures: the baseline and four references.** The encoder offers more and the
 node's own note says ten, but every reference is latched into the text encoder beside the 7B
@@ -574,9 +574,8 @@ receives only `status`.
 **The row finds its tools by name, so a rename is a UI change (11 Dec).** `web/transcript.js`
 decides "this call is a render" with a regular expression on the tool name — it was
 `imagegen$`, so `imagegen_create` and `imagegen_edit` drew no step, no *Queued* and no time.
-It now matches `imagegen`, or either new name. The same row names an edit's target as the
-baseline file plus its reference count, because "which picture, and how many references" is
-what identifies that call.
+It now matches `imagegen`, or either new name. Every image call's target is its prompt, for
+an edit as for a create: the image list stays in the body (16 Dec).
 
 **Self-contained: the launcher travels, the install does not.** `scripts/comfy-launch.bat`
 ships with the app, carrying `@COMFY_HOME@` and `@COMFY_ARGS@`; on the first render that

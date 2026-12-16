@@ -114,8 +114,8 @@ export function renderTrace(t) {
     const name = String(tool?.name || '').trim();
     if (!name) return `<div class="trace-line"${line}>${esc(fallback)}</div>`;
     // The arguments ride the note now, so the target is read the same way the chat's
-    // card reads it — an edit says "base.png + 1 reference" instead of repeating the
-    // tool's id twice, which is what the operator saw (11 Dec).
+    // card reads it — an edit's prompt is its row target, not the tool's id twice
+    // (11 Dec; prompt target 16 Dec).
     const input = String(tool?.input || '');
     let parsed = null;
     try {

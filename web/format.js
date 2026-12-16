@@ -166,18 +166,12 @@ export function toolTarget(part) {
     const minutes = Number(i?.minutes);
     if (Number.isFinite(minutes) && minutes > 0) return `${minutes} minute lease`;
   }
-  // An edit's target is the picture it changes, not the prompt: the row has one line, and
-  // "which picture, and how many references" is the fact that identifies the call (11 Dec).
-  if (/(^|[_:])imagegen_edit$/i.test(name)) {
-    const list = Array.isArray(i?.images) ? i.images : typeof i?.images === 'string' ? [i.images] : [];
-    const given = clean(list[0]);
-    if (given) {
-      // The file's own name, not its folder: the row is one line, and the path prefix is
-      // the same for every picture in the project — the name is what tells them apart.
-      const file = given.split(/[\\/]/).filter(Boolean).pop() || given;
-      const extra = list.length - 1;
-      return `${shortName(file)}${extra > 0 ? ` + ${extra} reference${extra > 1 ? 's' : ''}` : ''}`;
-    }
+  // Both image tools say what they are making or changing: the prompt, like every
+  // other call's target. An edit's arguments lead with its pictures, so the generic
+  // walk below would pick a path instead (16 Dec).
+  if (/(^|[_:])imagegen(?:_(?:create|edit))?$/i.test(name)) {
+    const prompt = clean(i?.prompt);
+    if (prompt) return prompt;
   }
   if (i && typeof i === 'object') {
     const named = clean(i.command) || clean(i.path) || clean(i.filePath) || clean(i.pattern)

@@ -497,7 +497,8 @@ test('both image tools wear the yellow words, under their new names', () => {
   const html = page.innerHTML;
   assert.match(html, /state-pill ok/, 'a finished edit has no green chip');
   assert.match(html, /\(194 sec\)/, 'a finished edit does not say how long it took');
-  assert.match(html, /base\.png \+ 1 reference/, 'the row does not name the picture it changed');
+  assert.match(html, /class="tool-target"[^>]*>keep &lt;image1&gt; as it is</, 'the row does not show the edit prompt');
+  assert.doesNotMatch(html, />base\.png \+ 1 reference</, 'the row still names the source picture');
   assert.match(html, /class="tool-open state-pill ok"[^>]*data-open-file="\.project\/art\/edit\.png"/);
   assert.match(html, />open<\/button>/, 'the finished edit has no Open chip');
   assert.ok(
@@ -743,7 +744,7 @@ test('a finished download says how long it took, in whole seconds', () => {
   assert.match(page.innerHTML, /\(4 sec\)/, 'the download has no duration on it');
   assert.ok(page.innerHTML.indexOf('(4 sec)') < page.innerHTML.indexOf('https://example.com/f.zip'), 'the time is not beside the name');
 });
-test('a worker’s image call opens like the chat card, and names the picture it edits', async () => {
+test('a worker’s image call opens like the chat card, and shows the prompt it edits', async () => {
   const { renderTrace } = await import('../web/traces.js');
   const note = {
     at: 10,
@@ -760,7 +761,8 @@ test('a worker’s image call opens like the chat card, and names the picture it
   const html = renderTrace({ key: 'k-img', role: 'designer', task: 't1', startedAt: 1, finishedAt: 2, notes: [note] });
   // 11 Dec: the worker's row repeated the raw tool id as the target and had no body. Now the
   // target is what the call is about, the time rides the head, and the card opens.
-  assert.match(html, /base\.png \+ 1 reference/, 'the row does not name the picture it edits');
+  assert.match(html, /class="tool-target"[^>]*>keep &lt;image1&gt; as it is</, 'the row does not show the edit prompt');
+  assert.doesNotMatch(html, />base\.png \+ 1 reference</, 'the row still names the source picture');
   assert.match(html, />imagegen_edit</, 'the head still shows the wire name with its server prefix');
   assert.match(html, /\(119 sec\)/, 'the render time is missing from a worker card');
   assert.match(html, /data-tool-card="[^"]+"/, 'the card cannot be opened');

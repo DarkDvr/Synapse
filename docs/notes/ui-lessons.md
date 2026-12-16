@@ -454,7 +454,8 @@ clock and picker joined into one row.
   picture it saved in its reply (`toolGeneratedImage`, from the "saved to … (seed …)"
   sentence) and wears a green **Open** chip in its head; a failed, denied or still-running
   call has no path and no chip. The Open chip sits before the prompt, like Stop before a
-  download's link. Opening a plain file goes through `src/desktop/open-file.ps1`, which brings
+  download's link; an edit's prompt is the target too, not the baseline picture's name
+  (16 Dec). Opening a plain file goes through `src/desktop/open-file.ps1`, which brings
   the opened window to the front: the server is a hidden child process, so launching it from
   `explorer.exe` left it behind Synapse (15 Dec). The helper goes through `explorer.exe` to
   start the file and its association: PowerShell's `Start-Process` on the file opened Photos

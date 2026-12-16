@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { fileChip, displayName } from '../web/format.js';
+import { fileChip, displayName, toolTarget } from '../web/format.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -137,6 +137,16 @@ contract('a file chip is one function, and its source says where the picture is'
     /<span class="chat-image-name">pic1_2<\/span>/,
     'a second file of the same name keeps its number',
   );
+});
+
+contract('both image tools show their prompt as the row target', () => {
+  for (const name of ['imagegen', 'imagegen_create', 'imagegen_edit']) {
+    assert.equal(
+      toolTarget({ name, input: { images: ['.project/art/base.png', '.project/art/ref.png'], prompt: 'keep <image1> as it is' } }),
+      'keep <image1> as it is',
+      `${name} did not show its prompt`,
+    );
+  }
 });
 
 contract('the stamp is stripped for the eye, and only when it is a stamp', () => {
