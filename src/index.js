@@ -1064,6 +1064,7 @@ async function main() {
     runs: runner,
     desk,
     localLease,
+    resourceArbiter,
     // A folder being cleared takes its sessions with it, and a wake is addressed to
     // a session: the timer goes with them, before the wake can start a turn in a
     // conversation the operator just deleted.

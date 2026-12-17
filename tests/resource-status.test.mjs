@@ -78,6 +78,14 @@ test('the page carries four chips in one stretch row directly above the tool chi
   assert.match(html, /id="ledgerBody"/);
 });
 
+test('the server entry point hands its one arbiter to createApi, not just the runner', () => {
+  const index = fs.readFileSync(path.join(process.cwd(), 'src/index.js'), 'utf8');
+  const call = index.slice(index.indexOf('const api = createApi({'));
+  const end = call.indexOf('\n  });');
+  assert.ok(end > 0);
+  assert.match(call.slice(0, end), /\n    resourceArbiter,/);
+});
+
 test('the ledger dialog names every pool holder and numbered FIFO waiter', () => {
   const detail = resourceLedgerDetail({
     resources: [
