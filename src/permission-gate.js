@@ -75,6 +75,7 @@ export function createPermissionGate({
   // so flipping the switch arms a card that is already on screen.
   const pendingAsks = new Map(); // requestId -> { request, info, entry, timer }
   const preparingDesk = new Map(); // requestId -> promise while its queued screen grant is pending
+  const deskWaits = new Map(); // requestId -> { controller, sessionId } while queued for the screen
   // Requests the gate is judging right now. The engine lists a request as pending
   // the moment it raises it, and the page polls that list — so a request the
   // policy is about to answer itself (a write inside the project) would reach the
@@ -351,7 +352,8 @@ export function createPermissionGate({
     // A desk card that was allowed by the switch hands the screen over, exactly as
     // the operator's own click does — and the lease still ends when the call does.
     if (p.deskAsk) {
-      const granted = await grantDesk(p);
+      const granted = await waitDesk(p);
+      if (granted.cancelled) return;
       if (!granted.ok) {
         try {
           await engine.replyPermission(p.request.sessionId, p.request.requestId, 'reject');
@@ -402,8 +404,9 @@ export function createPermissionGate({
   /** A shell permission that takes the screen gets a real resource lease before
    *  the engine is told "allow". The reply waits, so the tool cannot act until
    *  the grant exists. Older desk test doubles keep the synchronous claim. */
-  async function grantDesk(p, { waitMs: waitForScreen = 6 * 60 * 60 * 1000 } = {}) {
+  async function grantDesk(p, { waitMs: waitForScreen = 6 * 60 * 60 * 1000, signal = null } = {}) {
     if (!p?.deskAsk) return { ok: true };
+    if (signal?.aborted) return { ok: false, cancelled: true, reason: 'the request was cancelled' };
     const opts = {
       dir: p.info?.directory,
       role: p.info?.role,
@@ -412,11 +415,38 @@ export function createPermissionGate({
       callId: p.request?.toolCallId || null,
     };
     if (desk?.takeQueued) {
-      const out = await desk.takeQueued({ ...opts, waitMs: waitForScreen });
-      return out?.ok ? { ok: true, out } : { ok: false, reason: out?.reason || 'the screen resources are busy' };
+      const out = await desk.takeQueued({ ...opts, waitMs: waitForScreen, signal });
+      return out?.ok
+        ? { ok: true, out }
+        : { ok: false, cancelled: Boolean(signal?.aborted), reason: out?.reason || 'the screen resources are busy' };
     }
     const out = desk?.take?.(opts);
     return out?.ok ? { ok: true, out } : { ok: false, reason: out?.reason || 'the screen is not available' };
+  }
+
+  /** One cancellable wait per permission. Stop aborts it and the arbiter drops
+   *  the queue entry; no later grant can arrive for a turn that was cut. */
+  async function waitDesk(p) {
+    const controller = new AbortController();
+    const waiting = { controller, sessionId: p.request?.sessionId || '' };
+    deskWaits.set(p.request.requestId, waiting);
+    try {
+      return await grantDesk(p, { signal: controller.signal });
+    } finally {
+      if (deskWaits.get(p.request.requestId) === waiting) deskWaits.delete(p.request.requestId);
+    }
+  }
+
+  function cancelDesk(sessionId = '') {
+    let cancelled = 0;
+    for (const wait of deskWaits.values()) {
+      if (sessionId && wait.sessionId !== sessionId) continue;
+      if (!wait.controller.signal.aborted) {
+        wait.controller.abort();
+        cancelled += 1;
+      }
+    }
+    return cancelled;
   }
 
   /**
@@ -433,9 +463,11 @@ export function createPermissionGate({
     pendingAsks.delete(requestId);
     if (!p.deskAsk) return Promise.resolve({ pending: true, desk: false, ok: true });
     if (!decision || decision === 'reject') return Promise.resolve({ pending: true, desk: true, ok: true, allowed: false });
-    const work = grantDesk(p).then((granted) => granted.ok
-      ? { pending: true, desk: true, ok: true, allowed: true }
-      : { pending: true, desk: true, ok: false, allowed: false, reason: granted.reason });
+    const work = waitDesk(p).then((granted) => granted.cancelled
+      ? { pending: false, desk: true, ok: false, cancelled: true, allowed: false, reason: granted.reason }
+      : granted.ok
+        ? { pending: true, desk: true, ok: true, allowed: true }
+        : { pending: true, desk: true, ok: false, allowed: false, reason: granted.reason });
     preparingDesk.set(requestId, work);
     const done = () => { if (preparingDesk.get(requestId) === work) preparingDesk.delete(requestId); };
     work.then(done, done);
@@ -734,5 +766,5 @@ export function createPermissionGate({
     return enabled ? waitMs() : null;
   }
 
-  return { handle, observe, requestOf, remember, setFullAuto, setAutoPermissions, setAutomation, answered, prepareAnswer, retime, answering: (id) => answering.has(id), autoAllowAt: (id) => pendingAsks.get(id)?.autoAt ?? null, autoTermsFor };
+  return { handle, observe, requestOf, remember, setFullAuto, setAutoPermissions, setAutomation, answered, prepareAnswer, cancelDesk, retime, answering: (id) => answering.has(id), autoAllowAt: (id) => pendingAsks.get(id)?.autoAt ?? null, autoTermsFor };
 }

@@ -437,7 +437,19 @@ export function createServer({ api, engine, logger, config, remote, onRemote, wo
     // (the model's call waits on the answer). GET /api/screen/lease — what the tools
     // check before every input: is it still ours, and until when.
     if (seg[0] === 'screen') {
-      if (seg[1] === 'ask' && method === 'POST') return sendJson(res, 200, await api.screenAsk(await readBody(req)));
+      if (seg[1] === 'ask' && method === 'POST') {
+        const body = await readBody(req);
+        const abort = new AbortController();
+        const drop = () => abort.abort();
+        res.once('close', drop);
+        try {
+          const out = await api.screenAsk(body, { signal: abort.signal });
+          if (!res.writableEnded && !res.destroyed) sendJson(res, 200, out);
+        } finally {
+          res.off('close', drop);
+        }
+        return;
+      }
       if (seg[1] === 'lease' && method === 'GET') return sendJson(res, 200, await api.screenLease());
     }
 

@@ -87,6 +87,11 @@ machine-wide read-only view.
   before replying to the engine, so the model can never act before the lease exists.
 - Two views answering the same card share one pending grant. If the resources remain busy
   past the six-hour queue limit, the permission is rejected, not allowed without a lease.
+- **Stopping the turn cancels its queued screen permission.** Both Stop paths tell the gate
+  to abort that session's waiting grant before interrupting the engine; the arbiter removes
+  the FIFO entry at once and a later release cannot hand the stopped turn a lease. The
+  original screen-tool ask follows its HTTP caller too: closing or timing out the request
+  withdraws an unanswered card and removes an allowed-but-queued ask from the line.
 - A second unanswered screen card while one is still open is refused by the desk's one-card
   rule.
 

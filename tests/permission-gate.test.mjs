@@ -192,6 +192,27 @@ test('an auto-allowed screen permission also waits for the resource before reply
   desk.release('test finished');
 });
 
+test('stopping a turn cancels its queued screen permission before it can be granted', async () => {
+  const resources = createResourceArbiter({ defaultHoldMs: 60_000 });
+  const desk = createDesk({ resourceArbiter: resources });
+  desk.take({ dir: 'F:/dev/Synapse.Projects/other', role: 'coder-2', task: 't9', reason: 'holding it' });
+  const { gate, replies } = setup({ desk, timeoutMs: 10 });
+  await gate.handle(event('shell', [SHOT]));
+  const waiting = gate.prepareAnswer('req_1', 'once');
+  await new Promise((resolve) => setTimeout(resolve, 15));
+  assert.equal(resources.snapshot().queue.length, 1);
+  assert.equal(gate.cancelDesk('someone-else'), 0, 'another turn cannot cancel this wait');
+  assert.equal(gate.cancelDesk('ses_1'), 1);
+  const out = await waiting;
+  assert.equal(out.cancelled, true);
+  assert.equal(out.allowed, false);
+  assert.equal(resources.snapshot().queue.length, 0);
+  assert.equal(replies.length, 0, 'the stopped turn is not answered behind the operator');
+  desk.release('first holder finished');
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(desk.holds(PROJECT), false, 'a cancelled wait never receives a later grant');
+});
+
 test('allowing the card is what hands the screen over, and then it is not asked again', async () => {
   const desk = createDesk();
   const { gate, replies } = setup({ desk, timeoutMs: 10 });

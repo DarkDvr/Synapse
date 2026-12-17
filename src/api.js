@@ -4322,6 +4322,8 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       // it was answered, by them. The watcher is dropped before it can read the tail
       // and ask the model to carry on into work the operator just cut.
       forgetTurn(sessionId);
+      const cutDeskWaits = permissionGate?.cancelDesk?.(sessionId, 'the turn was stopped') || 0;
+      if (cutDeskWaits) app.info(`cancelled ${cutDeskWaits} screen permission wait(s) for ${sessionId}`);
       // A message waiting for the local server is not a turn, so there is nothing to
       // interrupt — but Stop is the one way out of the queue, and it must take it.
       if (localLease?.waiting(sessionId)) {
@@ -4352,6 +4354,8 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       // The gentle Stop is the operator's decision too: drop the watcher so the turn it
       // is cutting is not read as a silent stop and rescued back to life.
       forgetTurn(sessionId);
+      const cutDeskWaits = permissionGate?.cancelDesk?.(sessionId, 'the turn was stopped') || 0;
+      if (cutDeskWaits) app.info(`cancelled ${cutDeskWaits} screen permission wait(s) for ${sessionId}`);
       // The queue is not a turn: the gentle Stop still means "do not send it".
       if (localLease?.waiting(sessionId)) {
         localLease.releaseSession(sessionId);
@@ -4406,9 +4410,9 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
      * there is one question, one answer and one lease — and the model's tool call waits
      * for it rather than guessing.
      */
-    screenAsk: async (body = {}) => {
+    screenAsk: async (body = {}, { signal = null } = {}) => {
       if (!desk) return { ok: false, reason: 'this build has no screen lease' };
-      return desk.ask({ seconds: body?.seconds, reason: body?.reason, window: body?.window, dir: body?.dir });
+      return desk.ask({ seconds: body?.seconds, reason: body?.reason, window: body?.window, dir: body?.dir, signal });
     },
 
     /** What the tools check before every input: is the screen still ours, and until when. */
@@ -4541,6 +4545,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       let screenPrepared = null;
       if (permissionGate?.prepareAnswer) {
         screenPrepared = await permissionGate.prepareAnswer(body?.requestId, decision);
+        if (screenPrepared?.cancelled) return { ok: true, cancelled: true };
         if (screenPrepared?.desk && decision !== 'reject' && !screenPrepared.ok) {
           decision = 'reject';
           app.info(`screen permission could not be granted: ${screenPrepared.reason || 'the resources stayed busy'}`);

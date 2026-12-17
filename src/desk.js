@@ -182,7 +182,7 @@ export function createDesk({ log = null, notify = null, getMessages = null, now 
    */
   async function takeQueued({
     dir = '', role = null, task = null, sessionId = null, callId = null,
-    seconds = 0, reason = '', window = '', waitMs = SCREEN_ASK_WAIT_MS,
+    seconds = 0, reason = '', window = '', waitMs = SCREEN_ASK_WAIT_MS, signal = null,
   } = {}) {
     const key = normDir(dir);
     if (!key) return { ok: false, reason: 'no directory' };
@@ -196,8 +196,13 @@ export function createDesk({ log = null, notify = null, getMessages = null, now 
       },
       holdMs: seconds ? Math.max(60_000, clampSeconds(seconds) * 1000 + 5000) : 24 * 60 * 60 * 1000,
       waitMs,
+      signal,
     });
     if (!grant.ok) return { ok: false, reason: grant.code === 'timeout' ? 'the screen stayed busy until the request expired' : grant.reason || 'the screen was not granted' };
+    if (signal?.aborted) {
+      resourceArbiter.release(grant.token, 'screen request was cancelled');
+      return { ok: false, reason: 'the request was cancelled' };
+    }
     // Another desk grant can only have ended while this queued request waited. Clear its
     // old bookkeeping; the arbiter's token is now the one authoritative permission.
     if (held && held.key !== key) {
@@ -227,7 +232,8 @@ export function createDesk({ log = null, notify = null, getMessages = null, now 
    * One ask at a time, machine-wide: two cards for one screen is the same question
    * twice, and the second answer would be about the first project.
    */
-  function ask({ seconds = SCREEN_ASK_DEFAULT_SEC, reason = '', window = '', dir = '' } = {}) {
+  function ask({ seconds = SCREEN_ASK_DEFAULT_SEC, reason = '', window = '', dir = '', signal = null } = {}) {
+    if (signal?.aborted) return Promise.resolve({ ok: false, reason: 'the screen request was cancelled' });
     if (held && !resourceArbiter) {
       return Promise.resolve({ ok: false, reason: `${held.reason || 'a run'} already has the screen (${held.dir})` });
     }
@@ -235,9 +241,20 @@ export function createDesk({ log = null, notify = null, getMessages = null, now 
     const secs = clampSeconds(seconds);
     const id = `scr_${now().toString(36)}_${(askCount += 1).toString(36)}`;
     return new Promise((resolve) => {
-      const entry = { id, seconds: secs, reason: String(reason || '').replace(/\s+/g, ' ').trim().slice(0, 200), window: String(window || '').slice(0, 160), dir: String(dir || '').slice(0, 1000), at: now(), resolve, timer: 0 };
+      const entry = { id, seconds: secs, reason: String(reason || '').replace(/\s+/g, ' ').trim().slice(0, 200), window: String(window || '').slice(0, 160), dir: String(dir || '').slice(0, 1000), at: now(), resolve, timer: 0, signal, onAbort: null };
+      if (signal?.addEventListener) {
+        entry.onAbort = () => {
+          if (!pending || pending.id !== id) return;
+          clearTimeout(pending.timer);
+          pending = null;
+          entry.resolve({ ok: false, reason: 'the screen request was cancelled' });
+          announce('screen.denied', { id, why: 'the caller withdrew' });
+        };
+        signal.addEventListener('abort', entry.onAbort, { once: true });
+      }
       entry.timer = setTimeout(() => {
         pending = null;
+        if (entry.signal && entry.onAbort) entry.signal.removeEventListener?.('abort', entry.onAbort);
         entry.resolve({ ok: false, reason: 'no answer — the request expired' });
         announce('screen.denied', { id, why: 'no answer' });
       }, SCREEN_ASK_WAIT_MS);
@@ -254,6 +271,7 @@ export function createDesk({ log = null, notify = null, getMessages = null, now 
     const entry = pending;
     pending = null;
     clearTimeout(entry.timer);
+    if (entry.signal && entry.onAbort) entry.signal.removeEventListener?.('abort', entry.onAbort);
     if (!allow) {
       log?.info('the operator said no to the screen');
       entry.resolve({ ok: false, reason: 'the operator said no' });
@@ -267,6 +285,7 @@ export function createDesk({ log = null, notify = null, getMessages = null, now 
       reason: entry.reason,
       window: entry.window,
       seconds: entry.seconds,
+      signal: entry.signal,
     });
     if (!out.ok) {
       entry.resolve({ ok: false, reason: out.reason });

@@ -74,6 +74,33 @@ test('an allowed timed screen ask queues behind the current holder and starts on
   desk.release('second tool finished');
 });
 
+test('withdrawing a screen ask clears its card, and aborting a queued allowed ask leaves the line', async () => {
+  const desk = createDesk();
+  const firstAbort = new AbortController();
+  const withdrawn = desk.ask({ seconds: 10, reason: 'never mind', signal: firstAbort.signal });
+  assert.equal(desk.asks().length, 1);
+  firstAbort.abort();
+  assert.equal((await withdrawn).ok, false);
+  assert.equal(desk.asks().length, 0, 'a withdrawn request has no card left');
+  assert.equal(desk.busy(), false);
+
+  const resources = createResourceArbiter({ defaultHoldMs: 60_000 });
+  const queuedDesk = createDesk({ resourceArbiter: resources });
+  queuedDesk.take({ dir: A, role: 'coder-1', task: 't5' });
+  const secondAbort = new AbortController();
+  const asked = queuedDesk.ask({ seconds: 10, reason: 'click later', dir: B, signal: secondAbort.signal });
+  const card = queuedDesk.asks()[0];
+  const deciding = queuedDesk.answer(card.requestId, true);
+  await new Promise((resolve) => setTimeout(resolve, 15));
+  assert.equal(resources.snapshot().queue.length, 1);
+  secondAbort.abort();
+  assert.equal((await deciding).ok, false);
+  assert.equal((await asked).ok, false);
+  assert.equal(resources.snapshot().queue.length, 0, 'the cancelled screen request no longer blocks other work');
+  assert.equal(queuedDesk.holder().dir, A, 'the existing holder is untouched');
+  queuedDesk.release('test finished');
+});
+
 test('a second project cannot take it while the first holds it', () => {
   const desk = createDesk();
   desk.take({ dir: A, role: 'coder-1', task: 't5' });
