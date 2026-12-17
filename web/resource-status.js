@@ -1,38 +1,46 @@
-// The machine-wide Resource Arbiter, reduced to the sidebar's three scarce pools.
-// The server owns the ledger; this module only labels what it reports. Free is quiet,
-// a holder is named, and queued requests add one short count without expanding the rail.
+// The machine-wide Resource Arbiter, reduced to four small sidebar chips.
+// The server owns the ledger; this module only colours what it reports. Grey means
+// the snapshot could not be read for that pool, green means free, yellow means in use.
+// The full holder and queue words live in the tooltip and the ledger dialog.
 import { api } from './api.js';
 import { $ } from './dom.js';
 import { esc } from './format.js';
 
 const ROWS = [
-  { id: 'ram', dom: 'ram' },
-  { id: 'vram', dom: 'vram' },
-  { id: 'screen', dom: 'screenResources', resources: ['screen', 'input'] },
+  { id: 'ram', dom: 'ramChip', label: 'RAM' },
+  { id: 'vram', dom: 'vramChip', label: 'VRAM' },
+  { id: 'screen', dom: 'screenChip', label: 'SCREEN' },
+  { id: 'input', dom: 'inputChip', label: 'INPUT' },
 ];
 
-/** Pure view of one GET /api/resources snapshot, for the sidebar and its tests. */
-export function resourceLedgerView(snapshot = {}) {
-  const heldBy = new Map();
-  for (const lease of snapshot.leases || []) {
-    for (const id of lease.resources || []) {
-      if (!heldBy.has(id)) heldBy.set(id, []);
-      heldBy.get(id).push(lease);
-    }
+/**
+ * Pure chip view of one GET /api/resources snapshot.
+ * `snapshot` must be null when the read failed: previous data is not presented as
+ * current. A catalogued resource missing from a successful answer is also unknown.
+ */
+export function resourceLedgerView(snapshot) {
+  if (!snapshot || !Array.isArray(snapshot.resources)) {
+    return ROWS.map((row) => ({
+      id: row.dom, label: row.label, state: 'unknown', text: row.label,
+      title: `${row.id === 'screen' ? 'Screen' : row.id === 'input' ? 'Keyboard and mouse' : row.id.toUpperCase()} — status unavailable`,
+    }));
   }
   return ROWS.map((row) => {
-    const ids = row.resources || [row.id];
-    const holders = [...new Set(ids.flatMap((id) => (heldBy.get(id) || []).map((lease) => lease.owner?.label || lease.owner?.kind || 'in use')))];
-    const queued = (snapshot.queue || []).filter((wait) => (wait.resources || []).some((id) => ids.includes(id)));
+    const entry = snapshot.resources.find((item) => item.id === row.id);
+    const held = entry?.held?.owner;
+    const holders = held ? [held.label || held.kind || 'in use'] : [];
+    const queued = (snapshot.queue || []).filter((wait) => (wait.resources || []).includes(row.id));
     const ahead = queued.length ? queued.map((wait) => wait.owner?.label || wait.owner?.kind || 'a request') : [];
-    const state = holders.length ? holders.join(' + ') : 'free';
-    const suffix = queued.length ? ` · ${queued.length} waiting` : '';
+    const state = !entry ? 'unknown' : holders.length ? 'in-use' : 'free';
+    const label = row.id === 'screen' ? 'Screen' : row.id === 'input' ? 'Keyboard and mouse' : row.id.toUpperCase();
+    const status = state === 'unknown' ? 'status unavailable' : state === 'free' ? 'free' : `in use by ${holders[0]}`;
     return {
       id: row.dom,
-      text: state + suffix,
-      busy: holders.length > 0,
-      title: `${row.id === 'screen' ? 'Screen / input' : row.id.toUpperCase()}: ${state}` +
-        (ahead.length ? ` — waiting: ${ahead.join(', ')}` : ''),
+      label: row.label,
+      state,
+      text: row.label,
+      title: `${label} — ${status}` + (queued.length ? ` · ${queued.length} waiting` : '') +
+        (ahead.length ? `: ${ahead.join(', ')}` : ''),
     };
   });
 }
@@ -42,6 +50,7 @@ let latest = { resources: [], leases: [], queue: [] };
 
 /** Read-only detail dialog: current holder of each pool, then FIFO waiters. */
 export function resourceLedgerDetail(snapshot = {}) {
+  snapshot = snapshot || {};
   const name = (owner) => owner?.label || owner?.kind || 'another request';
   const resources = (snapshot.resources || []).map((row) => ({
     label: row.label || String(row.id || '').toUpperCase(),
@@ -82,17 +91,10 @@ function setLedger(open) {
 }
 
 if (typeof document !== 'undefined') {
-  for (const id of ['ramRow', 'vramRow', 'screenResourcesRow']) {
-    const row = $(id);
-    if (!row) continue;
-    row.classList.add('ledger-row');
-    row.tabIndex = 0;
-    row.setAttribute('role', 'button');
-    row.setAttribute('aria-label', `${row.textContent.trim()} — show resource holders and queue`);
-    row.addEventListener('click', () => setLedger(true));
-    row.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setLedger(true); }
-    });
+  for (const row of ROWS) {
+    const chip = $(row.dom);
+    if (!chip) continue;
+    chip.addEventListener('click', () => setLedger(true));
   }
   $('ledgerClose')?.addEventListener('click', () => setLedger(false));
   $('ledgerModal')?.addEventListener('click', (event) => { if (event.target === $('ledgerModal')) setLedger(false); });
@@ -108,12 +110,13 @@ export function renderResourceLedger(snapshot) {
   if (signature === last) return;
   last = signature;
   for (const row of rows) {
-    const dot = $(`${row.id}Dot`);
-    const text = $(`${row.id}State`);
-    if (dot) dot.className = `status-dot ${row.busy ? 'warn' : 'idle'}`;
-    if (text) text.textContent = row.text;
-    const line = $(`${row.id}Row`);
-    if (line && row.title) line.title = row.title;
+    const chip = $(row.id);
+    if (!chip) continue;
+    chip.className = `resource-chip is-${row.state}`;
+    chip.dataset.state = row.state;
+    chip.textContent = row.text;
+    chip.title = row.title;
+    chip.setAttribute('aria-label', row.title);
   }
 }
 
@@ -123,6 +126,10 @@ export async function refreshResources() {
     renderResourceLedger(latest);
     if ($('ledgerModal') && !$('ledgerModal').hidden) renderLedgerDetail(latest);
   } catch {
-    // A status row is not worth breaking the page over; the next poll asks again.
+    // Unknown is a real answer for the chips: never keep an old green/yellow state
+    // alive when this poll could not read the ledger. The next poll asks again.
+    latest = null;
+    renderResourceLedger(null);
+    if ($('ledgerModal') && !$('ledgerModal').hidden) renderLedgerDetail({});
   }
 }

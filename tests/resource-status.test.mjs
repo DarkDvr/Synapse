@@ -9,49 +9,71 @@ import { resourceLedgerView, resourceLedgerDetail } from '../web/resource-status
 
 const row = (rows, id) => rows.find((item) => item.id === id);
 
-test('free memory pools stay quiet while a held pool names its holder and queue count', () => {
+test('four resource chips show free green, occupied yellow and unknown grey states', () => {
   const snapshot = {
-    leases: [{ resources: ['ram', 'vram'], owner: { label: 'Alpha Architect' } }],
+    resources: [
+      { id: 'ram', label: 'RAM', held: { owner: { label: 'Alpha Architect' }, resources: ['ram', 'vram'] } },
+      { id: 'vram', label: 'VRAM', held: { owner: { label: 'Alpha Architect' }, resources: ['ram', 'vram'] } },
+      { id: 'screen', label: 'Screen', held: null },
+      { id: 'input', label: 'keyboard and mouse', held: null },
+    ],
     queue: [
       { resources: ['ram', 'vram'], owner: { label: 'Beta image tool' } },
       { resources: ['ram'], owner: { label: 'Gamma' } },
     ],
   };
   const rows = resourceLedgerView(snapshot);
-  assert.deepEqual(rows.map((r) => r.id), ['ram', 'vram', 'screenResources']);
-  assert.deepEqual(row(rows, 'ram'), {
-    id: 'ram',
-    text: 'Alpha Architect · 2 waiting',
-    busy: true,
-    title: 'RAM: Alpha Architect — waiting: Beta image tool, Gamma',
-  });
-  assert.equal(row(rows, 'vram').text, 'Alpha Architect · 1 waiting');
-  assert.deepEqual([row(rows, 'screenResources').text, row(rows, 'screenResources').busy], ['free', false]);
+  assert.deepEqual(rows.map((r) => [r.id, r.label, r.text, r.state]), [
+    ['ramChip', 'RAM', 'RAM', 'in-use'],
+    ['vramChip', 'VRAM', 'VRAM', 'in-use'],
+    ['screenChip', 'SCREEN', 'SCREEN', 'free'],
+    ['inputChip', 'INPUT', 'INPUT', 'free'],
+  ]);
+  assert.equal(row(rows, 'ramChip').title, 'RAM — in use by Alpha Architect · 2 waiting: Beta image tool, Gamma');
+  assert.equal(row(rows, 'vramChip').title, 'VRAM — in use by Alpha Architect · 1 waiting: Beta image tool');
+  assert.equal(row(rows, 'screenChip').title, 'Screen — free');
+  assert.equal(row(rows, 'inputChip').title, 'Keyboard and mouse — free');
 });
 
-test('one screen/input lease is one combined row, not the same holder twice', () => {
+test('screen and input are separate chips, and an unreadable or incomplete snapshot is unknown', () => {
   const rows = resourceLedgerView({
-    leases: [{ resources: ['screen', 'input'], owner: { label: 'Alpha coder-1' } }],
+    resources: [
+      { id: 'ram', held: null },
+      { id: 'screen', held: { owner: { label: 'Alpha coder-1' }, resources: ['screen', 'input'] } },
+    ],
     queue: [{ resources: ['input'], owner: { label: 'screen tool waiting' } }],
   });
-  assert.equal(row(rows, 'screenResources').text, 'Alpha coder-1 · 1 waiting');
-  assert.equal(row(rows, 'screenResources').busy, true);
-  assert.equal(row(rows, 'ram').text, 'free');
+  assert.equal(row(rows, 'ramChip').state, 'free');
+  assert.equal(row(rows, 'screenChip').state, 'in-use');
+  assert.equal(row(rows, 'inputChip').state, 'unknown');
+  for (const empty of [null, {}, { error: 'down' }]) {
+    const unknown = resourceLedgerView(empty);
+    assert.equal(unknown.length, 4);
+    assert.equal(unknown.every((chip) => chip.state === 'unknown'), true);
+    assert.match(unknown[2].title, /status unavailable/);
+  }
 });
 
-test('the page carries one RAM, VRAM and Screen/input row wired to the ledger poll', () => {
+test('the page carries four chips in one stretch row directly above the tool chips', () => {
   const root = process.cwd();
   const html = fs.readFileSync(path.join(root, 'web/index.html'), 'utf8');
-  for (const id of ['ram', 'vram', 'screenResources']) {
-    assert.match(html, new RegExp(`id="${id}Row"`));
-    assert.match(html, new RegExp(`id="${id}State"`));
-    assert.match(html, new RegExp(`id="${id}Dot"`));
+  for (const id of ['ram', 'vram', 'screen', 'input']) {
+    assert.match(html, new RegExp(`id="${id}Chip"[^>]*>${id.toUpperCase()}<`));
   }
+  assert.equal((html.match(/class="resource-chip /g) || []).length, 4);
+  assert.doesNotMatch(html, /id="(ramRow|vramRow|screenResourcesRow)"/);
+  assert.ok(html.indexOf('id="resourceChips"') > html.indexOf('id="comfyRow"'));
+  assert.ok(html.indexOf('id="resourceChips"') < html.indexOf('id="toolsBtn"'));
+  const css = fs.readFileSync(path.join(root, 'web/synapse.css'), 'utf8');
+  assert.match(css, /\.resource-chips \{[^}]*display: flex/);
+  assert.match(css, /\.resource-chip \{[^}]*flex: 1 1 0/);
+  assert.match(css, /\.resource-chip\.is-unknown \{[^}]*#7d8189/);
+  assert.match(css, /\.resource-chip\.is-free \{[^}]*var\(--green\)/);
+  assert.match(css, /\.resource-chip\.is-in-use \{[^}]*var\(--yellow\)/);
   const app = fs.readFileSync(path.join(root, 'web/app.js'), 'utf8');
   assert.match(app, /setInterval\(refreshResources, 4000\)/);
   assert.match(app, /refreshResources\(\);\s+return;/);
   assert.ok(html.indexOf('id="llmRow"') < html.indexOf('id="comfyRow"'), 'ComfyUI follows Local LLM');
-  assert.ok(html.indexOf('id="comfyRow"') < html.indexOf('id="ramRow"'), 'the resource rows follow ComfyUI');
   assert.match(html, /id="ledgerModal" hidden/);
   assert.match(html, /id="ledgerBody"/);
 });

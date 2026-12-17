@@ -77,16 +77,18 @@ for the per-server queue stage. A resource wait also blocks idle-turn settlement
 turn waiting for memory is not mistaken for finished. `GET /api/resources` is the
 machine-wide read-only view.
 
-The sidebar's STATUS block places ComfyUI directly below Local LLM, then shows the
-machine-wide ledger as three compact rows: **RAM**, **VRAM**, and **Screen / input**. A free
-pool has a quiet grey dot and says `free`; a held
-pool is amber, names its holder and adds `· N waiting` when requests are queued. The tooltip
-lists the waiting request labels. `web/resource-status.js` polls the read-only snapshot and
-also refreshes on `resources.*` events; it never acquires or releases anything and changes
-nothing when the snapshot is unchanged. Clicking or pressing Enter/Space on any of those rows
-opens a read-only **Machine Resources** dialog listing every pool's current holder and the
-numbered FIFO waiters with their reasons. Escape, the close button or clicking the backdrop
-closes it; the open dialog updates from the same poll.
+The sidebar places ComfyUI directly below Local LLM. At the bottom, directly above the
+**Tools in Use** and **Tool Probe** chips, one evenly stretched row holds four chips using
+the STOP chip's small mono, rounded-border label style: **RAM**, **VRAM**, **SCREEN** and
+**INPUT**. Colour is the state: **grey** means the ledger could not be read (or that pool is
+missing from the answer), **green** means free, **yellow** means occupied. A failed poll
+returns the chips to grey rather than presenting stale green/yellow state. The full holder,
+waiting count and request labels stay in each chip's tooltip and accessible name.
+`web/resource-status.js` polls the read-only snapshot and also refreshes on `resources.*`
+events; it never acquires or releases anything and changes nothing when the snapshot is
+unchanged. Clicking any chip opens a read-only **Machine Resources** dialog listing every
+pool's current holder and the numbered FIFO waiters with their reasons. Escape, the close
+button or clicking the backdrop closes it; the open dialog updates from the same poll.
 
 ## Screen permissions
 

@@ -108,20 +108,6 @@
         <button class="console-open stop-chip" id="comfyChip" type="button" disabled title="Start ComfyUI - starts the renderer and nothing else">START</button>
         <span class="status-state" id="comfyState">not running</span>
       </div>
-      <!-- The scarce pools from the server's resource ledger. Free is a quiet grey
-           dot; a held pool is amber and names the holder; a queue adds its count. -->
-      <div class="status-row" id="ramRow" title="RAM reserved through the Resource Arbiter">
-        <span class="status-dot idle" id="ramDot"></span>RAM
-        <span class="status-state" id="ramState">free</span>
-      </div>
-      <div class="status-row" id="vramRow" title="VRAM reserved through the Resource Arbiter">
-        <span class="status-dot idle" id="vramDot"></span>VRAM
-        <span class="status-state" id="vramState">free</span>
-      </div>
-      <div class="status-row" id="screenResourcesRow" title="Screen, keyboard and mouse reserved through the Resource Arbiter">
-        <span class="status-dot idle" id="screenResourcesDot"></span>Screen / input
-        <span class="status-state" id="screenResourcesState">free</span>
-      </div>
       <!-- Which Synapse this is belongs in one place: the title bar's chip. A
            second copy at the foot of the rail said the same thing twice. -->
     </div>
@@ -130,7 +116,17 @@
          third of its width every day for something opened now and then. They are
          popups from the rail's foot now, in the same thin buttons a project's
          Browse and Cmd use. -->
-    <div class="sidebar-tools">
+    <!-- One stretchy row of resource chips, directly above the two tool chips.
+         Same small mono, rounded border and label as STOP; colour is the state:
+         grey cannot tell, green free, yellow occupied. Each opens the read-only
+         ledger dialog and keeps its full holder/queue words in the tooltip. -->
+    <div class="resource-chips" id="resourceChips" role="group" aria-label="Machine resources — open for holders and queue">
+      <button class="resource-chip is-unknown" id="ramChip" type="button" data-state="unknown" title="RAM — status unavailable" aria-label="RAM — status unavailable">RAM</button>
+      <button class="resource-chip is-unknown" id="vramChip" type="button" data-state="unknown" title="VRAM — status unavailable" aria-label="VRAM — status unavailable">VRAM</button>
+      <button class="resource-chip is-unknown" id="screenChip" type="button" data-state="unknown" title="Screen — status unavailable" aria-label="Screen — status unavailable">SCREEN</button>
+      <button class="resource-chip is-unknown" id="inputChip" type="button" data-state="unknown" title="Input — status unavailable" aria-label="Keyboard and mouse — status unavailable">INPUT</button>
+    </div>
+<div class="sidebar-tools">
       <button class="btn-thin" id="toolsBtn" title="What the models are calling, here and now">Tools in Use</button>
       <button class="btn-thin" id="probeBtn" title="Run every tool once and record what happened">Tool Probe</button>
     </div>
