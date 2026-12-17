@@ -161,11 +161,12 @@ test('the save prefix belongs to the attempt, not to the template', () => {
   assert.equal(g['1128'].inputs.filename_prefix, 'Synapse/test_18-27-41');
 });
 
-test('cold lets the template clean up by default; warm leaves the renderer loaded', () => {
+test('warm never disables the VRAM handover before an active upscaler', () => {
   const cold = buildEditGraph(editTemplate(), { prompt: 'x', references: ['a.png'] });
   assert.equal(cold['1165:1164'].inputs.unload_all_models, true);
   const warm = buildEditGraph(editTemplate(), { prompt: 'x', references: ['a.png'], keepWarm: true });
-  assert.equal(warm['1165:1164'].inputs.unload_all_models, false);
+  assert.equal(warm['1165:1164'].inputs.unload_all_models, true, 'SeedVR2 still needs the Qwen models unloaded first');
+  assert.equal(warm['1165:1148'].inputs.offload_model, true);
 });
 
 test('the template itself is never edited', () => {

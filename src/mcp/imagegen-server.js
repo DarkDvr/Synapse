@@ -25,7 +25,7 @@ import {
   KEY_COLOUR_NOTE,
   parseLoras,
 } from '../imagegen.js';
-import { freeComfy, waitForComfy } from '../imagegen/launch.js';
+import { freeComfy, waitForComfy, restartComfy } from '../imagegen/launch.js';
 import { createBatchQueue } from '../imagegen/queue.js';
 import { runImageBatch } from '../imagegen/batch.js';
 import {
@@ -244,6 +244,12 @@ const BATCH_MAX_WAIT_MS = 2000;
 // tool rows are already in the chat beside the card.
 const batchOps = {
   loadedModels: (engine) => loadedModels(engine),
+  recoverRenderer: (cfg) =>
+    restartComfy(cfg, {
+      log: {
+        info: (line) => process.stderr.write(`${line}\n`),
+      },
+    }),
 
   ask: async ({ jobs, freeing }) => {
     const first = jobs[0];

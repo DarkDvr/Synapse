@@ -279,6 +279,19 @@ test('the renderer hands the card back by default; warm is the choice to keep it
   assert.equal(warm['9'].inputs.unload_all_models, false, 'the template is obeyed when asked');
 });
 
+test('warm keeps an active two-stage edit cold, but drops a final cleanup', () => {
+  const staged = buildGraph(liveTemplate(), { prompt: 'x', keepWarm: true });
+  assert.equal(staged['1149:1147'].inputs.unload_all_models, true, 'the cleanup before an active upscaler stayed on');
+  assert.equal(staged['1149:1148'].inputs.offload_model, true);
+
+  const create = liveTemplate();
+  // The live create export saves before the upscaler; ComfyUI prunes the stage after it.
+  create['1088'].inputs.images = ['1149:1148', 0];
+  const warm = buildGraph(create, { prompt: 'x', keepWarm: true });
+  assert.equal(warm['1149:1147'].inputs.unload_all_models, false, 'a final cleanup is still switched off when warm');
+  assert.equal(warm['1149:1148'].inputs.offload_model, false);
+});
+
 test('a transparent render keys the picture after the cleanup pass', () => {
   // 9 Dec: the workflow's own mask group went with the new cleanup stage, so Synapse adds
   // the pair — and adds it on the last picture, not the raw decode, or the cleanup would

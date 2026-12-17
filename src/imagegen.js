@@ -17,6 +17,7 @@
 //    save nodes report nothing back, so the file is found by the name we gave it.
 import fs from 'node:fs';
 import path from 'node:path';
+import { cancelComfyJob } from './imagegen/launch.js';
 
 /** EmptyLatentImage we inject when the template's own latent is not a plain size node. */
 const LATENT_ID = 'synapse_latent';
@@ -667,12 +668,68 @@ export function savesInto(graph) {
   );
 }
 
-/** Keep the renderer resident: the template's own cleanup nodes are what would drop it. */
+/**
+ * Keep the renderer resident: the template's own cleanup nodes are what would drop it.
+ *
+ * Only a cleanup that hands the finished picture to an output may be switched off. A
+ * cleanup before another compute stage — the VRAM handover between the Qwen edit model
+ * and SeedVR2 — is what makes room for that stage. Disabling it alongside the model would
+ * keep both resident: on 17 Dec that left 50 MB of a 16 GB card free and wedged SeedVR2
+ * with the GPU at 100% for over twenty minutes. That cleanup stays on in every job; warm
+ * only keeps a model that the next job can load on its own.
+ */
 function applyWarm(graph, keepWarm) {
   if (!keepWarm) return;
-  for (const node of Object.values(graph)) {
+  // Only nodes reachable backwards from the save nodes will run; a bypassed upscaler is
+  // not one of them, and must not make the create workflow look like two live stages.
+  const active = new Set();
+  const visit = (id) => {
+    const key = String(id);
+    if (active.has(key) || !graph[key]) return;
+    active.add(key);
+    for (const value of Object.values(graph[key].inputs || {})) {
+      if (Array.isArray(value) && value.length === 2 && typeof value[0] === 'string') visit(value[0]);
+    }
+  };
+  const savers = Object.entries(graph).filter(([, n]) => SAVERS.includes(n?.class_type));
+  for (const [id] of savers.length ? savers : Object.entries(graph).filter(([, n]) => PREVIEWS.includes(n?.class_type))) {
+    visit(id);
+  }
+  const consumers = new Map();
+  for (const id of active) {
+    const add = (value) => {
+      if (Array.isArray(value) && value.length === 2 && typeof value[0] === 'string' && active.has(value[0])) {
+        const list = consumers.get(value[0]) || [];
+        list.push(id);
+        consumers.set(value[0], list);
+      }
+    };
+    for (const value of Object.values(graph[id].inputs || {})) {
+      if (Array.isArray(value) && value.length === 2 && typeof value[0] === 'string') add(value);
+      else if (Array.isArray(value)) for (const item of value) add(item);
+    }
+  }
+  const hasSwitch = (node) => node?.inputs && UNLOAD_SWITCHES.some((k) => k in node.inputs);
+  const output = (node) => SAVERS.includes(node?.class_type) || PREVIEWS.includes(node?.class_type);
+  const final = new Map();
+  const isFinal = (id, seen = new Set()) => {
+    if (final.has(id)) return final.get(id);
+    if (seen.has(id)) return false;
+    seen.add(id);
+    const next = consumers.get(id) || [];
+    const answer = next.every((child) => {
+      const node = graph[child];
+      if (output(node)) return true;
+      const light = hasSwitch(node) || JOINERS.includes(node?.class_type) || MASKS.includes(node?.class_type);
+      return light && isFinal(child, seen);
+    });
+    final.set(id, answer);
+    return answer;
+  };
+  for (const [id, node] of Object.entries(graph)) {
+    if (!hasSwitch(node) || !isFinal(id)) continue;
     for (const k of UNLOAD_SWITCHES) {
-      if (node?.inputs && node.inputs[k] === true) node.inputs[k] = false;
+      if (node.inputs[k] === true) node.inputs[k] = false;
     }
   }
 }
@@ -1179,7 +1236,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
  * project, which is what the model opens. A failure comes back as a sentence, not
  * an exception, because it is the model that has to decide what to do next.
  */
-export async function renderImage(cfg, call, { projectDir, templateFile }) {
+export async function renderImage(cfg, call, options = {}) {
+  const { projectDir, templateFile, timeoutMs: timeoutOverride, cancelGraceMs, cancelPollMs, pollMs } = options;
   const base = String(cfg.url || '').replace(/\/+$/, '');
   if (!base) return { ok: false, why: 'No ComfyUI address is configured for the image tool.' };
 
@@ -1234,11 +1292,15 @@ export async function renderImage(cfg, call, { projectDir, templateFile }) {
   const direct = savesInto(template);
   const prefix = direct ? job : jobPrefix(job);
   const folder = direct ? art : '';
-  // Eight minutes, not five: a full 1440×2160 render with the cleanup pass has measured
-  // 100–143 s here, and a cold start adds ~25 s of loading before the first step. A render
-  // that is merely slow was reported as "no result in 300s" while ComfyUI went on and
-  // finished it — the worst kind of answer (10 Dec).
-  const timeoutMs = Math.max(10, Number(cfg.timeoutSec) || 480) * 1000;
+  // A full 1440×2160 render with the cleanup pass measured 100–143 s with the old graph,
+  // and a cold start adds ~25 s of loading before the first step. The default is eight
+  // minutes; the deadline is now hard: at it the job is cancelled, or the renderer is
+  // terminated and replaced so the next task starts clean (17 Dec).
+  const timeoutMs =
+    Number.isFinite(Number(timeoutOverride)) && Number(timeoutOverride) > 0
+      ? Number(timeoutOverride)
+      : Math.max(10, Number(cfg.timeoutSec) || 480) * 1000;
+  const poll = Number.isFinite(Number(pollMs)) && Number(pollMs) > 0 ? Number(pollMs) : 1200;
   const started = Date.now();
   // The seed is this run's own record: an attempt that came out well can be asked
   // for again by number, and two attempts that share a seed are the same picture.
@@ -1334,14 +1396,33 @@ export async function renderImage(cfg, call, { projectDir, templateFile }) {
 
     let entry = null;
     while (Date.now() - started < timeoutMs) {
-      await sleep(1200);
+      await sleep(poll);
       const history = await fetch(`${base}/history/${id}`, { signal: AbortSignal.timeout(15_000) })
         .then((r) => r.json())
         .catch(() => ({}));
       if (history[id]) { entry = history[id]; break; }
     }
     const elapsedMs = Date.now() - started;
-    if (!entry) return { ok: false, why: `ComfyUI produced no result in ${Math.round(elapsedMs / 1000)}s.`, elapsedMs };
+    if (!entry) {
+      // The wait is a hard limit. A prompt left behind would stay in ComfyUI's queue and
+      // block every later task, as it did on 17 Dec; try to cancel it, and let the batch
+      // terminate and restart the renderer when it does not let go.
+      const left = await cancelComfyJob(base, id, {
+        graceMs: cancelGraceMs ?? 5000,
+        intervalMs: cancelPollMs ?? 250,
+        timeoutMs: 3000,
+      });
+      const baseWhy = `ComfyUI produced no result in ${Math.round(elapsedMs / 1000)}s; declared the render stuck`;
+      if (left.ok) return { ok: false, stuck: true, cancelled: true, elapsedMs, why: `${baseWhy} and cancelled the job.` };
+      return {
+        ok: false,
+        stuck: true,
+        needsRestart: true,
+        cancelled: false,
+        elapsedMs,
+        why: `${baseWhy}, but the job did not leave the queue (${left.why || 'not cancelled'}).`,
+      };
+    }
     if ((entry.status?.status_str ?? 'success') !== 'success') {
       const said = (entry.status?.messages ?? []).map((m) => JSON.stringify(m)).join(' ').slice(0, 600);
       return { ok: false, why: `The render failed in ComfyUI: ${said || 'no reason given'}`, elapsedMs };

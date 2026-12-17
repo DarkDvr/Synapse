@@ -21,6 +21,7 @@ const seconds = (ms) => `${(Number(ms || 0) / 1000).toFixed(1)}s`;
  *   releaseHost(engine) -> Promise<done>
  *   waitForComfy(url, seconds) -> Promise<ready>
  *   render(job, {warm}) -> Promise<out>
+ *   recoverRenderer(cfg) -> Promise<{ok, why?}> optional; called after a stuck render
  *   restoreHost(engine, model) -> Promise<restore>
  *   freeRenderer(url) -> Promise<void>
  *   emit(index, {out, warm}) -> void   optional; called as each non-final render finishes
@@ -76,6 +77,7 @@ export async function runImageBatch(jobs, ops = {}) {
   let lastOut = null;
   let attempted = false;
   let shouldFree = false;
+  let rendererDown = '';
 
   try {
     let done;
@@ -104,13 +106,37 @@ export async function runImageBatch(jobs, ops = {}) {
         for (let i = 0; i < jobs.length; i += 1) {
           const warm = cfg.keepWarm === true || i !== jobs.length - 1;
           let out;
-          attempted = true;
-          try {
-            out = await ops.render(jobs[i], { warm });
-          } catch (err) {
-            out = { ok: false, why: err.message || String(err) };
+          if (rendererDown) {
+            out = { ok: false, why: rendererDown };
+          } else {
+            attempted = true;
+            try {
+              out = await ops.render(jobs[i], { warm });
+            } catch (err) {
+              out = { ok: false, why: err.message || String(err) };
+            }
           }
           if (!out || typeof out !== 'object') out = { ok: false, why: 'The render returned no answer.' };
+          if (out.stuck && out.needsRestart) {
+            let recovered;
+            try {
+              recovered = ops.recoverRenderer
+                ? await ops.recoverRenderer(cfg)
+                : { ok: false, why: 'this caller cannot restart the renderer' };
+            } catch (err) {
+              recovered = { ok: false, why: err.message || String(err) };
+            }
+            if (recovered?.ok) {
+              out.why = `${out.why} The renderer was terminated and a fresh one started.`;
+              ops.log?.(
+                `imagegen: declared a render stuck and restarted the renderer after ${seconds(recovered.waitedMs || 0)}\n`,
+              );
+            } else {
+              const why = recovered?.why || 'no reason given';
+              out.why = `${out.why} The renderer could not be restarted: ${why}`;
+              rendererDown = `The previous render got stuck and the renderer could not be restarted: ${why}`;
+            }
+          }
           outcomes[i] = { out, warm };
           lastOut = out;
           if (i < jobs.length - 1) {

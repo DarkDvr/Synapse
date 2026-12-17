@@ -8,7 +8,7 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { DATA_DIR } from '../paths.js';
+import { DATA_DIR, COMFY_LAUNCH_FILE, COMFY_LAUNCH_TEMPLATE } from '../paths.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -53,6 +53,99 @@ export async function freeComfy(url, timeoutMs = 5000) {
   } catch (err) {
     return { ok: false, why: err.message };
   }
+}
+
+/**
+ * Ask ComfyUI to give up one prompt, and say whether it really left the queue.
+ *
+ * A timed-out job may still be pending or running; `/queue` deletes the queued item and
+ * `/interrupt` with its own `prompt_id` marks the running one. The queue is polled
+ * afterwards because accepting the HTTP call is not proof: a GPU kernel stuck in one
+ * sampler step can leave both route and worker alive without ever noticing the flag.
+ * The caller uses `ok:false` to terminate and restart the renderer instead.
+ */
+export async function cancelComfyJob(url, promptId, { graceMs = 5000, intervalMs = 250, timeoutMs = 3000 } = {}) {
+  const base = String(url || '').replace(/\/+$/, '');
+  const id = String(promptId || '').trim();
+  if (!base || !id) return { ok: false, why: 'no prompt was named for cancellation' };
+  const post = async (pathname, body) => {
+    try {
+      const res = await fetch(`${base}${pathname}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      await res.text().catch(() => {});
+    } catch {
+      // The queue poll below decides whether anything is left; a refused cancel is not a verdict.
+    }
+  };
+  await post('/interrupt', { prompt_id: id });
+  await post('/queue', { delete: [id] });
+  const deadline = Date.now() + Math.max(0, Number(graceMs) || 0);
+  for (;;) {
+    let queue;
+    try {
+      const res = await fetch(`${base}/queue`, { signal: AbortSignal.timeout(timeoutMs) });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      queue = await res.json();
+    } catch (err) {
+      return { ok: false, reachable: false, why: `the renderer did not answer while cancelling: ${err.message}` };
+    }
+    const live = [...(queue?.queue_running || []), ...(queue?.queue_pending || [])]
+      .some((entry) => Array.isArray(entry) && String(entry[1]) === id);
+    if (!live) return { ok: true, cancelled: true };
+    if (Date.now() >= deadline) return { ok: false, stillRunning: true, why: 'the job was still in the queue after cancellation' };
+    await sleep(Math.max(20, Number(intervalMs) || 250));
+  }
+}
+
+/**
+ * Terminate a renderer that would not release a stuck job, then bring up a fresh one.
+ *
+ * HTTP cancellation cannot reach a GPU kernel that is spinning inside one node. Killing
+ * the process inside the configured ComfyUI folder is the hard stop, and starting again
+ * from the same config clears the old queue before the next call is posted. The caller's
+ * chat model stays unloaded: the batch owns the card until its restore step.
+ */
+export async function restartComfy(box = {}, { log = null } = {}) {
+  const url = String(box.url || '').trim();
+  const home = String(box.home || '').trim();
+  const script = String(box.launch || '').trim();
+  if (!/^https?:\/\//i.test(url)) return { ok: false, why: 'No ComfyUI address is configured for the image tool.' };
+  if (!script && !/^[A-Za-z]:\\/.test(home)) {
+    return { ok: false, why: 'No ComfyUI folder or launcher is configured, so the stuck renderer could not be restarted.' };
+  }
+  const file = script || COMFY_LAUNCH_FILE;
+  log?.info?.('image tool: a render got stuck — terminating and restarting the renderer');
+  const stopped = await stopComfy({ home, launcher: file, log });
+  if (!stopped.ok) return { ok: false, why: stopped.why || 'the renderer could not be stopped' };
+  let answering = true;
+  for (let i = 0; i < 20 && answering; i += 1) {
+    answering = await comfyUp(url, 600);
+    if (answering) await sleep(150);
+  }
+  if (answering) return { ok: false, why: 'the stuck renderer is still answering after being stopped' };
+  if (!script) {
+    const made = writeLauncher({
+      templateFile: COMFY_LAUNCH_TEMPLATE,
+      target: COMFY_LAUNCH_FILE,
+      home,
+      args: box.args,
+    });
+    if (!made.ok) return { ok: false, why: made.why || 'the launcher could not be written' };
+  }
+  const launched = launchComfy(file, { log });
+  if (!launched.ok) return { ok: false, why: launched.why || 'the renderer could not be started' };
+  const ready = await waitForComfy(url, Number(box.readySec) || 120);
+  if (!ready.ok) {
+    return {
+      ok: false,
+      why: `the restarted renderer did not answer within ${Math.round(Number(box.readySec) || 120)}s`,
+    };
+  }
+  return { ok: true, restarted: true, killed: Number(stopped.killed) || 0, waitedMs: ready.waitedMs };
 }
 
 /**

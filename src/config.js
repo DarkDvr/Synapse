@@ -165,9 +165,10 @@ export const DEFAULTS = {
     // ComfyUI's input folder, where an edit's reference images are posted. Empty means the
     // `input` folder beside `output`, which is where every install keeps it.
     input: '',
-    // How long a render may take before the tool gives up waiting. 100–143 s is a full
-    // 1440×2160 with the cleanup pass, and a cold start adds loading on top; five minutes
-    // reported a render that was still working as a failure (10 Dec).
+    // Hard limit for one render. At this deadline the tool declares it stuck, asks
+    // ComfyUI to cancel that prompt, and has the batch terminate and restart the
+    // renderer if the job refuses to leave the queue. 100–143 s was a full 1440×2160
+    // render with the old graph; a cold start adds loading on top.
     timeoutSec: 480,
     // The ComfyUI install: the folder holding `python_embeded` and `ComfyUI`. The launcher
     // itself travels with the app, but this path cannot — Synapse generates its own script

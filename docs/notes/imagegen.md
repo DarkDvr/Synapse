@@ -120,11 +120,16 @@ does anything.
   renders serial; if a picture from another day did carry the same name, the project copy
   takes `-2` rather than overwriting it. The `<project>` token is Synapse's — ComfyUI has no
   variable for one.
-- **Warm.** The template's own cleanup nodes (`unload_all_models`, `offload_model`,
-  `offload_cache`) are switched off when `keepWarm` is on. The default is off, because the
-  chat model is loaded back into the card after the batch; inside a batch the earlier jobs
-  keep the renderer warm regardless; with no local model loaded, a warm
-  renderer is still faster for a loop.
+- **Warm only switches off a final cleanup.** The template's own cleanup nodes
+  (`unload_all_models`, `offload_model`, `offload_cache`) may be switched off only when the
+  picture they finished goes straight to an output (`SaveImage*`/`PreviewImage`, or through
+  the optional key/join pair). A cleanup that feeds another active compute stage is the VRAM
+  handover that makes room for that stage and always stays on. The edit graph's cleanup sits
+  before an active SeedVR2 pass: disabling it alongside the Qwen models kept both sets
+  resident, left about 50 MB of a 16 GB card free, and wedged one edit for over twenty minutes
+  at 100% GPU (17 Dec). So the create graph, whose save reads before its pruned SeedVR2
+  stage, still keeps its model warm between batch jobs; the edit graph cleans between its
+  base and upscaler on every job, including the earlier ones in a batch.
 - **The picture's tail: base → [upscale] → [key] → the nodes that consume it.** The editor's
   Fast Groups Bypasser has no API form: an export taken while a group is bypassed drops those
   nodes and reconnects the link through them, so a template that carries a stage carries it
@@ -281,18 +286,20 @@ gathers calls that arrive together for a short quiet window (500 ms, capped at 2
 runs them as one batch. Calls that arrive while a batch is running wait for the next batch.
 
 A batch costs one permission card, one unload and one reload of the chat model, and one
-wait for a cold renderer. Unless `keepWarm` is on, the image renderer stays warm across the
-earlier jobs; the last job runs its cleanup, then the chat model is loaded back once. Each
-call answers as its own render finishes, so its card turns green with its own render time
-while the rest of the batch keeps rendering; the shared handoff is noted on the final
-answer. The engine waits for every call in the step before it runs the model again, so the
-model still gets all the results together. The brief and both image tools tell models to
-queue up to three calls in one step for this reason; the card names the batch's count. A
-call that arrives after the batch has formed is a call in the next batch.
+wait for a cold renderer. Earlier jobs in the batch ask to keep the renderer warm, but a
+cleanup that guards a second active stage stays on (see Warm above), so an edit batch with
+SeedVR2 active reloads the model for each picture while keeping the single chat-model
+handoff. Each call answers as its own render finishes, so its card turns green with its own
+render time while the rest of the batch keeps rendering; the shared handoff is noted on
+the final answer. The engine waits for every call in the step before it runs the model
+again, so the model still gets all the results together. The brief and both image tools
+tell models to queue up to three calls in one step for this reason; the card names the
+batch's count. A call that arrives after the batch has formed is a call in the next batch.
 
 A failed render inside a batch is that call's error, not the batch's: the other results
-still come back. A denied permission or a failed handoff is the whole batch's answer, and
-the next batch starts clean.
+still come back. A timed-out render is cancelled; if ComfyUI refuses to release it, the
+renderer is terminated and restarted before the next job. A denied permission or a failed
+handoff is the whole batch's answer, and the next batch starts clean.
 
 **One permission per turn.** The first allowed render covers the rest of that turn: a batch
 of three is one card, one answer, three renders. The grant is cleared when the engine says
@@ -417,6 +424,39 @@ unloaded first:
 On 14 Dec the operator judged SeedVR2's output worse for this setup, and the live graph is
 back to the pre-SeedVR2 picture; the nodes stay in the file, bypassed. The first table is the
 base-only path; the second is when the stage ran.
+
+## The full Qwen edit graph and the stuck-render limit (17 Dec)
+
+The edit workflow was still using the smaller quantized GGUF chosen when the chat model and
+image model shared the card. With the chat model unloaded first and ComfyUI owning the GPU
+for the batch, the live fallback `data\comfy\synapse_image_edit_api.json` now uses the full
+Qwen Image 2.1 int8 model, `i2i\qwen_image_2.1_int8_convrot.safetensors`, through the
+standard `UNETLoader`, matching the full-model shape of the Krea2 create graph. The
+Qwen3-VL 8B int8 text encoder, BF16 VAE, seven-step sampler settings and SeedVR2 stage
+remain the template's. The original file is kept as
+`synapse_image_edit_api.before-full-int8.json`. The graph still carries its VRAM handover
+*before* the active SeedVR2 stage; it is never warmed away.
+
+The live `imagegen.args` now carries `--reserve-vram 2` beside the full-card startup flags.
+That is one ComfyUI process for both workflows: Windows gets 2 GB of the 16 GB card left
+unreserved (it uses about 1.7 GB idle), while the models still fit. Measured on this machine
+with that reserve and the restored renderer: a 1440×1440 edit on a neutral test card
+completed in **88.7 s** from submission to file (89.8 s through `renderImage` including
+upload/cleanup); SeedVR2 reported a **9.14 GB VRAM peak** and finished its single Euler step
+in 2.73 s. The live launcher shows `--reserve-vram 2` in its own command line after restart.
+
+**A timed-out render is declared stuck, not merely unanswered.** `timeoutSec` (the live
+config is 300 s) is a hard per-render deadline. At the deadline `renderImage` calls
+`cancelComfyJob`: `POST /interrupt` with that prompt id, `POST /queue` delete, then polls
+`/queue` for the id to leave the queue. If ComfyUI cancels it, the call fails with the
+stuck/cancelled sentence and the next job in the batch proceeds on the same renderer. If the
+id is still queued after the grace period (for example a GPU kernel stuck inside one node),
+the result carries `stuck` and `needsRestart`; `runImageBatch` calls its `recoverRenderer`,
+which stops the renderer by its configured folder and starts a fresh launcher with the same
+args, waits for it to answer, then runs the next job on the clean process. The host model is
+still unloaded once before the batch and loaded back once after it. Previously the wait only
+returned an error: the prompt stayed in ComfyUI, the next job timed out behind it, and Stop
+did not remove any of the three jobs.
 
 ## Not measured here yet
 
@@ -589,9 +629,9 @@ untouched. `imagegen.launch` is the escape hatch: a script of their own, used in
 
 The arguments default to `--windows-standalone-build --disable-auto-launch` and nothing
 else. The live config runs the full-card startup — `--force-fp16`, `--preview-method none`
-and no low-VRAM or `--reserve-vram` flag — because the chat model is unloaded before the
-render. That flag set is a fact about this machine's card; the shipped default stays plain
-(`AGENTS.md`: no baked-in numbers).
+and `--reserve-vram 2` — because the chat model is unloaded before the render and Windows
+keeps about 1.7 GB of the 16 GB card while idle. That flag set is a fact about this machine's
+card; the shipped default stays plain (`AGENTS.md`: no baked-in numbers).
 
 A portable build's own launcher (the `run_nvidia_gpu_*.bat` files) sets auto-launch and has
 no `--disable-auto-launch`. Started hidden, it still opens a browser page on the operator's

@@ -211,3 +211,47 @@ test('a single call still takes the permission and the handoff itself', async ()
   assert.deepEqual(calls.filter((call) => call[0] === 'render'), [['render', 1, false]]);
   assert.equal(batch.outcomes[0].out.ok, true);
 });
+
+test('a stuck render terminates the renderer and the next job starts on the fresh one', async () => {
+  const { ops, calls } = makeOps();
+  ops.render = async (item, { warm }) => {
+    calls.push(['render', item.n, warm]);
+    if (item.n === 1) {
+      return { ok: false, stuck: true, needsRestart: true, cancelled: false, why: 'ComfyUI produced no result; declared stuck.' };
+    }
+    return { ok: true, file: `out${item.n}.png`, bytes: 1, elapsedMs: 1, seed: 1, size: { width: 1, height: 1 } };
+  };
+  ops.recoverRenderer = async (cfg) => {
+    calls.push(['recover', cfg.url]);
+    return { ok: true, restarted: true, waitedMs: 1200 };
+  };
+  const batch = await runImageBatch([job(1), job(2)], ops);
+  assert.equal(batch.failure, null);
+  assert.equal(batch.outcomes[0].out.ok, false);
+  assert.match(batch.outcomes[0].out.why, /declared stuck\. The renderer was terminated and a fresh one started\./);
+  assert.equal(batch.outcomes[1].out.ok, true, 'the next render did not run on the fresh renderer');
+  assert.deepEqual(
+    calls.filter((call) => call[0] === 'render' || call[0] === 'recover').map((call) => [call[0], call[1]]),
+    [['render', 1], ['recover', 'http://renderer:8188'], ['render', 2]],
+  );
+  assert.equal(calls.filter((call) => call[0] === 'restore').length, 1, 'the host model is still put back only once');
+});
+
+test('a stuck render that ComfyUI itself cancels does not restart the renderer', async () => {
+  const { ops, calls } = makeOps();
+  ops.render = async (item) => {
+    calls.push(['render', item.n]);
+    if (item.n === 1) {
+      return { ok: false, stuck: true, cancelled: true, why: 'ComfyUI produced no result; declared stuck and cancelled the job.' };
+    }
+    return { ok: true, file: `out${item.n}.png`, bytes: 1, elapsedMs: 1, seed: 1 };
+  };
+  ops.recoverRenderer = async () => {
+    calls.push(['recover']);
+    return { ok: true };
+  };
+  const batch = await runImageBatch([job(1), job(2)], ops);
+  assert.equal(batch.outcomes[1].out.ok, true);
+  assert.equal(calls.some((call) => call[0] === 'recover'), false);
+  assert.deepEqual(calls.filter((call) => call[0] === 'render').map((call) => call[1]), [1, 2]);
+});
