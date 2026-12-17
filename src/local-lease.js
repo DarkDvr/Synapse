@@ -42,6 +42,7 @@ export function createLocalLease({
   resourceArbiter = null,
   resourceClaim = HEAVY_RESOURCES,
   resourceHoldMs = maxHoldMs,
+  beforeStart = null,
 } = {}) {
   const queue = []; // waiters, in arrival order
   const held = new Map(); // server key -> handle
@@ -114,7 +115,7 @@ export function createLocalLease({
       signal: handle.resourceAbort.signal,
     });
     handle.resourcePending
-      .then((grant) => {
+      .then(async (grant) => {
         handle.resourcePending = null;
         if (!grant?.ok || held.get(handle.key) !== handle) {
           if (grant?.ok) resourceArbiter.release(grant.token, 'local turn had already ended');
@@ -123,6 +124,22 @@ export function createLocalLease({
           return;
         }
         handle.resourceLease = grant;
+        if (beforeStart) {
+          let ready = true;
+          try {
+            const out = await beforeStart(handle);
+            ready = out !== false && out?.ok !== false;
+          } catch (err) {
+            log?.warn(`local server ${handle.label}: memory handover failed: ${err.message}`);
+            ready = false;
+          }
+          if (held.get(handle.key) !== handle || handle.resourceLease !== grant) return;
+          if (!ready) {
+            log?.warn(`local server ${handle.label}: RAM/VRAM could not be released for ${say(handle)}; turn not started`);
+            release(handle);
+            return;
+          }
+        }
         begin();
       })
       .catch((err) => {
@@ -220,6 +237,7 @@ export function createLocalLease({
 
   function release(handle) {
     if (!handle) return false;
+    const waitingToStart = Boolean(handle.resourceLease) && !handle.started;
     if (handle.holdTimer) clearTimeout(handle.holdTimer);
     if (handle.resourceWaitTimer) clearTimeout(handle.resourceWaitTimer);
     handle.resourceWaitTimer = null;
@@ -228,10 +246,12 @@ export function createLocalLease({
       handle.resourceAbort?.abort();
       handle.resolve(null);
     }
+    handle.resourceAbort?.abort();
     if (handle.resourceLease) {
       resourceArbiter?.release(handle.resourceLease.token, 'local turn ended');
       handle.resourceLease = null;
     }
+    if (waitingToStart) handle.resolve(null);
     dropTimers(handle);
     if (held.get(handle.key) === handle) {
       held.delete(handle.key);

@@ -182,7 +182,14 @@ export async function runImageBatch(jobs, ops = {}) {
         ops.log?.(`imagegen: could not free the renderer: ${err.message || String(err)}\n`);
       }
     }
-    if (released?.released) {
+    const rendererKeptWarm = cfg.keepWarm === true && attempted && !rendererDown;
+    if (released?.released && rendererKeptWarm) {
+      // The image model still owns the memory. Loading the chat model back now
+      // would put both resident at once; the next local turn asks ComfyUI to
+      // release RAM/VRAM (and terminates it if it will not) before loading Glia.
+      restore = { ok: false, deferred: true, why: 'the image model was kept warm', loadMs: 0 };
+      ops.log?.('imagegen: kept the renderer warm; left the local model unloaded until the next local turn\n');
+    } else if (released?.released) {
       try {
         restore = await ops.restoreHost(cfg.engine, released.models[0]);
       } catch (err) {

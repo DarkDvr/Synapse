@@ -185,6 +185,11 @@ export const DEFAULTS = {
     // Leave the renderer's models in memory between batches. Off by default: the model
     // host's model is loaded back after a batch, so the renderer must hand the card back.
     keepWarm: false,
+    // When a local turn needs RAM/VRAM that a warm renderer still holds, ask ComfyUI to
+    // free them; if its own memory counters have not dropped within this many seconds,
+    // terminate the configured renderer. Restarting it is cheap and leaving a stuck
+    // process holding the GPU is not.
+    releaseSec: 15,
   },
   automation: {
     // The four switches in Settings → Automation, in seconds (and minutes for the
@@ -469,6 +474,7 @@ export function normalize(raw) {
   cfg.imagegen.args = String(cfg.imagegen.args || DEFAULTS.imagegen.args).replace(/[\r\n]/g, ' ').trim();
   cfg.imagegen.readySec = clampInt(cfg.imagegen.readySec, 10, 600, DEFAULTS.imagegen.readySec);
   cfg.imagegen.keepWarm = cfg.imagegen.keepWarm === true;
+  cfg.imagegen.releaseSec = clampInt(cfg.imagegen.releaseSec, 1, 120, DEFAULTS.imagegen.releaseSec);
   // Full auto's wait. 0 is accepted and means "answer at once, no card"; a
   // negative or unreadable value falls back to the 20-second default.
   cfg.fullAuto = isPlainObject(cfg.fullAuto) ? cfg.fullAuto : {};

@@ -382,6 +382,12 @@ function batchFailureText(failure) {
 
 function batchHandoff({ released, restore }, count) {
   if (!released?.released) return '';
+  if (restore?.deferred) {
+    return (
+      `\nThe local model ${released.models[0]} was unloaded for the batch and left unloaded because the image model ` +
+      'was kept warm. The next local turn asks ComfyUI to release RAM/VRAM first; the chat loads its model then.'
+    );
+  }
   const model = released.models[0];
   const unload = seconds(released.unloadMs);
   const load = seconds(restore?.loadMs);

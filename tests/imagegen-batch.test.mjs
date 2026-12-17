@@ -128,6 +128,9 @@ test('keepWarm keeps every render warm and leaves cleanup to the operator choice
     [true, true],
   );
   assert.equal(calls.some((call) => call[0] === 'free'), false);
+  assert.equal(calls.some((call) => call[0] === 'restore'), false, 'the chat model is not reloaded beside the warm image model');
+  assert.equal(batch.restore.deferred, true);
+  assert.equal(batch.released.released, true);
 });
 
 test('a last render that fails frees the renderer before the local model is loaded back', async () => {

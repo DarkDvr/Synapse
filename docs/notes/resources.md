@@ -40,8 +40,8 @@ the machine, one pointer and one focus. A screen grant owns both names.
 
 | consumer | request | when acquired | when released | integration |
 |---|---|---|---|---|
-| local model turn | `ram + vram` | after its local-server slot is reached, before its prompt can start | engine turn idle, stop/cancel, launch failure, or hold expiry | `createLocalLease({ resourceArbiter })`; pending local handle is not reported as holding the model |
-| imagegen batch | `ram + vram` | after the operator allows the render card, before Glia is unloaded or ComfyUI is started/touched | after every job, renderer recovery/free, and Glia restore in `finally`; a cancelled HTTP wait leaves the queue | imagegen MCP process POSTs `/api/resources/request` and releases `/api/resources/release` |
+| local model turn | `ram + vram` | after its local-server slot is reached, before its prompt can start; a warm ComfyUI must first release memory (or be terminated) | engine turn idle, stop/cancel, launch failure, or hold expiry | `createLocalLease({ resourceArbiter, beforeStart })`; pending local handle is not reported as holding the model |
+| imagegen batch | `ram + vram` | after the operator allows the render card, before Glia is unloaded or ComfyUI is started/touched | after every job, renderer recovery/free, and any host restore in `finally`; a cancelled HTTP wait leaves the queue | imagegen MCP process POSTs `/api/resources/request` and releases `/api/resources/release` |
 | desk/screen tool | `screen + input` | after its existing operator permission/timed ask, when the desk takes the screen; a request whose resources are held waits in the arbiter queue | Take Back, call finished, run end, timed expiry, or desk release | `createDesk({ resourceArbiter })` queues timed asks and shell permission grants; the engine reply waits for the grant |
 
 A cloud chat model does not hold RAM/VRAM while it thinks: it is not running locally. Its
@@ -53,6 +53,34 @@ before after acquiring the resources.
 The imagegen batch claims **once for all jobs**. It does not release between the three pictures
 and it keeps both pools through unload, renderer startup, stuck-render recovery, cleanup and
 restore. A denied card or a failed reservation happens before any host model is touched.
+
+## Decisive memory handover
+
+The arbiter prevents active jobs overlapping, but a **warm ComfyUI** can still own RAM/VRAM
+after its batch has finished. The memory must be physically returned before a local turn
+starts its prompt.
+
+- **Imagegen → local:** keepWarm holds the draw model between batches. It no longer reloads
+  Glia into competing memory: the batch leaves the chat model unloaded and explains that the
+  next local turn will load it. With keepWarm off, the old free-renderer then restore-host
+  order is unchanged.
+- **Local acquires RAM+VRAM:** the heavy lease belongs to the local handle before `beforeStart`
+  runs. No imagegen batch can be active. `releaseComfyMemory` reads ComfyUI's device counters
+  (`/system_stats`), asks it to free (`/free`), and polls for up to `imagegen.releaseSec`
+  (default 15, allowed 1–120). A counter that is already low means nothing to reclaim. After
+  asking, success needs either low memory or a material drop; a mere HTTP 200 from `/free`
+  is not proof.
+- **It refuses or gets stuck:** after the deadline the server terminates the configured
+  renderer through `stopComfy` — the same install-folder-scoped process selection used for
+  stuck renders — and checks that it stops answering. It never guesses by a generic process
+  name. If no safe home/launcher is configured, or it still answers after termination, the
+  attempt fails and the local prompt is not sent; the heavy lease is returned to its FIFO line.
+- **Restart on demand:** after kill, the normal imagegen flow sees ComfyUI down, asks for the
+  render permission/start, and starts the configured renderer again. There is no background
+  restart before a render needs it.
+- **Cancellation:** Stop during the wait aborts the handover without killing the renderer.
+  Normal local idle releases the heavy lease; a renderer killed for a local turn is not
+  restarted until needed.
 
 ## API and UI
 
