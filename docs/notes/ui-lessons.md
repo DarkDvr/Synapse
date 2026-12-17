@@ -318,22 +318,26 @@ clock and picker joined into one row.
   builds the text for both sides, because two builders drift by half a character
   and read as duplicates.
 - **A compaction is a moment, not a banner.** It wears the tool head's shape — a
-  small yellow dot, `Compacting`, and `context at 173K/205K` as the target — because
-  that is the row the operator already reads as "something happened here". It has no
-  chevron (nothing behind it), 0.8 of the chat type, a 20px gap on **both** sides — the
-  same speech-against-work gap the post uses between its prose and its cards — and it
-  sits above the live thinking pane: the transcript moves a compaction message that
-  follows the pane's post into that post's tail, before the pane, so it does not sit
-  under the final tool card until the turn ends. The line stays there when the pane goes
-  away (25 Nov).
+  small yellow dot, `Compacting`, `context at 173K/205K` and the running state pill,
+  with a chevron opening the fold — because that is the row the operator already reads
+  as "something happened here". It has 0.8 of the chat type, a 20px gap on **both**
+  sides — the same speech-against-work gap the post uses between its prose and its cards
+  — and it sits above the live thinking pane: the transcript moves a compaction message
+  that follows the pane's post into that post's tail, before the pane, so it does not
+  sit under the final tool card until the turn ends. The line stays there when the pane
+  goes away (25 Nov).
   **No count, anywhere** (14 Dec): the name used to carry `×2`, the number of compactions
   the chat had had. The operator asked for it gone — "it's no longer relevant how many we
   had" — so the row, a worker's trace, its folded line and the server's note all lost the
-  tally. What is left is the fact, its sizes and its moment. An admitted compaction is
-  not a card yet: the engine announces the job before a local model has loaded, so the
-  row appears with the first summary delta and its clock starts there (16 Dec). Loading
-  and reading stay in the waiting line above. "The conversation is being summarised" is
-  the **running** row's stand-in for a size it does not have yet. A failure is not
+  tally. What is left is the fact, its sizes and its moment. An automatic admitted
+  compaction is not a card yet: the engine announces the job before a local model has
+  loaded, so that row appears with the first summary delta and its clock starts there
+  (16 Dec). A manual Compact from the chip is immediate (17 Dec): a pending running row
+  is drawn at the bottom on the click and its clock runs from the click. The engine's
+  own row replaces it without doubling or resetting the clock, and a terminal event
+  keeps the stand-in until the finished message loads. Loading and reading stay in the
+  waiting line above. "The conversation is being summarised" is the **running** row's
+  stand-in for a size it does not have yet. A failure is not
   "Compacted": the name says `Compaction failed:` and the engine's error sentence sits
   in the row's red target for as much width as the chat has, with the full text in its
   tooltip and fold. That is stronger than the old red pill beside a row that still said

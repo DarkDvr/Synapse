@@ -1472,10 +1472,19 @@ message was mistaken; what had actually happened was the page trying to infer th
 snapshot that raced the update.
 
 The start event means the work was admitted, not that the model is ready. On a local server the engine
-starts the provider request inside that job, and the weights may load for minutes first. So the chat's row
-stays out of the transcript until the first `session.compaction.delta` for the job arrives; that is proof
-the summary is actually being written. The running clock starts at that delta, never at the message's
-`time.created`. Loading and prefill belong to the waiting line, where the operator can already see them.
+starts the provider request inside that job, and the weights may load for minutes first. So an automatic
+or quiet job's row stays out of the transcript until the first `session.compaction.delta` for the job
+arrives; that is proof the summary is actually being written, and its clock starts there, never at the
+message's `time.created`.
+
+**A manual Compact from the chip is the exception (17 Dec).** The operator asked for it, so
+`web/compact.js` draws a pending running row at the bottom of the chat from the click itself, before
+the POST has returned. `web/compaction-lifecycle.js` keeps that pending start and clock: when the
+engine's started event or first running message arrives, its `activeSince` is seeded with the click
+time instead of the delta time, and the engine's own row replaces the stand-in as soon as a transcript
+read contains it. A terminal event keeps the stand-in in place until the finished message has loaded,
+so the row never vanishes between events. A failed or cancelled request clears the stand-in; other
+views and automatic jobs still follow the first-delta rule.
 
 All three jobs belong to one message id. The engine creates the message row at the start
 (manual jobs also pass `inputID`; automatic ones do not). `src/engines/opencode.js` therefore remembers
@@ -1488,10 +1497,10 @@ the page knows whether it has seen the job's first delta.
 **A failure is not "Compacted".** The row says `Compaction failed:`, shows the engine's own sentence
 (`Compaction was interrupted`, `Compaction cancelled`, the provider's error) on the head in red for as much
 width as it has, and keeps the full sentence in the tooltip and fold. A cancelled manual compaction is
-already named by the chip and toast and stays out of the chat. A compaction ended before its first delta
-(the model failed to load, Stop landed during the wait) appears straight away as its terminal row, with
-no duration claimed. A quiet or automatic job has the same lifecycle; a message first seen already
-finished has no honest duration to show.
+already named by the chip and toast and stays out of the chat. For a quiet or automatic job, a
+compaction ended before its first delta (the model failed to load, Stop landed during the wait) appears
+straight away as its terminal row, with no duration claimed. A message first seen already finished has
+no honest duration to show.
 
 The lifecycle lives in `web/compaction-lifecycle.js`: it starts from the engine's own status; the old page maps
 `compactionStarted`/`compactionDone` and the server's `settleStaleCompactions` are gone. A page first opened

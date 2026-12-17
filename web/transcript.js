@@ -27,7 +27,7 @@ import { chatAtBottom, chatFollows, scrollChatToBottom, renderChatNav, captureCh
 import { currentProject, roleLabel, groupTurns, currentForm } from './run-view.js';
 import { renderTrace, tracesFor, traceSig, renderSessionStream, settleTraces } from './traces.js';
 import { compactRow, durationText } from './compact-row.js';
-import { compactionView, compactionVisible, compactionLifecycleSig } from './compaction-lifecycle.js';
+import { compactionView, compactionVisible, compactionLifecycleSig, pendingManualCompaction } from './compaction-lifecycle.js';
 import { renderRemoveChip, removeButtonHtml } from './remove-exchange.js';
 import { nodeWindow, moreNodes, loadNodesHtml, settleWindow, LEAVE_HOLD_MS, LEAVE_FADE_MS } from './node-window.js';
 import { explainProviderError } from './provider-error.js';
@@ -560,12 +560,16 @@ export function renderTranscript() {
   // this path remains so older chats still show their start post.
   const compactPost = wired.compactPostOf();
   const postHtml = compactPost ? compactPostHtml(compactPost) : '';
+  // A manual Compact has a row from the click, before the engine has admitted or
+  // written anything. It sits at the end and gives way when the engine's own
+  // compaction message is in the transcript.
+  const pendingCompact = pendingManualCompaction();
   // A question needs room even when the conversation is empty: the panel is the
   // dock's own child and takes its height from the dock, so a freshly opened
   // session (a strip of composer) would show a 64px form with its buttons
   // hanging outside it. A form is something to read, so the dock opens for it.
   const hasHistory =
-    showable.length > 0 || Boolean(postHtml) || Boolean(modeNote) || Boolean(pending) || Boolean(waitPost) || Boolean(currentForm()) || alarmsHere().length > 0;
+    showable.length > 0 || Boolean(postHtml) || Boolean(modeNote) || Boolean(pending) || Boolean(waitPost) || Boolean(pendingCompact) || Boolean(currentForm()) || alarmsHere().length > 0;
   // The dock is a bare composer while empty and fills the stage once there is
   // anything to show; the CSS keys off this class, so set it on every render.
   $('chatDock')?.classList.toggle('has-history', hasHistory);
@@ -803,6 +807,15 @@ export function renderTranscript() {
   // The shutdown countdown is drawn with the pane (see paneTail) or, with no pane open,
   // here at the end. Never after the pane: nothing spawns under it, ever.
   if (paneAt < 0) html += powerRow;
+  if (pendingCompact) {
+    html += compactRow({
+      id: 'pending',
+      running: true,
+      limit: wired.architectLimit?.() || 0,
+      since: pendingCompact.since,
+      status: 'running',
+    });
+  }
   // The engine gives the newest page and an opaque cursor for the page before it.
   // The button is part of the conversation, at its top, only when there is more.
   const earlier = hasHistory && state.earlierCursor

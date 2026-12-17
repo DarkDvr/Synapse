@@ -66,9 +66,13 @@ Requirements, Decisions, Work State (Completed, Active, Blocked). That summary i
 handover, and it is text we can read.
 
 1. The operator confirms.
-2. `engine.compact(session)`; wait for a completed compaction with a `summary` —
-   30–120 s on a big context, and the chip shows "Compacting…" while nothing else can
-   be sent.
+2. The chip shows "Compacting…", and the chat immediately gains a running
+   `Compacting` tool card at the bottom from the click itself, before the request has
+   even answered. `engine.compact(session)` then waits for a completed compaction with
+   a `summary` — 30–120 s on a big context, and nothing else can be sent meanwhile.
+   The click's clock runs on that row; when the engine's own compaction message lands,
+   it takes over the row without doubling it or resetting the clock. A failed or
+   cancelled request removes the stand-in with its toast.
 3. Write the summary into the project document; append a compacted line to the Log.
 4. Leaving the same session in place, reload its transcript. The engine's compaction
    row is the only new card; the chat, draft and scroll stay.

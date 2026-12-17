@@ -1692,7 +1692,9 @@ function connectStream() {
       // written in (reported 21 Nov). They are re-derived from the server's own lists
       // and the transcript, which are clean.
       state.sessionTrace = { key: '', stream: null };
-      resetCompactions();
+      // A reconnect during a manual Compact must keep the row the click spawned;
+      // opening another chat or losing the chat clears it through resetCompactions().
+      resetCompactions({ keepPending: true });
       state.toolsInFlight.clear();
       state.archCtx = null;
       endWait();

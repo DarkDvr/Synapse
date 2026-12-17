@@ -14,6 +14,8 @@ import { api } from './api.js';
 import { toast } from './toast.js';
 import { findSession } from './projects.js';
 import { renderComposer } from './composer.js';
+import { renderTranscript } from './transcript.js';
+import { beginManualCompaction, endManualCompaction } from './compaction-lifecycle.js';
 import { canReach } from './link-guard.js';
 
 const missing = (name) => () => {
@@ -127,8 +129,10 @@ export async function runCompact() {
   state.compactUntil = 0;
   clearTimeout(compactTimer);
   state.compacting = true;
+  beginManualCompaction(sessionId);
   renderCompactChip();
   renderComposer();
+  renderTranscript();
   try {
     await api('POST', `/api/sessions/${encodeURIComponent(sessionId)}/compact`);
     state.compacting = false;
@@ -137,14 +141,19 @@ export async function runCompact() {
     await wired.loadMessages();
   } catch (err) {
     state.compacting = false;
+    endManualCompaction(sessionId);
     renderCompactChip();
     renderComposer();
+    renderTranscript();
     const cancelled = err.status === 409 && /cancel/i.test(String(err.message || ''));
     toast(
       cancelled ? 'Compaction Cancelled' : 'Could Not Compact',
       cancelled ? 'The conversation was left exactly as it was.' : err.message,
     );
     return;
+  } finally {
+    endManualCompaction(sessionId);
   }
   renderCompactChip();
+  renderTranscript();
 }

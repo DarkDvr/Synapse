@@ -1,10 +1,11 @@
 // One compaction lifecycle for the open chat.
 //
 // The engine announces a compaction when it admits the work, then waits for the
-// provider — a local model may spend minutes loading its weights first. That
-// admission is not useful work on screen yet. A card appears only when the engine
-// starts returning the summary (its first delta), and it stays until the engine's
-// terminal event or its persisted terminal status replaces it.
+// provider — a local model may spend minutes loading its weights first. Automatic
+// compactions stay out of the chat until the engine starts returning the summary
+// (the first delta). A manual Compact is different: the operator just asked for it,
+// so its row is drawn from the click and handed over to the engine's own message
+// when that lands.
 //
 // The engine already persists "completed" and "failed" on the compaction message.
 // This module remembers terminal events by message id so a transcript poll that was
@@ -14,11 +15,61 @@
 import { state } from './state.js';
 import { EV } from './events.js';
 
-export const emptyCompaction = () => ({ startedId: '', activeSince: new Map(), terminal: new Map() });
+export const emptyCompaction = () => ({ startedId: '', activeSince: new Map(), terminal: new Map(), pending: null });
 
 /** Start a new chat (or reconnect): no old compaction may paint into it. */
-export function resetCompactions() {
+export function resetCompactions({ keepPending = false } = {}) {
+  const pending = keepPending ? state.compaction?.pending : null;
   state.compaction = emptyCompaction();
+  if (pending?.sessionId && pending.sessionId === state.sessionId) state.compaction.pending = pending;
+}
+
+/**
+ * The operator started a manual compact from this page: show its row now, before
+ * the request has even reached the engine. The click time is the clock's start.
+ */
+export function beginManualCompaction(sessionId, at = Date.now()) {
+  const id = String(sessionId || '');
+  if (!id) return null;
+  const view = state.compaction || (state.compaction = emptyCompaction());
+  const known = new Set(
+    (state.messages || [])
+      .filter((m) => m?.type === 'compaction' && m.id)
+      .map((m) => String(m.id)),
+  );
+  view.pending = {
+    sessionId: id,
+    since: Number.isFinite(Number(at)) ? Number(at) : Date.now(),
+    jobId: '',
+    known,
+  };
+  return view.pending;
+}
+
+/** The manual request ended without a handover (or its card is already loaded). */
+export function endManualCompaction(sessionId = '') {
+  const view = state.compaction;
+  if (!view?.pending) return false;
+  if (sessionId && view.pending.sessionId !== String(sessionId)) return false;
+  view.pending = null;
+  return true;
+}
+
+/**
+ * The running row a manual compact shows until the engine's own message arrives.
+ * A compaction message already present before the click is old history, not this job.
+ */
+export function pendingManualCompaction() {
+  const view = state.compaction || {};
+  const pending = view.pending;
+  if (!pending?.sessionId || pending.sessionId !== state.sessionId) return null;
+  const known = pending.known || new Set();
+  for (const m of state.messages || []) {
+    if (m?.type !== 'compaction' || !m.id) continue;
+    if (known.has(String(m.id))) continue;
+    if (compactionVisible(m)) return null;
+  }
+  return { since: Number(pending.since) || 0 };
 }
 
 /** The engine's own sentence for a failed compaction, wherever its event carries it. */
@@ -55,7 +106,13 @@ export function noteCompactionLifecycle(ev, at = Date.now()) {
   let id = knownId(ev);
 
   if (type === EV.compactionStarted) {
-    if (id) view.startedId = id;
+    if (id) {
+      view.startedId = id;
+      if (view.pending?.sessionId === ev.sessionId) {
+        view.pending.jobId = id;
+        if (!view.activeSince.has(id)) view.activeSince.set(id, view.pending.since);
+      }
+    }
     return { admitted: true, id, changed: false };
   }
 
@@ -63,7 +120,12 @@ export function noteCompactionLifecycle(ev, at = Date.now()) {
     id = id || view.startedId || newestRunningMessage();
     if (!id || view.terminal.has(id)) return { changed: false };
     const newlyActive = !view.activeSince.has(id);
-    if (newlyActive) view.activeSince.set(id, at);
+    if (newlyActive) {
+      const pending = view.pending;
+      const manual = pending?.sessionId === ev.sessionId && (!pending.jobId || pending.jobId === id);
+      if (manual && !pending.jobId) pending.jobId = id;
+      view.activeSince.set(id, manual ? pending.since : at);
+    }
     return { active: true, newlyActive, id, changed: newlyActive };
   }
 
@@ -113,6 +175,16 @@ export function reconcileCompactionMessages(messages, at = Date.now()) {
       existing.error = error;
     }
     view.activeSince.delete(id);
+    // The finished engine row has arrived: its terminal message replaces the
+    // manual click's stand-in. A terminal event alone keeps the stand-in until
+    // this transcript read lands, so the row does not vanish between the two.
+    if (
+      view.pending &&
+      (view.pending.jobId === id ||
+        (!view.pending.jobId && !(view.pending.known?.has?.(id))))
+    ) {
+      view.pending = null;
+    }
   }
 }
 
@@ -179,5 +251,6 @@ export function compactionLifecycleSig() {
   const terminal = [...(view.terminal || new Map())]
     .map(([id, t]) => `${id}:${t.status}:${t.error || ''}:${t.durationMs || 0}`)
     .join(',');
-  return `${active || ''}|${terminal || ''}`;
+  const pending = view.pending ? `${view.pending.sessionId}:${view.pending.since}` : '';
+  return `${pending}|${active || ''}|${terminal || ''}`;
 }
