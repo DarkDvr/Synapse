@@ -458,6 +458,28 @@ this change completed a 1440×1440 edit in **66.59 s** on ComfyUI's own clock (6
 the image came back 1440×1440. Because the cleanup now feeds the save directly, warm edit
 batches keep the Qwen model resident between jobs instead of reloading it per picture.
 
+**The first full-model edit batch was overexposed by the old Turbo sampler settings.**
+The three edits at 14:50–14:52 came back chalk-white: 22.8%, 49.4% and 81.4% of pixels had
+luma at least 245, against 0.2% in the input and a mean luma of 228–249 against 148.5.
+The saved graphs showed why: `459:458 KSampler` still carried **steps 7, CFG 1.1** from the
+old `qwen-image-2.1-turbo-Q6_K.gguf`. The installed replacement is the **base**
+`qwen_image_2.1_int8_convrot.safetensors`, not Turbo. Comfy-Org's Qwen-Image-2.1 base
+templates use **25 steps, CFG 1, euler, simple**; the full-frame watercolour repaint needs
+the full step count. Comfy's guide notes that raising CFG over-sharpens edges and shifts
+exposure over-bright or over-dim, while localized edits can take fewer steps but a rewrite
+of the whole frame cannot.
+
+The live edit sampler is now **steps 25, CFG 1.0**, with euler/simple unchanged; the previous
+file is `synapse_image_edit_api.before-base-sampling-settings.json`. Replaying the third
+prompt with the same seed and the same 2160×1216 input completed in **149.27 s** on
+ComfyUI's clock (150.2 s through `renderImage`), inside the live 300 s limit. Its 4.87 MB
+PNG retained the sepia linework and warm washes: mean luma 215.0, pixels at or above 245
+fell to **6.4%**, and luma variation rose from 23.1 to 28.4. It remains a light watercolour
+because that prompt explicitly asked for white gouache highlights, warm gentle light and
+rosy pink; the first two prompts asked for white paper showing through, airy pastels and a
+loose, bright wash, so expect those looks to stay lighter than the source too. The failed
+14:50–14:52 files were left untouched as history.
+
 **A timed-out render is declared stuck, not merely unanswered.** `timeoutSec` (the live
 config is 300 s) is a hard per-render deadline. At the deadline `renderImage` calls
 `cancelComfyJob`: `POST /interrupt` with that prompt id, `POST /queue` delete, then polls

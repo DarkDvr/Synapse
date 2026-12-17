@@ -50,8 +50,10 @@ const editTemplate = (extra = {}) => ({
     class_type: 'KSampler',
     inputs: {
       seed: 1,
-      steps: 7,
-      cfg: 1.1,
+      steps: 25,
+      cfg: 1,
+      sampler_name: 'euler',
+      scheduler: 'simple',
       model: ['459:469', 0],
       positive: ['459:474', 0],
       negative: ['459:474', 1],
@@ -86,6 +88,14 @@ test('the seed lands on a KSampler field, and no noise_seed is invented', () => 
   const g = buildEditGraph(editTemplate(), { prompt: 'x', seed: 4242, references: ['a.png'] });
   assert.equal(g['459:458'].inputs.seed, 4242);
   assert.equal('noise_seed' in g['459:458'].inputs, false);
+});
+
+test('a render leaves the template\'s own sampler settings alone', () => {
+  const g = buildEditGraph(editTemplate(), { prompt: 'x', references: ['a.png'], seed: 42, width: 2160, height: 1216 });
+  assert.equal(g['459:458'].inputs.steps, 25, 'the full base model needs its full step count');
+  assert.equal(g['459:458'].inputs.cfg, 1, 'the official base path keeps CFG at 1');
+  assert.equal(g['459:458'].inputs.sampler_name, 'euler');
+  assert.equal(g['459:458'].inputs.scheduler, 'simple');
 });
 
 test('the size is written on the Int nodes, and the cleanup pass keeps reading them', () => {
