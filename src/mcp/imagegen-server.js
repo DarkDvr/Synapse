@@ -148,10 +148,7 @@ const EDIT_TOOL = {
     'is style and light — an object brought in from another picture arrives with its own, and an edit that ' +
     'does not say otherwise lands it under the baseline\'s shadow looking pasted in. So say it: "the pendant ' +
     'from <image2>, lit by <image1>\'s light and in its palette" is the sentence that makes one picture out ' +
-    'of two. `negative_prompt` adds things to steer away from to the workflow\'s own built-in negative ' +
-    'list; it never replaces that list, and it only has an effect when the workflow\'s sampler CFG is above ' +
-    '1. At CFG 1 ComfyUI skips the negative pass altogether, so the extra words do nothing and the wanted ' +
-    'result belongs in `prompt`. That is also why an edit beats a fresh render for "same picture, one thing different". Choose ' +
+    'of two. That is also why an edit beats a fresh render for "same picture, one thing different". Choose ' +
     'a size close to the baseline\'s own shape — a large change of shape shifts the composition — and with ' +
     'no size the edit follows the baseline\'s shape itself. One call is one attempt: open the file ' +
     'it returns and look at the picture before deciding anything, and change the prompt rather than the ' +
@@ -179,16 +176,6 @@ const EDIT_TOOL = {
           'from <image2> at the right edge, lit by <image1>\'s light and in its palette." Say nothing about ' +
           'what should stay — unmentioned is kept — except the style and the light, which you name so that ' +
           'anything brought in from another picture is not pasted in under its own lighting.',
-      },
-      negative_prompt: {
-        type: 'string',
-        maxLength: 1000,
-        description:
-          'Additional things this edit should steer away from, in plain prose: "blurry text, extra fingers, ' +
-          'watermark". Appended to the edit workflow\'s own default negative prompt with a comma; it never ' +
-          'replaces the default. Only effective when the workflow sampler CFG is above 1. At CFG 1 — the Qwen ' +
-          'Image 2.1 base default — ComfyUI skips the unconditional pass, so this is ignored and the reply says ' +
-          'so; leave it out and describe the wanted result positively in `prompt`.',
       },
       width: {
         type: 'integer',
@@ -516,12 +503,6 @@ async function handle(msg) {
       }
       if (prompt.length > 4000) {
         return toolText(id, 'That prompt is too long to be useful (over 4000 characters). Condense it to what matters.', true);
-      }
-      if (args.negative_prompt !== undefined && typeof args.negative_prompt !== 'string') {
-        return toolText(id, 'negative_prompt must be a plain string of things to steer away from, or omitted.', true);
-      }
-      if (typeof args.negative_prompt === 'string' && args.negative_prompt.trim().length > 1000) {
-        return toolText(id, 'That negative_prompt is too long (over 1000 characters). Keep only the few things that matter.', true);
       }
       if (args.loras !== undefined) {
         try {

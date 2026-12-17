@@ -118,14 +118,11 @@ test('the image tool advertises both forms for transparent and a list for loras'
     assert.match(loras.description, /NS\\Krea2\\my-lora\.safetensors:0\.8/);
     assert.match(create.description, /limit: 4/);
     assert.match(create.description, /NS\\Krea2\\my-lora\.safetensors:0\.8/);
-    const negative = edit.inputSchema.properties.negative_prompt;
-    assert.equal(negative.type, 'string', 'imagegen_edit exposes an additional negative prompt');
-    assert.equal('negative_prompt' in create.inputSchema.properties, false, 'only the edit tool exposes it');
-    assert.match(negative.description, /Appended to the edit workflow's own default negative prompt/);
-    assert.match(negative.description, /only effective when the workflow sampler CFG is above 1/i);
-    assert.match(negative.description, /At CFG 1 .* skipped|At CFG 1 .* ignored/i);
-    assert.match(edit.description, /CFG is above 1/);
-    assert.ok(negative.maxLength > 0);
+    assert.doesNotMatch(
+      JSON.stringify(edit),
+      /negative/i,
+      'imagegen_edit offers no negative parameter and does not mention one',
+    );
   } finally {
     child.stdin.end();
     child.kill();

@@ -265,23 +265,6 @@ function writePrompt(graph, sampler, prompt) {
   return true;
 }
 
-/**
- * Where the sampler's negative conditioning keeps its text.
- *
- * Qwen Image 2.1 keeps both strings on the same encoder node (`negative_prompt`); a
- * template may instead wire a separate text node. The template's string is the base
- * list and is never replaced when a model adds its own words.
- */
-function negativeTarget(graph, sampler) {
-  const node = linked(graph, sampler.inputs?.negative);
-  if (!node?.inputs) return null;
-  if (typeof node.inputs.negative_prompt === 'string') return { node, field: 'negative_prompt' };
-  const holder = textHolder(graph, node.inputs?.negative_prompt);
-  if (holder) return holder;
-  const field = TEXT_INPUTS.find((k) => typeof node.inputs?.[k] === 'string');
-  return field ? { node, field } : null;
-}
-
 const WRITABLE_TEXT = ['value', 'text', 'string', 'prompt'];
 
 /**
@@ -811,17 +794,7 @@ function referenceChain(graph, ref) {
  * order the model gave them: first is the baseline.
  */
 export function buildEditGraph(template, opts = {}) {
-  const {
-    prompt = '',
-    negative = '',
-    seed,
-    width,
-    height,
-    prefix,
-    folder = '',
-    references = [],
-    keepWarm = false,
-  } = opts;
+  const { prompt = '', seed, width, height, prefix, folder = '', references = [], keepWarm = false } = opts;
   const graph = clone(template);
   const taken = Number.isFinite(seed) ? seed : Math.floor(Math.random() * 2 ** 48);
 
@@ -853,23 +826,6 @@ export function buildEditGraph(template, opts = {}) {
     );
   }
   if (!references.length) throw new Error('An edit needs at least one image.');
-
-  // The template's negative prompt is the default and is never replaced. Extra words from
-  // the model are appended only when CFG is above 1: at CFG 1 ComfyUI skips the
-  // unconditional pass altogether, so writing anything there would promise an effect the
-  // sampler never gives. A model that wants negatives needs a workflow configured for them.
-  const extraNegative = String(negative ?? '').trim();
-  if (extraNegative && Number(sampler.inputs.cfg) > 1) {
-    const target = negativeTarget(graph, sampler);
-    if (!target) {
-      throw new Error(
-        "The edit workflow's negative prompt is not text Synapse can write. Leave the " +
-          'additional negative prompt out, or point the image tool at a workflow whose negative text is a string.',
-      );
-    }
-    const base = String(target.node.inputs[target.field] ?? '').trim();
-    target.node.inputs[target.field] = base ? `${base}, ${extraNegative}` : extraNegative;
-  }
 
   for (let n = 0; n < references.length; n += 1) {
     const name = String(references[n]);
@@ -1409,7 +1365,6 @@ export async function renderImage(cfg, call, options = {}) {
       graph = edit
         ? buildEditGraph(template, {
             prompt: call.prompt,
-            negative: call.negative_prompt ?? call.negative ?? '',
             seed,
             width: size?.width,
             height: size?.height,
@@ -1436,17 +1391,6 @@ export async function renderImage(cfg, call, options = {}) {
       // The graph was refused before anything was rendered: the sentence is the model's,
       // telling it what to change — a template fault is still not its fault, so no retry.
       return { ok: false, why: err.message };
-    }
-
-    if (edit) {
-      const extraNegative = String(call.negative_prompt ?? call.negative ?? '').trim();
-      const sampler = Object.values(graph).find((node) => SAMPLERS.includes(node?.class_type));
-      if (extraNegative && !(Number(sampler?.inputs?.cfg) > 1)) {
-        notes.push(
-          'The additional negative prompt was not applied: this edit workflow runs at CFG 1, ' +
-            'where ComfyUI skips the negative pass.',
-        );
-      }
     }
 
     const res = await fetch(`${base}/prompt`, {

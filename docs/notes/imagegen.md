@@ -84,18 +84,14 @@ switch is set to and writes the one plain string node on that path. If there is 
 it refuses rather than guess — writing the style constant would silently replace the prompt.
 The style and the other branch stay as the operator saved them.
 
-**The workflow owns the default negative prompt; edits may add to it only when CFG is above
-1.** At CFG 1 ComfyUI sets `uncond = None` and never runs the unconditional pass
-(`comfy/samplers.py`, `sampling_function`), so negative text never reaches the sampler; an
-empty negative node costs one CLIP encode and nothing per step. The live edit template keeps
-the operator's own default: `AI slop artifacts. Excessive detail.` `imagegen_edit` exposes an
-optional `negative_prompt` string. Words passed there are appended with a comma after the
-template's default; they never replace it. `buildEditGraph` writes them only when the
-sampler's CFG is above 1. At CFG 1 it leaves the graph's default untouched and the successful
-reply says the addition was not applied. Above 1, if the template's negative text cannot be
-written, the render is refused before anything starts. `imagegen_create` still does not offer
-a negative prompt; its coach tells a model to describe the empty scene instead of what to
-leave out.
+**There is no negative parameter**, and neither image tool offers or mentions one. At CFG 1
+the default for Qwen Image 2.1, ComfyUI sets `uncond = None` and never runs the unconditional
+pass (`comfy/samplers.py`, `sampling_function`), so the template's negative widget never
+reaches the sampler. The live edit template keeps the operator's authored text
+`AI slop artifacts. Excessive detail.` as part of their workflow file, untouched. The empty
+negative node costs one CLIP encode and nothing per step; it is left wired because the sampler
+requires the input, not because it does anything. The create coach tells a model to describe
+the empty scene instead of what to leave out.
 
 ## What Synapse does to the copy
 
