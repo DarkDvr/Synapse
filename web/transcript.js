@@ -338,7 +338,12 @@ function arrive(el, before, firstDraw) {
   }
 }
 
-export function renderTranscript() {
+export function renderTranscript(force = false) {
+  // A chat switch paints once, on purpose, under its curtain. Everything else is a
+  // poll from the old or half-loaded target and must not touch the DOM mid-fade.
+  const forced = force === true;
+  if (state.switching && !forced) return;
+  const settleArrivals = forced;
   resetToolSlots();
   // A trace whose run is off the board is over, whatever its last event said. Closing it
   // here is what stops a finished worker's pane from sitting on screen saying "Thinking…"
@@ -840,7 +845,9 @@ export function renderTranscript() {
   const firstDraw = chat !== drawnFor;
   drawnFor = chat;
   el.innerHTML = earlier + html + modeNote + waitPost + pending;
-  arrive(el, seenRows, firstDraw);
+  // The curtain is the only motion of a switch; a second settle-in on top made the
+  // reveal feel busy and restarted the old chat's arrival clock.
+  arrive(el, seenRows, firstDraw && !settleArrivals);
   // The live panel's slide is a transform on a node this rebuild just replaced, so
   // the offset has to be put back or the text snaps to its first line.
   restoreStreamView();

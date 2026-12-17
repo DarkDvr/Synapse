@@ -130,6 +130,19 @@ columns and two rows at every window size:
   auto` with `min-height: 0`, `.chat-scroll` is the only scroller and reserves its gutter,
   and the composer is row 2 in both modes — so an empty chat names its row instead of
   floating at the top.
+- **A chat switch is one shared curtain, never an animated transcript message by message.**
+  `web/chat-switch.js` covers the transcript (`state.switching`), painting the new chat
+  under the cover at its end and lifting it once. The old chat fades in 120ms; the quiet
+  `Opening conversation` status waits 140ms and stays at least 150ms, so a fast load never
+  flashes it. The reveal is 180ms. Only `opacity` transitions, and the load-bearing box
+  stays put: `chat-view` wraps the transcript and loader, while the dock border, cards,
+  rail and composer keep their geometry. `prefers-reduced-motion` removes the waits and
+  the pulse. Each `openSession` carries its own `sessionAsked` ticket and checks it after
+  every await; a stale open cannot paint, scroll or lift the curtain. `projects.js` gives
+  each rail click an `openIntent`, shares one `creatingChats` promise per project, and
+  only the newest intent opens the created session. Polls do not draw during a switch:
+  `loadMessages(forSwitch)` and `renderTranscript(force)` both refuse unless it is the
+  winning switch paint. Sending is held with `state.switching`; the composer stays visible.
 - **The work area is left-anchored and capped.** `.content-wrap` is a column flex item with
   `width: 100%; margin: 0`; `margin: 0 auto` on it made the whole room shrink-to-fit, so
   Multi looked fine while Single collapsed to ~380px and drifted right. `--work-w: 1240px`

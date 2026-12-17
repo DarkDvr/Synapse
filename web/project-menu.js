@@ -5,8 +5,8 @@
 // destructive thing in the rail, so it asks, and it says what will happen to the
 // folder rather than to the conversation.
 //
-// Four things come from app.js and are wired at boot: the dialog, opening a chat,
-// the empty view, and the slug a project name becomes.
+// Three things come from app.js and are wired at boot: the dialog, the empty view,
+// and the slug a project name becomes.
 import { state } from './state.js';
 import { esc, fmtBytes } from './format.js';
 import { $ } from './dom.js';
@@ -31,12 +31,11 @@ const missing = (name) => () => {
 };
 const wired = {
   openDialog: missing('openDialog'),
-  openSession: missing('openSession'),
   showNothing: missing('showNothing'),
   slug: missing('slug'),
 };
 
-/** Hand this module the four things that live in app.js. Called once, at boot. */
+/** Hand this module the three things that live in app.js. Called once, at boot. */
 export function projectMenuWiring(fns) {
   Object.assign(wired, fns);
 }
@@ -267,13 +266,15 @@ export function recycleReason(message) {
 
 export async function createChat(projectId) {
   const project = state.projects.find((p) => p.id === projectId);
-  if (!project) return;
-  if (project.exists === false) return;
+  if (!project) return null;
+  if (project.exists === false) return null;
   try {
     const { session } = await api('POST', '/api/sessions', chatBody(project.id));
     await loadProjects();
-    await wired.openSession(session.id);
-  } catch { /* An open that failed changes nothing on screen. */ }
+    // The caller owns navigation: with several projects clicked at once only the
+    // newest one may open this session. A failed open changes nothing on screen.
+    return session?.id || null;
+  } catch { return null; }
 }
 
 export async function renameProject(id) {

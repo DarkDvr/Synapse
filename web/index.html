@@ -251,8 +251,17 @@
           <section class="chat-dock" id="chatDock" aria-label="Conversation">
             <!-- Notices belong to the conversation: this sits in the chat's top-left corner. -->
             <div class="toast-region" id="toastRegion" aria-live="polite" aria-atomic="false"></div>
-            <div class="chat-scroll" id="transcript"></div>
-            <div class="chat-tools">
+            <div class="chat-view" id="chatView">
+              <div class="chat-scroll" id="transcript"></div>
+              <!-- Quiet status while a project switch waits for its transcript. It replaces
+                   the old chat only after the fade has covered it; no skeleton guesses
+                   what the new conversation contains. -->
+              <div class="chat-loader" id="chatLoader" role="status">
+                <span class="chat-loader-mark" aria-hidden="true"></span>
+                <span>Opening conversation</span>
+              </div>
+            </div>
+            <div class="chat-tools" id="chatTools">
               <!-- The only reset: discards this conversation and leaves a handover.
                    Hidden unless the project is idle with something to discard, and
                    a second click within three seconds is the confirmation. It sits

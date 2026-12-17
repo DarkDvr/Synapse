@@ -21,8 +21,9 @@ test('double-clicking a project row opens its folder, the same as Browse', () =>
   // replacement, so the rail does not become a folder-only list.
   assert.match(app, /if \(project\) \{ openProjectChat\(project\.dataset\.project\)/, 'single click lost its chat');
   // Two clicks arrive before the first open has finished: one project must not make
-  // two sessions.
-  assert.match(read('web/projects.js'), /const openingChats = new Set\(\)/, 'nothing guards a double-open');
+  // two sessions. Creation is shared per project; a newer click decides which chat
+  // actually opens once that one session exists.
+  assert.match(read('web/projects.js'), /const creatingChats = new Map\(\)/, 'nothing guards double chat creation');
 });
 
 test('clicking the project that is already open does not re-open it', async () => {

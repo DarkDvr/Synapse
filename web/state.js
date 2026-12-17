@@ -180,6 +180,9 @@ export const state = {
   // A compact in flight: the chip says "Compacting…" and refuses a second click.
   // The chat is about to be replaced, so nothing else may be sent meanwhile.
   compacting: false,
+  // A deliberate project switch is covering the transcript while its chat loads.
+  // Transcript draws and sending wait for the winning request; see chat-switch.js.
+  switching: false,
   // Until when a first click on the chip is still a confirmation (three seconds).
   compactUntil: 0,
   streaming: false,

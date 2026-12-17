@@ -1649,7 +1649,15 @@ body.dark .sidebar-bottom,
 body[data-mode="single"] #runAuto { display: none; }
 /* min-height 0: the dock fills a definite stage height, so the transcript
    scrolls internally rather than stretching the page. */
+.chat-view {
+  position: relative;
+  min-width: 0; min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
 .chat-scroll {
+  grid-area: 1 / 1;
   min-height: 0;
   /* scrollbar-gutter keeps the content column fixed when the bar appears;
      overflow-x stays hidden so a long unbroken string can never introduce a
@@ -1657,6 +1665,55 @@ body[data-mode="single"] #runAuto { display: none; }
   overflow-y: auto; overflow-x: hidden;
   scrollbar-gutter: stable;
   padding: 11px 13px;
+  transition: opacity 0.18s ease-out;
+}
+
+/* A project switch: the old conversation lets go at once, and the new one fades
+   in under the same cover. Only the transcript contents and their corner tools
+   fade; the dock, cards and composer keep their places. The opaque-looking
+   surface is the dock itself, not a second coloured sheet, so the stage picture
+   and the panel's transparency do not double at the hand-off. */
+.chat-dock.is-switching .chat-scroll {
+  opacity: 0; pointer-events: none;
+  transition: opacity 0.12s ease-out;
+}
+.chat-tools { transition: opacity 0.16s ease-out; }
+.chat-dock.is-switching .chat-tools {
+  opacity: 0; pointer-events: none;
+  transition: opacity 0.12s ease-out;
+}
+.chat-dock.is-switching .chat-drop { visibility: hidden; }
+
+/* The loader shares no focus or clicks and sits above the hidden transcript.
+   It appears only after the cover's fade has had time to finish; a load that
+   lands before then lifts the curtain without ever flashing it. */
+.chat-loader {
+  position: absolute; inset: 0; z-index: 2;
+  display: flex; align-items: center; justify-content: center; gap: 9px;
+  pointer-events: none;
+  color: var(--muted);
+  font-size: calc(var(--chat-fs) * 0.86);
+  letter-spacing: 0.01em;
+  opacity: 0; visibility: hidden;
+  transition: opacity 0.14s ease-out, visibility 0s linear 0.14s;
+}
+.chat-dock.is-waiting .chat-loader {
+  opacity: 1; visibility: visible;
+  transition: opacity 0.14s ease-out, visibility 0s;
+}
+.chat-loader-mark {
+  width: 7px; height: 7px; flex: none; border-radius: 50%;
+  background: var(--violet-bright);
+  box-shadow: 0 0 0 4px rgba(124, 116, 255, 0.12);
+  animation: chat-loader-beat 1.35s ease-in-out infinite;
+}
+@keyframes chat-loader-beat {
+  0%, 100% { opacity: 0.32; transform: scale(0.82); }
+  50% { opacity: 1; transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-loader-mark { animation: none; opacity: 0.85; transform: none; }
+  .chat-scroll, .chat-tools, .chat-loader { transition: none; }
 }
 
 .msg { --speaker: var(--muted); margin-bottom: 15px; }

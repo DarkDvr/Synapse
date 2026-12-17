@@ -17,7 +17,7 @@ test('a compact keeps the same chat and reloads its transcript', () => {
 
 test('an ordinary chat switch swaps the box for that project\'s own draft', () => {
   const app = read('web/app.js');
-  assert.match(app, /async function openSession\(id, \{ keepDraft = false \} = \{\}\)/, 'no explicit opt-in');
+  assert.match(app, /async function openSession\(id, \{ keepDraft = false, animate = false \} = \{\}\)/, 'the switch motion is not opt-in');
   const block = app.slice(app.indexOf('async function openSession'), app.indexOf('state.busyInfo = null'));
   assert.match(block, /if \(!keepDraft\) \{/, 'the swap is not guarded');
   // 3 Dec: the box is not emptied on a switch. The words go with the project they

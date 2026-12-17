@@ -12,6 +12,7 @@ import { renderMarkdown } from './md.js';
 import { EV, turnEnded, turnOver, shortEvent } from './events.js';
 import { busyNow, endedOnCut, idleTurnCanSettle, settleIdleView } from './turn-live.js';
 import { state } from './state.js';
+import { beginChatSwitch, chatSwitchReady, waitForChatSwitch, finishChatSwitch } from './chat-switch.js';
 import { resumeLiveTurn } from './live-resume.js';
 import { stashDraft, readDraft } from './drafts.js';
 import { waitBegin, waitStep, waitReasoning, waitWriting, waitRetry, waitMetrics, waitHolding, waitEnd, waitingText } from './waiting.js';
@@ -975,7 +976,14 @@ function clearSelection() {
     // A page with no selection API has nothing to clear.
   }
 }
-async function openSession(id, { keepDraft = false } = {}) {
+let sessionAsked = 0;
+
+async function openSession(id, { keepDraft = false, animate = false } = {}) {
+  const asked = ++sessionAsked;
+  const mine = () => asked === sessionAsked && state.sessionId === id;
+  if (animate) beginChatSwitch();
+  else finishChatSwitch();
+  if (animate) clearSelection();
   // Who we are leaving, before `sessionId` becomes the new chat: the draft belongs to
   // the project we are in, and its words are read from the box on the way out.
   const leaving = projectOf(state.sessionId);
@@ -1061,34 +1069,58 @@ async function openSession(id, { keepDraft = false } = {}) {
   setView();
   renderTree();
   renderCompactChip();
-  await loadMessages();
-  // If this chat finished while another project was on screen — or while Synapse was
-  // closed — the transcript's last completed turn is the honest end of its clock.
-  reconcileClocks({
-    busy: state.busy || isBusy(id),
-    endedAt: lastCompletedAt(state.messages),
-    fallbackMs: transcriptWorkMs(state.messages),
-  });
-  // A session is opened to read where it got to, not where it started: put the
-  // transcript at its end once, without touching the page (the role cards above it
-  // are where the operator's eye goes next anyway).
-  const el = chatScroller();
-  if (el) el.scrollTop = el.scrollHeight;
-  // The place to keep is the end of the conversation just opened.
-  captureChatSlack();
-  refreshPending();
-  // The question panel is moved, never rebuilt, so a chat switch has to redraw it
-  // explicitly: the previous chat's question must not stay under this chat's report,
-  // and this chat's own question has to appear even when the poll learned nothing and
-  // its signature therefore did not change (20 Nov).
-  renderAskPanel();
-  renderToolUsage();
-  loadPlan();
-  // The dock and the stage settle a beat after this — the role cards' row, the plan
-  // pane and the transcript are measured in that order. The first scroll lands where
-  // the box is now; the ResizeObserver keeps the end glued while the box changes, so
-  // nothing jumps afterwards (reported 21 Nov).
-  requestAnimationFrame(() => { if (chatFollows()) scrollChatToBottom(); });
+  try {
+    await loadMessages(animate);
+    // A newer click may have replaced this open while its fetch was in flight.
+    // Its late answer must not paint, scroll, draw cards or lift the shared curtain.
+    if (!mine()) return;
+    if (animate) {
+      chatSwitchReady();
+      await waitForChatSwitch();
+      if (!mine()) return;
+      // Paint under the cover, at the real end of the new conversation. Polls and
+      // events were held back by state.switching, so this is its first frame.
+      renderTranscript(true);
+    }
+    // If this chat finished while another project was on screen — or while Synapse was
+    // closed — the transcript's last completed turn is the honest end of its clock.
+    reconcileClocks({
+      busy: state.busy || isBusy(id),
+      endedAt: lastCompletedAt(state.messages),
+      fallbackMs: transcriptWorkMs(state.messages),
+    });
+    // A session is opened to read where it got to, not where it started: put the
+    // transcript at its end once, without touching the page (the role cards above it
+    // are where the operator's eye goes next anyway).
+    const el = chatScroller();
+    if (el) el.scrollTop = el.scrollHeight;
+    // The place to keep is the end of the conversation just opened.
+    captureChatSlack();
+    refreshPending();
+    // The question panel is moved, never rebuilt, so a chat switch has to redraw it
+    // explicitly: the previous chat's question must not stay under this chat's report,
+    // and this chat's own question has to appear even when the poll learned nothing and
+    // its signature therefore did not change (20 Nov).
+    renderAskPanel();
+    renderToolUsage();
+    loadPlan();
+    // The dock and the stage settle a beat after this — the role cards' row, the plan
+    // pane and the transcript are measured in that order. The first scroll lands where
+    // the box is now; the ResizeObserver keeps the end glued while the box changes, so
+    // nothing jumps afterwards (reported 21 Nov). Only the still-current switch may
+    // use the frame: a newer click has its own end to seek.
+    requestAnimationFrame(() => {
+      if (!mine()) return;
+      if (chatFollows()) scrollChatToBottom();
+    });
+  } finally {
+    if (animate && mine()) {
+      finishChatSwitch();
+      // Send and Stop were held while the new state was taking over. Repaint once the
+      // curtain is opening so the controls match the chat now in front of the operator.
+      renderComposer();
+    }
+  }
 }
 
 // ── the Architect's post, opened on its first token ─────────────
@@ -1335,6 +1367,7 @@ function closeReasoningFolds() {
 }
 
 function showNothing() {
+  finishChatSwitch();
   flushClocks();
   endWait();
   clearModeNote();
@@ -1383,7 +1416,8 @@ function lastCompletedAt(messages = []) {
 let messagesAsked = 0;
 let earlierBusy = false;
 
-async function loadMessages() {
+async function loadMessages(forSwitch = false) {
+  const switchingLoad = forSwitch === true;
   // The chat this request is for. It can be replaced while the request is in
   // flight — a compact deletes the old chat as the new one opens — and a late
   // answer must not land in the chat that is open now. The poll did exactly
@@ -1391,6 +1425,9 @@ async function loadMessages() {
   // leaving the landing page a second after a successful compact.
   const id = state.sessionId;
   if (!id) return;
+  // Background polls must not race a deliberate switch's winning request or paint
+  // half-loaded state under its curtain. The open itself passes forSwitch.
+  if (state.switching && !switchingLoad) return;
   const asked = ++messagesAsked;
   /** Is this answer still the one the page is waiting for? */
   const current = () => state.sessionId === id && asked === messagesAsked;
@@ -3615,7 +3652,7 @@ async function bootPage() {
   removeExchangeWiring({ loadMessages });
   roleModelsWiring({ modelLabel, modelTitle, openDialog, renderRoleActivity });
   // The project menu asks for the dialog, opening a chat, the empty view and the slug.
-  projectMenuWiring({ openDialog, openSession, showNothing, slug });
+  projectMenuWiring({ openDialog, showNothing, slug });
   // The run's cards need their layout (they move with the stage) and the desk badge.
   liveRunsWiring({ applyRoleCardsLayout, renderDesk });
   // The poll for waiting cards needs the chime's answer and the status chip.

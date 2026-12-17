@@ -394,45 +394,68 @@ export function renderEmpty() {
 }
 
 /** A project's one conversation. With no chat yet, the first open makes one. */
-// A double-click asks for the same chat twice before the first request has come
-// back. Creating is the expensive half — two calls could make two sessions for one
-// project — so the second click joins the open that is already happening.
-const openingChats = new Set();
+
+// The rail can receive any number of clicks before the first request answers.
+// `openIntent` is the only order that matters: a continuation checks it after every
+// wait, so an older click cannot come back and open its project over a newer one.
+// Chat creation is still shared per project — repeated clicks never make two
+// sessions — but each caller waits for that same answer and only the newest click
+// is allowed to open it.
+let openIntent = 0;
+const creatingChats = new Map();
+
+function createChatOnce(projectId) {
+  if (creatingChats.has(projectId)) return creatingChats.get(projectId);
+  const job = Promise.resolve()
+    .then(() => wired.createChat(projectId))
+    .catch(() => null)
+    .finally(() => {
+      if (creatingChats.get(projectId) === job) creatingChats.delete(projectId);
+    });
+  creatingChats.set(projectId, job);
+  return job;
+}
 
 export async function openProjectChat(id) {
-  if (openingChats.has(id)) return;
-  openingChats.add(id);
-  try {
-    let p = state.projects.find((x) => x.id === id);
-    if (!p) return;
-    if (p.exists === false) {
-      toast('Folder Missing', `${p.directory} does not exist, so no conversation can run there.`);
-      return;
-    }
-    let chat = newestSession(p);
+  const intent = ++openIntent;
+  const stillWanted = () => intent === openIntent;
+  // A curtain belongs to a visible chat being replaced. Opening the first project
+  // from the landing page has no old conversation to release; let it appear directly.
+  const animate = state.view === 'session' && Boolean(state.sessionId);
+  let p = state.projects.find((x) => x.id === id);
+  if (!p) return;
+  if (p.exists === false) {
+    toast('Folder Missing', `${p.directory} does not exist, so no conversation can run there.`);
+    return;
+  }
+  let chat = newestSession(p);
+  if (!chat && p.sessionsKnown === false) {
+    // We do not know that this project has no chat — only that the last list read
+    // failed. Ask once more, and never create a session from an unknown answer.
+    await loadProjects({ keepOpen: true });
+    if (!stillWanted()) return;
+    p = state.projects.find((x) => x.id === id);
+    if (!p || p.exists === false) return;
+    chat = newestSession(p);
     if (!chat && p.sessionsKnown === false) {
-      // We do not know that this project has no chat — only that the last list read
-      // failed. Ask once more, and never create a session from an unknown answer.
-      await loadProjects({ keepOpen: true });
-      p = state.projects.find((x) => x.id === id);
-      if (!p) return;
-      chat = newestSession(p);
-      if (!chat && p.sessionsKnown === false) {
-        toast('Chat Not Loaded', 'Synapse could not read this project’s chats yet. Try again in a moment.');
-        return;
-      }
-    }
-    if (chat) {
-      // Clicking the project that is already open is not a request to reload it:
-      // re-opening cleared the draft and reset the transcript's scroll, and a
-      // double-click (open folder) sent that click first. There is nothing to do.
-      if (projectChatOpen(p)) return;
-      await wired.openSession(chat.id);
+      toast('Chat Not Loaded', 'Synapse could not read this project’s chats yet. Try again in a moment.');
       return;
     }
-    if (p.sessionsKnown !== false) await wired.createChat(p.id);
-  } finally {
-    openingChats.delete(id);
+  }
+  if (chat) {
+    // Clicking the project that is already open is not a request to reload it:
+    // re-opening cleared the draft and reset the transcript's scroll, and a
+    // double-click (open folder) sent that click first. There is nothing to do.
+    if (projectChatOpen(p)) return;
+    await wired.openSession(chat.id, { animate });
+    return;
+  }
+  if (p.sessionsKnown !== false) {
+    const sessionId = await createChatOnce(p.id);
+    // The project was made while the operator moved on. Keep the new session in the
+    // project's list and its rail, but do not drag the open view back to it.
+    if (!stillWanted() || !sessionId) return;
+    await wired.openSession(sessionId, { animate });
   }
 }
 

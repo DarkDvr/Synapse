@@ -71,6 +71,9 @@ function steerTarget() {
  */
 export function renderComposer() {
   const hasSession = Boolean(state.sessionId);
+  // A chat switch has replaced the state before its transcript is on screen. Let the
+  // operator keep typing, but nothing may leave the box until the switch settles.
+  const switching = Boolean(state.switching);
   const asking = Boolean(currentForm());
   // A permission card blocks the composer exactly as a question does: the turn
   // cannot read a message while it waits on the operator, and a half-dead composer
@@ -101,7 +104,7 @@ export function renderComposer() {
   // those is a request. The same state closes the box and the four controls around
   // it, and it is one predicate, not six guesses (web/connection.js).
   const offline = state.link === 'offline';
-  sendBtn.disabled = offline || (state.busy && !hasSession) || blocked || state.compacting || (held && !target);
+  sendBtn.disabled = offline || switching || (state.busy && !hasSession) || blocked || state.compacting || (held && !target);
   // The same click, a different promise: while work is running the button says
   // Steer and wears the live path's yellow border. Anyone may press it.
   sendBtn.textContent = target ? 'Steer' : 'Send';
@@ -110,7 +113,7 @@ export function renderComposer() {
   // open session is idle — that is exactly when it is the only way out. `canStop`
   // is the engine's answer for this project, so a hidden worker enables it even
   // when no run record is left.
-  $('stopBtn').disabled = offline || !hasSession || !(state.busy || currentRun() || state.canStop || state.compacting || Boolean(state.lease?.waiting));
+  $('stopBtn').disabled = offline || switching || !hasSession || !(state.busy || currentRun() || state.canStop || state.compacting || Boolean(state.lease?.waiting));
   const input = $('promptInput');
   if (input) {
     // The box stays open while the link is down. A minute without a server is a
@@ -140,7 +143,7 @@ export function renderComposer() {
   // of a question nobody can answer, and the engine treats it as the immediate stop.
   for (const id of ['attachBtn', 'modeToggle', 'runBtn']) {
     const el = $(id);
-    if (el) el.disabled = offline || blocked;
+    if (el) el.disabled = offline || blocked || switching;
   }
   // A drop target is only honest while the box can take a file. A question or a
   // permission card closes the composer, so it also closes the chat's drop target.
@@ -151,6 +154,7 @@ export function renderComposer() {
 }
 
 export async function send() {
+  if (state.switching) return;
   const input = $('promptInput');
   const text = input.value.trim();
   const files = state.attachments.slice();
