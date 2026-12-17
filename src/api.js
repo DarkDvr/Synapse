@@ -1322,18 +1322,20 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
    * there is no built-in project to fall back to, and a row that cannot be
    * opened is noise. (Scaffolding is filtered separately.)
    */
-  async function projectsWithSessions() {
+  async function projectsWithSessionState() {
     const list = projects.list().map((p) => ({ ...p, roles: readProjectRoles(p.directory), sessions: [] }));
     // The private markers are facts about the folders; keep the filter in step on every
     // rail load, so a folder marked outside Synapse is honoured too (15 Nov).
     setPrivateDirs(list.filter((p) => p.private).map((p) => p.directory));
-    if (!engine.status().ready) return list;
+    if (!engine.status().ready) return { list, sessionsKnown: false };
 
     const byDir = new Map(list.map((p) => [normDir(p.directory), p]));
     let sessions = [];
+    let sessionsKnown = true;
     try {
       sessions = await engine.listSessions();
     } catch (err) {
+      sessionsKnown = false;
       app.warn(`could not list sessions: ${err.message}`);
     }
     for (const s of sessions) {
@@ -1349,7 +1351,12 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       p.sessions.sort((a, b) => (a.created || 0) - (b.created || 0));
       p.sessionCount = p.sessions.length;
     }
-    return list;
+    return { list, sessionsKnown };
+  }
+
+  /** The same list for callers that only need the projects. */
+  async function projectsWithSessions() {
+    return (await projectsWithSessionState()).list;
   }
 
   // When the UI saves config with an empty password, keep the existing one — and
@@ -2843,8 +2850,8 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
     // ── projects ─────────────────────────────────────────────
     // `remote` is the LAN view: a private project is not listed there (15 Nov).
     projects: async ({ remote = false } = {}) => {
-      const list = await projectsWithSessions();
-      return { projects: remote ? list.filter((p) => !p.private) : list };
+      const { list, sessionsKnown } = await projectsWithSessionState();
+      return { projects: remote ? list.filter((p) => !p.private) : list, sessionsKnown };
     },
 
     /** The folder a session runs in, for the privacy gate on remote routes. */

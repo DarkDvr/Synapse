@@ -366,6 +366,26 @@ the engine's subagent preamble as a **YOU** message, put its interrupted step un
   and recreating a project at the same path once left the old run fold above the new
   conversation.
 
+## A failed chat-list read is not an empty chat
+
+The project list used to answer a failed `engine.listSessions()` with every project's
+`sessions: []`. The page replaced its known list with that answer; a click on the
+project then found no chat and called `createChat`, making a new, empty session beside
+the real one. On 17 Dec a transient `fetch failed` during a private/public switch
+caused exactly that: the old session was still in the engine (435 messages) while the
+project's newest session was the new empty one, so it opened blank.
+
+- **The server says whether it knows.** `/api/projects` returns `sessionsKnown`; it is
+  false when the engine is not ready or listing sessions failed. Its projects still
+  carry whatever the page knew before, never a false empty answer.
+- **The page keeps its known chats when the answer is unknown.** `loadProjects()` merges
+  the previous sessions when `sessionsKnown` is false and the request error leaves the
+  old list alone. `openProjectChat()` re-reads once and refuses with “Chat Not Loaded”
+  if the answer is still unknown. Only a known-empty project makes its first chat.
+- The accidental zero-message session was removed from the engine; the original chat
+  is openable again. A session is never deleted on an unproven guess: the accidental
+  one had no messages and was not active.
+
 **Open policy question:** should a chat be allowed to call the engine's `subagent` at
 all? It has no run, no trace, no plan row and no report, and Single already denies the
 tool. Denying it in Multi too would make the rule uniform; leaving it lets a model

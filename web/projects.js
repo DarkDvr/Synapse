@@ -33,18 +33,37 @@ export function projectsWiring(fns) {
 
 // ── projects + sessions ─────────────────────────────────────────
 export async function loadProjects({ keepOpen = false } = {}) {
+  let answer;
   try {
-    state.projects = (await api('GET', '/api/projects')).projects;
+    answer = await api('GET', '/api/projects');
   } catch (err) {
-    state.projects = [];
+    // A failed read is not an empty rail: keep what the page already knew. Clearing
+    // it here would make every project look chat-less, and the next click would
+    // "helpfully" create a new empty session beside the real one (17 Dec).
     wired.setEventChip('projects unavailable');
     renderTree();
     return;
   }
+  const sessionsKnown = answer?.sessionsKnown !== false;
+  const prior = new Map((state.projects || []).map((p) => [p.id, p]));
+  state.projects = (Array.isArray(answer?.projects) ? answer.projects : []).map((p) => {
+    const old = prior.get(p.id);
+    return {
+      ...p,
+      // An unknown session list is not evidence that there is no chat. Keep the
+      // last known chats while the engine is starting or one list call failed.
+      sessions: sessionsKnown ? (Array.isArray(p.sessions) ? p.sessions : []) : old?.sessions || [],
+      sessionsKnown,
+    };
+  });
   // The rail has no expand/collapse any more: a project is one row that opens
   // its conversation. The old per-load collapse state is not needed.
   renderTree();
   pruneFolderState();
+  if (!sessionsKnown) {
+    wired.setEventChip('chats unavailable');
+    return;
+  }
   // The open session can be deleted from another tab, or by Synapse's own
   // scaffolding sweep. Left alone, the UI keeps a dead session open and every
   // control on it answers 404 — which is how a mode switch once reported
@@ -369,13 +388,25 @@ export async function openProjectChat(id) {
   if (openingChats.has(id)) return;
   openingChats.add(id);
   try {
-    const p = state.projects.find((x) => x.id === id);
+    let p = state.projects.find((x) => x.id === id);
     if (!p) return;
     if (p.exists === false) {
       toast('Folder Missing', `${p.directory} does not exist, so no conversation can run there.`);
       return;
     }
-    const chat = newestSession(p);
+    let chat = newestSession(p);
+    if (!chat && p.sessionsKnown === false) {
+      // We do not know that this project has no chat — only that the last list read
+      // failed. Ask once more, and never create a session from an unknown answer.
+      await loadProjects({ keepOpen: true });
+      p = state.projects.find((x) => x.id === id);
+      if (!p) return;
+      chat = newestSession(p);
+      if (!chat && p.sessionsKnown === false) {
+        toast('Chat Not Loaded', 'Synapse could not read this project’s chats yet. Try again in a moment.');
+        return;
+      }
+    }
     if (chat) {
       // Clicking the project that is already open is not a request to reload it:
       // re-opening cleared the draft and reset the transcript's scroll, and a
@@ -384,7 +415,7 @@ export async function openProjectChat(id) {
       await wired.openSession(chat.id);
       return;
     }
-    await wired.createChat(p.id);
+    if (p.sessionsKnown !== false) await wired.createChat(p.id);
   } finally {
     openingChats.delete(id);
   }
