@@ -36,6 +36,12 @@ import {
 import { booleanArgSchema, normalizeBooleanArguments } from '../imagegen/args.js';
 import { HEAVY_RESOURCES } from '../resource-arbiter.js';
 
+// The MCP process is separate: if it dies, no finally runs. Its lease is therefore
+// short and renewed while the batch is alive. A crashed or frozen process loses its
+// claim within five minutes instead of two hours; a live one keeps it across long renders.
+const RESOURCE_HOLD_MS = 5 * 60 * 1000;
+const RESOURCE_RENEW_MS = 60 * 1000;
+
 const PROTOCOL_VERSION = '2024-11-05';
 const PROJECT_ROOT = path.resolve(process.cwd());
 const IN_PROJECT = PROJECT_ROOT.toLowerCase().startsWith(`${path.resolve(PROJECTS_ROOT).toLowerCase()}${path.sep}`);
@@ -293,7 +299,7 @@ const batchOps = {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           resources: HEAVY_RESOURCES,
-          holdMs: 2 * 60 * 60 * 1000,
+          holdMs: RESOURCE_HOLD_MS,
           waitMs: 6 * 60 * 60 * 1000,
           owner: {
             kind: 'imagegen',
@@ -311,6 +317,21 @@ const batchOps = {
           why: answer?.reason || answer?.error || `The resource arbiter refused the request (HTTP ${res.status}).`,
         };
       }
+      const heartbeat = setInterval(async () => {
+        try {
+          const renewed = await fetch(`${controlUrl()}/api/resources/renew`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ token: answer.token, holdMs: RESOURCE_HOLD_MS }),
+            signal: AbortSignal.timeout(10_000),
+          });
+          if (!renewed.ok) process.stderr.write(`imagegen: could not renew RAM/VRAM lease (HTTP ${renewed.status})\n`);
+        } catch (err) {
+          process.stderr.write(`imagegen: could not renew RAM/VRAM lease: ${err.message}\n`);
+        }
+      }, RESOURCE_RENEW_MS);
+      heartbeat.unref?.();
+      answer.stopHeartbeat = () => clearInterval(heartbeat);
       return answer;
     } catch (err) {
       return { ok: false, why: `The resource arbiter could not be reached: ${err.message}` };
@@ -319,6 +340,7 @@ const batchOps = {
 
   releaseResources: async (claim) => {
     if (!claim?.token) return;
+    try { claim.stopHeartbeat?.(); } catch { /* timer already gone */ }
     await fetch(`${controlUrl()}/api/resources/release`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },

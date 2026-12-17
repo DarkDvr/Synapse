@@ -42,7 +42,7 @@ function attachmentDisposition(name) {
   return `attachment; filename="${ascii}"; filename*=UTF-8''${utf8}`;
 }
 
-function readBody(req, limit = 2 * 1024 * 1024) {
+export function readBody(req, limit = 2 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
     let data = '';
     let size = 0;
@@ -59,10 +59,36 @@ function readBody(req, limit = 2 * 1024 * 1024) {
     });
     req.on('end', () => {
       if (!data) return resolve(null);
-      try { resolve(JSON.parse(data)); } catch { reject(new Error('invalid JSON body')); }
+    try { resolve(JSON.parse(data)); } catch {
+      const err = new Error('invalid JSON body');
+      err.status = 400;
+      reject(err);
+    }
     });
     req.on('error', reject);
   });
+}
+
+/**
+ * Deliver a resource grant, or give it straight back when the connection died
+ * while the long poll was waiting. The browser cannot release a token it never
+ * received, so this boundary belongs here. A non-grant answer needs no release.
+ */
+export async function settleResourceGrant({ api, res, abort, out, send }) {
+  const grant = out?.ok === true && typeof out?.token === 'string';
+  const cannotSend = () => abort.signal.aborted || res.destroyed || res.writableEnded;
+  if (grant && cannotSend()) {
+    await api.resourcesRelease({ token: out.token, why: 'the grant was not delivered — the client disconnected' });
+    return { delivered: false, released: true };
+  }
+  if (cannotSend()) return { delivered: false, released: false };
+  if (typeof send !== 'function') throw new Error('settleResourceGrant needs a send function');
+  send(res, 200, out);
+  if (grant && res.destroyed && res.writableFinished !== true) {
+    await api.resourcesRelease({ token: out.token, why: 'the grant response was destroyed' });
+    return { delivered: false, released: true };
+  }
+  return { delivered: true, released: false };
 }
 
 export function createServer({ api, engine, logger, config, remote, onRemote, workspaceDir = WORKSPACE_DIR }) {
@@ -422,7 +448,7 @@ export function createServer({ api, engine, logger, config, remote, onRemote, wo
         res.once('close', drop);
         try {
           const out = await api.resourcesRequest(body, { signal: abort.signal });
-          if (!res.writableEnded && !res.destroyed) sendJson(res, 200, out);
+          await settleResourceGrant({ api, res, abort, out, send: sendJson });
         } finally {
           res.off('close', drop);
         }
@@ -430,6 +456,9 @@ export function createServer({ api, engine, logger, config, remote, onRemote, wo
       }
       if (seg[1] === 'release' && method === 'POST') {
         return sendJson(res, 200, await api.resourcesRelease(await readBody(req)));
+      }
+      if (seg[1] === 'renew' && method === 'POST') {
+        return sendJson(res, 200, await api.resourcesRenew(await readBody(req)));
       }
     }
 

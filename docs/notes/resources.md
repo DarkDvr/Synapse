@@ -29,21 +29,27 @@ the machine, one pointer and one focus. A screen grant owns both names.
   not wait behind memory work.
 - **Tokens are private capability.** The holder receives a random opaque token. Snapshots,
   SSE notices and the desk never include it. Only `release(token)` or expiry ends the lease.
+  A generated token is never allowed to overwrite an active one; a repeating random source
+  is detected and a distinct fallback token is derived. If an HTTP grant cannot be delivered
+  because the client disconnected first, the server releases that undelivered token itself.
 - **Expiry is the backstop.** Holders are released by normal finally paths (turn idle, batch
   completion/failure, cancellation, process shutdown). If the owning process disappears or a
   caller hangs, the per-grant timer releases it and the next waiter starts. Imagegen batches
-  ask for two hours (a batch is at most three renders plus recovery/reload); local turns and
-  desk grants use a bounded multi-hour hold. There is no renewal yet; increase or add renewal
-  before a legitimate single hold can exceed its guard.
+  ask for a short renewable hold (five minutes, renewed every minute while the independent
+  MCP process is alive; a dead or frozen process therefore recovers within five minutes).
+  `POST /api/resources/renew` restarts a live lease's timer from now. Local turns and desk
+  grants use a bounded multi-hour hold. Every hold is bounded to 24 hours per grant/renewal.
 - **The queue survives views.** Requests, grants and waiting posts are server memory, not page
   state. A closed laptop cannot own a lease. A browser reload asks `/api/pending` again.
+- **The queue is bounded.** At most 256 requests (configurable `maxQueue` on the arbiter) wait
+  at once; excess requests get `{ok:false, code:'busy'}` without displacing admitted waiters.
 
 ## Who calls what
 
 | consumer | request | when acquired | when released | integration |
 |---|---|---|---|---|
 | local model turn | `ram + vram` | after its local-server slot is reached, before its prompt can start; a warm ComfyUI must first release memory (or be terminated) | engine turn idle, stop/cancel, launch failure, or hold expiry | `createLocalLease({ resourceArbiter, beforeStart })`; pending local handle is not reported as holding the model |
-| imagegen batch | `ram + vram` | after the operator allows the render card, before Glia is unloaded or ComfyUI is started/touched | after every job, renderer recovery/free, and any host restore in `finally`; a cancelled HTTP wait leaves the queue | imagegen MCP process POSTs `/api/resources/request` and releases `/api/resources/release` |
+| imagegen batch | `ram + vram` | after the operator allows the render card, before Glia is unloaded or ComfyUI is started/touched | after every job, renderer recovery/free, and any host restore in `finally`; a cancelled HTTP wait leaves the queue | imagegen MCP process POSTs `/api/resources/request`, renews every minute, stops its timer, and releases `/api/resources/release` |
 | desk/screen tool | `screen + input` | after its existing operator permission/timed ask, when the desk takes the screen; a request whose resources are held waits in the arbiter queue | Take Back, call finished, run end, timed expiry, or desk release | `createDesk({ resourceArbiter })` queues timed asks and shell permission grants; the engine reply waits for the grant |
 
 A cloud chat model does not hold RAM/VRAM while it thinks: it is not running locally. Its
@@ -95,10 +101,13 @@ Host tools use loopback only:
   held open until granted, timed out or cancelled by client disconnect. A grant is
   `{ok:true, token, resources, owner, at, expiresAt}`; failures are `{ok:false, code, reason}`.
 - `POST /api/resources/release` — body `{token, why}`; unknown or expired tokens are a no-op.
+- `POST /api/resources/renew` — body `{token, holdMs}`; extends only a live lease and returns
+  its new `expiresAt`. An unknown/expired token is refused.
 - `GET /api/resources` — read-only snapshot: catalogue, each resource's current holder, leases,
-  and queue. A LAN view sees a private project's owner redacted. Tokens never appear.
+  queue and `queueLimit`. A LAN view sees a private project's owner redacted. Tokens never appear.
+  Malformed JSON on a host write route is a 400 client error; it leaves the ledger unchanged.
 
-Broadcasts use `kind:'resources'`: `resources.queued`, `resources.granted`, `resources.released`
+Broadcasts use `kind:'resources'`: `resources.queued`, `resources.granted`, `resources.renewed`, `resources.released`
 and `resources.left`. They carry a snapshot for the rail/UI, never a token. A queued request
 also schedules the pending poll and emits a short toast.
 

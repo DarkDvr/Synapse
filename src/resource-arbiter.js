@@ -71,11 +71,13 @@ export function createResourceArbiter({
   notify = null,
   now = () => Date.now(),
   defaultHoldMs = 6 * 60 * 60 * 1000,
+  maxQueue = 256,
 } = {}) {
   const queue = []; // waiters in arrival order
   const held = new Map(); // resource id -> lease
   const byToken = new Map(); // opaque token -> lease
   let seq = 0;
+  const queueLimit = Math.max(1, Number.isFinite(Number(maxQueue)) ? Math.floor(Number(maxQueue)) : 256);
 
   const announce = (type, extra = {}) => {
     try {
@@ -114,6 +116,7 @@ export function createResourceArbiter({
           ? { id: held.get(id).id, owner: { ...held.get(id).owner }, resources: [...held.get(id).resources], since: held.get(id).at }
           : null,
       })),
+      queueLimit,
       leases,
       queue: queueView(),
     };
@@ -142,7 +145,20 @@ export function createResourceArbiter({
 
   function grant(wait, { queued = true } = {}) {
     const at = now();
-    const token = crypto.randomBytes(24).toString('hex');
+    let token = '';
+    // Random collisions are vanishingly unlikely, but a faulty/repeating random
+    // source must never overwrite an existing token and strand its lease forever.
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const candidate = crypto.randomBytes(24).toString('hex');
+      if (!byToken.has(candidate)) { token = candidate; break; }
+    }
+    for (let fallback = 1; !token && fallback < 1000; fallback += 1) {
+      const candidate = crypto.createHash('sha256')
+        .update(`${crypto.randomBytes(24).toString('hex')}:${seq}:${fallback}:${at}`)
+        .digest('hex');
+      if (!byToken.has(candidate)) token = candidate;
+    }
+    if (!token) throw new Error('the resource arbiter could not allocate a unique lease token');
     const lease = {
       id: `res_${(seq += 1).toString(36)}`,
       token,
@@ -208,6 +224,13 @@ export function createResourceArbiter({
     const ids = normalizeResources(resources);
     if (!ids.length) return Promise.resolve({ ok: false, code: 'invalid', reason: 'no known resources were requested' });
     if (signal?.aborted) return Promise.resolve({ ok: false, code: 'cancelled', reason: 'the request was cancelled' });
+    if (queue.length >= queueLimit) {
+      return Promise.resolve({
+        ok: false,
+        code: 'busy',
+        reason: `the resource queue is full (${queueLimit} waiting); try again when a request ends`,
+      });
+    }
     const cleanOwner = publicOwner(owner);
     const id = `rq_${(seq += 1).toString(36)}`;
     const at = now();
@@ -270,6 +293,26 @@ export function createResourceArbiter({
     return { ok: true, released: true, resources: [...lease.resources] };
   }
 
+  /** Keep an external owner's lease alive. Expiry restarts from now, never past
+   *  the bounded hold policy; an unknown or already-expired token is refused. */
+  function renew(token, { holdMs = null } = {}) {
+    const lease = byToken.get(String(token || ''));
+    if (!lease) return { ok: false, renewed: false, reason: 'that resource lease is not active' };
+    const ms = boundedHold(holdMs == null ? lease.holdMs : holdMs, lease.holdMs);
+    if (lease.holdTimer) clearTimeout(lease.holdTimer);
+    const at = now();
+    lease.holdMs = ms;
+    lease.expiresAt = at + ms;
+    lease.holdTimer = setTimeout(() => {
+      if (byToken.get(lease.token) === lease) release(lease.token, 'the lease expired');
+    }, Math.max(1, ms));
+    lease.holdTimer.unref?.();
+    log?.info?.(`resources: ${lease.owner.label || lease.owner.kind || 'a caller'} renewed ${resourceLabel(lease.resources)} for ${Math.round(ms / 60_000)}m (${lease.id})`);
+    const { token: _private, ...visible } = publicLease(lease);
+    announce('resources.renewed', { lease: visible });
+    return { ok: true, renewed: true, id: lease.id, resources: [...lease.resources], expiresAt: lease.expiresAt, holdMs: ms };
+  }
+
   /** Desk already serializes screen grants synchronously; this records its grant without queueing. */
   function claim({ resources, owner = {}, holdMs = defaultHoldMs } = {}) {
     const ids = normalizeResources(resources);
@@ -312,5 +355,5 @@ export function createResourceArbiter({
     };
   }
 
-  return { request, claim, release, snapshot, forOwner, resourceLabel };
+  return { request, claim, release, renew, snapshot, forOwner, resourceLabel };
 }

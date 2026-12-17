@@ -4423,7 +4423,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
      * snapshot or present an opaque grant token when releasing their own claim.
      */
     resourcesState: async () => resourceArbiter?.snapshot?.() || {
-      at: Date.now(), catalog: [], resources: [], leases: [], queue: [],
+      at: Date.now(), catalog: [], resources: [], leases: [], queue: [], queueLimit: 0,
     },
     resourcesRequest: async (body = {}, { signal = null } = {}) => {
       if (!resourceArbiter) return { ok: false, code: 'unavailable', reason: 'this build has no resource arbiter' };
@@ -4441,6 +4441,13 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
     resourcesRelease: async (body = {}) => {
       if (!resourceArbiter) return { ok: false, released: false };
       return resourceArbiter.release(String(body?.token || ''), String(body?.why || 'caller released').slice(0, 160));
+    },
+    resourcesRenew: async (body = {}) => {
+      if (!resourceArbiter) return { ok: false, renewed: false, reason: 'this build has no resource arbiter' };
+      const holdMs = Number(body?.holdMs);
+      return resourceArbiter.renew(String(body?.token || ''), {
+        holdMs: Number.isFinite(holdMs) && holdMs > 0 ? holdMs : null,
+      });
     },
 
     /** Take the screen back. The work that asked keeps running — it just cannot
