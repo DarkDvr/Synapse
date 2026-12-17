@@ -1,6 +1,7 @@
 // The operator's notice list (18 Dec): warnings and errors that change what they
 // can safely do, plus news that has no other visible home. Ordinary confirmations,
-// progress reports and echoes of on-screen state stay quiet.
+// progress reports and echoes of on-screen state stay quiet. Ask the operator
+// before adding a new notification type; this allow-list is the gate.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -76,7 +77,9 @@ test('toasts are only the retained warnings, errors and startup model-list news'
     "'Could Not Save the Persona'",
     "'Could Not Save the Role'",
     "'Could Not Send The Answer'",
+    "'Could Not Start ComfyUI'",
     "'Could Not Start The Probe'",
+    "'Could Not Stop ComfyUI'",
     "'Could Not Stop The Download'",
     "'Could Not Take the Screen Back'",
     "'Could Not Withdraw'",
@@ -120,6 +123,7 @@ test('toasts are only the retained warnings, errors and startup model-list news'
     'ev.title',
     'note.title',
     "reveal ? 'Could Not Open The Folder' : 'Could Not Open The File'",
+    "stopping ? 'Could Not Stop ComfyUI' : 'Could Not Start ComfyUI'",
     "what === 'cmd' ? 'Could Not Open a Command Prompt' : 'Could Not Open the Folder'",
   ]);
 });

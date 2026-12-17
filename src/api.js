@@ -946,6 +946,10 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
   const healthCache = new Map();
   // ComfyUI's last answer, held for the same few seconds the row is polled on.
   let comfyHealth = null;
+  // When the rail or a render last launched the renderer, so every view can say
+  // "starting" until ComfyUI answers (or the launch wait is spent).
+  let comfyStartingSince = 0;
+  const COMFY_STARTING_MS = 60000;
   // The renderer's own socket, opened once and reconnecting on its own (src/comfy-ws.js).
   let comfySocket = null;
 
@@ -2277,11 +2281,16 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
      */
     imagegenHealth: async () => {
       const box = (getConfig() || {}).imagegen || {};
-      if (box.enabled !== true) return { enabled: false, up: false, busy: false };
+      if (box.enabled !== true) return { enabled: false, up: false, starting: false, busy: false };
       const now = Date.now();
       if (!comfyHealth || now - comfyHealth.at > 4000) {
         comfyHealth = { at: now, up: await comfyUp(box.url) };
       }
+      if (comfyHealth.up) comfyStartingSince = 0;
+      if (!comfyHealth.up && comfyStartingSince && Date.now() - comfyStartingSince > COMFY_STARTING_MS) {
+        comfyStartingSince = 0;
+      }
+      const starting = !comfyHealth.up && comfyStartingSince > 0;
       // The queue is the renderer's own answer, asked every time: a render is the only
       // thing that makes it busy, and it lives in another process (9 Dec). Pending is its
       // own fact: a card whose render is queued behind another is not "starting".
@@ -2300,7 +2309,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       // Which job the number belongs to, from the running graph's own class: the sampler's
       // step or the cleanup pass's percentage (10 Dec).
       const progress = live ? { ...live, kind: progressKind(live.node, queue.graph) } : null;
-      return { enabled: true, up: comfyHealth.up, busy, queued: queue.pending, progress };
+      return { enabled: true, up: comfyHealth.up, starting, busy, queued: queue.pending, progress };
     },
 
     /**
@@ -2316,7 +2325,13 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       if (box.enabled !== true) return { ok: false, why: 'the image tool is switched off' };
       // Its own answer first: a second click while it is coming up must not start a
       // second renderer.
-      if (await comfyUp(box.url)) return { ok: true, started: false, up: true };
+      if (await comfyUp(box.url)) {
+        comfyStartingSince = 0;
+        return { ok: true, started: false, up: true };
+      }
+      if (comfyStartingSince && Date.now() - comfyStartingSince <= COMFY_STARTING_MS) {
+        return { ok: true, started: false, starting: true };
+      }
       if (!String(box.launch || '').trim() && !String(box.home || '').trim()) {
         return {
           ok: false,
@@ -2325,11 +2340,13 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
             'Settings → Tools.',
         };
       }
+      comfyStartingSince = 0;
       const started = startRenderer({ box, log: app });
       // The health cache is a lie the moment it is asked to start: the row must ask again
       // on its next poll rather than sit out four seconds of "not running".
       comfyHealth = null;
       if (!started.ok) return { ok: false, why: `ComfyUI could not be started: ${started.why}` };
+      comfyStartingSince = Date.now();
       app.info(`image tool: the renderer was started from the rail — ${started.file}`);
       return { ok: true, started: true, file: started.file };
     },
@@ -2345,6 +2362,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       // The cache is a lie the moment the operator stops it: the row must go grey on the
       // next poll, not four seconds later.
       comfyHealth = { at: 0, up: false };
+      comfyStartingSince = 0;
       clearComfyProgress();
       // The operator's own launcher has its own cmd; the generated one is only used when
       // they did not name a script. Stopping by pids alone would leave a launcher that

@@ -62,10 +62,8 @@ budget or speed.
 Plain English first, then the detail: the operator reads the console, the logs, the cards
 and the commits, not the code. One reason per sentence.
 
-- The everyday word: "the server is down", not "the listener is unreachable". Names that
-  are real stay: `engine`, `session`, `plan`, `run`.
-- It covers comments, logs, commits, docs and UI text. Code keeps its own names:
-  `guardQuestions` says more than `checkStuff`.
+- The everyday word: "the server is down", not "the listener is unreachable". Names that are real stay: `engine`, `session`, `plan`, `run`.
+- It covers comments, logs, commits, docs and UI text. Code keeps its own names: `guardQuestions` says more than `checkStuff`.
 
 ---
 
@@ -102,6 +100,8 @@ and the commits, not the code. One reason per sentence.
 10. **Auto-Shutdown is the operator's switch alone.** Only the Synapse window may turn it
     on. `scripts\checks.mjs` turns it off before a run and leaves it off — a test or a
     script may never arm the power-off.
+11. **Ask before adding a notification type.** New toast titles, call sites or streams
+    need the operator's approval; `tests/toast-policy.test.mjs` is the allow-list gate.
 
 ### Palette (do not break this)
 

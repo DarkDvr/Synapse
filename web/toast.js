@@ -9,6 +9,10 @@
 // second notice stacks under the first. It does not leave while the pointer is on
 // it — the operator is reading, and a line that vanishes mid-sentence has to be
 // brought back by repeating the action that produced it.
+//
+// Notification policy: ask the operator before adding a new notification type or
+// call site. Only warnings/errors, or news with no other visible home, are
+// candidates. tests/toast-policy.test.mjs is the allow-list gate.
 import { esc } from './format.js';
 import { $ } from './dom.js';
 

@@ -222,10 +222,10 @@ export async function renderLlmStatus() {
  * The rail's ComfyUI row: is the renderer up, and is it drawing?
  *
  * The same dot and the same three colours the Local LLM row uses — grey is not running,
- * green is running and idle, yellow is a picture in flight. The chip is the operator's own
- * hand in both directions: STOP closes the renderer on the spot, START brings it up, and
- * neither asks (9 Dec, and START on 10 Dec). Only the python inside the configured ComfyUI
- * folder is ever started or stopped.
+ * green is running and idle, yellow is starting or a picture in flight. The chip is the
+ * operator's own hand in both directions: STOP closes the renderer on the spot, START
+ * brings it up, and neither asks (9 Dec, and START on 10 Dec). Only the python inside the
+ * configured ComfyUI folder is ever started or stopped.
  */
 export async function renderComfyStatus() {
   const row = $('comfyRow');
@@ -247,17 +247,15 @@ export async function renderComfyStatus() {
   row.hidden = false;
   const up = health.up === true;
   const busy = health.busy === true;
-  // A start the operator asked for, still coming up. The chip says so and stays unclickable
-  // until ComfyUI answers, so a second click cannot look like the first one did nothing.
-  let starting = !up && state.comfyStarting === true;
+  // A start from the rail or from a render, still coming up. The server carries the
+  // latter across views; the local flag covers the request before health has seen it.
+  // The chip says so and stays unclickable until ComfyUI answers, so a second click
+  // cannot look like the first one did nothing.
+  const localStarting = state.comfyStarting === true &&
+    Date.now() - Number(state.comfyStartingAt || 0) <= 60000;
+  if (!localStarting) state.comfyStarting = false;
+  const starting = !up && (health.starting === true || localStarting);
   if (up) state.comfyStarting = false;
-  // A start that never answers gives the chip back: a flag left on would keep a dead
-  // STARTING on the rail for ever. ComfyUI boots in about twenty seconds; a minute is
-  // generous, and a green row clears the flag long before this.
-  if (starting && Date.now() - Number(state.comfyStartingAt || 0) > 60000) {
-    state.comfyStarting = false;
-    starting = false;
-  }
   if (chip) {
     // The word is the state, not a progress bar: START while the renderer is down and
     // STOP while it runs. A start in flight is a disabled START and a row that says
@@ -305,7 +303,7 @@ export async function renderComfyStatus() {
   }
   if (!up) {
     paint(
-      'idle',
+      starting ? 'live' : 'idle',
       starting ? 'starting' : 'not running',
       starting
         ? 'ComfyUI is starting. The row turns green when it answers.'

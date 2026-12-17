@@ -652,8 +652,8 @@ so its hidden cmd is stopped too. The `.vbs` wrapper lives in `data\comfy` which
 used, never in the operator's own ComfyUI folder.
 
 The row sits under Local LLM and mirrors it: grey is not running, green is running and
-idle, yellow is a picture in flight. `GET /api/imagegen/health` answers with ComfyUI's own
-`/system_stats` (held four seconds, because the row is polled) and its own `/queue` —
+idle, yellow is starting or a picture in flight. `GET /api/imagegen/health` answers with
+ComfyUI's own `/system_stats` (held four seconds, because the row is polled) and its own `/queue` —
 `queue_running` is what makes a render busy. A counter inside Synapse could not see it: the
 image tool's queue lives in the MCP process, which is not the server's (9 Dec: the row read
 `idle` through a whole render). `POST /api/imagegen/stop` is the chip: no confirmation, and
@@ -667,9 +667,11 @@ the same chip reads START, and `POST /api/imagegen/start` brings it up through t
 launcher a render would use — no picture, no model loaded, no permission card, because
 starting costs the desktop nothing and the click is the operator's own. That is how ComfyUI
 can be started from Synapse and then used in a browser. While it is coming up the chip is
-disabled and the row says *starting*; ComfyUI's own answer turns the row green, and a start
-that never answers gives the chip back after a minute. A render still asks (`imagegenUse`):
-it spends the card, and that is a different question from "may this window open".
+disabled, the dot is yellow and the row says *starting*; ComfyUI's own answer turns the row
+green, and a start that never answers gives the chip back after a minute. Health carries
+that starting state to every view for starts made by a render too. A render still asks
+(`imagegenUse`): it spends the card, and that is a different question from "may this window
+open".
 
 **The size leaves the graph twice, and both must agree.** `EmptyLatentImage` takes the two
 `Int` nodes (`Output Width`/`Output Height`), and SeedVR2 takes `if(width > height ? width :

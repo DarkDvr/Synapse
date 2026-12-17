@@ -2663,6 +2663,7 @@ setInterval(() => { pollLiveRate().catch(() => {}); }, 1000);
         const res = await api('POST', '/api/imagegen/start', {});
         if (res?.ok === false) {
           state.comfyStarting = false;
+          toast('Could Not Start ComfyUI', String(res.why || 'It did not start.'));
           await renderComfyStatus();
           return;
         }
@@ -2672,10 +2673,12 @@ setInterval(() => { pollLiveRate().catch(() => {}); }, 1000);
       const res = await api('POST', '/api/imagegen/stop', {});
       await renderComfyStatus();
       if (res?.ok === false) {
+        toast('Could Not Stop ComfyUI', String(res.why || 'It did not stop.'));
         return;
       }
     } catch (err) {
       state.comfyStarting = false;
+      toast(stopping ? 'Could Not Stop ComfyUI' : 'Could Not Start ComfyUI', err.message);
       await renderComfyStatus();
     }
   });

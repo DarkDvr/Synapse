@@ -161,7 +161,7 @@ Ids are stable: they are the ticket and scenario names. `M` = must, `P` = pain t
 | I4 | Attach | chip strip above the row | M: paste, drag, picker; limits produce a chat error, not a lost draft |
 | I5 | Mode | Single / Multi, disabled while blocked | M: the switch applies to the open session |
 | I6 | chrome in the dock | compact chip; jump buttons (top, prev, next, bottom) | M: hidden when they cannot act; the question is a jump target |
-| I7 | toasts | top-left over the chat | M: warnings and errors only, plus the startup `Model Lists` news; confirmations and visible state stay quiet; hover holds one open |
+| I7 | toasts | top-left over the chat | M: warnings and errors only, plus the startup `Model Lists` news; confirmations and visible state stay quiet; hover holds one open; ask the operator before adding any new notification type |
 
 ### J. Empty and failure states
 

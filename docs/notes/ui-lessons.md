@@ -1289,6 +1289,9 @@ run — so they get `Allow Screen` / `Allow Sign-In` and **no Always Allow**.
   ("Stopped", queue waits) and progress chatter are not notices. A missing model is now
   marked on its own card instead of announced by a toast; that also ended the 30 Nov
   pile of "No Model for This Role" notices for cards off screen.
+- **Ask before adding a notification type.** Never add a new toast title, call site or
+  notification stream without the operator's approval; `tests/toast-policy.test.mjs`
+  fails on any new entry until the policy is intentionally reviewed.
 - **A toast lasts about seven seconds and holds while hovered.** The default is 6800ms
   (about 30% longer than 5200ms), and the explicit long notices were raised by the same
   factor. Hovering pauses the remaining countdown; leaving resumes it.
