@@ -1,0 +1,128 @@
+// The machine's shared resources are granted by one ledger. A request takes all of its
+// resources together and keeps its place in line for each one; it never checks a flag and
+// hopes nobody else checked the same flag before it acted.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createResourceArbiter, normalizeResources, resourceLabel } from '../src/resource-arbiter.js';
+
+const tick = (ms = 5) => new Promise((resolve) => setTimeout(resolve, ms));
+const owner = (label, extra = {}) => ({ kind: 'local-model', label, ...extra });
+
+test('resource names normalise, and their human label lists what was claimed', () => {
+  assert.deepEqual(normalizeResources(['CPU', 'gpu', 'cpu', 'unknown', 'input']), ['cpu', 'gpu', 'input']);
+  assert.equal(resourceLabel(['gpu', 'cpu']), 'GPU + CPU');
+  assert.equal(resourceLabel('screen,input'), 'Screen + keyboard and mouse');
+  assert.deepEqual(normalizeResources(['nothing']), []);
+});
+
+test('a request gets all its resources or waits, and FIFO fairness covers every shared resource', async () => {
+  const ra = createResourceArbiter({ defaultHoldMs: 1000 });
+  const a = await ra.request({ resources: ['gpu', 'cpu'], owner: owner('Alpha') });
+  assert.equal(a.ok, true);
+  assert.deepEqual(a.resources, ['gpu', 'cpu']);
+
+  let bResolved = false;
+  let dResolved = false;
+  const bPromise = ra.request({ resources: ['cpu', 'gpu'], owner: owner('Beta') }).then((x) => { bResolved = true; return x; });
+  const c = await ra.request({ resources: ['screen', 'input'], owner: owner('Gamma') });
+  assert.equal(c.ok, true, 'unrelated screen/input work does not wait behind the GPU');
+  assert.equal(bResolved, false, 'the GPU+CPU request has not been granted');
+  const dPromise = ra.request({ resources: ['cpu'], owner: owner('Delta') }).then((x) => { dResolved = true; return x; });
+  await tick();
+  assert.equal(dResolved, false, 'a later CPU-only request cannot jump a queued CPU+GPU request');
+
+  const snap = ra.snapshot();
+  assert.equal(snap.queue.length, 2);
+  assert.equal(snap.queue[0].owner.label, 'Beta');
+  assert.deepEqual(snap.resources.find((x) => x.id === 'gpu').held.owner.label, 'Alpha');
+  assert.equal(JSON.stringify(snap).includes(a.token), false, 'snapshot never leaks the opaque token');
+
+  assert.equal(ra.release(a.token, 'test finished').ok, true);
+  const b = await bPromise;
+  assert.equal(b.ok, true);
+  await tick();
+  assert.equal(dResolved, false, 'Delta still waits for the CPU lease Beta now owns');
+  assert.equal(ra.release(c.token).ok, true);
+  ra.release(b.token);
+  const d = await dPromise;
+  assert.equal(d.ok, true);
+  ra.release(d.token);
+  assert.deepEqual(ra.snapshot().leases, []);
+  assert.deepEqual(ra.snapshot().queue, []);
+});
+
+test('cancelling or timing out removes just that waiter and lets the next request run', async () => {
+  const ra = createResourceArbiter({ defaultHoldMs: 1000 });
+  const hold = await ra.request({ resources: ['gpu'], owner: owner('Holder') });
+  const abort = new AbortController();
+  const cancelled = ra.request({ resources: ['gpu'], owner: owner('Cancel me'), signal: abort.signal });
+  const timed = await ra.request({ resources: ['gpu'], owner: owner('Timeout'), waitMs: 15 });
+  assert.deepEqual([timed.ok, timed.code], [false, 'timeout']);
+  assert.equal(ra.snapshot().queue.length, 1, 'the timed-out waiter left the queue');
+  abort.abort();
+  const cancelledOutcome = await cancelled;
+  assert.deepEqual([cancelledOutcome.ok, cancelledOutcome.code], [false, 'cancelled']);
+  ra.release(hold.token);
+  const next = await ra.request({ resources: ['gpu'], owner: owner('Next'), waitMs: 100 });
+  assert.equal(next.ok, true);
+  ra.release(next.token);
+});
+
+test('an expired lease is released and the queued request gets its resources', async () => {
+  const ra = createResourceArbiter({ defaultHoldMs: 1000 });
+  const first = await ra.request({ resources: ['gpu'], owner: owner('Short'), holdMs: 20 });
+  const nextPromise = ra.request({ resources: ['gpu'], owner: owner('Next'), waitMs: 200 });
+  const next = await nextPromise;
+  assert.equal(next.ok, true, 'expiry did not strand the queue');
+  assert.equal(ra.snapshot().leases.length, 1);
+  assert.equal(ra.snapshot().leases[0].owner.label, 'Next');
+  assert.equal(ra.release(first.token).ok, false, 'the expired token cannot free the new lease');
+  ra.release(next.token);
+});
+
+test('the chat view names the holder and how many requests are ahead without exposing a token', async () => {
+  const ra = createResourceArbiter({ defaultHoldMs: 1000 });
+  const hold = await ra.request({ resources: ['gpu', 'cpu'], owner: owner('Yuliya image tool', { dir: 'F:\\p\\yuliya' }) });
+  const one = ra.request({ resources: ['gpu', 'cpu'], owner: owner('Alpha turn', { dir: 'F:\\p\\alpha', sessionId: 's1' }) });
+  const two = ra.request({ resources: ['gpu'], owner: owner('Beta turn', { dir: 'F:\\p\\beta', sessionId: 's2' }) });
+  const view = ra.forOwner({ dir: 'F:\\p\\beta', sessionId: 's2' });
+  assert.deepEqual(view.waiting.resources, ['gpu']);
+  assert.equal(view.waiting.holder, 'Yuliya image tool');
+  assert.deepEqual(view.ahead, ['Alpha turn']);
+  assert.equal(view.aheadCount, 1);
+  const hidden = ra.forOwner({ dir: 'F:\\p\\beta' }, { skip: (dir) => String(dir).includes('alpha') });
+  assert.deepEqual(hidden.ahead, ['another request']);
+  assert.equal(JSON.stringify(view).includes(hold.token), false);
+  ra.release(hold.token);
+  const a = await one;
+  ra.release(a.token);
+  const b = await two;
+  ra.release(b.token);
+});
+
+test('a synchronous claim records an already-approved screen grant and refuses a conflicting one', async () => {
+  const ra = createResourceArbiter({ defaultHoldMs: 1000 });
+  const claim = ra.claim({ resources: ['screen', 'input'], owner: owner('Desk'), holdMs: 1000 });
+  assert.equal(claim.ok, true);
+  assert.equal(ra.snapshot().resources.find((x) => x.id === 'screen').held.owner.label, 'Desk');
+  assert.equal(ra.claim({ resources: ['input'], owner: owner('Other') }).ok, false);
+  const pending = ra.request({ resources: ['input'], owner: owner('Queued'), waitMs: 200 });
+  ra.release(claim.token);
+  const got = await pending;
+  assert.equal(got.ok, true);
+  ra.release(got.token);
+});
+
+test('broadcast events expose who has resources but never the opaque release token', async () => {
+  const events = [];
+  const ra = createResourceArbiter({ defaultHoldMs: 1000, notify: (ev) => events.push(ev) });
+  const wait = ra.request({ resources: ['gpu'], owner: owner('Image tool') });
+  const got = await wait;
+  assert.equal(events[0].type, 'resources.queued');
+  assert.equal(events[1].type, 'resources.granted');
+  assert.equal(JSON.stringify(events).includes(got.token), false);
+  assert.match(JSON.stringify(events), /Image tool/);
+  ra.release(got.token);
+  assert.equal(events.at(-1).type, 'resources.released');
+  assert.equal(JSON.stringify(events).includes(got.token), false);
+});

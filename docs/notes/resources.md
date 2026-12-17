@@ -1,0 +1,82 @@
+# Shared machine resources: the Resource Arbiter
+
+One process owns the machine's finite resources: the Synapse server. `src/resource-arbiter.js`
+is the only ledger allowed to say yes. A caller does not ask "is the GPU free?" and act on
+the answer; two callers can read the same free answer. It asks for a lease on everything it
+needs, waits if any resource is owned, acts only after the grant, and gives back an opaque
+token when it is done.
+
+## Contract
+
+- **Resources are named exclusively.** The current catalogue is `cpu`, `gpu`, `ram`, `screen`
+  and `input` (keyboard and mouse). A lease owns every requested name or none. Today local
+  model turns and imagegen batches claim `cpu + gpu`; a screen grant claims `screen + input`.
+  `ram` is in the catalogue for the next caller but no consumer claims it yet.
+- **Atomic multi-resource requests, FIFO per resource.** A request cannot jump an earlier
+  request that wants any of the same resources, without blocking unrelated work. A CPU+GPU
+  request therefore cannot be starved by repeated CPU-only requests.
+- **Tokens are private capability.** The holder receives a random opaque token. Snapshots,
+  SSE notices and the desk never include it. Only `release(token)` or expiry ends the lease.
+- **Expiry is the backstop.** Holders are released by normal finally paths (turn idle, batch
+  completion/failure, cancellation, process shutdown). If the owning process disappears or a
+  caller hangs, the per-grant timer releases it and the next waiter starts. Imagegen batches
+  ask for two hours (a batch is at most three renders plus recovery/reload); local turns and
+  desk grants use a bounded multi-hour hold. There is no renewal yet; increase or add renewal
+  before a legitimate single hold can exceed its guard.
+- **The queue survives views.** Requests, grants and waiting posts are server memory, not page
+  state. A closed laptop cannot own a lease. A browser reload asks `/api/pending` again.
+
+## Who calls what
+
+| consumer | request | when acquired | when released | integration |
+|---|---|---|---|---|
+| local model turn | `cpu + gpu` | after its local-server slot is reached, before its prompt can start | engine turn idle, stop/cancel, launch failure, or hold expiry | `createLocalLease({ resourceArbiter })`; pending local handle is not reported as holding the model |
+| imagegen batch | `cpu + gpu` | after the operator allows the render card, before Glia is unloaded or ComfyUI is started/touched | after every job, renderer recovery/free, and Glia restore in `finally`; a cancelled HTTP wait leaves the queue | imagegen MCP process POSTs `/api/resources/request` and releases `/api/resources/release` |
+| desk/screen tool | `screen + input` | after its existing operator permission/timed ask, when the desk takes the screen | Take Back, call finished, run end, timed expiry, or desk release | `createDesk({ resourceArbiter })` records the grant synchronously |
+
+A cloud chat model does not claim CPU/GPU while it thinks. Its imagegen tool claims them when
+it is about to produce an image. A local model project holds CPU/GPU for its active turn; an
+imagegen request arriving then waits in the arbiter and is shown in that project's chat. The
+holder is never force-stopped to make room. If a model is merely resident but no turn holds
+the lease, imagegen can still unload it as before after acquiring the resources.
+
+The imagegen batch claims **once for all jobs**. It does not release between the three pictures
+and it keeps the pair through unload, renderer startup, stuck-render recovery, cleanup and
+restore. A denied card or a failed reservation happens before any host model is touched.
+
+## API and UI
+
+Host tools use loopback only:
+
+- `POST /api/resources/request` — body `{resources, owner, holdMs, waitMs}`. The response is
+  held open until granted, timed out or cancelled by client disconnect. A grant is
+  `{ok:true, token, resources, owner, at, expiresAt}`; failures are `{ok:false, code, reason}`.
+- `POST /api/resources/release` — body `{token, why}`; unknown or expired tokens are a no-op.
+- `GET /api/resources` — read-only snapshot: catalogue, each resource's current holder, leases,
+  and queue. A LAN view sees a private project's owner redacted. Tokens never appear.
+
+Broadcasts use `kind:'resources'`: `resources.queued`, `resources.granted`, `resources.released`
+and `resources.left`. They carry a snapshot for the rail/UI, never a token. A queued request
+also schedules the pending poll and emits a short toast.
+
+`GET /api/pending?session=...` adds `resourceWait`: this project's first queued request,
+the holder and their resources, and how many requests are ahead. The chat draws a harness
+waiting post (`.msg-wait`) with the resources, holder and queue position; it survives switching
+projects and reloading. The local server's existing waiting post remains for the per-server
+queue stage. A resource wait also blocks idle-turn settlement so a live turn waiting for the
+GPU is not mistaken for finished. `GET /api/resources` is the machine-wide read-only view.
+
+## Limits of this first slice
+
+- **Screen/input are recorded, not queued by the desk.** The desk already has its own operator
+  permission/timed lease and synchronous `take()`. It now claims `screen + input` in the same
+  ledger and refuses if another consumer owns them. Turning its second-project refusal into a
+  FIFO wait requires making its permission/timed-ask path asynchronous; that is not done here.
+- **RAM is a catalogue name, not a capacity scheduler.** Requests are exclusive by resource
+  name, not byte reservations. A future memory-budget consumer should add amounts/capacity to
+  this module rather than a second flag.
+- **The arbiter is server memory.** Restart clears leases and queues. Startup discovers local
+  model residency on demand as before; a cleared queue is intentional because no active turn
+  survives the restart.
+- **No UI panel for the full ledger yet.** The API snapshot is available; the chat waiting post
+  and toast are the operator-facing parts implemented here.

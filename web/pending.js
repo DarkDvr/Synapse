@@ -89,11 +89,15 @@ export function paneSig() {
   const lease = state.lease?.waiting
     ? `lease:${state.lease.waiting.since}:${state.lease.waiting.holder || ''}`
     : '';
+  const resources = state.resourceWait?.waiting
+    ? `resource:${state.resourceWait.waiting.since}:${state.resourceWait.waiting.holder || ''}:${state.resourceWait.aheadCount || 0}`
+    : '';
   const info = state.busyInfo || {};
   return [
     perms,
     forms,
     lease,
+    resources,
     state.busy ? 1 : 0,
     state.canStop ? 1 : 0,
     info.busy ? 1 : 0,
@@ -194,6 +198,7 @@ export async function refreshPending() {
   }));
   state.forms = p.forms || [];
   state.lease = p.lease || null;
+  state.resourceWait = p.resourceWait || null;
   // Now that every chat's work and every waiting card are in hand, the watcher can
   // say what changed anywhere — a chat that finished, or one that needs the operator.
   wired.noteWorking();
@@ -272,6 +277,7 @@ export async function refreshPending() {
       streaming: state.streaming,
       compacting: state.compacting,
       lease: state.lease,
+      resourceWait: state.resourceWait,
     })
   ) {
     wired.settleIdleTurn();

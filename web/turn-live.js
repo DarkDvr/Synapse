@@ -40,8 +40,16 @@ export function busyNow(sessionId, active = state.busySessions) {
  * flicker. But a hard Stop or a guard interrupt can end the turn with only that event.
  * The polled busy answer and the runner are the authority for which one happened.
  */
-export function idleTurnCanSettle({ busyInfo = null, run = null, streaming = false, compacting = false, lease = null } = {}) {
-  return Boolean(busyInfo && busyInfo.busy === false && !run && !streaming && !compacting && !(lease && lease.waiting));
+export function idleTurnCanSettle({ busyInfo = null, run = null, streaming = false, compacting = false, lease = null, resourceWait = null } = {}) {
+  return Boolean(
+    busyInfo &&
+      busyInfo.busy === false &&
+      !run &&
+      !streaming &&
+      !compacting &&
+      !(lease && lease.waiting) &&
+      !(resourceWait && resourceWait.waiting),
+  );
 }
 
 /**

@@ -51,8 +51,9 @@ const clampSeconds = (value) => {
   return Math.min(SCREEN_ASK_MAX_SEC, Math.max(SCREEN_ASK_MIN_SEC, n));
 };
 
-export function createDesk({ log = null, notify = null, getMessages = null, now = () => Date.now() } = {}) {
+export function createDesk({ log = null, notify = null, getMessages = null, now = () => Date.now(), resourceArbiter = null } = {}) {
   let held = null; // { dir, key, role, task, sessionId, callId, at, until, reason, window }
+  let screenResource = null; // opaque arbiter grant for screen + input; never exposed in held()
   // The lease is watched, not assumed: whoever asked may be a worker in a run or
   // the Architect's own turn, and only the transcript knows when the call is over.
   // Measured 6 Nov: a launch in a Single-mode chat held the badge for two and a
@@ -120,6 +121,23 @@ export function createDesk({ log = null, notify = null, getMessages = null, now 
       return { ok: false, reason: `${held.dir} already has the screen`, held: { ...held } };
     }
     const already = Boolean(held);
+    if (!already && resourceArbiter) {
+      const claimed = resourceArbiter.claim({
+        resources: ['screen', 'input'],
+        owner: {
+          kind: 'screen',
+          label: task || role || (reason ? `${reason}` : dir ? `${String(dir).split(/[\\/]/).filter(Boolean).pop()} screen` : 'screen tool'),
+          role,
+          dir,
+          sessionId,
+          callId,
+          reason,
+        },
+        holdMs: seconds ? Math.max(60_000, clampSeconds(seconds) * 1000 + 5000) : 24 * 60 * 60 * 1000,
+      });
+      if (!claimed.ok) return { ok: false, reason: claimed.reason || 'the screen resources are in use', held: claimed.holder || null };
+      screenResource = claimed;
+    }
     const at = held?.at || now();
     const until = seconds ? at + clampSeconds(seconds) * 1000 : 0;
     held = { dir, key, role, task, sessionId, callId: callId || held?.callId || null, at, until, reason, window };
@@ -146,6 +164,10 @@ export function createDesk({ log = null, notify = null, getMessages = null, now 
     expiry = 0;
     const was = held;
     held = null;
+    if (screenResource) {
+      resourceArbiter?.release(screenResource.token, 'desk released the screen');
+      screenResource = null;
+    }
     log?.info(`the screen was released${why ? `: ${why}` : ''} (${was.dir})`);
     announce('desk.released', { why });
     return { ok: true, released: true, held: was };

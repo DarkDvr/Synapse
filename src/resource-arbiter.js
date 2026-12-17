@@ -1,0 +1,300 @@
+// One ledger for the machine's finite resources.
+//
+// A caller does not ask "is the GPU free?" and then use it: between the answer and the act
+// another view can make the same decision. It asks for a lease on everything it needs.
+// The arbiter either grants the whole set now or leaves the request in its FIFO queue;
+// the caller acts only after a grant and releases the opaque token when it is done.
+//
+// Resources are exclusive by name. Requests that share a resource keep their arrival order,
+// while a request on unrelated resources may go ahead. A request for CPU+GPU therefore
+// cannot be starved by a stream of smaller CPU-only requests. Queueing, expiry and release
+// happen here, in the Synapse server; tabs, laptops and MCP processes hold only tokens.
+import crypto from 'node:crypto';
+
+export const RESOURCE_CATALOG = Object.freeze({
+  cpu: { label: 'CPU', plural: 'CPU' },
+  gpu: { label: 'GPU', plural: 'GPU' },
+  ram: { label: 'RAM', plural: 'RAM' },
+  screen: { label: 'Screen', plural: 'screens' },
+  input: { label: 'keyboard and mouse', plural: 'keyboard and mouse' },
+});
+
+const MAX_OWNER_TEXT = 240;
+const clean = (value, limit = MAX_OWNER_TEXT) => String(value ?? '').replace(/[\r\n]+/g, ' ').trim().slice(0, limit);
+
+/** Turn any resource collection into the one canonical order this ledger stores. */
+export function normalizeResources(value) {
+  const raw = Array.isArray(value) ? value : typeof value === 'string' ? value.split(',') : [];
+  const out = [];
+  for (const item of raw) {
+    const id = String(item || '').trim().toLowerCase();
+    if (!RESOURCE_CATALOG[id] || out.includes(id)) continue;
+    out.push(id);
+  }
+  return out;
+}
+
+export function resourceLabel(ids) {
+  const list = normalizeResources(ids);
+  return list.map((id) => RESOURCE_CATALOG[id].label).join(' + ');
+}
+
+function publicOwner(owner = {}) {
+  const out = {};
+  for (const key of ['kind', 'label', 'role', 'task', 'ref', 'dir', 'sessionId', 'reason', 'callId', 'project']) {
+    const text = clean(owner?.[key]);
+    if (text) out[key] = text;
+  }
+  return out;
+}
+
+/**
+ * @param {{log?: object, notify?: Function, now?: () => number, defaultHoldMs?: number}} [options]
+ */
+export function createResourceArbiter({
+  log = null,
+  notify = null,
+  now = () => Date.now(),
+  defaultHoldMs = 6 * 60 * 60 * 1000,
+} = {}) {
+  const queue = []; // waiters in arrival order
+  const held = new Map(); // resource id -> lease
+  const byToken = new Map(); // opaque token -> lease
+  let seq = 0;
+
+  const announce = (type, extra = {}) => {
+    try {
+      notify?.({ kind: 'resources', type, ...extra, snapshot: snapshot(), ts: now() });
+    } catch (err) {
+      log?.warn?.(`resource arbiter: a change notice failed: ${err.message}`);
+    }
+  };
+
+  const queueView = () => queue.map((wait) => ({
+    id: wait.id,
+    resources: [...wait.resources],
+    resourcesLabel: resourceLabel(wait.resources),
+    owner: { ...wait.owner },
+    since: wait.at,
+    waitMs: wait.waitMs || 0,
+  }));
+
+  /** A read-only view. Opaque lease tokens are never included. */
+  const snapshot = () => {
+    const leases = [...byToken.values()].map((lease) => ({
+      id: lease.id,
+      resources: [...lease.resources],
+      resourcesLabel: resourceLabel(lease.resources),
+      owner: { ...lease.owner },
+      at: lease.at,
+      expiresAt: lease.expiresAt,
+    }));
+    return {
+      at: now(),
+      catalog: Object.entries(RESOURCE_CATALOG).map(([id, meta]) => ({ id, label: meta.label })),
+      resources: Object.keys(RESOURCE_CATALOG).map((id) => ({
+        id,
+        label: RESOURCE_CATALOG[id].label,
+        held: held.has(id)
+          ? { id: held.get(id).id, owner: { ...held.get(id).owner }, resources: [...held.get(id).resources], since: held.get(id).at }
+          : null,
+      })),
+      leases,
+      queue: queueView(),
+    };
+  };
+
+  const clearWaiter = (wait) => {
+    if (wait.waitTimer) clearTimeout(wait.waitTimer);
+    wait.waitTimer = null;
+    if (wait.signal && wait.onAbort) wait.signal.removeEventListener?.('abort', wait.onAbort);
+  };
+
+  function removeWaiter(wait) {
+    const at = queue.indexOf(wait);
+    if (at >= 0) queue.splice(at, 1);
+    clearWaiter(wait);
+    return at >= 0;
+  }
+
+  /** The first waiter for each resource is the only one allowed to take it. */
+  function isNext(wait) {
+    for (const id of wait.resources) {
+      if (queue.find((other) => other.resources.includes(id)) !== wait) return false;
+    }
+    return true;
+  }
+
+  function grant(wait, { queued = true } = {}) {
+    const at = now();
+    const token = crypto.randomBytes(24).toString('hex');
+    const lease = {
+      id: `res_${(seq += 1).toString(36)}`,
+      token,
+      resources: [...wait.resources],
+      owner: { ...wait.owner },
+      at,
+      expiresAt: at + wait.holdMs,
+      holdMs: wait.holdMs,
+    };
+    byToken.set(token, lease);
+    for (const id of lease.resources) held.set(id, lease);
+    lease.holdTimer = setTimeout(() => {
+      if (byToken.get(token) === lease) release(token, 'the lease expired');
+    }, Math.max(1, wait.holdMs));
+    lease.holdTimer.unref?.();
+    log?.info?.(`resources: ${lease.owner.label || lease.owner.kind || 'a caller'} received ${resourceLabel(lease.resources)} (${lease.id})`);
+    if (queued) {
+      // Broadcasts reach every view; only the waiting caller receives the token.
+      const { token: _private, ...visible } = publicLease(lease);
+      announce('resources.granted', { lease: visible });
+    }
+    return lease;
+  }
+
+  const publicLease = (lease) => ({
+    ok: true,
+    token: lease.token,
+    id: lease.id,
+    resources: [...lease.resources],
+    resourcesLabel: resourceLabel(lease.resources),
+    owner: { ...lease.owner },
+    at: lease.at,
+    expiresAt: lease.expiresAt,
+  });
+
+  function pump() {
+    let progressed = true;
+    while (progressed) {
+      progressed = false;
+      for (const wait of [...queue]) {
+        if (!isNext(wait)) continue;
+        if (wait.resources.some((id) => held.has(id))) continue;
+        removeWaiter(wait);
+        wait.resolve(publicLease(grant(wait)));
+        progressed = true;
+        break; // grants may free nothing, but re-check from the front after removing one
+      }
+    }
+  }
+
+  /**
+   * Ask for all of `resources` at once. Resolves when granted, or with `{ok:false, reason}`.
+   * An omitted/zero waitMs waits until granted or the caller aborts; HTTP callers always
+   * pass a finite one.
+   */
+  function request({
+    resources,
+    owner = {},
+    holdMs = defaultHoldMs,
+    waitMs = 0,
+    signal = null,
+  } = {}) {
+    const ids = normalizeResources(resources);
+    if (!ids.length) return Promise.resolve({ ok: false, code: 'invalid', reason: 'no known resources were requested' });
+    if (signal?.aborted) return Promise.resolve({ ok: false, code: 'cancelled', reason: 'the request was cancelled' });
+    const cleanOwner = publicOwner(owner);
+    const id = `rq_${(seq += 1).toString(36)}`;
+    const at = now();
+    return new Promise((resolve) => {
+      const wait = {
+        id,
+        resources: ids,
+        owner: cleanOwner,
+        at,
+        holdMs: Number.isFinite(Number(holdMs)) && Number(holdMs) > 0 ? Number(holdMs) : defaultHoldMs,
+        waitMs: Number.isFinite(Number(waitMs)) && Number(waitMs) > 0 ? Number(waitMs) : 0,
+        signal,
+        resolve,
+        waitTimer: null,
+        onAbort: null,
+      };
+      if (wait.waitMs) {
+        wait.waitTimer = setTimeout(() => {
+          if (!removeWaiter(wait)) return;
+          log?.info?.(`resources: ${cleanOwner.label || cleanOwner.kind || 'a caller'} stopped waiting for ${resourceLabel(ids)}`);
+          announce('resources.left', { requestId: id, why: 'timed out' });
+          wait.resolve({ ok: false, code: 'timeout', reason: `waited ${Math.round(wait.waitMs / 1000)}s without a lease` });
+          pump();
+        }, wait.waitMs);
+        wait.waitTimer.unref?.();
+      }
+      if (signal?.addEventListener) {
+        wait.onAbort = () => {
+          if (!removeWaiter(wait)) return;
+          log?.info?.(`resources: ${cleanOwner.label || cleanOwner.kind || 'a caller'} cancelled its wait for ${resourceLabel(ids)}`);
+          announce('resources.left', { requestId: id, why: 'cancelled' });
+          wait.resolve({ ok: false, code: 'cancelled', reason: 'the request was cancelled' });
+          pump();
+        };
+        signal.addEventListener('abort', wait.onAbort, { once: true });
+      }
+      queue.push(wait);
+      const aheadOf = queue.slice(0, -1).filter((other) => other.resources.some((rid) => ids.includes(rid)));
+      log?.info?.(
+        `resources: ${cleanOwner.label || cleanOwner.kind || 'a caller'} asks for ${resourceLabel(ids)}` +
+          (aheadOf.length ? ` — ${aheadOf.length} ahead` : ''),
+      );
+      announce('resources.queued', {
+        request: { id, resources: [...ids], resourcesLabel: resourceLabel(ids), owner: { ...cleanOwner }, since: at },
+        ahead: aheadOf.map((other) => ({ id: other.id, resources: other.resources, owner: { ...other.owner } })),
+      });
+      pump();
+    });
+  }
+
+  function release(token, why = 'finished') {
+    const lease = byToken.get(String(token || ''));
+    if (!lease) return { ok: false, released: false };
+    byToken.delete(lease.token);
+    if (lease.holdTimer) clearTimeout(lease.holdTimer);
+    for (const id of lease.resources) if (held.get(id) === lease) held.delete(id);
+    log?.info?.(`resources: ${lease.owner.label || lease.owner.kind || 'a caller'} released ${resourceLabel(lease.resources)} (${why})`);
+    announce('resources.released', { leaseId: lease.id, resources: [...lease.resources], owner: { ...lease.owner }, why });
+    pump();
+    return { ok: true, released: true, resources: [...lease.resources] };
+  }
+
+  /** Desk already serializes screen grants synchronously; this records its grant without queueing. */
+  function claim({ resources, owner = {}, holdMs = defaultHoldMs } = {}) {
+    const ids = normalizeResources(resources);
+    if (!ids.length) return { ok: false, reason: 'no known resources were requested' };
+    if (ids.some((id) => held.has(id))) {
+      const conflict = ids.find((id) => held.has(id));
+      return { ok: false, reason: `${resourceLabel([conflict])} is in use`, holder: { ...held.get(conflict).owner }, resources: [conflict] };
+    }
+    return publicLease(grant({ resources: ids, owner: publicOwner(owner), holdMs, holdMs }, { queued: true }));
+  }
+
+  /** What this project/session is waiting for, for the chat's own waiting post. */
+  function forOwner({ dir = '', sessionId = '' } = {}, { skip = null } = {}) {
+    const wantDir = String(dir || '').replace(/[\\/]+$/, '').toLowerCase();
+    const wantSession = String(sessionId || '');
+    const matches = (owner) =>
+      (wantSession && owner.sessionId === wantSession) ||
+      (wantDir && String(owner.dir || '').replace(/[\\/]+$/, '').toLowerCase() === wantDir);
+    const at = queue.findIndex((wait) => matches(wait.owner));
+    if (at < 0) return null;
+    const waiting = queue[at];
+    const summary = (owner) => (skip && skip(owner.dir) ? 'another request' : owner.label || owner.kind || 'another request');
+    const earlier = queue.slice(0, at).filter((other) => other.resources.some((id) => waiting.resources.includes(id)));
+    const holders = waiting.resources
+      .map((id) => held.get(id))
+      .filter(Boolean)
+      .filter((lease, idx, list) => list.indexOf(lease) === idx)
+      .map((lease) => ({ owner: { ...lease.owner }, resources: [...lease.resources] }));
+    return {
+      waiting: {
+        resources: [...waiting.resources],
+        resourcesLabel: resourceLabel(waiting.resources),
+        holder: holders.map((x) => summary(x.owner)).join(' + ') || 'another request',
+        holderResources: resourceLabel(holders.flatMap((x) => x.resources)),
+        since: waiting.at,
+      },
+      ahead: earlier.map((other) => summary(other.owner)),
+      aheadCount: earlier.length,
+    };
+  }
+
+  return { request, claim, release, snapshot, forOwner, resourceLabel };
+}

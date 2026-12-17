@@ -212,6 +212,43 @@ test('a single call still takes the permission and the handoff itself', async ()
   assert.equal(batch.outcomes[0].out.ok, true);
 });
 
+test('the batch reserves CPU and GPU after permission and releases only after the model is back', async () => {
+  const { ops, calls } = makeOps();
+  ops.acquireResources = async (cfg, jobs) => {
+    calls.push(['acquire-resources', jobs.length, cfg.engine]);
+    return { ok: true, token: 'one-batch-token', resources: ['cpu', 'gpu'] };
+  };
+  ops.releaseResources = async (claim) => {
+    calls.push(['release-resources', claim.token]);
+  };
+  const batch = await runImageBatch([job(1), job(2), job(3)], ops);
+  assert.equal(batch.failure, null);
+  const sequence = calls.filter((row) => ['ask', 'acquire-resources', 'release', 'render', 'restore', 'release-resources'].includes(row[0]));
+  assert.deepEqual(sequence.map((row) => row[0]), [
+    'ask',
+    'acquire-resources',
+    'release',
+    'render',
+    'render',
+    'render',
+    'restore',
+    'release-resources',
+  ]);
+  assert.equal(sequence.filter((row) => row[0] === 'acquire-resources').length, 1, 'one grant covers the whole batch');
+  assert.equal(sequence.filter((row) => row[0] === 'release-resources').length, 1);
+});
+
+test('a refused resource reservation stops before unloading any local model or starting a render', async () => {
+  const { ops, calls } = makeOps();
+  ops.acquireResources = async () => {
+    calls.push(['acquire-resources']);
+    return { ok: false, why: 'waited 3600s without a lease' };
+  };
+  const batch = await runImageBatch([job(1)], ops);
+  assert.deepEqual([batch.failure.stage, batch.failure.why], ['resources', 'waited 3600s without a lease']);
+  assert.equal(calls.some((row) => ['release', 'render', 'wait', 'restore'].includes(row[0])), false);
+});
+
 test('a stuck render terminates the renderer and the next job starts on the fresh one', async () => {
   const { ops, calls } = makeOps();
   ops.render = async (item, { warm }) => {

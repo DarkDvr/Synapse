@@ -18,6 +18,11 @@ test('only an authoritative idle answer with no other work can settle the live t
   assert.equal(idleTurnCanSettle({ busyInfo: { busy: false }, streaming: true }), false, 'a send in flight blocks it');
   assert.equal(idleTurnCanSettle({ busyInfo: { busy: false }, compacting: true }), false, 'a manual compact blocks it');
   assert.equal(idleTurnCanSettle({ busyInfo: { busy: false }, lease: { waiting: true } }), false, 'a queued send blocks it');
+  assert.equal(
+    idleTurnCanSettle({ busyInfo: { busy: false }, resourceWait: { waiting: true } }),
+    false,
+    'a request waiting for CPU/GPU also blocks settling',
+  );
 });
 
 test('the idle answer clears the waiting line, placeholder post and stale pane', () => {

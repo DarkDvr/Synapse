@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { createDesk, screenCallOver } from '../src/desk.js';
+import { createResourceArbiter } from '../src/resource-arbiter.js';
 
 const A = 'F:\\dev\\Synapse.Projects\\a';
 const B = 'F:\\dev\\Synapse.Projects\\b';
@@ -20,6 +21,30 @@ test('the first project to be allowed takes the screen', () => {
   assert.equal(out.already, false);
   assert.equal(desk.holds(A), true);
   assert.equal(desk.holds(B), false);
+});
+
+test('a screen grant owns the Screen and keyboard/mouse resources in the machine ledger', () => {
+  const resources = createResourceArbiter({ defaultHoldMs: 60_000 });
+  const desk = createDesk({ resourceArbiter: resources });
+  const out = desk.take({ dir: A, role: 'coder-1', task: 't5' });
+  assert.equal(out.ok, true);
+  const held = resources.snapshot().resources.filter((row) => row.held).map((row) => row.id).sort();
+  assert.deepEqual(held, ['input', 'screen']);
+  assert.equal(JSON.stringify(desk.state()).includes(out.token), false, 'the desk never exposes the opaque grant');
+  desk.release('the run ended');
+  assert.equal(resources.snapshot().resources.some((row) => row.held), false);
+});
+
+test('the desk will not take the screen if another consumer owns its resources', () => {
+  const resources = createResourceArbiter({ defaultHoldMs: 60_000 });
+  const other = resources.claim({ resources: ['input'], owner: { label: 'external input test' }, holdMs: 60_000 });
+  const desk = createDesk({ resourceArbiter: resources });
+  const refused = desk.take({ dir: A, role: 'coder-1', task: 't5' });
+  assert.equal(refused.ok, false);
+  assert.match(refused.reason, /in use/);
+  assert.equal(desk.busy(), false);
+  resources.release(other.token);
+  assert.equal(desk.take({ dir: A, role: 'coder-1', task: 't5' }).ok, true);
 });
 
 test('a second project cannot take it while the first holds it', () => {

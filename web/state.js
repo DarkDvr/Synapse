@@ -149,6 +149,9 @@ export const state = {
   // This chat's place in the local server's queue, from GET /api/pending: the
   // waiting post is drawn from it, and it survives a switch or a reload (20 Nov).
   lease: null,
+  // This chat's place in the machine-wide resource queue: what it is waiting for and
+  // who currently holds those resources. Also server-owned, so it survives reloads.
+  resourceWait: null,
   // Form ids already announced since this page loaded, so a waiting question is
   // announced once rather than on every poll.
   announcedForms: new Set(),

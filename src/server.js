@@ -397,6 +397,42 @@ export function createServer({ api, engine, logger, config, remote, onRemote, wo
         return sendJson(res, 200, await api.releaseDesk(await readBody(req)));
       }
     }
+    // The machine-wide resource ledger. Host tools request and release opaque lease
+    // tokens over loopback; every view may read the snapshot, with private owners
+    // redacted before it leaves a LAN connection.
+    if (seg[0] === 'resources') {
+      if (seg.length === 1 && method === 'GET') {
+        const snap = await api.resourcesState();
+        if (!fromLan) return sendJson(res, 200, snap);
+        const redact = (owner) => (owner?.dir && isPrivateDir(owner.dir)
+          ? { ...owner, label: 'a private project', dir: null, ref: null, sessionId: null, reason: null }
+          : owner);
+        return sendJson(res, 200, {
+          ...snap,
+          resources: (snap.resources || []).map((row) => ({ ...row, held: row.held ? { ...row.held, owner: redact(row.held.owner) } : null })),
+          leases: (snap.leases || []).map((row) => ({ ...row, owner: redact(row.owner) })),
+          queue: (snap.queue || []).map((row) => ({ ...row, owner: redact(row.owner) })),
+        });
+      }
+      if (fromLan) return sendJson(res, 403, { error: 'resource leases are requested on this machine only' });
+      if (seg[1] === 'request' && method === 'POST') {
+        const body = await readBody(req);
+        const abort = new AbortController();
+        const drop = () => abort.abort();
+        res.once('close', drop);
+        try {
+          const out = await api.resourcesRequest(body, { signal: abort.signal });
+          if (!res.writableEnded && !res.destroyed) sendJson(res, 200, out);
+        } finally {
+          res.off('close', drop);
+        }
+        return;
+      }
+      if (seg[1] === 'release' && method === 'POST') {
+        return sendJson(res, 200, await api.resourcesRelease(await readBody(req)));
+      }
+    }
+
     // POST /api/screen/ask — a tool asks the operator for the screen for a few seconds
     // (the model's call waits on the answer). GET /api/screen/lease — what the tools
     // check before every input: is it still ours, and until when.

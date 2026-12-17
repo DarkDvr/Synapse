@@ -18,6 +18,9 @@ const seconds = (ms) => `${(Number(ms || 0) / 1000).toFixed(1)}s`;
  * @param {object} ops
  *   loadedModels(engine) -> Promise<string[]>
  *   ask({jobs, freeing}) -> Promise<allowed>
+ *   acquireResources(cfg, jobs) -> Promise<{ok, token?, why?}> optional; taken after
+ *     permission and before any host model is unloaded or the renderer is touched
+ *   releaseResources(claim) -> Promise optional; always called after the batch handoff
  *   releaseHost(engine) -> Promise<done>
  *   waitForComfy(url, seconds) -> Promise<ready>
  *   render(job, {warm}) -> Promise<out>
@@ -78,6 +81,27 @@ export async function runImageBatch(jobs, ops = {}) {
   let attempted = false;
   let shouldFree = false;
   let rendererDown = '';
+  let resources = null;
+
+  if (ops.acquireResources) {
+    try {
+      resources = await ops.acquireResources(cfg, jobs);
+    } catch (err) {
+      resources = { ok: false, why: err.message || String(err) };
+    }
+    if (!resources?.ok) {
+      const why = resources?.why || 'The image batch could not reserve the CPU and GPU.';
+      ops.log?.(`imagegen: resources not granted — ${why}\n`);
+      return {
+        denied: null,
+        permissionError: null,
+        failure: { stage: 'resources', why },
+        outcomes: [],
+        released: null,
+        restore: null,
+      };
+    }
+  }
 
   try {
     let done;
@@ -169,6 +193,13 @@ export async function runImageBatch(jobs, ops = {}) {
           ? `imagegen: loaded back ${released.models[0]} in ${seconds(restore.loadMs)}\n`
           : `imagegen: could not load back ${released.models[0]}: ${restore?.why || 'unknown reason'}\n`,
       );
+    }
+    if (resources) {
+      try {
+        await ops.releaseResources?.(resources);
+      } catch (err) {
+        ops.log?.(`imagegen: could not release the resource lease: ${err.message || String(err)}\n`);
+      }
     }
   }
 

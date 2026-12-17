@@ -32,9 +32,16 @@ export function localServer(config, ref) {
 }
 
 /**
- * @param {{log?: object, notify?: Function, maxHoldMs?: number}} [options]
+ * @param {{log?: object, notify?: Function, maxHoldMs?: number, resourceArbiter?: object, resourceClaim?: string[], resourceHoldMs?: number}} [options]
  */
-export function createLocalLease({ log = null, notify = null, maxHoldMs = 6 * 60 * 60 * 1000 } = {}) {
+export function createLocalLease({
+  log = null,
+  notify = null,
+  maxHoldMs = 6 * 60 * 60 * 1000,
+  resourceArbiter = null,
+  resourceClaim = ['cpu', 'gpu'],
+  resourceHoldMs = maxHoldMs,
+} = {}) {
   const queue = []; // waiters, in arrival order
   const held = new Map(); // server key -> handle
   const bySession = new Map(); // session id -> handle
@@ -54,18 +61,75 @@ export function createLocalLease({ log = null, notify = null, maxHoldMs = 6 * 60
       release(handle);
     }, maxHoldMs);
     handle.holdTimer.unref?.();
-    log?.info(`local server ${handle.label}: ${say(handle)} has it`);
-    if (!handle.quiet) {
-      notify?.({
-        kind: 'lease-server',
-        type: 'lease.taken',
-        server: handle.label,
-        holder: say(handle),
-        dir: handle.dir || null,
-        ts: Date.now(),
-      });
+    const begin = () => {
+      if (handle.resourceWaitTimer) clearTimeout(handle.resourceWaitTimer);
+      handle.resourceWaitTimer = null;
+      if (held.get(handle.key) !== handle) {
+        handle.resolve(null);
+        return;
+      }
+      handle.started = true;
+      log?.info(`local server ${handle.label}: ${say(handle)} has it`);
+      if (!handle.quiet) {
+        notify?.({
+          kind: 'lease-server',
+          type: 'lease.taken',
+          server: handle.label,
+          holder: say(handle),
+          dir: handle.dir || null,
+          ts: Date.now(),
+        });
+      }
+      handle.resolve(handle);
+    };
+    if (!resourceArbiter) {
+      begin();
+      return;
     }
-    handle.resolve(handle);
+    // A local turn needs the processor and the card before its prompt goes to the
+    // model. It keeps its place on this model server, but does not count as holding
+    // the turn until the machine-wide arbiter grants both resources.
+    handle.resourceAbort = new AbortController();
+    if (handle.waitMs > 0) {
+      handle.resourceWaitTimer = setTimeout(() => {
+        if (handle.resourcePending && held.get(handle.key) === handle) {
+          release(handle);
+        }
+      }, handle.waitMs);
+      handle.resourceWaitTimer.unref?.();
+    }
+    handle.resourcePending = resourceArbiter.request({
+      resources: resourceClaim,
+      owner: {
+        kind: 'local-model',
+        label: handle.holder || handle.label,
+        role: handle.kind,
+        ref: handle.label,
+        dir: handle.dir,
+        sessionId: handle.sessionId,
+        reason: 'local model turn',
+      },
+      holdMs: resourceHoldMs,
+      signal: handle.resourceAbort.signal,
+    });
+    handle.resourcePending
+      .then((grant) => {
+        handle.resourcePending = null;
+        if (!grant?.ok || held.get(handle.key) !== handle) {
+          if (grant?.ok) resourceArbiter.release(grant.token, 'local turn had already ended');
+          if (held.get(handle.key) === handle) release(handle);
+          handle.resolve(null);
+          return;
+        }
+        handle.resourceLease = grant;
+        begin();
+      })
+      .catch((err) => {
+        log?.warn(`local server ${handle.label}: resources could not be claimed: ${err.message}`);
+        handle.resourcePending = null;
+        if (held.get(handle.key) === handle) release(handle);
+        handle.resolve(null);
+      });
   }
 
   function pump() {
@@ -156,19 +220,32 @@ export function createLocalLease({ log = null, notify = null, maxHoldMs = 6 * 60
   function release(handle) {
     if (!handle) return false;
     if (handle.holdTimer) clearTimeout(handle.holdTimer);
+    if (handle.resourceWaitTimer) clearTimeout(handle.resourceWaitTimer);
+    handle.resourceWaitTimer = null;
+    if (handle.resourcePending) {
+      handle.resourcePending = null;
+      handle.resourceAbort?.abort();
+      handle.resolve(null);
+    }
+    if (handle.resourceLease) {
+      resourceArbiter?.release(handle.resourceLease.token, 'local turn ended');
+      handle.resourceLease = null;
+    }
     dropTimers(handle);
     if (held.get(handle.key) === handle) {
       held.delete(handle.key);
-      log?.info(`local server ${handle.label}: ${say(handle)} is done with it`);
-      if (!handle.quiet) {
-        notify?.({
-          kind: 'lease-server',
-          type: 'lease.free',
-          server: handle.label,
-          holder: say(handle),
-          dir: handle.dir || null,
-          ts: Date.now(),
-        });
+      if (handle.started) {
+        log?.info(`local server ${handle.label}: ${say(handle)} is done with it`);
+        if (!handle.quiet) {
+          notify?.({
+            kind: 'lease-server',
+            type: 'lease.free',
+            server: handle.label,
+            holder: say(handle),
+            dir: handle.dir || null,
+            ts: Date.now(),
+          });
+        }
       }
     }
     if (handle.sessionId && bySession.get(handle.sessionId) === handle) bySession.delete(handle.sessionId);
@@ -189,7 +266,11 @@ export function createLocalLease({ log = null, notify = null, maxHoldMs = 6 * 60
     return false;
   }
 
-  const holderOf = (serverKey) => held.get(serverKey) || null;
+  const granted = (handle) => Boolean(handle) && (!resourceArbiter || Boolean(handle.resourceLease));
+  const holderOf = (serverKey) => {
+    const handle = held.get(serverKey);
+    return granted(handle) ? handle : null;
+  };
   const waiting = (sessionId) => queue.some((w) => w.sessionId === sessionId);
   const norm = (dir) => String(dir || '').replace(/[\\/]+$/, '').toLowerCase();
   /**
@@ -260,7 +341,7 @@ export function createLocalLease({ log = null, notify = null, maxHoldMs = 6 * 60
     return renamed;
   }
   const state = () => ({
-    held: [...held.values()].map((h) => ({ server: h.label, holder: say(h), dir: h.dir || null, since: h.at })),
+    held: [...held.values()].filter(granted).map((h) => ({ server: h.label, holder: say(h), dir: h.dir || null, since: h.at })),
     queue: queue.map((w) => ({ server: w.label, waiter: w.holder || '', dir: w.dir || null, since: w.at || Date.now() })),
   });
 

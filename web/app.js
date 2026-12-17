@@ -2195,6 +2195,14 @@ function connectStream() {
       }
       return;
     }
+    if (ev.kind === 'resources') {
+      if (ev.type === 'resources.queued') {
+        const who = ev.request?.owner?.label || 'A request';
+        toast('Waiting For Resources', `${who} is waiting for ${ev.request?.resourcesLabel || 'machine resources'}.`, 6000);
+      }
+      schedulePendingRefresh();
+      return;
+    }
 
     // Delegated work: the runner's own events, one per project, adding up to the
     // live path and the cards' state. Nothing here is a session event.

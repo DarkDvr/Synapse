@@ -10,6 +10,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { localServer, createLocalLease } from '../src/local-lease.js';
+import { createResourceArbiter } from '../src/resource-arbiter.js';
 
 const CONFIG = {
   engine: {
@@ -180,4 +181,42 @@ test('a timer wake is a new turn and waits for the same session\'s running turn'
   assert.equal(lease.holderOf(server.key), wakeHandle, 'the wake got the server once the turn ended');
   assert.equal(lease.holderOf(server.key)?.kind, 'timer');
   lease.release(wakeHandle);
+});
+
+test('a local turn claims CPU+GPU before it is reported as holding the server', async () => {
+  const resources = createResourceArbiter({ defaultHoldMs: 1000 });
+  const image = await resources.request({ resources: ['cpu', 'gpu'], owner: { kind: 'imagegen', label: 'image tool' } });
+  const lease = createLocalLease({ resourceArbiter: resources, resourceClaim: ['cpu', 'gpu'] });
+  const server = localServer(CONFIG, 'polystrata/a');
+  const pending = lease.acquire({ serverKey: server.key, label: server.label, sessionId: 's1', holder: 'Alpha - Architect', dir: 'F:\\p\\alpha' });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(lease.holderOf(server.key), null, 'the pending turn is not the holder yet');
+  assert.equal(resources.snapshot().leases[0].owner.label, 'image tool');
+  assert.equal(resources.snapshot().queue.length, 1);
+  assert.equal(resources.snapshot().queue[0].owner.kind, 'local-model');
+  resources.release(image.token);
+  const handle = await pending;
+  assert.ok(handle, 'the turn starts once the arbiter grants it');
+  assert.equal(lease.holderOf(server.key), handle);
+  assert.deepEqual(handle.resourceLease.resources, ['cpu', 'gpu']);
+  assert.equal(resources.snapshot().leases.length, 1);
+  lease.release(handle);
+  assert.equal(resources.snapshot().leases.length, 0, 'the turn frees the same resources on idle');
+});
+
+test('a local turn cancelled while the resources are busy leaves the arbiter queue', async () => {
+  const resources = createResourceArbiter({ defaultHoldMs: 1000 });
+  const screen = await resources.request({ resources: ['screen'], owner: { label: 'desk' } });
+  // Block CPU+GPU explicitly: screen alone would not conflict with a model turn.
+  const other = await resources.request({ resources: ['cpu', 'gpu'], owner: { label: 'other work' } });
+  const lease = createLocalLease({ resourceArbiter: resources });
+  const server = localServer(CONFIG, 'polystrata/a');
+  const pending = lease.acquire({ serverKey: server.key, label: server.label, sessionId: 's1', holder: 'Alpha' });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(resources.snapshot().queue.length, 1);
+  lease.releaseSession('s1');
+  assert.equal(await pending, null);
+  assert.equal(resources.snapshot().queue.length, 0, 'the cancelled request no longer blocks later work');
+  resources.release(screen.token);
+  resources.release(other.token);
 });

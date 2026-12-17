@@ -281,6 +281,50 @@ const batchOps = {
     return await res.json();
   },
 
+  // The whole batch owns CPU+GPU from before Glia is unloaded until after its model is
+  // restored (or the batch fails trying). The server's arbiter may keep this POST waiting
+  // in line; a close/cancel removes this request, and the opaque token is the only way to
+  // release a grant. No other project's active turn is stopped to make room.
+  acquireResources: async (_cfg, jobs) => {
+    try {
+      const res = await fetch(`${controlUrl()}/api/resources/request`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          resources: ['cpu', 'gpu'],
+          holdMs: 2 * 60 * 60 * 1000,
+          waitMs: 6 * 60 * 60 * 1000,
+          owner: {
+            kind: 'imagegen',
+            label: `${path.basename(PROJECT_ROOT)} image tool`,
+            dir: PROJECT_ROOT,
+            reason: jobs.length === 1 ? 'render one picture' : `render ${jobs.length} pictures`,
+          },
+        }),
+        signal: AbortSignal.timeout(6 * 60 * 60 * 1000 + 60_000),
+      });
+      const answer = await res.json().catch(() => ({}));
+      if (!res.ok || answer?.ok !== true) {
+        return {
+          ok: false,
+          why: answer?.reason || answer?.error || `The resource arbiter refused the request (HTTP ${res.status}).`,
+        };
+      }
+      return answer;
+    } catch (err) {
+      return { ok: false, why: `The resource arbiter could not be reached: ${err.message}` };
+    }
+  },
+
+  releaseResources: async (claim) => {
+    if (!claim?.token) return;
+    await fetch(`${controlUrl()}/api/resources/release`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ token: claim.token, why: 'image batch finished' }),
+    }).catch(() => {});
+  },
+
   releaseHost: (engine) => releaseHost(engine),
   waitForComfy: (url, sec) => waitForComfy(url, sec),
 
@@ -328,6 +372,9 @@ function batchFailureText(failure) {
       `ComfyUI was started but did not answer within ${Math.round(Number(failure.waitedMs || 0) / 1000)}s. ` +
       'It may still be loading — give it a minute and call again.'
     );
+  }
+  if (failure?.stage === 'resources') {
+    return `The render did not start: ${failure.why || 'the resource arbiter did not grant CPU and GPU.'}`;
   }
   return 'The render was not started.';
 }

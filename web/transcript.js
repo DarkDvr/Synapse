@@ -551,7 +551,7 @@ export function renderTranscript() {
   const pending = wired.renderPermissions();
   // A turn queued for a busy local server is a post of its own, drawn from the
   // server's queue so it survives a switch and a reload (20 Nov).
-  const waitPost = waitPostHtml(state.lease);
+const waitPost = waitPostHtml(state.lease, state.resourceWait);
   // A mode switch with a persona leaves one harness note at the end of the chat;
   // it is not a message and it is not sent to the model.
   const modeNote = modeNoteHtml();

@@ -183,6 +183,36 @@ test('the waiting post names the server and who has it', async () => {
   assert.match(html, /starts when that turn ends/, 'the post must say what happens next');
 });
 
+test('a resource wait draws a chat post naming the resources, holder and any request ahead', async () => {
+  const { waitPostHtml } = await import('../web/wait-post.js');
+  const html = waitPostHtml(null, {
+    waiting: {
+      resources: ['cpu', 'gpu'],
+      resourcesLabel: 'CPU + GPU',
+      holder: 'Yuliya NY Quest image tool',
+      holderResources: 'CPU + GPU',
+      since: 1,
+    },
+    ahead: ['Alpha - Architect'],
+    aheadCount: 1,
+  });
+  assert.match(html, /waiting for CPU \+ GPU/);
+  assert.match(html, /CPU \+ GPU is held by Yuliya NY Quest image tool/);
+  assert.match(html, /1 request is ahead of this one \(Alpha - Architect\)/);
+  const first = waitPostHtml(null, {
+    waiting: { resourcesLabel: 'CPU + GPU', holder: 'image tool', holderResources: 'CPU + GPU', since: 2 },
+    ahead: [],
+    aheadCount: 0,
+  });
+  assert.match(first, /first in line for CPU \+ GPU/);
+  const both = waitPostHtml(
+    { waiting: { server: 'PolyStrata', holder: 'someone' }, ahead: [], held: { server: 'PolyStrata' } },
+    { waiting: { resourcesLabel: 'CPU', holder: 'image tool', holderResources: 'CPU', since: 2 }, ahead: [] },
+  );
+  assert.match(both, /waiting for the local server/);
+  assert.match(both, /waiting for CPU/, 'both stages can be explained at once');
+});
+
 test('states are per chat, and a finished chat is reported once', () => {
   const projects = [
     { directory: A, sessions: [{ id: 'ses_a' }] },

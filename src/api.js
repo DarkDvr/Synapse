@@ -420,7 +420,7 @@ function startRenderer({ box = {}, log = null } = {}) {
   return { ok: true, file: started.file };
 }
 
-export function createApi({ getConfig, applyConfig, power, engine, logger, getBootError, projects, toolStats, probe, modelCache, traceReasons, inspectModel: inspectRef, probeDir, runs, desk, localLease, engineUpdate, synapseUpdate, restart, stopSelf, pcShutdown, notify, providerSync, permissionLog, permissionGate, permissionMemory,
+export function createApi({ getConfig, applyConfig, power, engine, logger, getBootError, projects, toolStats, probe, modelCache, traceReasons, inspectModel: inspectRef, probeDir, runs, desk, localLease, resourceArbiter = null, engineUpdate, synapseUpdate, restart, stopSelf, pcShutdown, notify, providerSync, permissionLog, permissionGate, permissionMemory,
   // The folder a wipe may delete from, how long it waits for Windows to let go, and
   // the note a deleted project leaves for the engine's next start. All three are the
   // harness's own defaults; a test supplies its own so it never touches the
@@ -1083,6 +1083,14 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       for (const held of lease?.held || []) add(`the local server is held by ${held.holder || 'another project'}`);
       for (const waiting of lease?.queue || []) add(`a message is waiting for ${waiting.server || 'the local server'}`);
     } catch { /* a lease view that cannot be read is not a reason to restart */ }
+
+    try {
+      const resources = resourceArbiter?.snapshot?.();
+      for (const lease of resources?.leases || []) {
+        add(`${lease.owner?.label || lease.owner?.kind || 'a request'} is using ${lease.resourcesLabel || 'machine resources'}`);
+      }
+      if (resources?.queue?.length) add(`${resources.queue.length} request(s) waiting for machine resources`);
+    } catch { /* an unreadable resource ledger is not itself proof of work */ }
 
     try {
       const queued = loadQueued();
@@ -4406,6 +4414,31 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
     /** What the tools check before every input: is the screen still ours, and until when. */
     screenLease: async () => (desk?.lease?.() || { held: false, until: 0, window: '', reason: '', remaining: 0, asked: null }),
 
+    /**
+     * The machine-wide resources. The server owns this ledger; callers only read a
+     * snapshot or present an opaque grant token when releasing their own claim.
+     */
+    resourcesState: async () => resourceArbiter?.snapshot?.() || {
+      at: Date.now(), catalog: [], resources: [], leases: [], queue: [],
+    },
+    resourcesRequest: async (body = {}, { signal = null } = {}) => {
+      if (!resourceArbiter) return { ok: false, code: 'unavailable', reason: 'this build has no resource arbiter' };
+      const resources = Array.isArray(body?.resources) ? body.resources : [];
+      const holdMs = Number(body?.holdMs);
+      const waitMs = Number(body?.waitMs);
+      return resourceArbiter.request({
+        resources,
+        owner: body?.owner && typeof body.owner === 'object' ? body.owner : {},
+        holdMs: Number.isFinite(holdMs) && holdMs > 0 ? Math.min(24 * 60 * 60 * 1000, Math.max(1000, holdMs)) : 6 * 60 * 60 * 1000,
+        waitMs: Number.isFinite(waitMs) && waitMs > 0 ? Math.min(12 * 60 * 60 * 1000, Math.max(1, waitMs)) : 30 * 60 * 1000,
+        signal,
+      });
+    },
+    resourcesRelease: async (body = {}) => {
+      if (!resourceArbiter) return { ok: false, released: false };
+      return resourceArbiter.release(String(body?.token || ''), String(body?.why || 'caller released').slice(0, 160));
+    },
+
     /** Take the screen back. The work that asked keeps running — it just cannot
      *  take the screen again until the operator allows it once more. */
     releaseDesk: async (body = {}) => {
@@ -4874,6 +4907,10 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
                 skip: remote ? (dir) => isPrivateDir(dir) : null,
               })
             : null,
+        resourceWait: resourceArbiter?.forOwner?.(
+          { dir: focusDir || '', sessionId: focusSessionId || '' },
+          { skip: remote ? (dir) => isPrivateDir(dir) : null },
+        ) || null,
       };
     },
 
