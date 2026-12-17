@@ -20,6 +20,7 @@ import { findSession, renderTree } from './projects.js';
 import { renderMode } from './mode.js';
 import { syncRuns } from './live-runs.js';
 import { toast } from './toast.js';
+import { resumeLiveTurn } from './live-resume.js';
 
 const missing = (name) => () => {
   throw new Error(`pending.js: ${name} was not wired at boot`);
@@ -170,6 +171,10 @@ export async function refreshPending() {
     state.busy = true;
     renderComposer();
   }
+  // An active chat opened with no engine events yet has no pane. The transcript
+  // poll can arrive before the poll that names this session active, so retry the
+  // recovery here as soon as that authority lands.
+  const resumed = resumeLiveTurn();
   // The project lock is part of "is this chat working?", and a poll is the only
   // thing that sees it let go. The evaluation runs after the cards and questions
   // below have been read in, because "needs you" is one of its two events and a
@@ -289,7 +294,7 @@ export async function refreshPending() {
     // typing: a rebuild re-measures the dock and settles the scroll offset even
     // when not one message changed. Its own signature guard did not help, because
     // `fitChatHeight` runs before it.
-    if (paneSig() !== before) {
+    if (paneSig() !== before || resumed) {
       renderAskPanel();
       renderComposer();
       renderTranscript();

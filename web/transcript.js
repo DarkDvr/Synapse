@@ -1339,7 +1339,7 @@ export function renderMessage(m, tail = '', remove = false, runs = null, notes =
     // engine creates its assistant message before it has any parts, and a poll
     // can replace the page's post with it. An unfinished empty message is the
     // same moment, so it wears the same waiting line instead of a bare ellipsis.
-    const waitingHere = m.live || (m.completed === false && !tail);
+    const waitingHere = m.live || ((m.completed === false || (m.completed == null && state.busy)) && !tail);
     // The last text of a message that has no tool calls is the answer: it gets
     // the green rule down its left, so prose is one glance away from the
     // reasoning and tool cards above it. Narration in a step that also calls a

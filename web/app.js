@@ -12,6 +12,7 @@ import { renderMarkdown } from './md.js';
 import { EV, turnEnded, turnOver, shortEvent } from './events.js';
 import { busyNow, endedOnCut, idleTurnCanSettle, settleIdleView } from './turn-live.js';
 import { state } from './state.js';
+import { resumeLiveTurn } from './live-resume.js';
 import { stashDraft, readDraft } from './drafts.js';
 import { waitBegin, waitStep, waitReasoning, waitWriting, waitRetry, waitMetrics, waitHolding, waitEnd, waitingText } from './waiting.js';
 import { startWaitMetrics, stopWaitMetrics } from './wait-metrics.js';
@@ -1446,6 +1447,10 @@ async function loadMessages() {
     paintRates();
     if (!current()) return;
     updateBusyFromMessages();
+    // Switching to a project mid-turn lost its earlier deltas. The transcript
+    // carries the unfinished assistant message (and possibly no message yet);
+    // rebuild the pane or the Working… post before painting this chat.
+    resumeLiveTurn();
   } catch (err) {
     if (/not found|404/i.test(err.message)) {
       // Only this chat's death closes the view. A 404 for a chat that is no

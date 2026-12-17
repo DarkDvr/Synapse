@@ -546,6 +546,17 @@ clock and picker joined into one row.
   transcript dropped the pane after every tool call. `turnOver()` ends the turn on
   succeeded, failed and `session.idle`, and **not** on an interrupt: the engine interrupts
   and starts the next execution in the same millisecond.
+- **A turn already running when its project opens is recovered, not left blank.**
+  `web/live-resume.js` reads the unfinished assistant message after the latest operator
+  prompt from the transcript snapshot, joins its reasoning blocks (the pane's own
+  paragraph breaks), and primes `state.sessionTrace` before the repaint. Deltas arriving
+  before the snapshot are merged by their overlap, never appended twice. A reasoning part
+  followed by tool/text primes a dimmed (`ended`) pane; a reasoning part at the tail is
+  live. When the engine has not created an assistant record yet, the page opens its own
+  live Architect post with `waitWorking()` → `Working…` (counted in place), so the
+  operator's prompt is never the last thing on screen. An idle session recovers neither.
+  Both `loadMessages` and the pending-authority poll call the same resumable rule, which
+  also restores it after a stream reconnect.
 - **Once `reserved`, the pane stays until the turn ends.** Hiding it when the step's message
   carried the same words was right for a duplicate and wrong for a full pane: hiding and
   redrawing moved the chat eleven lines twice a step. It is placed by `panePostIndex()` —

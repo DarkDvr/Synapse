@@ -27,6 +27,7 @@ export const WAIT = {
   holding: 'holding',
   error: 'error',
   reported: 'reported',
+  working: 'working',
 };
 
 const num = (v) => {
@@ -61,6 +62,28 @@ export function waitBegin({ sessionId = '', at = Date.now(), local = false, mode
     // Qwen4…", not "the model", and falls back to the generic words when the
     // catalog has not answered yet.
     model: clean(model, 34),
+    detail: '',
+    attempt: 0,
+    retryAt: 0,
+    read: 0,
+    cached: 0,
+    total: 0,
+    prefillPct: 0,
+    elapsed: 0,
+  };
+}
+
+/**
+ * Arrived at a live turn whose earlier events were missed. No engine event has
+ * said what stage it is in yet, so say only what is certain: it is working.
+ */
+export function waitWorking({ sessionId = '', at = Date.now() } = {}) {
+  return {
+    phase: WAIT.working,
+    at,
+    since: at,
+    sessionId: String(sessionId || ''),
+    model: '',
     detail: '',
     attempt: 0,
     retryAt: 0,
@@ -299,6 +322,8 @@ export function waitingText(wait, now = Date.now()) {
     }
     case WAIT.thinking:
       return `Thinking…${elapsed}`;
+    case WAIT.working:
+      return `Working…${elapsed}`;
     case WAIT.holding:
       // The harness's own compaction, which runs while the answer is read. The
       // message is with the server, not with the model, so the line says what it is
