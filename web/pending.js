@@ -14,12 +14,11 @@ import { currentForm } from './run-view.js';
 import { renderTranscript } from './transcript.js';
 import { renderComposer } from './composer.js';
 import { renderAskPanel, refreshAskPanel } from './ask-panel.js';
-import { currentRun, permissionsHere, formsHere, inChat, askDir, roleLabel, dirKey } from './run-view.js';
+import { currentRun, permissionsHere, formsHere } from './run-view.js';
 import { idleTurnCanSettle } from './turn-live.js';
 import { findSession, renderTree } from './projects.js';
 import { renderMode } from './mode.js';
 import { syncRuns } from './live-runs.js';
-import { toast } from './toast.js';
 import { resumeLiveTurn } from './live-resume.js';
 import { projectResourceWait } from './resource-wait.js';
 
@@ -87,8 +86,7 @@ export function schedulePermissionRender() {
  */
 export function paneSig() {
   // Only this chat's cards and questions: another project's ask must not repaint this
-  // transcript (or re-measure the dock) — the rail and a toast are how it is announced
-  // (20 Nov).
+  // transcript (or re-measure the dock) — the rail marks that project instead (20 Nov).
   const perms = permissionsHere().map((p) => `${p.requestId}:${p.scope}`).join(',');
   const forms = formsHere().map((f) => `${f.id}:${f.sessionId}`).join(',');
   // The waiting post appears and disappears with this chat's place in the server's
@@ -235,11 +233,9 @@ export async function refreshPending() {
   // A card in a chat nobody has open is news: the run blocks until it is answered, and
   // the only other evidence is a log line. A card in the open chat is not announced —
   // it is on screen, at the end of the chat, under the post it is about.
-  const nameOf = (dir) => state.projects.find((p) => dirKey(p.directory) === dirKey(dir))?.name || '';
   for (const perm of state.permissions) {
     if (previousPermissions.has(perm.requestId) || state.announcedPermissions.has(perm.requestId)) continue;
     state.announcedPermissions.add(perm.requestId);
-    const here = inChat(perm);
     // A card that waits for a person is news in the taskbar too — but only when the
     // thing waiting has no automatic answer and only when the window is not in
     // front (the shell decides that part). A browser sign-in never answers itself,
@@ -257,13 +253,6 @@ export async function refreshPending() {
     } else if (wantsPerson) {
       wired.blinkTaskbar?.(perm.scope === 'desk' ? 'the screen is asked for' : 'a permission is waiting');
     }
-    if (here) continue;
-    const project = nameOf(perm.directory);
-    // The project name is already the sentence's subject; a chat whose title is the
-    // project's would otherwise read "test — test is waiting on shell" (20 Nov).
-    const label = [perm.role ? roleLabel(perm.role) : '', perm.task].filter(Boolean).join(' · ');
-    const who = label || (perm.title && perm.title !== project ? perm.title : 'A session');
-    toast('Permission Needed', `${project ? `${project} — ` : ''}${who} is waiting on ${perm.action}. Open its chat to answer.`);
   }
 
   // A question must not be able to hide. It is answered in its own chat, at the end
@@ -273,10 +262,6 @@ export async function refreshPending() {
     state.announcedForms.add(form.id);
     // A question with no automatic answer waits for a person: the same blink.
     if (!form.autoAnswerAt) wired.blinkTaskbar?.('a question is waiting');
-    if (inChat(form)) continue; // the panel is on screen already
-    const project = nameOf(form.directory) || findSession(form.sessionId)?.title || 'A chat';
-    const who = [form.role ? roleLabel(form.role) : '', form.task].filter(Boolean).join(' · ');
-    toast('Answer Needed', `${project}${who ? ` — ${who}` : ''} is waiting on a question. Open its chat to answer.`);
   }
 
   // The same poll is the only place that knows, for certain, that nothing is

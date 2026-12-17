@@ -155,8 +155,8 @@ export const state = {
   // Form ids already announced since this page loaded, so a waiting question is
   // announced once rather than on every poll.
   announcedForms: new Set(),
-  // Permission request ids already announced; a hidden worker's request gets a
-  // toast because its card is only in a transcript the operator has not opened.
+  // Permission request ids already checked for taskbar attention while their card
+  // is only in a transcript the operator has not opened.
   announcedPermissions: new Set(),
   // Permission decisions by tool-call id, for the chip on a tool card. Filled
   // from the stream while a session is open and fetched once when it is opened.

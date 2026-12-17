@@ -25,9 +25,10 @@ test('the page gets the origin with every event it could have caused itself', ()
   const js = read('web/app.js');
   assert.match(js, /ev\.lock\.id !== state\.clientId/, 'the presence frame names the holder');
   assert.match(js, /ev\.holder\.id !== state\.clientId/, 'the Settings lock frame too');
-  assert.match(js, /ev\.byId !== state\.clientId/, 'a LAN switch moved elsewhere');
   assert.match(js, /ev\.byId === state\.clientId/, 'a settings save of its own');
   assert.doesNotMatch(js, /ev\.lock\.yours/, 'a broadcast frame cannot carry a per-client flag');
+  const remote = js.slice(js.indexOf("if (ev.kind === 'remote')"), js.indexOf("if (ev.kind === 'config')"));
+  assert.doesNotMatch(remote, /\btoast\(/, 'a LAN switch moved elsewhere is silent');
 });
 
 test('the server stamps the origin on those events', () => {

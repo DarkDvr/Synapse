@@ -160,7 +160,6 @@ export async function send() {
   // the same rule where the request would leave, so a click that somehow arrives
   // cannot lose the operator's words to a server that is not there.
   if (state.link === 'offline') {
-    toast('Disconnected', 'Synapse is not answering. The message stays in the box.');
     return;
   }
 
@@ -169,7 +168,6 @@ export async function send() {
   // box, and keep the draft — the operator has to choose a model, not retype.
   const pick = selectionFor('architect');
   if (pick?.ref && !modelByRef(pick.ref)) {
-    toast('No Model for the Architect', `${pick.ref} is no longer offered. Choose a model on the card above.`);
     return;
   }
 
@@ -248,11 +246,6 @@ export async function send() {
         (m) => !(String(m.id).startsWith('local-') && m.type === 'user' && m.text === text),
       );
       renderTranscript();
-      toast(
-        'Waiting For The Local Server',
-        'Another project has it. Your message starts when that turn ends — the chat says so while it waits.',
-        9100,
-      );
     }
     // The server has accepted it, so the project is busy now: read that state at
     // once and hold Send and the mode switch, rather than waiting for the poll.
@@ -282,8 +275,7 @@ export async function send() {
       (m) => !(String(m.id).startsWith('local-') && m.type === 'user' && m.text === text),
     );
     wired.renderTree();
-    // In the conversation, in red, and kept: a toast is gone in four seconds and
-    // this is the message they just lost.
+    // In the conversation, in red, and kept: this is the message they just lost.
     addChatError({ title: 'Message not sent', detail: err.message });
     // A failed send re-renders so the line is where the message would have been.
     state.streaming = false;
@@ -391,12 +383,6 @@ async function sendSteer(text, files, target) {
     // `[steer]` message is that proof, and loadMessages moves the line when it
     // sees it. (26 Nov: the request came back while the previous tool was still
     // streaming, so opening the next post here moved the steer too early.)
-    toast(
-      'Steer Sent',
-      sent?.target === 'worker'
-        ? `${roleLabel(sent.role)} will see it at its next step.`
-        : 'The Architect will see it mid-turn.',
-    );
     if (sent?.target !== 'worker' && state.sessionId === sessionId) {
       await wired.loadMessages();
       scrollChatToEnd();
@@ -423,7 +409,6 @@ async function sendSteer(text, files, target) {
       autoGrow(input);
     }
     if (err.status === 409 && err.body?.notBusy) {
-      toast('Nothing Is Running', 'Press Send again to send it as a message.');
       return;
     }
     toast('Steer Not Sent', err.message || 'The message did not reach the work.');
@@ -507,16 +492,6 @@ export function reuseMessage(messageId) {
 
   input.focus();
   input.setSelectionRange(input.value.length, input.value.length);
-  const missing = Math.max(0, files.length - accepted.length);
-  const what = accepted.length
-    ? ` and ${accepted.length} attachment${accepted.length === 1 ? '' : 's'}`
-    : '';
-  toast(
-    'Copied To Composer',
-    missing
-      ? `The message is ready to send again${what}; ${missing} file${missing === 1 ? '' : 's'} could not be restored.`
-      : `The message${what} ${accepted.length ? 'are' : 'is'} ready to send again.`,
-  );
 }
 
 
@@ -703,14 +678,14 @@ export function installChatDrop() {
     e.preventDefault();
     hideDropHint();
     if (!composerAcceptsFiles()) {
-      toast(
-        state.link === 'offline' ? 'Disconnected' : 'Chat Is Not Taking Files',
-        state.link === 'offline'
-          ? 'Synapse is not answering, so the file was not attached.'
-          : state.sessionId
+      if (state.link !== 'offline') {
+        toast(
+          'Chat Is Not Taking Files',
+          state.sessionId
             ? 'Answer the question or permission on screen first.'
             : 'Open a project chat first.',
-      );
+        );
+      }
       return;
     }
     const files = [...(e.dataTransfer?.files || [])];
@@ -718,7 +693,6 @@ export function installChatDrop() {
     const added = await addAttachmentFiles(files);
     if (!added) return;
     $('promptInput')?.focus();
-    toast('Files Attached', `${added} file${added === 1 ? '' : 's'} ready to send.`);
   });
 
   // Leaving the window without dropping, and a cancelled drag, both put the target
@@ -776,7 +750,6 @@ export async function onComposerPaste(e) {
       return;
     }
     await addAttachmentFiles([pastedTextFile(text)]);
-    toast('Text Attached', 'Long text was attached as a file instead of pasted into the box.');
     return;
   }
 
@@ -1114,11 +1087,6 @@ export async function interrupt() {
     } else {
       const r = await api('POST', `/api/sessions/${encodeURIComponent(state.sessionId)}/stop`);
       state.stopping = Boolean(r?.stopping);
-      // The one thing a gentle Stop can end with no turn behind it: a message queued
-      // for a busy local server (21 Nov).
-      if (r?.cancelledQueued) {
-        toast('Message Cancelled', 'It will not be sent when the local server is free.');
-      }
     }
     renderComposer();
     // The engine takes a moment to close the turns; refresh once now and again
@@ -1170,7 +1138,6 @@ export async function interruptSession(sessionId) {
     state.busySessions.delete(sessionId);
     state.busySince.delete(sessionId);
     wired.renderTree();
-    toast('Interrupted', 'The stuck request was cancelled.');
     wired.refreshPending();
   } catch (err) {
     toast('Could not interrupt', err.message);

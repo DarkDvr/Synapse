@@ -323,8 +323,8 @@ records the evidence, and wakes the Architect.
   read "Keep building is OFF" three times and delegated anyway, the runner refuses when keep-building is off
   **and the operator has not spoken since the last report** — `operatorSpokeSince()` compares the newest
   `user` timestamp with the newest `synthetic` — unless the delegation is for **the task just reported**,
-  which is a retry. The refusal is logged, recorded as `outcome: 'keep-building-off'`, shown as a toast, and
-  does **not** wake the Architect.
+  which is a retry. The refusal is logged, recorded as `outcome: 'keep-building-off'`, and does **not**
+  wake the Architect.
 - **It has two forms, and only one of them is a decision.** `session.automation.keepBuilding` is what the
   operator set (the cog), kept even in Single so a mode switch does not throw the choice away.
   `session.auto` is the **effective** answer — always `false` in Single, whatever the switch says
@@ -1504,8 +1504,8 @@ the page knows whether it has seen the job's first delta.
 
 **A failure is not "Compacted".** The row says `Compaction failed:`, shows the engine's own sentence
 (`Compaction was interrupted`, `Compaction cancelled`, the provider's error) on the head in red for as much
-width as it has, and keeps the full sentence in the tooltip and fold. A cancelled manual compaction is
-already named by the chip and toast and stays out of the chat. For a quiet or automatic job, a
+width as it has, and keeps the full sentence in the tooltip and fold. A cancelled manual compaction
+stays out of the chat. For a quiet or automatic job, a
 compaction ended before its first delta (the model failed to load, Stop landed during the wait) appears
 straight away as its terminal row, with no duration claimed. A message first seen already finished has
 no honest duration to show.

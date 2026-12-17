@@ -84,7 +84,6 @@ export async function loadProjects({ keepOpen = false } = {}) {
     state.status?.engine?.ready === true &&
     !findSession(state.sessionId)
   ) {
-    toast('Chat Closed', 'It was replaced or removed, so it is no longer open.');
     wired.showNothing();
   }
 }

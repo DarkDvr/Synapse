@@ -147,7 +147,6 @@ export async function cancelTimer(sessionId, callId) {
     return;
   }
   if (out?.ok) {
-    wired.toast('Timer Cancelled', 'Nothing will fire for that call.');
     await loadTimers();
     wired.renderTree();
     wired.renderTranscript();
@@ -187,12 +186,7 @@ export async function noteTimer(sessionId, callId) {
   if (!answer) return;
   try {
     const out = await api('POST', '/api/timers/note', { sessionId, callId, note: answer.note || '' });
-    if (out?.ok) {
-      wired.toast(
-        out.note ? 'Note Added To The Wake' : 'Note Cleared',
-        out.note ? `It will be sent at ${hhmm(timer?.due)} with the wake.` : 'The wake will go without a note.',
-      );
-    } else {
+    if (!out?.ok) {
       wired.toast('That Timer Is Gone', out?.reason || 'It already fired or was replaced.');
     }
   } catch (err) {

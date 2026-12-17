@@ -1,7 +1,7 @@
 // The four automation switches, as the page names them.
 //
-// The cog in the chat opens this list. It is one definition because three places
-// draw it — the menu, the toasts and the Settings note — and a name that differs
+// The cog in the chat opens this list. It is one definition because two places
+// draw it — the menu and the Settings note — and a name that differs
 // between them is how "Keep Running" became "Keep Building" in two halves of the
 // interface.
 //

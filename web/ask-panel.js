@@ -571,12 +571,6 @@ export async function replyForm(formId) {
     renderComposer();
     renderTranscript();
     const delivery = files.length ? await deliverAskFiles(files, form, sessionId) : { attached: 0 };
-    toast(
-      'Answer Sent',
-      delivery.attached
-        ? `The chat will carry on from it, and ${delivery.attached} file${delivery.attached === 1 ? '' : 's'} followed.`
-        : 'The chat will carry on from it.',
-    );
     if (delivery.warning) toast('Files Did Not Follow', delivery.warning, 10400);
   } catch (err) {
     // A question can be cancelled under us: the engine rebuilds its locations when

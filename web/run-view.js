@@ -264,7 +264,7 @@ export function groupTurns(messages, { breakBefore = new Set() } = {}) {
  *  is shown too: a hidden worker runs in the same chat, and if it asks something
  *  the operator has to be able to answer it — otherwise the worker sits there until
  *  its timeout reports a failure nobody could see coming. Another chat's question
- *  is not this chat's, and is announced in the rail and a toast instead.
+ *  is not this chat's, and the rail marks it instead.
  */
 export const currentForm = () => {
   const chat = formsHere();

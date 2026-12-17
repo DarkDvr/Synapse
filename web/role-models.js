@@ -120,33 +120,6 @@ export function renderEffort(roleId) {
   btn.setAttribute('aria-label', btn.title);
 }
 
-// A role with no model is said out loud once, not on every redraw: the red border is
-// the standing state, and a toast that repeats on every render is noise.
-const notedMissing = new Set();
-
-/**
- * Is this role's card on screen?
- *
- * Single has one card — the Architect's. A worker role whose saved model its provider
- * no longer lists cannot run, but in Single the operator cannot see that role at all:
- * five stacked toasts for inventor, designer, QC and both coders was the report (30 Nov).
- * In Multi every role has a card, so every role is worth telling.
- */
-export function roleInView(role, mode = state.mode) {
-  return mode !== 'single' || String(role) === 'architect';
-}
-
-function noteMissingModel(role, ref) {
-  // Not on this screen: the card is not there to point at, so there is nothing to say.
-  // It is not marked as noted either, so the role still speaks up in a view that shows it.
-  if (!roleInView(role)) return;
-  const key = `${role}|${ref}`;
-  if (notedMissing.has(key)) return;
-  notedMissing.add(key);
-  const name = ROLES.find((r) => r.id === role)?.name || role;
-  toast('No Model for This Role', `${name}: ${ref} is no longer offered. Choose a model before sending.`);
-}
-
 export function fillRoleModels() {
   if (state.models.length === 0) return;
   document.querySelectorAll('.role-model').forEach((sel, i) => {
@@ -167,7 +140,6 @@ export function fillRoleModels() {
       sel.classList.add('is-missing');
       sel.value = '';
       sel.title = `${chosen} is no longer offered by its provider. Choose a model for this role.`;
-      noteMissingModel(role, chosen);
     } else {
       sel.classList.remove('is-missing');
       // Nothing saved at all is the only case where a model is offered: the first
@@ -376,11 +348,9 @@ export async function editRoleSettings(roleId) {
     ? String(result.personaName || '').replace(/\s+/g, ' ').trim()
     : '';
   if (isPersona && personaName.length > PERSONA_MAX_NAME) {
-    toast('Name Too Long', `Keep the persona name to ${PERSONA_MAX_NAME} characters or fewer.`);
     return;
   }
   if (isPersona && text.length > PERSONA_MAX_TEXT) {
-    toast('Persona Too Long', `Keep the persona instructions to ${PERSONA_MAX_TEXT} characters or fewer.`);
     return;
   }
   const removePersona = isPersona && hadPersona && (result.removePersona === true || (!personaName && !text));
@@ -394,14 +364,6 @@ export async function editRoleSettings(roleId) {
       toast('Could Not Save the Persona', err.message);
       return;
     }
-    toast(
-      removePersona ? 'Persona Removed' : personaName || text ? 'Persona Saved' : 'Nothing Changed',
-      removePersona
-        ? 'The Architect card is back to its role name, with no extra voice.'
-        : personaName || text
-          ? 'This project’s Single mode speaks in that voice from the next turn.'
-          : 'Nothing was written, so the persona is as it was.',
-    );
     return;
   }
 
@@ -424,10 +386,6 @@ export async function editRoleSettings(roleId) {
 
   try {
     state.config = await api('PUT', '/api/config', draft);
-    toast(
-      'Role Saved',
-      `${role?.name || roleId}${roleId === 'qc' ? ` · ${next.focus === 'security' ? 'security' : 'real use'}` : ''}.`,
-    );
     // The ruleset follows the mode at the next send, so a changed skill list
     // reaches the chat then — no separate PATCH, and nothing to go stale.
   } catch (err) {
@@ -436,7 +394,6 @@ export async function editRoleSettings(roleId) {
 }
 
 export async function setRoleModel(roleId, ref) {
-  const role = ROLES.find((r) => r.id === roleId);
   const current = selectionFor(roleId).variant;
   const variant = effortFor(modelByRef(ref), current);
   const select = document.querySelector(`#topology .role-model[data-role="${CSS.escape(roleId)}"]`);
@@ -472,20 +429,6 @@ export async function setRoleModel(roleId, ref) {
     // opened a picker (8 Dec). The learned toolset is still served from the cache when it
     // is there; it is only ever refreshed by asking for it (`POST /api/models/inspect`),
     // which no screen does on its own.
-    if (roleId === 'architect') {
-      toast('Model for Architect', currentProject() ? 'Saved for this project.' : 'Saved for new chats.');
-    } else {
-      // Honest about the one case where changing the model is not a fix: the new
-      // model carries a provider or tools mark of its own.
-      const marked = (modelByRef(ref)?.issues || []).some((i) => i.kind === 'provider' || i.kind === 'tools');
-      const scope = currentProject() ? 'Saved for this project.' : 'Saved for new projects.';
-      toast(
-        `Model for ${role?.name || roleId}`,
-        marked
-          ? `${scope} This model still carries an issue mark — the picker shows why.`
-          : `${scope} It can take tasks again.`,
-      );
-    }
   } catch (err) {
     toast('Could not save the role model', err.message);
   } finally {

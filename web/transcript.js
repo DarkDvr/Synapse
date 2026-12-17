@@ -422,13 +422,12 @@ export function renderTranscript() {
   ];
   const tagged = state.messages
     .filter((m) => {
-      // A compaction the operator stopped is not a failure to read: the chip and
-      // the toast already said "cancelled", and the engine's own message would
-      // otherwise appear as a red "COMPACTION" block in the chat.
+      // A compaction the operator stopped is not a failure to read: the engine's
+      // own message would otherwise appear as a red "COMPACTION" block in the chat.
       if (m.type === 'compaction' && /cancell?ed/i.test(String(m.error || ''))) return false;
       // A compaction is part of the conversation's history, not scaffolding: the
       // operator asked why the context dropped and the chat said nothing (12 Nov).
-      // A cancelled one is the exception — the toast and the chip already said so.
+      // A cancelled one is the exception.
       if (m.type === 'compaction') return compactionVisible(m);
       if (String(m.description || '').trim().toUpperCase() === 'PROHIBITED') {
         const at = Number(m.created) || 0;

@@ -760,8 +760,7 @@ run — so they get `Allow Screen` / `Allow Sign-In` and **no Always Allow**.
   hidden from the rail, so filtering to the open *session* left it blocking until its
   timeout with nothing on screen. The filter is the project's **folder**, not the session
   id: the Architect's turn and its workers share one chat, so both are shown there, while
-  another project's card belongs to that project's chat and is announced by its rail row
-  and a toast.
+  another project's card belongs to that project's chat and is marked by its rail row.
 - **An auto-answered request must not flash.** The card is drawn after a 200ms refresh, not
   painted from the event. The delay alone was not enough: the engine lists a request as
   pending from the moment it raises it, so a poll could catch one the gate was mid-answer —
@@ -1285,12 +1284,11 @@ run — so they get `Allow Screen` / `Allow Sign-In` and **no Always Allow**.
 
 ## A toast is for what is on screen
 
-- **A role the operator cannot see must not raise a toast.** The missing-model check ran
-  over every role in the config, so a Single chat — where the only card is the
-  Architect's — stacked five "No Model for This Role" toasts for roles that are not in
-  the view (30 Nov). The rule is one line: Single warns about the Architect, Multi warns
-  about whichever role it was; a skipped role is not marked as already said, so it still
-  speaks up in a view that shows it.
+- **A toast is for a warning or error, or something not visible anywhere else (18 Dec).**
+  Routine confirmations ("Saved", "Copied", "Project added"), echoes of visible state
+  ("Stopped", queue waits) and progress chatter are not notices. A missing model is now
+  marked on its own card instead of announced by a toast; that also ended the 30 Nov
+  pile of "No Model for This Role" notices for cards off screen.
 - **A toast lasts about seven seconds and holds while hovered.** The default is 6800ms
   (about 30% longer than 5200ms), and the explicit long notices were raised by the same
   factor. Hovering pauses the remaining countdown; leaving resumes it.

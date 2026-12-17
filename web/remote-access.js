@@ -73,7 +73,6 @@ export async function copyRemoteToken() {
   if (!value) return;
   try {
     await navigator.clipboard.writeText(value);
-    toast('Token Copied', 'Paste it when Synapse asks for the token on the other PC.');
   } catch {
     toast('Could Not Copy', 'The clipboard was refused; the token is in data\\remote-token on this PC.');
   }
@@ -86,12 +85,6 @@ export async function toggleRemote() {
   try {
     state.remote = await api('POST', '/api/remote', { enabled: next });
     renderRemote();
-    toast(
-      next ? 'Remote Access On' : 'Remote Access Off',
-      next
-        ? 'Open the address on the other PC, then paste the TOKEN when it asks.'
-        : 'Only this PC can open Synapse again.',
-    );
     // The listener moves just after the response; read the settled state so the
     // address comes from the interface the switch is actually serving.
     setTimeout(refreshRemote, 900);

@@ -5,7 +5,7 @@
 // project's composer (20 Nov). The rule now: a card is drawn only in its own chat —
 // `permissionsHere()` — at the end of that chat's transcript, under the post it is
 // about, where the operator can read what they are answering. Another project's card
-// is announced by the rail and a toast, never drawn here.
+// is marked by the rail, never drawn here.
 //
 // The engine blocks the session until every request is answered, and a worker's
 // session is hidden from the rail — so a worker in *this* project is shown here,

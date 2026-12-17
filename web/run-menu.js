@@ -133,14 +133,7 @@ export async function togglePower() {
     };
     state.power = res.power || state.power;
     renderKeep();
-    toast(
-      next ? 'PC Kept Awake' : 'Wake Lock Released',
-      next
-        ? state.config?.automation?.keepDisplay === true
-          ? 'Windows will not sleep, and the monitor stays on (Settings > Automation).'
-          : 'Windows will not sleep or hibernate until you release it.'
-        : 'Windows may sleep again.',
-    );
+    if (!next) toast('Wake Lock Released', 'Windows may sleep again.');
   } catch (err) {
     toast('Could Not Keep The PC Awake', err.message);
   }
@@ -165,8 +158,6 @@ export async function setAutomationSwitch(key, next, { quiet = false } = {}) {
     if (session) session.automation = state.automation;
     renderKeep();
     renderTranscript();
-    const on = state.automation[key] === true;
-    if (!quiet) toast(`${row.label} ${on ? 'On' : 'Off'}`, on ? row.on : row.off);
   } catch (err) {
     toast(`Could Not Change ${row.label}`, err.message);
   }

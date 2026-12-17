@@ -326,7 +326,7 @@ chat is a directory; its Architect session and any worker sessions are the same 
   handler uses them.
 - **A card is drawn only in its chat**, at the end of that chat's transcript, under the
   post it is about. Another project's card is never drawn here; its rail row carries
-  `?` and one toast names the project.
+  `?`.
 - **The composer is blocked by its own chat's cards and question only.**
 - **The question panel belongs to the chat.** `currentForm()` takes this session's
   form, then a form from a worker in the same folder, and nothing else. Switching chats

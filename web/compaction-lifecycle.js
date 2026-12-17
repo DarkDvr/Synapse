@@ -237,8 +237,8 @@ export function compactionView(m) {
 export function compactionVisible(m) {
   if (!m || m.type !== 'compaction' || !m.raw?.status) return false;
   const view = compactionView(m);
-  // A cancelled compaction was already announced by the chip/toast and is not a
-  // failure to read; hide it even when the stale message has not caught up yet.
+  // A cancelled compaction is not a failure to read; hide it even when the stale
+  // message has not caught up yet.
   if (view.status === 'failed' && /cancell?ed/i.test(view.error || '')) return false;
   if (String(m.raw.status) === 'running') return view.visible;
   return true;

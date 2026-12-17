@@ -114,33 +114,6 @@ public partial class App : Application
         if (_exiting) return;
         e.Cancel = true;
         _window?.Hide();
-        ShowHintOnce();
-    }
-
-    /// <summary>
-    /// Say where the app went — once. A window that vanishes into the tray with no
-    /// word looks like a crash, and a balloon on every close would be nagging.
-    /// </summary>
-    void ShowHintOnce()
-    {
-        var marker = Path.Combine(Root, "data", "tray-hint-shown");
-        try
-        {
-            if (File.Exists(marker)) return;
-            Directory.CreateDirectory(Path.GetDirectoryName(marker)!);
-            File.WriteAllText(marker, DateTimeOffset.Now.ToString("o"));
-        }
-        catch
-        {
-            return;   // no marker, no balloon: never repeat it by accident
-        }
-        try
-        {
-            _tray?.ShowBalloonTip(5000, "Synapse is still running",
-                "The server kept going. Right-click the tray icon to open the window again, or to exit.",
-                Forms.ToolTipIcon.Info);
-        }
-        catch { /* balloons are best-effort */ }
     }
 
     internal void ShowWindow()

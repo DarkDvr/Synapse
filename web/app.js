@@ -138,11 +138,21 @@ import {
   hidePowerNode,
   attachmentImage,
   browserLine,
-  endsInProseToolCall,
   transcriptWiring,
 } from './transcript.js';
 import { toast } from './toast.js';
 import { nextDownloadLive, downloadLiveKey } from './download-live.js';
+// Server notes arrive by title. Only the diagnoses the operator asked to keep
+// reach the notice area; the rest stay in the event stream and the logs.
+const NOTE_NOTICES = new Set([
+  'Run Stopped By The Harness',
+  'QC Loop Capped',
+  'The Model Stopped Without A Word',
+  'No Response',
+  'This Looks Like A Loop',
+  'Stopped A Reasoning Loop',
+  'A Reasoning Loop Would Not Stop',
+]);
 // The permission card lives in its own module: it is the one piece of the chat that
 // decides which project draws it, and that rule is tested without a page.
 import { renderPermissionCards } from './permission-card.js';
@@ -593,8 +603,7 @@ function noteWorking() {
 // countdown the server sends, and asks it to cancel.
 let shutdownWarned = false;
 
-/** Stop waiting, in the server and on screen. Quiet when work resumed, spoken when
- *  the operator cancelled. */
+/** Stop waiting, in the server and on screen. */
 function cancelShutdown({ quiet = false } = {}) {
   const wasShown = !$('shutdownModal').hidden;
   $('shutdownModal').hidden = true;
@@ -607,7 +616,6 @@ function cancelShutdown({ quiet = false } = {}) {
   // The server may have nothing armed, and it answers that honestly, so a failure
   // here is not worth a toast.
   api('POST', '/api/power-off/cancel').catch(() => {});
-  if (wasShown && !quiet) toast('Shutdown Cancelled', 'The PC stays on.');
 }
 
 /** The server's countdown, painted. `seconds` comes from the event, so the number on
@@ -1631,8 +1639,7 @@ async function stopDownloadWithReason(target, reason) {
       callId: target.callId || '',
       downloadId: target.downloadId || state.downloadLive?.id || '',
     });
-    if (out?.ok) toast('Stopping The Download', 'The download is stopping and the model is told why.');
-    else toast('Could Not Stop The Download', out?.error || 'The server did not accept the request.');
+    if (!out?.ok) toast('Could Not Stop The Download', out?.error || 'The server did not accept the request.');
   } catch (err) {
     toast('Could Not Stop The Download', err.message);
   }
@@ -1657,7 +1664,6 @@ async function stopFromPermission(requestId) {
       stopRun: true,
       reason: 'The operator stopped the run.',
     });
-    toast('Stopping', 'The run is being stopped.');
   } catch (err) {
     toast('Could not stop', err.message);
   }
@@ -1761,7 +1767,6 @@ function connectStream() {
       renderClients();
       if (ev.lock && ev.lock.id && ev.lock.id !== state.clientId && !$('settingsModal').hidden) {
         closeSettings({ force: true });
-        toast('Settings Closed', `The settings are now being edited on ${ev.lock.name}.`);
       }
       return;
     }
@@ -1773,25 +1778,17 @@ function connectStream() {
       // windows on this PC share the host's name, so a name test is a guess).
       if (ev.holder && ev.holder.id !== state.clientId && !$('settingsModal').hidden) {
         closeSettings({ force: true });
-        toast('Settings Closed', `The settings are now being edited on ${ev.holder.name}.`);
       }
       return;
     }
 
-    // The LAN switch moved. The view that moved it already said so in its own words
-    // (the switch's own toast), so it is told again only if somebody else did it —
-    // otherwise one click produced two notifications, the second claiming a change
-    // "on another computer" that never happened.
+    // The LAN switch moved: repaint its state without announcing it.
     if (ev.kind === 'remote') {
       state.remote = ev.remote || state.remote;
       renderRemote();
       // A remote page whose access was just switched off loses its socket moments
       // later, and that is all: the page says DISCONNECTED in the status block and
       // keeps the screen readable, instead of covering it with a card (6 Dec).
-      if (ev.byId !== state.clientId) toast(
-        ev.remote?.enabled ? 'Remote Access On' : 'Remote Access Off',
-        ev.by ? `Changed on ${ev.by}.` : 'Changed on another computer.',
-      );
       return;
     }
 
@@ -1808,9 +1805,8 @@ function connectStream() {
       state.config = ev.config || state.config;
       if (windowSignature(state.config) !== windowsBefore) loadModels().catch(() => {});
       const mine = Boolean(ev.byId) && ev.byId === state.clientId;
-      if (!$('settingsModal').hidden && !mine) {
-        toast('Settings Changed', 'Saved on another computer. Close and reopen Settings to load it.');
-      } else if (state.status) {
+      if ($('settingsModal').hidden || mine) {
+        if (!state.status) return;
         // A role's model lives in the config, so saving it on one view must
         // repaint the other view's pickers — otherwise the two windows disagree
         // about which model the Architect is using. fillRoleModels is the one
@@ -1864,17 +1860,10 @@ function connectStream() {
       // The lease has its own two sounds — rising when the AI takes the mouse and
       // keyboard, falling when it gives them back — so the finished-work chime keeps
       // its one meaning. Off with one checkbox (Settings → General → Screen sounds);
-      // the badge and the toast still say it in words.
+      // the badge still says it in words.
       if (state.config?.notify?.screenSounds !== false) {
         if (ev.type === 'desk.taken') playSound('screen-in');
         else if (ev.type === 'desk.released') playSound('screen-out');
-      }
-      if (ev.type === 'desk.released') {
-        // No finished-work chime here: it used to play one as a "you can come back"
-        // signal, and the operator heard it mid-run and read it as the job being
-        // finished (7 Nov) — the same sound, two meanings. The toast says the screen
-        // is free; the falling chime says the machine is theirs again.
-        toast('Screen Released', 'The AI is not using your mouse or keyboard any more.');
       }
       return;
     }
@@ -1885,7 +1874,6 @@ function connectStream() {
     // did: the row is written only after the page stopped asking to be signed into.
     if (ev.kind === 'browser-session-kept') {
       browserSigninSettled();
-      toast('Session Kept', `${ev.host || 'That site'} — signed in, and the window was closed for you.`);
       const sites = state.config?.browser?.sites;
       if (Array.isArray(sites)) {
         if (!sites.some((site) => site.host === ev.host)) {
@@ -1927,8 +1915,6 @@ function connectStream() {
         settleIdleTurn({ force: true });
         renderComposer();
         refreshPending();
-        // The confirmation the operator asked for: they can use the machine again.
-        toast('Stopped', 'The work has stopped.');
         return;
       }
       if (ev.type === 'stop.cleared') {
@@ -1943,18 +1929,11 @@ function connectStream() {
         state.stopping = true;
         state.stoppingReason = ev.reason || null;
         renderComposer();
-        toast(
-          'Still Running',
-          ev.reason
-            ? `The engine will not stop — ${ev.reason}`
-            : 'The engine will not stop. Press Stop again to cut it now.',
-        );
         return;
       }
       if (ev.type === 'stop.failed') {
         state.stopping = false;
         renderComposer();
-        toast('Could Not Stop', ev.reason || 'The engine kept the session running.');
         return;
       }
     }
@@ -2003,11 +1982,9 @@ function connectStream() {
       return;
     }
     if (ev.kind === 'shutdown-cancelled') {
-      const shown = !$('shutdownModal').hidden;
       shutdownWarned = false;
       $('shutdownModal').hidden = true;
       hidePowerNode();
-      if (shown) toast('PC Left On', ev.reason || 'The timed shutdown was cancelled.');
       return;
     }
 
@@ -2120,7 +2097,7 @@ function connectStream() {
       // A run the harness stopped is the other moment the work ends while the
       // operator is looking elsewhere: the same news, so the same blink (12 Nov).
       if (/stopped/i.test(String(ev.title || ''))) blinkTaskbar('run stopped');
-      toast(ev.title || 'Note', ev.body || '');
+      if (NOTE_NOTICES.has(String(ev.title || ''))) toast(ev.title, ev.body || '');
       return;
     }
 
@@ -2154,11 +2131,6 @@ function connectStream() {
     // The tool probe reports its own progress; it is not a session event.
     if (ev.kind === 'probe') {
       renderProbe();
-      if (ev.type === 'probe.finished') {
-        const results = ev.results || [];
-        const passed = results.filter((r) => r.ok).length;
-        toast('Tool Probe Finished', `${passed}/${results.length} cases clean — see Tools In Use.`);
-      }
       return;
     }
 
@@ -2214,13 +2186,6 @@ function connectStream() {
       return;
     }
     if (ev.kind === 'lease-server') {
-      if (ev.type === 'lease.waiting') {
-        toast(
-          'Waiting For The Local Server',
-          `${ev.holder || 'Another turn'} is using ${ev.server}. ${ev.waiter ? `${ev.waiter} starts` : 'This turn starts'} when it ends.`,
-          9100,
-        );
-      }
       return;
     }
     if (ev.kind === 'resources') {
@@ -2246,10 +2211,6 @@ function connectStream() {
       if (snapshotChanged || localStarted) {
         renderTree();
         renderTranscript();
-      }
-      if (ev.type === 'resources.queued') {
-        const who = ev.request?.owner?.label || 'A request';
-        toast('Waiting For Resources', `${who} is waiting for ${ev.request?.resourcesLabel || 'machine resources'}.`, 7800);
       }
       schedulePendingRefresh();
       refreshResources();
@@ -2444,12 +2405,6 @@ function connectStream() {
     // The turn ended because the model wrote a tool call into its answer instead of
     // making one: nothing ran. A notice, never a message — sending one after a turn is
     // what must not happen on its own (12 Nov).
-    if (ev.kind === 'status' && ev.sessionId === state.sessionId && turnEnded(ev.type)) {
-      if (endsInProseToolCall(state.messages)) {
-        toast('The Model Wrote A Tool Call', 'It was text, so nothing ran. Say continue and it will carry on.');
-      }
-    }
-
     if (ev.kind === 'status') {
       if (ev.sessionId && (ev.type === EV.executionStarted || turnOver(ev.type))) invalidatePending();
       // An interrupt may end a turn (a hard Stop, a watchdog) or only end one
@@ -2684,9 +2639,6 @@ setInterval(() => { pollLiveRate().catch(() => {}); }, 1000);
       if (waiting) {
         steer.pending = steer.pending.filter((m) => m.inboxID !== id);
         renderTranscript();
-        toast('Steer Withdrawn', 'The model had not read it, and now it will not.');
-      } else {
-        toast('Already Read', 'The model had reached it — it stands, and the reply follows.');
       }
     } catch (err) {
       btn.disabled = false;
@@ -2712,33 +2664,18 @@ setInterval(() => { pollLiveRate().catch(() => {}); }, 1000);
         if (res?.ok === false) {
           state.comfyStarting = false;
           await renderComfyStatus();
-          toast('Could Not Start ComfyUI', String(res.why || 'It did not start.'));
           return;
         }
         await renderComfyStatus();
-        const already = res?.started === false;
-        toast(
-          already ? 'ComfyUI Is Already Running' : 'Starting ComfyUI',
-          already
-            ? 'It answered, so nothing was started.'
-            : 'It runs on its own from here — the row turns green when it answers.',
-        );
         return;
       }
       const res = await api('POST', '/api/imagegen/stop', {});
       await renderComfyStatus();
       if (res?.ok === false) {
-        toast('Could Not Stop ComfyUI', String(res.why || 'It did not stop.'));
         return;
       }
-      const killed = Number(res?.killed) || 0;
-      toast(
-        'ComfyUI Stopped',
-        killed ? `Closed ${killed} process${killed === 1 ? '' : 'es'}.` : 'It was already closed.',
-      );
     } catch (err) {
       state.comfyStarting = false;
-      toast(stopping ? 'Could Not Stop ComfyUI' : 'Could Not Start ComfyUI', err.message);
       await renderComfyStatus();
     }
   });
@@ -3075,7 +3012,6 @@ setInterval(() => { pollLiveRate().catch(() => {}); }, 1000);
     if (powerCancel) {
       hidePowerNode();
       api('POST', '/api/power-off/cancel').catch(() => {});
-      toast('Shutdown Cancelled', 'The PC stays on.');
       return;
     }
     // "Load Earlier" on a post is not a fold: it asks for another page of that post's
@@ -3203,7 +3139,6 @@ setInterval(() => { pollLiveRate().catch(() => {}); }, 1000);
         toast('Probe Not Started', r.reason || 'Something is already running.');
         return;
       }
-      toast('Tool Probe Started', 'Every tool runs once — results appear as they land.');
       renderProbe();
     } catch (err) {
       toast('Could Not Start The Probe', err.message);
@@ -3486,7 +3421,6 @@ setInterval(() => { pollLiveRate().catch(() => {}); }, 1000);
   $('copyError').addEventListener('click', async () => {
     try {
       await navigator.clipboard.writeText($('errorText').textContent);
-      toast('Copied', 'Error text is on the clipboard.');
     } catch {
       toast('Copy failed', 'Clipboard access was blocked.');
     }

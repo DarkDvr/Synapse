@@ -429,7 +429,6 @@ export async function onSettingsClick(e) {
       if (answer?.ok) {
         state.setDraft.browser = { ...(state.setDraft.browser || {}), sites: answer.sites || [] };
         renderSettings();
-        toast('Site Forgotten', `${host} — its row and its cookies are gone.`);
       } else {
         toast('Could Not Forget Site', answer?.error || 'It is still in the list.');
       }
@@ -584,10 +583,8 @@ export async function saveSettings({ close = false, restart = false } = {}) {
     }
     if (close) {
       closeSettings();
-      toast('Settings Saved', 'The changes are in effect.');
       return;
     }
-    toast('Settings Saved', 'These take effect straight away.');
   } catch (err) {
     toast('Could not save settings', err.message);
   }
@@ -650,7 +647,6 @@ export async function askRestart() {
   });
   if (choice === 'restart') return restartSynapse();
   if (choice === 'revert') return revertSavedSettings();
-  toast('Settings Saved', 'They apply the next time Synapse starts.');
 }
 
 /** Wait for the new process to answer, then bring this window back. */
@@ -725,7 +721,6 @@ export async function revertSavedSettings() {
     await wired.loadModels();
     await wired.checkSkills({ quiet: true });
     renderSettings();
-    toast('Changes Reverted', 'The config file is back to what it held when this window opened.');
   } catch (err) {
     toast('Could Not Revert', err.message);
   }
@@ -733,8 +728,7 @@ export async function revertSavedSettings() {
 
 export async function resetModelAsks() {
   try {
-    const r = await api('POST', '/api/models/reset-asks');
-    toast('Ask Counters Reset', `${r.models} model(s) may be asked again.`);
+    await api('POST', '/api/models/reset-asks');
   } catch (err) {
     toast('Could Not Reset Ask Counters', err.message);
   }
@@ -744,7 +738,6 @@ export async function clearToolCensus() {
   try {
     await api('POST', '/api/tools/reset');
     await renderToolUsage();
-    toast('Tool Census Cleared', 'The Tools in use panel starts from zero.');
   } catch (err) {
     toast('Could Not Clear the Tool Census', err.message);
   }

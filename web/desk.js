@@ -67,5 +67,4 @@ export async function takeBackScreen() {
   }
   state.desk = null;
   renderDesk();
-  toast('Screen Taken Back', 'The AI cannot take your mouse or keyboard again without asking.');
 }

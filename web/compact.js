@@ -146,10 +146,7 @@ export async function runCompact() {
     renderComposer();
     renderTranscript();
     const cancelled = err.status === 409 && /cancel/i.test(String(err.message || ''));
-    toast(
-      cancelled ? 'Compaction Cancelled' : 'Could Not Compact',
-      cancelled ? 'The conversation was left exactly as it was.' : err.message,
-    );
+    if (!cancelled) toast('Could Not Compact', err.message);
     return;
   } finally {
     endManualCompaction(sessionId);

@@ -14,7 +14,6 @@ import { $ } from './dom.js';
 import { api } from './api.js';
 import { toast } from './toast.js';
 import { refreshRemote } from './remote-access.js';
-import { modelByRef, roleLabel } from './run-view.js';
 import { renderSettings } from './settings-window.js';
 import { shortEvent } from './events.js';
 import { renderLastEventAge, renderStatus, refreshStatus } from './status-line.js';
@@ -195,30 +194,13 @@ export async function applyEngineUpdate() {
   pushUpdateLog(r.ok ? `Engine updated to ${r.to || 'the new version'}.` : `Update failed: ${r.error || 'unknown error'}`);
   // A newer engine than this build expects is installed on purpose: say what it is, once.
   if (r.ok && r.warn) pushUpdateLog(r.warn);
-  if (r.ok) {
-    // The toast says what changed; the warning (a newer engine than this build expects)
-    // rides in the update log, where a long sentence belongs.
-    toast('Engine Updated', `${r.from || 'previous'} → ${r.to || 'new'}. The model list has been re-read.`);
-  } else {
+  if (!r.ok) {
     toast('Update Failed', r.error || 'The engine was not updated.');
   }
   await refreshStatus();
   await refreshRemote();
   await refreshUpdates();
   await wired.loadModels();
-  // A model that left the catalog leaves a role pointing at nothing. Say it once
-  // here, rather than letting the next turn be the first thing to notice.
-  const roles = state.config?.roles || {};
-  const missing = Object.entries(roles)
-    .filter(([, sel]) => sel?.ref && !modelByRef(sel.ref))
-    .map(([id]) => roleLabel(id));
-  if (missing.length) {
-    toast(
-      'Pick a Model',
-      `${missing.join(', ')} ${missing.length === 1 ? 'is' : 'are'} no longer in the catalog.`,
-      9100,
-    );
-  }
   renderUpdateViews();
 }
 

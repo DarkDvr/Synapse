@@ -116,7 +116,6 @@ export async function clearModelIssues(ref) {
   }
   const m = modelByRef(ref);
   if (m) m.issues = null;
-  toast('Issues Cleared', `${m ? wired.modelLabel(m.name) : ref} is unmarked.`);
   // Re-open unfiltered: the input holds the model's *name*, so passing it through
   // as a search would leave the operator looking at a one-row menu.
   if (role) openModelMenu(role, false);

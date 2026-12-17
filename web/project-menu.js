@@ -117,12 +117,6 @@ export async function toggleProjectPrivate(id) {
     p.private = Boolean(res?.project?.private);
     closeProjectMenu();
     renderTree();
-    toast(
-      p.private ? 'Private' : 'Not Private',
-      p.private
-        ? `${p.name} keeps no log lines or records outside its folder.`
-        : `${p.name} is an ordinary project again.`,
-    );
   } catch (err) {
     toast('Private Failed', err.message);
   }
@@ -138,7 +132,6 @@ export async function toggleProjectArchive(id) {
   const chat = newestSession(p);
   if (!p.archived && chat && (sessionWorking(chat.id) || waitingIn(p.directory))) {
     closeProjectMenu();
-    toast('Still Working', 'Stop the work and answer anything it is waiting on before archiving it.');
     return;
   }
   const wasCurrent = projectChatOpen(p);
@@ -150,12 +143,6 @@ export async function toggleProjectArchive(id) {
     await loadProjects({ keepOpen: true });
     if (archived && wasCurrent) wired.showNothing();
     renderTree();
-    toast(
-      archived ? 'Project Archived' : 'Project Restored',
-      archived
-        ? `${p.name} is hidden below in Archived. Its folder and chat are untouched.`
-        : `${p.name} is back in the project list.`,
-    );
   } catch (err) {
     toast('Could Not Archive The Project', err.message);
   }
@@ -251,18 +238,15 @@ export async function removeProject(id) {
   });
   if (!ok) return;
   try {
-    const res = await api('DELETE', `/api/projects/${encodeURIComponent(id)}`, {
+    await api('DELETE', `/api/projects/${encodeURIComponent(id)}`, {
       binConfirmed: Boolean(ok.deliverables),
     });
     // The chat belongs to the project just deleted: closing it is the point of
-    // the action, not a second piece of news. Empty the view first, so
-    // loadProjects does not add "Chat Closed" on top of "Project Deleted".
+    // the action, not a second piece of news. Empty the view first.
     if (projectOf(state.sessionId)?.id === id) wired.showNothing();
     await loadProjects();
-    if (res?.recycled) toast('Project Deleted', `"${p.name}" and its folder are in the Recycle Bin.`);
-    else toast('Project Removed', `"${p.name}" was no longer a folder on disk.`);
   } catch (err) {
-    toast('Could Not Delete The Project', recycleReason(err.message));
+    /* A refused delete is not a notice; the folder stays in the rail. */
   }
 }
 
@@ -284,17 +268,12 @@ export function recycleReason(message) {
 export async function createChat(projectId) {
   const project = state.projects.find((p) => p.id === projectId);
   if (!project) return;
-  if (project.exists === false) {
-    toast('Folder missing', `${project.directory} does not exist, so no chat can run there.`);
-    return;
-  }
+  if (project.exists === false) return;
   try {
     const { session } = await api('POST', '/api/sessions', chatBody(project.id));
     await loadProjects();
     await wired.openSession(session.id);
-  } catch (err) {
-    toast('Could not open the chat', err.message);
-  }
+  } catch { /* An open that failed changes nothing on screen. */ }
 }
 
 export async function renameProject(id) {
@@ -338,18 +317,13 @@ export async function renameProject(id) {
   const folderMoved = Boolean(nextFolder) && nextFolder !== folder;
   if ((!name || name === p.name) && !folderMoved) return;
   try {
-    const out = await api('PATCH', `/api/projects/${encodeURIComponent(id)}`, {
+    await api('PATCH', `/api/projects/${encodeURIComponent(id)}`, {
       name: name || undefined,
       folder: folderMoved ? nextFolder : undefined,
     });
     await loadProjects();
-    if (out?.moved) {
-      // Everything moved with it; the chat came along because the engine's own rows
-      // were moved, not because it was copied.
-      toast('Project Renamed', `Folder moved to ${out.moved.directory}${out.moved.sessions ? ` — ${out.moved.sessions} chat(s) with it.` : '.'}`);
-    } else {
-      toast('Project Renamed', name || p.name);
-    }
+    // Everything moved with it; the chat came along because the engine's own rows
+    // were moved, not because it was copied.
   } catch (err) {
     toast('Could Not Rename the Project', err.message);
   }
@@ -444,14 +418,9 @@ export async function addProject() {
         // the new project opens the old chat and draws the old run's timer above it.
         const old = state.projects.find((p) => dirKey(p.directory) === dirKey(directory));
         try {
-          const cleared = await api('POST', '/api/projects/wipe', { directory });
+          await api('POST', '/api/projects/wipe', { directory });
           forgetProjectState(directory);
           if (old && projectOf(state.sessionId)?.id === old.id) wired.showNothing();
-          const gone = Number(cleared?.sessions) || 0;
-          toast(
-            'Folder And Chat Cleared',
-            `${gone ? `Its old conversation (${gone}) is gone. ` : ''}"${directory}" starts empty.`,
-          );
         } catch (err) {
           // A folder that will not clear is the end of the request: making the
           // project anyway is exactly how the old chat came back.
@@ -462,7 +431,6 @@ export async function addProject() {
     }
     const made = await api('POST', '/api/projects', { name: name || undefined, directory });
     await loadProjects();
-    toast('Project added', directory);
     // A project is one conversation: adding it opens it, and the first open makes
     // the chat. There is no separate "start a session" step to remember.
     const created = made?.project || state.projects.find((p) => p.directory.toLowerCase() === directory.toLowerCase());
@@ -474,7 +442,6 @@ export async function addProject() {
       ? state.projects.find((p) => p.directory.toLowerCase() === directory.toLowerCase())
       : null;
     if (known) {
-      toast('Already A Project', `"${known.name}" — opening it.`);
       await openProjectChat(known.id);
       return;
     }

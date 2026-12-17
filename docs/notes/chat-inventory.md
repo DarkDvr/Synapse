@@ -98,7 +98,7 @@ Ids are stable: they are the ticket and scenario names. `M` = must, `P` = pain t
 | D6 | two or more consecutive browser calls | "SynaBrowse · N calls" with the calls inside | M: one card, one intention; a single call is itself |
 | D7 | a browser download | no card of its own: the **call that fetched the file** carries it - dot, **SynaBrowse · Download**, and a live word that reads **Downloading** while it waits, then a green **Downloaded** pill; while it runs a red **Stop** chip before the link opens the reused reason dialog (never a stop without a reason) | M: the call stays open until the bytes are saved, so the call *is* the progress; the live row reads `Downloading [###-------] 4.5 GB / 13.2 GB · 34% · 5.0 MB/s` from the browser's byte reports (speed measured from recent samples, missing total/speed omitted), and the saved size and path are in its answer, one click away. The stop request stops the bytes in the browser, removes the partial file, and answers the model in the operator's words; a grouped browser card keeps the chip on its running download row. There used to be a second row under it with a bar and a percentage for the same file - three states for one event, and a card that could end up pinned at the bottom of the chat after its post had scrolled away |
 | D7b | a `timer` call | the tool card head with "wake in 00:09:58", then "due", and the chip **Cancel** while the wake is still going to happen — plus **Add Note** once it is armed | M: read from the call's own minutes, so a reload and a stopped turn agree; the same ticker as the lease (`data-timer-at`); the card never says "completed" while nothing has happened yet. The chips come from the server's armed list, not the call — a cancelled timer leaves its call behind. Cancel works before the call is armed (the turn is still running), and the server records the refusal so a later turn cannot arm it; Add Note stores the operator's words and the wake carries them. Both sit inside the clickable head and are handled before its toggle. A call that lost the chat's one wait says **replaced**, and a call that will never fire says **missed** — not a countdown, and not "due", to a wake that cannot happen (13 Dec: nine calls in one turn). The wake itself is a **Synthetic · timer** post |
-| D8 | a pending permission | actor + "needs your permission/screen/sign-in", task, lead sentence, paths, reason, diff, buttons. Drawn only in the asking project's chat | M: four button sets — file/shell (Allow Once, Always Allow, Reject, Reject With Reason, Stop Run), screen (Allow Screen, Reject, Stop Run), sign-in (Allow Sign-In, Reject, Stop Run). The countdown says when Auto-Permissions takes it; another project's card is never drawn here (rail `?` + a toast) |
+| D8 | a pending permission | actor + "needs your permission/screen/sign-in", task, lead sentence, paths, reason, diff, buttons. Drawn only in the asking project's chat | M: four button sets — file/shell (Allow Once, Always Allow, Reject, Reject With Reason, Stop Run), screen (Allow Screen, Reject, Stop Run), sign-in (Allow Sign-In, Reject, Stop Run). The countdown says when Auto-Permissions takes it; another project's card is never drawn here (rail `?` marks it) |
 | D9 | an answered permission | the card goes; the decision stays on the tool chip | M: no flash of a card answered elsewhere |
 | D10 | a worker's live lease | a line in the stream, like any tool call: a live dot, "lease", the countdown, the reason | M: drawn from the lease itself, never from the call that asked for it (a worker's MCP call is over between two polls, 21 Nov); the same clock the line uses (`data-lease-until`); an ended lease says "ended — asking whether it needs more" and keeps no clock. The lease reaches the page as `run.note kind:"lease"` with its state in `leaseKind` — the note's `kind` is the page's switch and was being overwritten, so no card ever appeared live. A chat's own lease has no note: the call carries the timer |
 
@@ -147,7 +147,7 @@ Ids are stable: they are the ticket and scenario names. `M` = must, `P` = pain t
 | H2 | fields | radio, checkbox, boolean, text, number, external link, "Something Else…" | M: a `when` rule hides a field that is not answerable yet; hidden fields answer nothing |
 | H3 | a multi-question form | one question per page, "Question N of M", Back/Next/Submit | M: paging hides by class, not `hidden`, so answers survive; required fields gate the right button |
 | H4 | Auto-Answer | "Auto-Answering in N seconds…", page advance, the reply after the last page | M: the countdown is the server's clock; a manual answer wins |
-| H5 | a worker's question | the same panel in the worker's own project's chat; note says "a worker is waiting — answer here" | M: another project's question is never drawn here (rail + toast instead) |
+| H5 | a worker's question | the same panel in the worker's own project's chat; note says "a worker is waiting — answer here" | M: another project's question is never drawn here (rail marks it instead) |
 | H6 | the panel arriving | at the end, report above it | M: placed only after the transcript has the report; the head visible when the panel is taller than the chat; the composer disabled, Stop live. P: it appears instantly and a render rebuilds it |
 | H7 | the answer sent | the panel goes, the chat carries on, the card stays | M: no double POST; a 409 is "already answered", not an error |
 
@@ -161,7 +161,7 @@ Ids are stable: they are the ticket and scenario names. `M` = must, `P` = pain t
 | I4 | Attach | chip strip above the row | M: paste, drag, picker; limits produce a chat error, not a lost draft |
 | I5 | Mode | Single / Multi, disabled while blocked | M: the switch applies to the open session |
 | I6 | chrome in the dock | compact chip; jump buttons (top, prev, next, bottom) | M: hidden when they cannot act; the question is a jump target |
-| I7 | toasts | top-left over the chat | M: "Saved" is a toast; "your message was not sent" is also a line in the chat (E6) |
+| I7 | toasts | top-left over the chat | M: warnings and errors only, plus the startup `Model Lists` news; confirmations and visible state stay quiet; hover holds one open |
 
 ### J. Empty and failure states
 
@@ -169,7 +169,7 @@ Ids are stable: they are the ticket and scenario names. `M` = must, `P` = pain t
 |---|---|---|---|
 | J1 | no project open | the landing page; no dock | M: no half-drawn chat |
 | J2 | a fresh chat | an empty transcript; the composer is the only thing | M: no phantom "Architect" header; no leftover pane |
-| J3 | the chat gone | the landing page, a toast, the rail updated | M: a 404 for an old chat does not close the new one |
+| J3 | the chat gone | the landing page and rail updated, no toast | M: a 404 for an old chat does not close the new one |
 | J4 | a failed transcript load | a chip, not a silent chat | M: one line in the status |
 | J5 | the engine down | the status chip; the composer refuses | M: the failure is named where the operator acts |
 | J6 | a provider failure mid-turn | the message's error + the role card's red text | M: the chat keeps the turn; Stop still works |

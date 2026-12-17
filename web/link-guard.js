@@ -10,11 +10,9 @@
 // connection.js. This is for the ones drawn inside the conversation, where the
 // transcript is a reading surface and must not be greyed out as a whole.
 import { state } from './state.js';
-import { toast } from './toast.js';
 
-/** True while the link is up; offline it says why and answers false. */
+/** True while the link is up; offline it refuses quietly and answers false. */
 export function canReach(action = 'That') {
   if (state.link !== 'offline') return true;
-  toast('Disconnected', `${action} needs Synapse, and this page cannot reach it.`);
   return false;
 }
