@@ -738,8 +738,13 @@ while the process that rendered came from a different one.
 
 The whole flow, for anyone reading the logs: the tool posts to `/api/imagegen/use` once per
 batch, with the batch's count, and the request stays open while the card is up; an allow
-starts the renderer if needed; the tool unloads the local model once and waits up to
-`imagegen.readySec` for the renderer to answer; then it renders the batch, sending each
+does not start a renderer yet. The tool posts for RAM/VRAM and waits in the machine-wide FIFO;
+the response may stay open for hours, so this long POST and the permission POST use
+`http.request` without an inactivity timeout (built-in fetch's hidden five-minute header
+timeout aborted a queued render with `fetch failed`). After the grant the tool unloads the
+local model once, asks the harness to ensure the renderer is up (idempotent even if
+permission had found it running — a local handover may have stopped it while queued), and
+waits up to `imagegen.readySec` for the renderer to answer; then it renders the batch, sending each
 call's answer as its picture lands; after the last render it reloads the local model once
 and returns the final call's answer with the batch's handoff.
 

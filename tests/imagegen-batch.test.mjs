@@ -186,6 +186,61 @@ test('a renderer that did not start stops the batch and still puts the local mod
   assert.equal(calls.some((call) => call[0] === 'restore'), true);
 });
 
+test('a planned renderer starts only after the memory grant and host unload, then is awaited', async () => {
+  const { ops, calls } = makeOps({ allowed: { allowed: true, started: true } });
+  ops.startRenderer = async (cfg) => {
+    calls.push(['start', cfg.engine]);
+    return { ok: true };
+  };
+  ops.acquireResources = async () => {
+    calls.push(['acquire-resources']);
+    return { ok: true, token: 'granted', resources: ['ram', 'vram'] };
+  };
+  ops.releaseResources = async () => { calls.push(['release-resources']); };
+  const batch = await runImageBatch([job(1)], ops);
+  assert.equal(batch.failure, null);
+  assert.deepEqual(
+    calls
+      .filter((row) => ['ask', 'acquire-resources', 'release', 'start', 'wait', 'render', 'restore', 'release-resources'].includes(row[0]))
+      .map((row) => row[0]),
+    ['ask', 'acquire-resources', 'release', 'start', 'wait', 'render', 'restore', 'release-resources'],
+  );
+});
+
+test('a failed deferred renderer start renders nothing, reloads the model and releases the grant', async () => {
+  const { ops, calls } = makeOps({ allowed: { allowed: true, started: false } });
+  ops.startRenderer = async () => {
+    calls.push(['start']);
+    return { ok: false, why: 'launcher missing' };
+  };
+  ops.acquireResources = async () => ({ ok: true, token: 'granted', resources: ['ram', 'vram'] });
+  ops.releaseResources = async () => { calls.push(['release-resources']); };
+  const batch = await runImageBatch([job(1)], ops);
+  assert.equal(batch.failure.stage, 'start');
+  assert.match(batch.failure.why, /launcher missing/);
+  assert.equal(calls.some((call) => call[0] === 'wait'), false);
+  assert.equal(calls.some((call) => call[0] === 'render'), false);
+  assert.equal(calls.filter((call) => call[0] === 'restore').length, 1);
+  assert.equal(calls.filter((call) => call[0] === 'release-resources').length, 1);
+});
+
+test('a renderer reported up at permission is checked again after the grant, in case a local handover stopped it', async () => {
+  const { ops, calls } = makeOps({ allowed: { allowed: true, started: false } });
+  ops.acquireResources = async () => ({ ok: true, token: 'granted', resources: ['ram', 'vram'] });
+  ops.releaseResources = async () => {};
+  ops.startRenderer = async () => {
+    calls.push(['start']);
+    return { ok: true, started: true };
+  };
+  const batch = await runImageBatch([job(1)], ops);
+  assert.equal(batch.failure, null);
+  assert.deepEqual(
+    calls.filter((row) => ['acquire-resources', 'release', 'start', 'wait', 'render'].includes(row[0])).map((row) => row[0]),
+    ['release', 'start', 'wait', 'render'],
+    'the renderer is ensured after the grant even when permission saw it up',
+  );
+});
+
 test('a failed restore is reported and does not throw away finished renders', async () => {
   const { ops } = makeOps({ restore: { ok: false, why: 'weights missing', loadMs: 1 } });
   const batch = await runImageBatch([job(1)], ops);

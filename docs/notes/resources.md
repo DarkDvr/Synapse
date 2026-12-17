@@ -61,6 +61,17 @@ before after acquiring the resources.
 The imagegen batch claims **once for all jobs**. It does not release between the three pictures
 and it keeps both pools through unload, renderer startup, stuck-render recovery, cleanup and
 restore. A denied card or a failed reservation happens before any host model is touched.
+Permission does **not** start the renderer. The tool asks for RAM/VRAM first; only after the
+grant does it call the harness's renderer-start operation, unload the local model, wait for
+ComfyUI and render. Starting the renderer at permission time put a renderer on the host while
+the batch was still behind other projects; a queued project's renderer was then killed by an
+earlier local turn's memory handover, and the batch later failed waiting for it. The tool's
+start operation is idempotent and is checked after every grant, even if the renderer was up
+when permission was answered: a local turn may have stopped it while the batch waited.
+Permission defers launch; only the granted batch ensures the renderer is up. The tool's
+long permission/queue POSTs use Node's `http.request` with no inactivity timeout, not built-in
+`fetch`: undici's hidden five-minute response-header timeout cut a legitimately queued render
+off with only `fetch failed`, even though the caller supplied a six-hour deadline.
 
 All heavy requests therefore share one arrival order. If five local-model projects are sent
 before a cloud project's imagegen request, the four not yet active local turns already hold

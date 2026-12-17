@@ -4522,13 +4522,12 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
         };
       }
       if (up) return { ok: true, allowed: true, started: false };
-      // Synapse's own launcher, generated from the shipped template, unless the operator
-      // pointed at a script of their own — the same path the rail's START chip takes.
-      const started = startRenderer({ box, log: app });
-      if (!started.ok) {
-        return { ok: false, allowed: true, started: false, reason: `ComfyUI could not be started: ${started.why}` };
-      }
-      return { ok: true, allowed: true, started: true, file: started.file };
+      // Permission to render is not permission to open the renderer before the
+      // machine's RAM/VRAM queue reaches this turn. The tool starts it through
+      // /api/imagegen/start only after its resource claim is granted, and then
+      // waits for ComfyUI; starting here launched a renderer that a local turn's
+      // memory handover then terminated while this request was still queued.
+      return { ok: true, allowed: true, started: true, deferred: true };
     },
     permission: async (sessionId, body, actor = null) => {
       // Stop Run is a stop first, then a refusal. Arm the stop intent before

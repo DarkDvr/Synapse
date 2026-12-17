@@ -20,6 +20,8 @@ const seconds = (ms) => `${(Number(ms || 0) / 1000).toFixed(1)}s`;
  *   ask({jobs, freeing}) -> Promise<allowed>
  *   acquireResources(cfg, jobs) -> Promise<{ok, token?, why?}> optional; taken after
  *     permission and before any host model is unloaded or the renderer is touched
+ *   startRenderer(cfg) -> Promise<{ok, why?}> optional; when permission planned
+ *     to start the renderer, called only after the resource grant and host unload
  *   releaseResources(claim) -> Promise optional; always called after the batch handoff
  *   releaseHost(engine) -> Promise<done>
  *   waitForComfy(url, seconds) -> Promise<ready>
@@ -124,7 +126,25 @@ export async function runImageBatch(jobs, ops = {}) {
       if (done.released) {
         ops.log?.(`imagegen: unloaded ${done.models.join(', ')} from the local model host in ${seconds(done.unloadMs)}\n`);
       }
-      if (allowed.started) {
+      // `allowed.started` means permission-time inspection found it down. The
+      // real tool also supplies startRenderer even when it was up then, because
+      // a local turn's memory handover may have stopped the renderer while this
+      // batch waited for its resources. Start is idempotent: up answers up.
+      const ensureRenderer = Boolean(allowed.started || ops.startRenderer);
+      if (ensureRenderer && !failure) {
+        let launched = { ok: true };
+        if (ops.startRenderer) {
+          try {
+            launched = await ops.startRenderer(cfg);
+          } catch (err) {
+            launched = { ok: false, why: err.message || String(err) };
+          }
+        }
+        if (!launched?.ok) {
+          failure = { stage: 'start', waitedMs: 0, why: launched?.why || 'ComfyUI could not be started.' };
+        }
+      }
+      if (ensureRenderer && !failure) {
         let ready;
         try {
           ready = await ops.waitForComfy(cfg.url, cfg.readySec);

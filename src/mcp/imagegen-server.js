@@ -35,6 +35,7 @@ import {
 } from '../imagegen/engine-release.js';
 import { booleanArgSchema, normalizeBooleanArguments } from '../imagegen/args.js';
 import { HEAVY_RESOURCES } from '../resource-arbiter.js';
+import { postLongJson, postError } from '../imagegen/control-post.js';
 
 // The MCP process is separate: if it dies, no finally runs. Its lease is therefore
 // short and renewed while the batch is alive. A crashed or frozen process loses its
@@ -273,19 +274,18 @@ const batchOps = {
       first.args.transparent === true && 'cut-out',
       first.args.transparent === true && first.args.key && `keying ${first.args.key}`,
     ].filter(Boolean);
-    const res = await fetch(`${controlUrl()}/api/imagegen/use`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
+    const res = await postLongJson(
+      `${controlUrl()}/api/imagegen/use`,
+      {
         why: why + (marks.length ? ` - ${marks.join(', ')}` : ''),
         directory: PROJECT_ROOT,
         count: jobs.length,
-      }),
+      },
       // Long, because this request stays open while the operator reads the card — but not
       // infinite: a card nobody answers must end with a sentence, not a hung turn.
-      signal: AbortSignal.timeout(10 * 60_000),
-    });
-    return await res.json();
+      { signal: AbortSignal.timeout(10 * 60_000) },
+    );
+    return JSON.parse(res.text);
   },
 
   // The whole batch owns RAM+VRAM from before Glia is unloaded until after its model is
@@ -294,10 +294,9 @@ const batchOps = {
   // release a grant. No other project's active turn is stopped to make room.
   acquireResources: async (_cfg, jobs) => {
     try {
-      const res = await fetch(`${controlUrl()}/api/resources/request`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
+      const res = await postLongJson(
+        `${controlUrl()}/api/resources/request`,
+        {
           resources: HEAVY_RESOURCES,
           holdMs: RESOURCE_HOLD_MS,
           waitMs: 6 * 60 * 60 * 1000,
@@ -307,10 +306,11 @@ const batchOps = {
             dir: PROJECT_ROOT,
             reason: jobs.length === 1 ? 'render one picture' : `render ${jobs.length} pictures`,
           },
-        }),
-        signal: AbortSignal.timeout(6 * 60 * 60 * 1000 + 60_000),
-      });
-      const answer = await res.json().catch(() => ({}));
+        },
+        { signal: AbortSignal.timeout(6 * 60 * 60 * 1000 + 60_000) },
+      );
+      let answer = {};
+      try { answer = JSON.parse(res.text); } catch { /* a proxy's HTML error is reported as HTTP below */ }
       if (!res.ok || answer?.ok !== true) {
         return {
           ok: false,
@@ -334,7 +334,7 @@ const batchOps = {
       answer.stopHeartbeat = () => clearInterval(heartbeat);
       return answer;
     } catch (err) {
-      return { ok: false, why: `The resource arbiter could not be reached: ${err.message}` };
+      return { ok: false, why: `The resource arbiter could not be reached: ${postError(err)}` };
     }
   },
 
@@ -349,6 +349,23 @@ const batchOps = {
   },
 
   releaseHost: (engine) => releaseHost(engine),
+  startRenderer: async () => {
+    try {
+      const res = await fetch(`${controlUrl()}/api/imagegen/start`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+        signal: AbortSignal.timeout(20_000),
+      });
+      const answer = await res.json().catch(() => ({}));
+      if (!res.ok || answer?.ok === false) {
+        return { ok: false, why: answer?.why || `The renderer could not be started (HTTP ${res.status}).` };
+      }
+      return answer;
+    } catch (err) {
+      return { ok: false, why: `The renderer could not be started: ${postError(err)}` };
+    }
+  },
   waitForComfy: (url, sec) => waitForComfy(url, sec),
 
   render: async (job, { warm }) => {
