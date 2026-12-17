@@ -791,15 +791,18 @@ run — so they get `Allow Screen` / `Allow Sign-In` and **no Always Allow**.
 - **The ISSUES badge is the model's, not the role's**, and a model change does not clear it.
   It clears when the model delivers — a run that completes — or by hand in the picker. A
   clean probe does not clear it: a test is not work.
-- **The effort button** shows 1–3 stacked **green** chevrons: a dot for the engine default,
-  one chevron per variant the model allows. One inline SVG per level with integer-spaced
-  paths — three separate SVGs with fractional negative margins rounded unevenly and the gaps
-  read differently. Strokes with round caps, not a font and not rotated bordered boxes
-  (those alias into odd shapes at 22px); both glyphs are centred on the 22px button to
-  within 0.01px, with ~1.5px of margin at three chevrons. Click cycles default → lowest →
-  … → highest → default; the tooltip is `Current thinking effort: <label>` where `<label>`
-  is the provider's own `reasoningEffort`, never our id. Two variants get two chevrons, and
-  none gets a disabled button.
+- **The effort button** shows 1–3 stacked **green** chevrons for the top three rungs of a
+  model's ladder, strongest last; an explicit saved rung the model exposes wins. A model
+  with three or more rungs starts at the second strongest when the project has no valid
+  saved effort (`xhigh`, `high`, `low` → `high`); that starting level is drawn as chosen
+  immediately and is not an extra stop in the click cycle. A single-level model is an off
+  dot or a three-chevron on switch, and a model with no levels gets a disabled dot. One
+  inline SVG per level uses integer-spaced paths; strokes have round caps, not a font or
+  rotated bordered boxes (those alias into odd shapes at 22px). Both glyphs are centred on
+  the 22px button to within 0.01px, with ~1.5px of margin at three chevrons. The ladder
+  tooltip is `Thinking effort: <label> — <level> of <count> levels` where `<label>` is the
+  provider's own `reasoningEffort`, never our id; a click cycles strongest → next → weakest
+  → strongest.
 - **A model change is a repair.** It clears the red provider line for that role and lifts
   the project hold — otherwise a Stop or a failed model outlives the fix, with the picker
   showing a healthy model while every delegation is refused. The hold also lifts on an

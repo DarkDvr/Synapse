@@ -9,7 +9,7 @@ It is **not** a wrapper around the OpenCode desktop app. Synapse drives the genu
 today that engine, tomorrow anything that implements the contract in
 `src\engines\base.js`.
 
-**Version 1.145.5** - Windows 10/11, x64. The zip carries Node, Git, the engine, agent-browser and the fonts.
+**Version 1.146.0** - Windows 10/11, x64. The zip carries Node, Git, the engine, agent-browser and the fonts.
 
 **Licence:** AGPL-3.0-only, Copyright (C) 2026 DarkDvr — see `LICENSE`, `NOTICE`, `THIRD-PARTY.md`.
 
@@ -116,8 +116,10 @@ itself or stops after judging each one.
 ## Models
 
 Every role owns its model and its thinking effort; there is deliberately no default model.
-Pickers are searchable, and each row carries a source chip so two entries with the same
-display name cannot be confused.
+A model with three or more thinking levels starts one below its strongest when the project
+has no saved effort for that role; a saved level the model still offers is kept. Pickers are
+searchable, and each row carries a source chip so two entries with the same display name
+cannot be confused.
 
 **The catalog ships inside the engine binary.** A stale model list is a stale *engine*,
 never a stale cache — the console prints `catalog: N model(s) from engine X` at every boot,

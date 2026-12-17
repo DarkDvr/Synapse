@@ -21,9 +21,10 @@ export const ROLES = [
 ];
 
 // Every role — the Architect included — stores its own selection as
-// { ref, variant } under `roles[id]` in the config file. An empty variant means
-// the engine's own default (recorded as "default"). Selecting a model does not
-// imply an effort: the operator picks that with the chevron button.
+// { ref, variant } under `roles[id]` in the config file. A model with three or
+// more rungs starts one below its strongest when the project has no effort saved
+// for that selection; an explicit level the model still offers always wins. A
+// shorter ladder keeps the engine's own default (recorded as "default").
 export const asSelection = (spec) => {
   if (!spec) return null;
   if (typeof spec === 'string') return { ref: spec, variant: '' };
@@ -43,6 +44,25 @@ export const variantsOf = (model) =>
 // The chevron button exposes the three highest efforts a model allows, in
 // ascending order: Cat Jam Free → high, xhigh, max; DeepSeek → low, high, max.
 export const topEfforts = (model) => variantsOf(model).slice(-3);
+
+/**
+ * The effort a model starts with when no saved effort fits it.
+ *
+ * Only a real ladder gets a default: three or more thinking levels begin one
+ * below the strongest. Short ladders keep the old empty choice. `off` is the
+ * switch, not one of the levels being counted.
+ */
+export function defaultEffortFor(model) {
+  const rungs = topEfforts(model).filter((v) => v.id !== 'off');
+  return rungs.length >= 3 ? rungs[rungs.length - 2].id : '';
+}
+
+/** The project's saved level when this model offers it, otherwise the model's default. */
+export function effortFor(model, saved) {
+  const want = String(saved || '');
+  const states = topEfforts(model);
+  return states.some((v) => v.id === want) ? want : defaultEffortFor(model);
+}
 
 /** The project whose chat is on screen. */
 function projectOnScreen() {
@@ -137,7 +157,7 @@ export function architectSelection() {
   // value it cannot show is dropped here too — the session must not run an
   // effort the button claims is not set.
   const model = modelByRef(sel.ref);
-  const variant = topEfforts(model).some((v) => v.id === sel.variant) ? sel.variant : '';
+  const variant = effortFor(model, sel.variant);
   return { ref: sel.ref, variant };
 }
 
