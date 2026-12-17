@@ -344,6 +344,19 @@ export class OpenCodeEngine extends Engine {
       // on this machine. Switching it off leaves exactly one search tool — ours
       // — so the model cannot pick the broken one by accident.
       websearch: false,
+      // The engine also offers its own media generators. They call the engine's
+      // built-in `opencode` image provider, which has no credential in this
+      // isolated home (and would spend an external account if it did). Left on,
+      // Code Mode's tool search offers generate_image beside Synapse's own
+      // imagegen_create; the model calls the familiar native name first and
+      // gets "Invalid credential" on the operator's screen. Synapse renders
+      // pictures with its own local imagegen tools, never the engine's. Keep
+      // unrelated experimental switches, pin these two off.
+      experimental: {
+        ...(cfg.experimental && typeof cfg.experimental === 'object' ? cfg.experimental : {}),
+        image_generate: false,
+        video_generate: false,
+      },
       mcp: { ...legacyMcp, servers },
     };
 
@@ -459,7 +472,7 @@ export class OpenCodeEngine extends Engine {
         fs.writeFileSync(cfgFile, body, 'utf8');
         this.log.info(
           `engine config: ${this.cfg.localSearch === false ? 'search disabled' : 'local search registered'}` +
-            `, built-in websearch disabled` +
+            `, built-in websearch and media generation disabled` +
             (skillPaths.length ? `, ${skillPaths.length} skill path(s)` : '') +
             (limitIds.length ? `, ${limitIds.length} model limit override(s)` : ''),
         );

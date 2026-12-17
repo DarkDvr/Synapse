@@ -67,6 +67,14 @@ Synapse registers its own MCP server in the engine's isolated config at
   `tools["synapse-search"].websearch`, and the model calls that literal string as a tool name.
 - **`websearch: false` matters.** The built-in search needs a provider key and answers **HTTP 403** here;
   with both present the model picks the broken one by name familiarity.
+- **`experimental.image_generate: false` and `video_generate: false` are pinned too.** Engine 2.4.5's
+  native `generate_image` uses its built-in `opencode/grok-imagine-image-2.0` provider, which has no
+  credential in the isolated engine home. Left on, Code Mode's tool search offers it beside Synapse's
+  `imagegen_create`; on 17 Dec a model searching for `imagegen_create` picked the native name, announced
+  a render, then painted `Image request failed … Invalid credential` as a Synapse harness post. It also
+  asked to write the native `path` before failing. The model recovered on the local Synapse tool, but
+  the broken native tool must not compete with ours. The config writer keeps any unrelated
+  `cfg.experimental` keys and forces these two off (live schema checked 17 Dec).
 
 MCP tools arrive **namespaced** (`synapse-search_websearch`). Match names by suffix, not equality.
 

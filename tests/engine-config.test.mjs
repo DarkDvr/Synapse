@@ -33,6 +33,22 @@ const written = (dirs) => JSON.parse(fs.readFileSync(path.join(dirs.config, 'ope
   engine.ensureEngineConfig(dirs);
   const cfg = written(dirs);
   check('a keep budget reaches the engine config', cfg.compaction?.keep?.tokens === 4000, JSON.stringify(cfg.compaction));
+  check('the engine native image generator is disabled so only Synapse imagegen_create is offered', cfg.experimental?.image_generate === false, JSON.stringify(cfg.experimental));
+  check('the engine native video generator is disabled too', cfg.experimental?.video_generate === false, JSON.stringify(cfg.experimental));
+}
+
+{
+  const dirs = home();
+  fs.writeFileSync(
+    path.join(dirs.config, 'opencode', 'opencode.json'),
+    JSON.stringify({ experimental: { unrelated_flag: true, image_generate: { model: 'opencode/grok-imagine-image-2.0' } } }),
+    'utf8',
+  );
+  const engine = new OpenCodeEngine({}, { logger: silentLogger() });
+  engine.ensureEngineConfig(dirs);
+  const cfg = written(dirs);
+  check('an existing experimental flag is kept', cfg.experimental?.unrelated_flag === true, JSON.stringify(cfg.experimental));
+  check('an explicit native image model is still overridden off', cfg.experimental?.image_generate === false, JSON.stringify(cfg.experimental));
 }
 
 {
@@ -194,5 +210,4 @@ process.exit(failed.length ? 1 : 0);
   const cfg = written(dirs);
   check('no switch from the harness writes no compaction block', !('compaction' in cfg), JSON.stringify(cfg.compaction));
 }
-
 

@@ -784,6 +784,13 @@ behind. The binding is still the brief: the `imagegen_create` tool is visible to
 session, but only the Architect and the Designer are told it exists. The call-time gate is
 the operator's permission card; the model's name no longer decides.
 
+**The engine's own image generator is not a second route.** `ensureEngineConfig` pins
+`experimental.image_generate: false` (and `video_generate: false`): the native Code Mode
+`tools.generate_image` uses an external engine-provider credential and fails with `Invalid
+credential` in this isolated home, while also taking the blame for the local renderer.
+Switching it off leaves Synapse's `imagegen_create` as the only picture tool. The local
+tool names its output under `.project/art/`; it accepts no native output-path argument.
+
 ## On a machine that has none of this
 
 Synapse travels; ComfyUI does not. Every piece degrades to a sentence rather than an error
