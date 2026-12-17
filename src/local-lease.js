@@ -18,6 +18,7 @@
 // by a prompt that failed to start, or by `maxHoldMs` — a turn that never ends must
 // not own the server for the rest of the evening.
 import { isLocalProvider } from './providers.js';
+import { HEAVY_RESOURCES } from './resource-arbiter.js';
 
 /** The local server a model ref belongs to, or null for a cloud model. */
 export function localServer(config, ref) {
@@ -39,7 +40,7 @@ export function createLocalLease({
   notify = null,
   maxHoldMs = 6 * 60 * 60 * 1000,
   resourceArbiter = null,
-  resourceClaim = ['cpu', 'gpu'],
+  resourceClaim = HEAVY_RESOURCES,
   resourceHoldMs = maxHoldMs,
 } = {}) {
   const queue = []; // waiters, in arrival order

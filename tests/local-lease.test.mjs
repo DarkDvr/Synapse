@@ -183,10 +183,10 @@ test('a timer wake is a new turn and waits for the same session\'s running turn'
   lease.release(wakeHandle);
 });
 
-test('a local turn claims CPU+GPU before it is reported as holding the server', async () => {
+test('a local turn claims CPU+GPU+RAM before it is reported as holding the server', async () => {
   const resources = createResourceArbiter({ defaultHoldMs: 1000 });
-  const image = await resources.request({ resources: ['cpu', 'gpu'], owner: { kind: 'imagegen', label: 'image tool' } });
-  const lease = createLocalLease({ resourceArbiter: resources, resourceClaim: ['cpu', 'gpu'] });
+  const image = await resources.request({ resources: ['cpu', 'gpu', 'ram'], owner: { kind: 'imagegen', label: 'image tool' } });
+  const lease = createLocalLease({ resourceArbiter: resources });
   const server = localServer(CONFIG, 'polystrata/a');
   const pending = lease.acquire({ serverKey: server.key, label: server.label, sessionId: 's1', holder: 'Alpha - Architect', dir: 'F:\\p\\alpha' });
   await new Promise((resolve) => setTimeout(resolve, 10));
@@ -198,7 +198,7 @@ test('a local turn claims CPU+GPU before it is reported as holding the server', 
   const handle = await pending;
   assert.ok(handle, 'the turn starts once the arbiter grants it');
   assert.equal(lease.holderOf(server.key), handle);
-  assert.deepEqual(handle.resourceLease.resources, ['cpu', 'gpu']);
+  assert.deepEqual(handle.resourceLease.resources, ['cpu', 'gpu', 'ram']);
   assert.equal(resources.snapshot().leases.length, 1);
   lease.release(handle);
   assert.equal(resources.snapshot().leases.length, 0, 'the turn frees the same resources on idle');
@@ -207,8 +207,8 @@ test('a local turn claims CPU+GPU before it is reported as holding the server', 
 test('a local turn cancelled while the resources are busy leaves the arbiter queue', async () => {
   const resources = createResourceArbiter({ defaultHoldMs: 1000 });
   const screen = await resources.request({ resources: ['screen'], owner: { label: 'desk' } });
-  // Block CPU+GPU explicitly: screen alone would not conflict with a model turn.
-  const other = await resources.request({ resources: ['cpu', 'gpu'], owner: { label: 'other work' } });
+  // Block the heavy bundle explicitly: screen alone would not conflict with a model turn.
+  const other = await resources.request({ resources: ['cpu', 'gpu', 'ram'], owner: { label: 'other work' } });
   const lease = createLocalLease({ resourceArbiter: resources });
   const server = localServer(CONFIG, 'polystrata/a');
   const pending = lease.acquire({ serverKey: server.key, label: server.label, sessionId: 's1', holder: 'Alpha' });

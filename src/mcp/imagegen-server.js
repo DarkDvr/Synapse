@@ -34,6 +34,7 @@ import {
   restoreHost,
 } from '../imagegen/engine-release.js';
 import { booleanArgSchema, normalizeBooleanArguments } from '../imagegen/args.js';
+import { HEAVY_RESOURCES } from '../resource-arbiter.js';
 
 const PROTOCOL_VERSION = '2024-11-05';
 const PROJECT_ROOT = path.resolve(process.cwd());
@@ -281,7 +282,7 @@ const batchOps = {
     return await res.json();
   },
 
-  // The whole batch owns CPU+GPU from before Glia is unloaded until after its model is
+  // The whole batch owns CPU+GPU+RAM from before Glia is unloaded until after its model is
   // restored (or the batch fails trying). The server's arbiter may keep this POST waiting
   // in line; a close/cancel removes this request, and the opaque token is the only way to
   // release a grant. No other project's active turn is stopped to make room.
@@ -291,7 +292,7 @@ const batchOps = {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
-          resources: ['cpu', 'gpu'],
+          resources: HEAVY_RESOURCES,
           holdMs: 2 * 60 * 60 * 1000,
           waitMs: 6 * 60 * 60 * 1000,
           owner: {
@@ -374,7 +375,7 @@ function batchFailureText(failure) {
     );
   }
   if (failure?.stage === 'resources') {
-    return `The render did not start: ${failure.why || 'the resource arbiter did not grant CPU and GPU.'}`;
+    return `The render did not start: ${failure.why || 'the resource arbiter did not grant CPU, GPU and RAM.'}`;
   }
   return 'The render was not started.';
 }

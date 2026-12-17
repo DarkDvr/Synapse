@@ -9,11 +9,12 @@ token when it is done.
 ## Contract
 
 - **Resources are named exclusively.** The current catalogue is `cpu`, `gpu`, `ram`, `screen`
-  and `input` (keyboard and mouse). A lease owns every requested name or none. Today local
-  model turns and imagegen batches claim `cpu + gpu`; a screen grant claims `screen + input`.
-  `ram` is in the catalogue for the next caller but no consumer claims it yet.
+  and `input` (keyboard and mouse). A lease owns every requested name or none. Local model
+  turns and imagegen batches claim the shared `HEAVY_RESOURCES` bundle, `cpu + gpu + ram`;
+  a screen grant claims `SCREEN_RESOURCES`, `screen + input`. These named bundles live beside
+  the catalogue so server, desk, local lease and the imagegen MCP process cannot drift.
 - **Atomic multi-resource requests, FIFO per resource.** A request cannot jump an earlier
-  request that wants any of the same resources, without blocking unrelated work. A CPU+GPU
+  request that wants any of the same resources, without blocking unrelated work. A CPU+GPU+RAM
   request therefore cannot be starved by repeated CPU-only requests.
 - **Tokens are private capability.** The holder receives a random opaque token. Snapshots,
   SSE notices and the desk never include it. Only `release(token)` or expiry ends the lease.
@@ -30,8 +31,8 @@ token when it is done.
 
 | consumer | request | when acquired | when released | integration |
 |---|---|---|---|---|
-| local model turn | `cpu + gpu` | after its local-server slot is reached, before its prompt can start | engine turn idle, stop/cancel, launch failure, or hold expiry | `createLocalLease({ resourceArbiter })`; pending local handle is not reported as holding the model |
-| imagegen batch | `cpu + gpu` | after the operator allows the render card, before Glia is unloaded or ComfyUI is started/touched | after every job, renderer recovery/free, and Glia restore in `finally`; a cancelled HTTP wait leaves the queue | imagegen MCP process POSTs `/api/resources/request` and releases `/api/resources/release` |
+| local model turn | `cpu + gpu + ram` | after its local-server slot is reached, before its prompt can start | engine turn idle, stop/cancel, launch failure, or hold expiry | `createLocalLease({ resourceArbiter })`; pending local handle is not reported as holding the model |
+| imagegen batch | `cpu + gpu + ram` | after the operator allows the render card, before Glia is unloaded or ComfyUI is started/touched | after every job, renderer recovery/free, and Glia restore in `finally`; a cancelled HTTP wait leaves the queue | imagegen MCP process POSTs `/api/resources/request` and releases `/api/resources/release` |
 | desk/screen tool | `screen + input` | after its existing operator permission/timed ask, when the desk takes the screen; a request whose resources are held waits in the arbiter queue | Take Back, call finished, run end, timed expiry, or desk release | `createDesk({ resourceArbiter })` queues timed asks and shell permission grants; the engine reply waits for the grant |
 
 A cloud chat model does not claim CPU/GPU while it thinks. Its imagegen tool claims them when
@@ -78,9 +79,12 @@ GPU is not mistaken for finished. `GET /api/resources` is the machine-wide read-
   resources stay busy past the six-hour queue limit, the permission is rejected, not
   allowed without a lease. A second unanswered screen card while one is still open is
   still refused by the desk's one-card rule.
-- **RAM is a catalogue name, not a capacity scheduler.** Requests are exclusive by resource
-  name, not byte reservations. A future memory-budget consumer should add amounts/capacity to
-  this module rather than a second flag.
+- **RAM is reserved exclusively, not by the byte.** A local turn or imagegen batch owns all
+  three heavy names for its whole act (including renderer restore), so a future RAM-only
+  request waits behind it and shows RAM in its queue card. Requests remain exclusive by
+  resource name, not byte reservations: memory-heavy work is deliberately coarse and must
+  not overlap. If smaller jobs need to share RAM, add measured amounts and capacity to this
+  module rather than a second flag.
 - **The arbiter is server memory.** Restart clears leases and queues. Startup discovers local
   model residency on demand as before; a cleared queue is intentional because no active turn
   survives the restart.

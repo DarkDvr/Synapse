@@ -212,11 +212,11 @@ test('a single call still takes the permission and the handoff itself', async ()
   assert.equal(batch.outcomes[0].out.ok, true);
 });
 
-test('the batch reserves CPU and GPU after permission and releases only after the model is back', async () => {
+test('the batch reserves CPU, GPU and RAM after permission and releases only after the model is back', async () => {
   const { ops, calls } = makeOps();
   ops.acquireResources = async (cfg, jobs) => {
     calls.push(['acquire-resources', jobs.length, cfg.engine]);
-    return { ok: true, token: 'one-batch-token', resources: ['cpu', 'gpu'] };
+    return { ok: true, token: 'one-batch-token', resources: ['cpu', 'gpu', 'ram'] };
   };
   ops.releaseResources = async (claim) => {
     calls.push(['release-resources', claim.token]);

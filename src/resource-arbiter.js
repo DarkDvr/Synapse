@@ -18,6 +18,10 @@ export const RESOURCE_CATALOG = Object.freeze({
   screen: { label: 'Screen', plural: 'screens' },
   input: { label: 'keyboard and mouse', plural: 'keyboard and mouse' },
 });
+// Consumers ask for the same named bundles, in one place. A heavy job holds all
+// three for its whole act; a screen grant holds the operator's two devices.
+export const HEAVY_RESOURCES = Object.freeze(['cpu', 'gpu', 'ram']);
+export const SCREEN_RESOURCES = Object.freeze(['screen', 'input']);
 
 const MAX_OWNER_TEXT = 240;
 const clean = (value, limit = MAX_OWNER_TEXT) => String(value ?? '').replace(/[\r\n]+/g, ' ').trim().slice(0, limit);

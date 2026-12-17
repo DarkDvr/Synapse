@@ -16,7 +16,7 @@ import { createToolStats } from './toolstats.js';
 import { readPlan, logPlanState } from './plans.js';
 import { createRunner } from './runs.js';
 import { createLocalLease, localServer } from './local-lease.js';
-import { createResourceArbiter } from './resource-arbiter.js';
+import { createResourceArbiter, HEAVY_RESOURCES } from './resource-arbiter.js';
 import { createTimers } from './timers.js';
 import { commitLabel, commitVcs, ensureVcs, hasCommits } from './project-vcs.js';
 import { createEngineUpdate } from './engine-update.js';
@@ -422,7 +422,7 @@ async function main() {
   // memory is written to data\permission-memory.json and read back at boot.
   const permissionMemory = createPermissionMemory({ file: PERMISSION_MEMORY_FILE, logger });
   // One ledger for the machine's shared finite resources. A local model turn asks for
-  // CPU+GPU before its prompt starts; an imagegen batch asks for the same pair before
+  // CPU+GPU+RAM before its prompt starts; an imagegen batch asks for the same set before
   // touching the renderer or unloading a model. A grant is an opaque token only the
   // holder may release; the queue and console posts are its public view.
   const resourceArbiter = createResourceArbiter({
@@ -581,7 +581,7 @@ async function main() {
     log: app,
     notify: (ev) => http?.broadcast({ ...ev, ts: Date.now() }),
     resourceArbiter,
-    resourceClaim: ['cpu', 'gpu'],
+    resourceClaim: HEAVY_RESOURCES,
   });
 
   const runner = createRunner({

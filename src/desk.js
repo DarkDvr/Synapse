@@ -7,8 +7,9 @@
 // moment". So it is asked once, in the operator's own words, and the answer is a
 // lease they can take back at any moment (5 Nov).
 //
-// The lease is machine-wide on purpose: there is one mouse and one keyboard, so a
-// second project asking while another holds it is refused, not queued.
+// The lease is machine-wide on purpose: there is one mouse and one keyboard. Timed
+// tool asks and allowed shell permissions wait in the Resource Arbiter's FIFO line;
+// one unanswered screen card at a time keeps the operator from receiving duplicates.
 //
 // It ends when the work that asked ends (the run), when the operator takes it back,
 // when the worker says it is done with the screen, or when the time it asked for is
@@ -21,6 +22,7 @@
 // gives control for that long. The tools then hold the screen only for as long as
 // they said, and they can be taken back at any moment.
 import { normDir } from './paths.js';
+import { SCREEN_RESOURCES } from './resource-arbiter.js';
 
 /** What the tools may ask for, in seconds: short enough to be a loan, long enough
  *  for a click, a wait and another click. */
@@ -123,7 +125,7 @@ export function createDesk({ log = null, notify = null, getMessages = null, now 
     const already = Boolean(held);
     if (!already && resourceArbiter) {
       const claimed = resourceArbiter.claim({
-        resources: ['screen', 'input'],
+        resources: SCREEN_RESOURCES,
         owner: {
           kind: 'screen',
           label: task || role || (reason ? `${reason}` : dir ? `${String(dir).split(/[\\/]/).filter(Boolean).pop()} screen` : 'screen tool'),
@@ -186,7 +188,7 @@ export function createDesk({ log = null, notify = null, getMessages = null, now 
     if (!key) return { ok: false, reason: 'no directory' };
     if (!resourceArbiter || held?.key === key) return take({ dir, role, task, sessionId, callId, seconds, reason, window });
     const grant = await resourceArbiter.request({
-      resources: ['screen', 'input'],
+      resources: SCREEN_RESOURCES,
       owner: {
         kind: 'screen',
         label: task || role || reason || `${String(dir).split(/[\\/]/).filter(Boolean).pop()} screen tool`,
