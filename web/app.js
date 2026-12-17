@@ -1623,21 +1623,20 @@ async function stopDownloadWithReason(target, reason) {
 async function stopFromPermission(requestId) {
   const permission = (state.permissions || []).find((p) => p.requestId === requestId);
   if (!permission) return;
-  // Both halves of this are requests, and the card is removed from the screen before
-  // either: offline the card must stay, unanswered, for when the link is back.
   if (!canReach('Stopping the run')) return;
   state.permissions = state.permissions.filter((p) => p.requestId !== requestId);
   renderTranscript();
   try {
-    if (permission.directory) {
-      const { ok } = await api('POST', '/api/runs/cancel', { dir: permission.directory });
-      if (ok) {
-        toast('Stopping', 'The run is being stopped.');
-        return;
-      }
-    }
-    await api('POST', `/api/sessions/${encodeURIComponent(permission.sessionId)}/interrupt`);
-    toast('Stopping', 'The chat was interrupted.');
+    // One server operation: arm Stop first, then refuse this permission. Merely
+    // cancelling a delegated run left an Architect card unanswered; merely
+    // rejecting it let the model continue into its next step.
+    await api('POST', `/api/sessions/${encodeURIComponent(permission.sessionId)}/permission`, {
+      requestId,
+      decision: 'reject',
+      stopRun: true,
+      reason: 'The operator stopped the run.',
+    });
+    toast('Stopping', 'The run is being stopped.');
   } catch (err) {
     toast('Could not stop', err.message);
   }

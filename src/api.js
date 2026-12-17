@@ -4527,11 +4527,23 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       return { ok: true, allowed: true, started: true, file: started.file };
     },
     permission: async (sessionId, body, actor = null) => {
+      // Stop Run is a stop first, then a refusal. Arm the stop intent before
+      // unblocking the engine so its rejection cannot become a fresh step.
+      const stopRun = body?.stopRun === true;
+      let stopResult = null;
+      if (stopRun && typeof stopper?.stop === 'function') {
+        try {
+          stopResult = await stopper.stop({ sessionId, hard: true });
+        } catch (err) {
+          app.warn(`Stop Run could not arm the stop for ${sessionId}: ${err.message}`);
+        }
+      }
+      const refusal = String(body?.reason || '').trim() || (stopRun ? 'The operator stopped the run.' : '');
       // A sign-in ask is the harness's own card, not the engine's: its id is answered here,
       // and nothing is sent to the engine for it (12 Nov).
       const browserAnswer = browserAsks.answer(body?.requestId, {
         allow: ['once', 'always', 'allow'].includes(String(body?.decision || '')),
-        message: String(body?.reason || '').trim(),
+        message: refusal,
       });
       if (browserAnswer.ok) return { ok: true, browser: true };
 
@@ -4540,7 +4552,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       const imageAnswer = imageAsks.answer(body?.requestId, {
         allow: ['once', 'always', 'allow'].includes(String(body?.decision || '')),
         always: String(body?.decision || '') === 'always',
-        message: String(body?.reason || '').trim(),
+        message: refusal,
       });
       if (imageAnswer.ok) return { ok: true, imagegen: true };
 
@@ -4607,7 +4619,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
           }${who}: ${what} — ${label}${already ? ' (already answered elsewhere)' : ''}`,
         );
       }
-      if (!already && decision === 'reject') {
+      if (!already && decision === 'reject' && !stopRun) {
         // The reply's `message` is dropped on this route (measured), so the note is
         // a synthetic message: the only channel that reaches the asker. Workers get
         // it always (the role is told and carries on). The Architect gets it when
@@ -4645,7 +4657,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
         body?.requestId,
         decision,
         actor?.name || null,
-        decision === 'reject' ? reason || null : null,
+        decision === 'reject' ? reason || (stopRun ? 'Stop Run' : null) : null,
       );
       const by = actor?.name || null;
       if (answered) {
@@ -4665,7 +4677,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
           sessionId,
         });
       }
-      return { ok: true, already };
+      return { ok: true, already, ...(stopRun ? { stopped: true, phase: stopResult?.phase || null } : {}) };
     },
 
     /** Is this session's project busy, and why — what the composer shows. */

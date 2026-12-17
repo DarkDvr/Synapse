@@ -172,6 +172,11 @@ the same poll.
   the FIFO entry at once and a later release cannot hand the stopped turn a lease. The
   original screen-tool ask follows its HTTP caller too: closing or timing out the request
   withdraws an unanswered card and removes an allowed-but-queued ask from the line.
+- **Stop Run on a permission card is a stop first, then a refusal.** The API arms the hard
+  stop intent and interrupts before replying `reject` to the engine; it skips the ordinary
+  refusal's synthetic "carry on another way" note. Plain Reject remains a refusal only.
+  The UI sends this as one `permission` request with `stopRun:true`, so a delegated run being
+  cancelled can no longer leave the visible permission unanswered and let the turn go on.
 - A second unanswered screen card while one is still open is refused by the desk's one-card
   rule.
 
