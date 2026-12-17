@@ -147,9 +147,10 @@ Broadcasts use `kind:'resources'`: `resources.queued`, `resources.granted`, `res
 also schedules the pending poll and emits a short toast.
 
 `GET /api/pending?session=...` adds `resourceWait`: this project's first queued request,
-the holder and their resources, earlier waiters, `waiting.id` and `tasksAhead`. `tasksAhead` counts the
-task currently using the resources plus each earlier queued task that shares them; one
-holder lease counts once even when it owns both RAM and VRAM. The chat draws a harness
+the holder and their resources, earlier waiters, `waiting.id` and `tasksAhead`. `tasksAhead` counts **every live lease**
+using the requested pools plus each earlier queued task that shares them. A nested imagegen call has two live
+leases: the active imagegen child and its suspended local-model parent, which resumes after the tool and is
+therefore also a task ahead; a single holder owning both RAM and VRAM counts once. The chat draws a harness
 waiting post (`.msg-wait`) that speaks only about this request: for RAM+VRAM it says
 “Your request needs host PC's RAM and VRAM, so it was placed in queue until resources become
 available. Tasks ahead of you: N.” The names follow what the request actually needs
@@ -168,6 +169,14 @@ or the snapshot is incomplete, `tasksAhead` becomes `null` and the post omits th
 entirely until the authoritative pending answer arrives; it never shows an old count as if it
 were current. Pending polls also carry a generation: only the newest may write its older
 snapshot into state, so a slow response can no longer put the previous count back for seconds.
+
+`GET /api/pending` also returns `starting`: sessions whose local-model turn the harness has already accepted and
+whose arbiter grant is live, but which the engine has not yet listed active. A local turn spends its first seconds
+freeing ComfyUI memory, waiting for the local slot and loading the model before `execution.started`. `localLease.owned()`
+reports those accepted sessions, `busyFor()` includes them, and the page merges `starting` into `busySessions`.
+Every `resources.granted` snapshot also carries the local-model lease's `sessionId`; the page adds that session to
+the working set immediately, so the rail ant, Architect role card and Working/thinking post appear while the
+handover runs instead of waiting many seconds for the engine or the pending poll.
 
 The sidebar places ComfyUI directly below Local LLM. At the bottom, directly above the
 **Tools in Use** and **Tool Probe** chips, one evenly stretched row holds four chips using

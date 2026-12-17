@@ -128,6 +128,27 @@ test('the first waiter behind an active holder has one task ahead, not zero', as
   ra.release(got.token);
 });
 
+test('a queued request counts both the nested imagegen tool and its suspended local turn ahead', async () => {
+  const ra = createResourceArbiter({ defaultHoldMs: 5000 });
+  const parent = await ra.request({
+    resources: ['ram', 'vram'], owner: owner('Duck - your message', { kind: 'local-model', dir: 'F:\\p\\duck', sessionId: 'ses_duck' }),
+  });
+  const waiting = ra.request({
+    resources: ['ram', 'vram'], owner: owner('Later project', { dir: 'F:\\p\\later' }), waitMs: 5000,
+  });
+  const child = await ra.request({
+    resources: ['ram', 'vram'], owner: owner('Duck image tool', { kind: 'imagegen', dir: 'F:\\p\\duck' }),
+  });
+  assert.equal(child.nested, true);
+  const view = ra.forOwner({ dir: 'F:\\p\\later' });
+  assert.equal(view.aheadCount, 0);
+  assert.equal(view.tasksAhead, 2, 'active child plus suspended parent, both with work to finish');
+  ra.release(child.token);
+  ra.release(parent.token);
+  const later = await waiting;
+  ra.release(later.token);
+});
+
 test('a synchronous claim records an already-approved screen grant and refuses a conflicting one', async () => {
   const ra = createResourceArbiter({ defaultHoldMs: 1000 });
   const claim = ra.claim({ resources: ['screen', 'input'], owner: owner('Desk'), holdMs: 1000 });

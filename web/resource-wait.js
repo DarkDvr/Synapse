@@ -23,6 +23,15 @@ export function resourceWaitFromSnapshot(resourceWait, snapshot) {
     .filter((other) => Array.isArray(other?.resources) && other.resources.some((res) => ids.includes(res)));
   const holders = new Set();
   let readable = true;
+  if (Array.isArray(snapshot.leases)) {
+    // The nested-image case exposes two tasks: the active imagegen child lease
+    // and the suspended local-model lease it will resume. Both are ahead of a
+    // queued request, even though only the child is mapped as the pool holder.
+    for (const lease of snapshot.leases) {
+      if (!lease?.id || !Array.isArray(lease.resources) || !lease.resources.some((res) => ids.includes(res))) continue;
+      holders.add(String(lease.id));
+    }
+  } else {
   for (const res of ids) {
     const pool = Array.isArray(snapshot.resources)
       ? snapshot.resources.find((row) => row?.id === res)
@@ -39,6 +48,7 @@ export function resourceWaitFromSnapshot(resourceWait, snapshot) {
     }
     holders.add(String(held.id));
   }
+  }
   if (!readable) {
     return resourceWait.tasksAhead === null ? resourceWait : { ...resourceWait, tasksAhead: null };
   }
@@ -46,6 +56,16 @@ export function resourceWaitFromSnapshot(resourceWait, snapshot) {
   const tasksAhead = aheadCount + holders.size;
   if (resourceWait.aheadCount === aheadCount && resourceWait.tasksAhead === tasksAhead) return resourceWait;
   return { ...resourceWait, aheadCount, tasksAhead };
+}
+
+/** Sessions whose local-model turn has been granted by the arbiter. They are
+ *  already working while renderer memory is handed over and before the engine
+ *  emits its first execution.started. */
+export function localTurnSessions(snapshot) {
+  if (!snapshot || !Array.isArray(snapshot.leases)) return [];
+  return [...new Set(snapshot.leases
+    .filter((lease) => lease?.owner?.kind === 'local-model' && lease.owner.sessionId)
+    .map((lease) => String(lease.owner.sessionId)))];
 }
 
 /** The display may state a count only when the current source supplied one. */

@@ -233,7 +233,7 @@ import {
 } from './live-runs.js';
 import { refreshPending, schedulePendingRefresh, schedulePermissionRender, pendingWiring } from './pending.js';
 import { refreshResources } from './resource-status.js';
-import { resourceWaitFromSnapshot } from './resource-wait.js';
+import { resourceWaitFromSnapshot, localTurnSessions } from './resource-wait.js';
 import { openRailModal, closeRailModal, renderToolUsage, renderProbe, replyPermission } from './tool-panels.js';
 import {
   renderSettings,
@@ -2202,6 +2202,25 @@ function connectStream() {
       return;
     }
     if (ev.kind === 'resources') {
+      // The local turn is working from its resource grant: it may spend the
+      // next seconds releasing ComfyUI memory and starting the model before
+      // the engine emits execution.started. Show its rail ant and Architect
+      // post now instead of waiting for that event or the pending poll.
+      let localStarted = false;
+      for (const id of localTurnSessions(ev.snapshot)) {
+        if (state.busySessions.has(id)) continue;
+        state.busySessions.add(id);
+        if (!state.busySince.has(id)) state.busySince.set(id, Date.now());
+        localStarted = true;
+      }
+      if (localStarted) {
+        renderTree();
+        renderRoleActivity();
+        if (state.sessionId && state.busySessions.has(state.sessionId)) {
+          resumeLiveTurn();
+          renderTranscript();
+        }
+      }
       // The event's snapshot is newer than the last pending poll. Recompute this
       // project's position now, so "Tasks ahead" moves with the queue rather than
       // sitting on the previous number until an HTTP poll catches up.

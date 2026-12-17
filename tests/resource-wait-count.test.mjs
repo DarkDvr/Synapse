@@ -3,7 +3,7 @@
 // recomputes this request's place at once and omits the count while it cannot.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { resourceWaitFromSnapshot, tasksAheadSentence } from '../web/resource-wait.js';
+import { resourceWaitFromSnapshot, tasksAheadSentence, localTurnSessions } from '../web/resource-wait.js';
 import { waitPostHtml } from '../web/wait-post.js';
 
 const waiting = {
@@ -57,4 +57,25 @@ test('a missing pool record is unknown rather than silently counted as zero', ()
 test('legacy snapshots without tasksAhead keep their holder-inclusive fallback', () => {
   const legacy = { waiting, ahead: ['Earlier'], aheadCount: 1 };
   assert.equal(tasksAheadSentence(legacy), ' Tasks ahead of you: 2.');
+});
+
+test('a nested imagegen child and its suspended local-model parent are two tasks ahead', () => {
+  const snap = snapshot({ queue: ['rq_mine'] });
+  snap.leases = [
+    { id: 'res_parent', resources: ['ram', 'vram'], owner: { kind: 'local-model', sessionId: 'ses_duck', label: 'duck - your message' } },
+    { id: 'res_child', resources: ['ram', 'vram'], owner: { kind: 'imagegen', label: 'duck image tool' } },
+  ];
+  const next = resourceWaitFromSnapshot(old, snap);
+  assert.equal(next.tasksAhead, 2, 'the suspended local turn resumes after the imagegen child');
+  assert.match(waitPostHtml(null, next), /Tasks ahead of you: 2\./);
+});
+
+test('a granted local-model lease identifies its session as working before engine execution', () => {
+  const snap = snapshot();
+  snap.leases = [
+    { id: 'res_local', resources: ['ram', 'vram'], owner: { kind: 'local-model', sessionId: 'ses_duck' } },
+    { id: 'res_other', resources: ['screen'], owner: { kind: 'desk', sessionId: 'ses_screen' } },
+  ];
+  assert.deepEqual(localTurnSessions(snap), ['ses_duck']);
+  assert.deepEqual(localTurnSessions({}), []);
 });

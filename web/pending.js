@@ -129,7 +129,9 @@ export async function refreshPending() {
 
   // The engine is the authority on what is running; SSE keeps us snappy
   // between polls and this corrects any drift.
-  const active = new Set(p.active || []);
+  // `starting` are locally granted turns still handing over memory/model before
+  // the engine lists them active. They are working for every visual purpose.
+  const active = new Set([...(p.active || []), ...(p.starting || [])]);
   // The project lock. The server decides; this is the face of it: Send and the
   // mode switch both read it, and both stay open for the cards and Stop.
   //

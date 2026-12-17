@@ -382,9 +382,12 @@ export function createResourceArbiter({
     const waiting = queue[at];
     const summary = (owner) => (skip && skip(owner.dir) ? 'another request' : owner.label || owner.kind || 'another request');
     const earlier = queue.slice(0, at).filter((other) => other.resources.some((id) => waiting.resources.includes(id)));
-    const holderLeases = waiting.resources
-      .map((id) => held.get(id))
-      .filter(Boolean)
+    // Count every live task using a requested pool. During nested imagegen the
+    // active child holds the mapped slot while its parent local-model turn is
+    // suspended on that tool; the parent resumes afterwards, so both are work
+    // ahead of this request (two leases in byToken, one mapped holder).
+    const holderLeases = [...byToken.values()]
+      .filter((lease) => lease.resources.some((id) => waiting.resources.includes(id)))
       .filter((lease, idx, list) => list.indexOf(lease) === idx);
     const holders = holderLeases
       .map((lease) => ({ owner: { ...lease.owner }, resources: [...lease.resources] }));

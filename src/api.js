@@ -997,6 +997,12 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
     // summary — while the operator was reading the answer (src/idle-compact.js).
     const quietly = new Set((active || []).filter((id) => quietlyCompacting(id)));
     const live = (active || []).filter((id) => !quietly.has(id));
+    // A local turn owns the model and resources from the moment its reservation
+    // is granted, while its renderer-memory handover and prompt handoff run
+    // before the engine can report it active. Count it as working for this chat.
+    for (const own of localLease?.owned?.() || []) {
+      if (own.sessionId && normDir(own.dir) === normDir(directory) && !live.includes(own.sessionId)) live.push(own.sessionId);
+    }
     // Which session is being compacted, not merely whether any is: the old count
     // compared the two lists and attached "compacting" to whichever chat had asked,
     // so a compaction in one project told every other chat's chip it was compacting
@@ -4722,6 +4728,13 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       const active = (listed || []).filter(
         (id) => !quietlyCompacting(typeof id === 'string' ? id : id?.id),
       );
+      // Locally accepted turns count from their resource grant, including the
+      // seconds spent freeing ComfyUI / loading the model before the engine says
+      // execution.started. The rail and role card must already show them working.
+      const localOwned = localLease?.owned?.() || [];
+      const starting = [...new Set(localOwned
+        .filter((own) => own.sessionId && !active.includes(own.sessionId) && (!remote || !isPrivateDir(own.dir)))
+        .map((own) => own.sessionId))];
 
       // Can Stop do anything for the session on screen? A hidden worker in the
       // same project counts, and it is the case the operator cannot see: the
@@ -4948,6 +4961,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
           }),
         ),
         active: visibleActive,
+        starting,
         canStop,
         activeHere,
         stopping,

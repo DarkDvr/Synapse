@@ -249,6 +249,32 @@ test('a cloud imagegen request cannot jump five local turns already queued for t
   assert.equal(resources.snapshot().leases.length, 0);
 });
 
+test('a granted local turn is owned and reported starting while its memory handover is still running', async () => {
+  const resources = createResourceArbiter({ defaultHoldMs: 5000 });
+  let finishHandover;
+  const handover = new Promise((resolve) => { finishHandover = resolve; });
+  const lease = createLocalLease({
+    resourceArbiter: resources,
+    beforeStart: async () => { await handover; return { ok: true }; },
+  });
+  const server = localServer(CONFIG, 'polystrata/a');
+  const pending = lease.acquire({
+    serverKey: server.key, label: server.label, sessionId: 'ses_duck',
+    holder: 'duck - your message', dir: 'F:\\projects\\duck',
+  });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(lease.owned(), [{
+    sessionId: 'ses_duck', dir: 'F:\\projects\\duck', server: server.label,
+    holder: 'duck - your message', started: false,
+  }], 'the granted turn is visible before its local handover finishes');
+  finishHandover();
+  const handle = await pending;
+  assert.equal(handle.started, true);
+  assert.equal(lease.owned()[0].started, true);
+  lease.release(handle);
+  assert.deepEqual(lease.owned(), []);
+});
+
 test('a local turn cancelled while the resources are busy leaves the arbiter queue', async () => {
   const resources = createResourceArbiter({ defaultHoldMs: 1000 });
   const screen = await resources.request({ resources: ['screen'], owner: { label: 'desk' } });

@@ -323,6 +323,16 @@ export function createLocalLease({
   }
 
   const granted = (handle) => Boolean(handle) && (!resourceArbiter || Boolean(handle.resourceLease));
+  /** Sessions whose local turn the harness has already accepted: includes the
+   *  granted turn freeing renderer memory / handing over before engine.prompt. */
+  const owned = () =>
+    [...held.values()].filter(granted).map((handle) => ({
+      sessionId: handle.sessionId || null,
+      dir: handle.dir || null,
+      server: handle.label || '',
+      holder: say(handle),
+      started: Boolean(handle.started),
+    }));
   const holderOf = (serverKey) => {
     const handle = held.get(serverKey);
     return granted(handle) ? handle : null;
@@ -401,5 +411,5 @@ export function createLocalLease({
     queue: queue.map((w) => ({ server: w.label, waiter: w.holder || '', dir: w.dir || null, since: w.at || Date.now() })),
   });
 
-  return { acquire, release, releaseSession, holderOf, waiting, forDir, dropDir, renameDir, state };
+  return { acquire, release, releaseSession, holderOf, waiting, forDir, dropDir, renameDir, owned, state };
 }
