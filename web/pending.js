@@ -21,6 +21,7 @@ import { renderMode } from './mode.js';
 import { syncRuns } from './live-runs.js';
 import { toast } from './toast.js';
 import { resumeLiveTurn } from './live-resume.js';
+import { resourceWaitFromSnapshot } from './resource-wait.js';
 
 const missing = (name) => () => {
   throw new Error(`pending.js: ${name} was not wired at boot`);
@@ -53,6 +54,11 @@ export function pendingWiring(fns) {
  * straight away.
  */
 export let pendingTimer = null;
+/** An SSE event just changed server state; any HTTP poll already in flight
+ *  carries a snapshot from before it and must not write state when it lands. */
+export function invalidatePending() {
+  pendingGeneration += 1;
+}
 export function schedulePendingRefresh() {
   if (pendingTimer) return;
   pendingTimer = setTimeout(() => {
@@ -214,7 +220,12 @@ export async function refreshPending() {
   }));
   state.forms = p.forms || [];
   state.lease = p.lease || null;
-  state.resourceWait = p.resourceWait || null;
+  const pendingWait = p.resourceWait || null;
+  const newest = state.resourceSnapshot;
+  state.resourceWait =
+    pendingWait?.waiting && newest && Number(newest.revision) > Number(pendingWait.revision ?? -1)
+      ? resourceWaitFromSnapshot(pendingWait, newest)
+      : pendingWait;
   // Now that every chat's work and every waiting card are in hand, the watcher can
   // say what changed anywhere — a chat that finished, or one that needs the operator.
   wired.noteWorking();

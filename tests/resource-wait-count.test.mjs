@@ -79,3 +79,15 @@ test('a granted local-model lease identifies its session as working before engin
   assert.deepEqual(localTurnSessions(snap), ['ses_duck']);
   assert.deepEqual(localTurnSessions({}), []);
 });
+
+test('an immediate snapshot stamps its revision so an older pending answer cannot replace it', () => {
+  const snap = snapshot();
+  snap.revision = 9;
+  const next = resourceWaitFromSnapshot(old, snap);
+  assert.equal(next.revision, 9);
+  snap.revision = 10;
+  const sameCounts = resourceWaitFromSnapshot(next, snap);
+  assert.notEqual(sameCounts, next, 'a newer snapshot with unchanged numbers still advances the stamp');
+  assert.equal(sameCounts.revision, 10);
+  assert.equal(sameCounts.tasksAhead, next.tasksAhead);
+});

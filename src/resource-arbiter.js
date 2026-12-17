@@ -77,10 +77,12 @@ export function createResourceArbiter({
   const held = new Map(); // resource id -> lease
   const byToken = new Map(); // opaque token -> lease
   let seq = 0;
+  let revision = 0;
   const queueLimit = Math.max(1, Number.isFinite(Number(maxQueue)) ? Math.floor(Number(maxQueue)) : 256);
 
   const announce = (type, extra = {}) => {
     try {
+      revision += 1;
       notify?.({ kind: 'resources', type, ...extra, snapshot: snapshot(), ts: now() });
     } catch (err) {
       log?.warn?.(`resource arbiter: a change notice failed: ${err.message}`);
@@ -108,6 +110,7 @@ export function createResourceArbiter({
     }));
     return {
       at: now(),
+      revision,
       catalog: Object.entries(RESOURCE_CATALOG).map(([id, meta]) => ({ id, label: meta.label })),
       resources: Object.keys(RESOURCE_CATALOG).map((id) => ({
         id,
@@ -392,6 +395,7 @@ export function createResourceArbiter({
     const holders = holderLeases
       .map((lease) => ({ owner: { ...lease.owner }, resources: [...lease.resources] }));
     return {
+      revision,
       waiting: {
         id: waiting.id,
         resources: [...waiting.resources],

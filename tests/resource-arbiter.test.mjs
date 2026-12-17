@@ -149,6 +149,23 @@ test('a queued request counts both the nested imagegen tool and its suspended lo
   ra.release(later.token);
 });
 
+test('resource snapshots and owner views carry the monotonic change revision', async () => {
+  const ra = createResourceArbiter({ defaultHoldMs: 5000 });
+  const start = ra.snapshot().revision;
+  const hold = await ra.request({ resources: ['ram'], owner: owner('Holder', { dir: 'F:\\p\\hold' }) });
+  const granted = ra.snapshot().revision;
+  assert.ok(granted > start);
+  const waiting = ra.request({
+    resources: ['ram'], owner: owner('Waiter', { dir: 'F:\\p\\wait' }), waitMs: 5000,
+  });
+  const queued = ra.snapshot().revision;
+  assert.ok(queued > granted);
+  assert.equal(ra.forOwner({ dir: 'F:\\p\\wait' }).revision, queued, 'the owner view is stamped with the same change');
+  ra.release(hold.token);
+  const later = await waiting;
+  ra.release(later.token);
+});
+
 test('a synchronous claim records an already-approved screen grant and refuses a conflicting one', async () => {
   const ra = createResourceArbiter({ defaultHoldMs: 1000 });
   const claim = ra.claim({ resources: ['screen', 'input'], owner: owner('Desk'), holdMs: 1000 });

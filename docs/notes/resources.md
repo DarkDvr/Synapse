@@ -169,6 +169,13 @@ or the snapshot is incomplete, `tasksAhead` becomes `null` and the post omits th
 entirely until the authoritative pending answer arrives; it never shows an old count as if it
 were current. Pending polls also carry a generation: only the newest may write its older
 snapshot into state, so a slow response can no longer put the previous count back for seconds.
+Every arbiter announcement increments a monotonic `revision`, present on its snapshot and on
+`resourceWait`. The page keeps the newest live snapshot, stamps its immediate count with that
+revision and ignores a pending answer older than the live snapshot. Any resource or turn-state
+SSE event also invalidates an HTTP pending poll already in flight (even before the debounced
+replacement starts); without that, the older answer could overwrite both the new count and the
+optimistically added working sessions for several seconds. A stream reconnect clears the prior
+run's busy sessions, resource snapshot and wait before asking the server again.
 
 `GET /api/pending` also returns `starting`: sessions whose local-model turn the harness has already accepted and
 whose arbiter grant is live, but which the engine has not yet listed active. A local turn spends its first seconds

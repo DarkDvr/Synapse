@@ -231,7 +231,7 @@ import {
   noteWorkerPermission,
   liveRunsWiring,
 } from './live-runs.js';
-import { refreshPending, schedulePendingRefresh, schedulePermissionRender, pendingWiring } from './pending.js';
+import { refreshPending, invalidatePending, schedulePendingRefresh, schedulePermissionRender, pendingWiring } from './pending.js';
 import { refreshResources } from './resource-status.js';
 import { resourceWaitFromSnapshot, localTurnSessions } from './resource-wait.js';
 import { openRailModal, closeRailModal, renderToolUsage, renderProbe, replyPermission } from './tool-panels.js';
@@ -1698,6 +1698,13 @@ function connectStream() {
       // written in (reported 21 Nov). They are re-derived from the server's own lists
       // and the transcript, which are clean.
       state.sessionTrace = { key: '', stream: null };
+      // A reconnect can follow a server restart: the previous run's active
+      // sessions and resource snapshots are not evidence about this one.
+      state.busySessions = new Set();
+      state.busySince.clear();
+      state.resourceSnapshot = null;
+      state.resourceRevision = -1;
+      state.resourceWait = null;
       // A reconnect during a manual Compact must keep the row the click spawned;
       // opening another chat or losing the chat clears it through resetCompactions().
       resetCompactions({ keepPending: true });
@@ -2202,6 +2209,13 @@ function connectStream() {
       return;
     }
     if (ev.kind === 'resources') {
+      // Any pending request started before this event is older than the snapshot.
+      invalidatePending();
+      if (ev.snapshot && Number.isFinite(Number(ev.snapshot.revision)) &&
+          Number(ev.snapshot.revision) > Number(state.resourceRevision ?? -1)) {
+        state.resourceSnapshot = ev.snapshot;
+        state.resourceRevision = Number(ev.snapshot.revision);
+      }
       // The local turn is working from its resource grant: it may spend the
       // next seconds releasing ComfyUI memory and starting the model before
       // the engine emits execution.started. Show its rail ant and Architect
@@ -2435,6 +2449,7 @@ function connectStream() {
     }
 
     if (ev.kind === 'status') {
+      if (ev.sessionId && (ev.type === EV.executionStarted || turnOver(ev.type))) invalidatePending();
       // An interrupt may end a turn (a hard Stop, a watchdog) or only end one
       // execution before the next (a refused permission). Ask the server which:
       // if the session is still active nothing is cleared; if it is not, the poll

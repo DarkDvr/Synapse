@@ -8,13 +8,15 @@
 export function resourceWaitFromSnapshot(resourceWait, snapshot) {
   const waiting = resourceWait?.waiting;
   if (!waiting || !snapshot || !Array.isArray(snapshot.queue)) return resourceWait;
+  const rev = Number.isFinite(Number(snapshot.revision)) ? Number(snapshot.revision) : null;
+  const stamp = (value) => (rev !== null && value.revision !== rev ? { ...value, revision: rev } : value);
   const id = waiting.id;
-  if (!id) return { ...resourceWait, tasksAhead: null };
+  if (!id) return stamp({ ...resourceWait, tasksAhead: null });
   const at = snapshot.queue.findIndex((row) => row && row.id === id);
   if (at < 0) {
     // It was granted, cancelled or expired between the poll and this event.
     // Do not guess: the next pending refresh removes or replaces the post.
-    return resourceWait.tasksAhead === null ? resourceWait : { ...resourceWait, tasksAhead: null };
+    return resourceWait.tasksAhead === null ? stamp(resourceWait) : stamp({ ...resourceWait, tasksAhead: null });
   }
   const own = snapshot.queue[at];
   const ids = Array.isArray(own.resources) ? own.resources : [];
@@ -50,12 +52,12 @@ export function resourceWaitFromSnapshot(resourceWait, snapshot) {
   }
   }
   if (!readable) {
-    return resourceWait.tasksAhead === null ? resourceWait : { ...resourceWait, tasksAhead: null };
+    return resourceWait.tasksAhead === null ? stamp(resourceWait) : stamp({ ...resourceWait, tasksAhead: null });
   }
   const aheadCount = earlier.length;
   const tasksAhead = aheadCount + holders.size;
-  if (resourceWait.aheadCount === aheadCount && resourceWait.tasksAhead === tasksAhead) return resourceWait;
-  return { ...resourceWait, aheadCount, tasksAhead };
+  if (resourceWait.aheadCount === aheadCount && resourceWait.tasksAhead === tasksAhead) return stamp(resourceWait);
+  return stamp({ ...resourceWait, aheadCount, tasksAhead });
 }
 
 /** Sessions whose local-model turn has been granted by the arbiter. They are
