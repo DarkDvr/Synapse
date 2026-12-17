@@ -1019,6 +1019,16 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
     return quietly.has(sessionId) ? { ...info, compacting: true } : info;
   }
 
+  /** Finish project ownership from the chat the operator sees, even while the
+   *  active/parked turn belongs to a hidden worker session of that project. */
+  async function finishProject(sessionId, why) {
+    if (!localLease) return false;
+    if (typeof localLease.releaseProject !== 'function') return localLease.releaseSession(sessionId);
+    let dir = '';
+    try { dir = (await engine.getSession(sessionId))?.directory || ''; } catch { /* use ids below */ }
+    return localLease.releaseProject({ sessionId, dir }, why);
+  }
+
   /**
    * Is any work in progress, and why — for a restart or a shutdown.
    *
@@ -4087,7 +4097,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
                 })
                 .catch((err) => {
                   dropQueued(sessionId);
-                  localLease.releaseSession(sessionId);
+                  localLease.releaseProject?.({ sessionId, dir: directory }, 'the queued message could not start') || localLease.releaseSession(sessionId);
                   app.warn(`a queued message in ${directory} could not start: ${err.message}`);
                 });
             });
@@ -4124,7 +4134,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
         await engine.prompt(sessionId, text, { files: attachments });
       } catch (err) {
         // The prompt never started: the lease must not sit on a turn nobody has.
-        localLease?.releaseSession(sessionId);
+        localLease?.releaseProject?.({ sessionId, dir: directory }, 'the prompt could not start') || localLease?.releaseSession(sessionId);
         throw err;
       }
       // From here the turn is the engine's: the runner is not waiting on it, so the loop
@@ -4337,11 +4347,12 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       // A message waiting for the local server is not a turn, so there is nothing to
       // interrupt — but Stop is the one way out of the queue, and it must take it.
       if (localLease?.waiting(sessionId)) {
-        localLease.releaseSession(sessionId);
+        await finishProject(sessionId, 'the operator stopped before the turn');
         dropQueued(sessionId);
         app.info(`cancelled the message waiting for the local server in ${sessionId}`);
         return { ok: true, cancelledQueued: true, stopping: null, phase: null };
       }
+      await finishProject(sessionId, 'the operator stopped the project');
       const out = await stopper.stop({ sessionId, hard: true });
       return { ok: true, stoppedRun: false, stopped: [sessionId], stopping: out.stopping, phase: out.phase };
     },
@@ -4368,7 +4379,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       if (cutDeskWaits) app.info(`cancelled ${cutDeskWaits} screen permission wait(s) for ${sessionId}`);
       // The queue is not a turn: the gentle Stop still means "do not send it".
       if (localLease?.waiting(sessionId)) {
-        localLease.releaseSession(sessionId);
+        await finishProject(sessionId, 'the operator stopped before the turn');
         dropQueued(sessionId);
         app.info(`cancelled the message waiting for the local server in ${sessionId}`);
         return { ok: true, cancelledQueued: true, stopping: null };
@@ -4384,6 +4395,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
         err.body = { waiting: true };
         throw err;
       }
+      await finishProject(sessionId, 'the operator stopped the project');
       const out = await stopper.stop({ sessionId: busy.sessionId || sessionId, hard: false });
       return { ...out, task: out.target === 'worker' ? busy.task : undefined };
     },
@@ -5103,7 +5115,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
                 })
                 .catch((err) => {
                   dropQueued(entry.sessionId);
-                  localLease.releaseSession(entry.sessionId);
+                  localLease.releaseProject?.({ sessionId: entry.sessionId, dir }, 'the restored message could not start') || localLease.releaseSession(entry.sessionId);
                   app.warn(`a message queued before the restart could not start in ${dir}: ${err.message}`);
                 });
             });

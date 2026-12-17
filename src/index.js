@@ -17,6 +17,7 @@ import { readPlan, logPlanState } from './plans.js';
 import { createRunner } from './runs.js';
 import { createLocalLease, localServer } from './local-lease.js';
 import { createResourceArbiter, HEAVY_RESOURCES } from './resource-arbiter.js';
+import { projectReleaseReason } from './project-ownership.js';
 import { releaseComfyMemory } from './imagegen/launch.js';
 import { createTimers } from './timers.js';
 import { commitLabel, commitVcs, ensureVcs, hasCommits } from './project-vcs.js';
@@ -581,8 +582,9 @@ async function main() {
   const localLease = createLocalLease({
     log: app,
     notify: (ev) => http?.broadcast({ ...ev, ts: Date.now() }),
-    resourceArbiter,
-    resourceClaim: HEAVY_RESOURCES,
+  resourceArbiter,
+  resourceClaim: HEAVY_RESOURCES,
+  projectScoped: true,
     // The renderer can stay warm between image batches, but it cannot keep RAM/VRAM
     // while a local model turn starts. The heavy lease is already ours here, so no
     // render is active. Ask ComfyUI to free; if its memory does not drop in N seconds,
@@ -598,6 +600,10 @@ async function main() {
     },
   });
 
+  const projectArchitect = new Map();
+  const projectDirKey = (dir) => String(dir || '').replace(/[\\/]+$/, '').toLowerCase();
+  const projectSettleSeq = new Map();
+  let settleProject = () => {};
   const runner = createRunner({
     engine,
     logger,
@@ -607,7 +613,16 @@ async function main() {
     desk,
     localLease,
     resourceArbiter,
-    notify: (ev) => http?.broadcast({ ...ev, ts: Date.now() }),
+    notify: (ev) => {
+      if (ev?.kind === 'run' && ev.type === 'run.started' && ev.dir && ev.architect) {
+        projectArchitect.set(projectDirKey(ev.dir), ev.architect);
+      }
+      http?.broadcast({ ...ev, ts: Date.now() });
+      if (ev?.kind === 'run' && ev.type === 'run.finished') {
+        settleProject(ev.dir, { runOutcome: ev.outcome });
+      }
+    },
+    onRunsSettled: (dir, info) => settleProject(dir, info || {}),
     // A model reloaded in its own app while we run: the measurement is used for
     // this run either way, and this keeps the config file in step so the next
     // boot hands the engine the same number.
@@ -634,6 +649,58 @@ async function main() {
       });
     },
   });
+
+  /**
+   * End a Multi project's resource ownership only when no further work can
+   * happen without the operator:
+   *   • a provider/worker error (or the operator stopped it),
+   *   • the plan has no todo/doing row left, or
+   *   • Keep Building is off and the Architect/report wake has finished.
+   * Permission cards are pauses, not errors: their execution.interrupted never
+   * comes here. Running workers and pending report wakes keep ownership parked.
+   */
+  settleProject = (dir, info = {}) => {
+    const key = projectDirKey(dir);
+    if (!key) return;
+    const token = (projectSettleSeq.get(key) || 0) + 1;
+    projectSettleSeq.set(key, token);
+    const release = (why) => {
+      if (projectSettleSeq.get(key) !== token) return;
+      const released = localLease.releaseProject?.({ dir }, why);
+      if (released) app.info(`project ownership released (${path.basename(String(dir || ''))}): ${why}`);
+    };
+    if (info.error || info.failed || (info.runOutcome && info.runOutcome !== 'completed')) {
+      release(`worker ${info.runOutcome || 'failed'}`);
+      return;
+    }
+    Promise.resolve()
+      .then(async () => {
+        if (projectSettleSeq.get(key) !== token) return;
+        if (runner.working(dir)) return;
+        // A report wake has already acquired the project's parked lease and its
+        // Architect turn is live. That is the Architect still working, not done.
+        if ((localLease.owned?.() || []).some((own) => projectDirKey(own.dir) === key && !own.parked)) return;
+        const tasks = readPlan(dir)?.plan?.tasks || [];
+        const architect = projectArchitect.get(key);
+        let auto = false;
+        if (architect) {
+          const session = await engine.getSession(architect).catch(() => null);
+          if (projectSettleSeq.get(key) !== token) return;
+          if (!session) {
+            release('the Architect session no longer exists');
+            return;
+          }
+          auto = session.auto === true;
+        }
+        if (runner.working(dir)) return;
+        if ((localLease.owned?.() || []).some((own) => projectDirKey(own.dir) === key && !own.parked)) return;
+        const why = projectReleaseReason({ tasks, auto });
+        if (why) release(why);
+      })
+      .catch((err) => {
+        app.warn(`could not check project ownership for ${dir}: ${err.message}`);
+      });
+  };
 
   // A model's own alarm: "wake me in ten minutes and tell me to check the
   // download". It needs the runner to know which sessions belong to a run that is
@@ -829,7 +896,7 @@ async function main() {
       timers.observe(sessionId, messages, { dir: session?.directory || '' });
       // A finished turn is where the Architect's requests for work are
       // picked up. Nothing is awaited: the worker reports back on its own.
-      runner.handleTurn(sessionId, messages);
+      await runner.handleTurn(sessionId, messages);
     } catch (err) {
       toolStatsLog.warn(`census skipped for ${sessionId}: ${err.message}`);
     }
@@ -897,7 +964,13 @@ async function main() {
       // is the one release point, so a turn that was stopped or failed cannot leave a
       // server owned by nobody (20 Nov).
       localLease.releaseSession(ev.sessionId);
-      afterTurn(ev.sessionId, type);
+      const key = projectDirKey(ev.directory);
+      const workerTurn = Boolean(key && projectArchitect.has(key) && projectArchitect.get(key) !== ev.sessionId);
+      afterTurn(ev.sessionId, type).then(() => {
+        if (workerTurn || !ev.directory) return;
+        if (type === EV.executionFailed) settleProject(ev.directory, { error: true });
+        else if (type === EV.executionSucceeded) settleProject(ev.directory);
+      });
     }
   });
 

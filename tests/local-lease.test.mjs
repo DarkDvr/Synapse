@@ -275,6 +275,67 @@ test('a granted local turn is owned and reported starting while its memory hando
   assert.deepEqual(lease.owned(), []);
 });
 
+test('project-scoped ownership stays parked between a project\'s turns while other projects keep waiting', async () => {
+  const resources = createResourceArbiter({ defaultHoldMs: 5000 });
+  const lease = createLocalLease({ resourceArbiter: resources, projectScoped: true });
+  const server = localServer(CONFIG, 'polystrata/a');
+  const alpha = { serverKey: server.key, label: server.label, dir: 'F:\\projects\\alpha', holder: 'Alpha - Architect' };
+  const first = await lease.acquire({ ...alpha, sessionId: 'alpha-architect' });
+  assert.equal(resources.snapshot().leases.length, 1);
+
+  // The Architect turn ended, but Alpha's project is not done. Its grant remains
+  // owned (parked), and a different project cannot take the slot.
+  lease.releaseSession('alpha-architect');
+  assert.equal(resources.snapshot().leases[0].owner.dir, alpha.dir, 'the RAM/VRAM grant is retained');
+  assert.equal(lease.owned().length, 1);
+  assert.equal(lease.owned()[0].parked, true);
+  const betaNow = lease.acquire({ ...alpha, sessionId: 'beta-architect', dir: 'F:\\projects\\beta', holder: 'Beta - Architect' });
+  await new Promise((resolve) => setTimeout(resolve, 15));
+  assert.equal(resources.snapshot().leases.length, 1);
+  assert.equal(resources.snapshot().leases[0].owner.dir, alpha.dir, 'Beta waits behind the still-active Alpha project');
+  assert.equal(resources.snapshot().queue.length, 1);
+
+  // Alpha's worker/report wake resumes the same project without asking for a
+  // second grant and without joining behind Beta.
+  const resumed = await lease.acquire({ ...alpha, sessionId: 'alpha-worker', holder: 'Alpha - coder' });
+  assert.equal(resumed.started, true);
+  assert.equal(resources.snapshot().leases.length, 1);
+  assert.equal(resources.snapshot().leases[0].owner.dir, alpha.dir);
+  lease.releaseSession('alpha-worker');
+  assert.equal(resources.snapshot().leases.length, 1, 'another turn pause still holds ownership');
+
+  // Only the project-done decision gives the slot to the next waiting project.
+  lease.releaseProject({ dir: alpha.dir }, 'plan complete');
+  const beta = await betaNow;
+  assert.ok(beta?.started);
+  assert.equal(resources.snapshot().leases[0].owner.dir, 'F:\\projects\\beta');
+  assert.equal(resources.snapshot().leases.length, 1, 'parked and resumed turns never double-book RAM/VRAM');
+  lease.releaseProject({ dir: 'F:\\projects\\beta' }, 'plan complete');
+  assert.equal(resources.snapshot().leases.length, 0);
+  assert.equal(resources.snapshot().queue.length, 0);
+  lease.releaseProject({ dir: 'F:\\projects\\beta' }, 'plan complete');
+  lease.release(first);
+});
+
+test('two queued turns of one project hand over the parked grant in order', async () => {
+  const resources = createResourceArbiter({ defaultHoldMs: 5000 });
+  const lease = createLocalLease({ resourceArbiter: resources, projectScoped: true });
+  const server = localServer(CONFIG, 'polystrata/a');
+  const base = { serverKey: server.key, label: server.label, dir: 'F:\\projects\\alpha' };
+  const first = await lease.acquire({ ...base, sessionId: 'one', holder: 'Alpha - Architect' });
+  const secondNow = lease.acquire({ ...base, sessionId: 'two', holder: 'Alpha - coder' });
+  await new Promise((resolve) => setTimeout(resolve, 15));
+  assert.equal(resources.snapshot().leases.length, 1, 'the queued same-project turn does not ask for a second grant');
+  lease.releaseSession('one');
+  const second = await secondNow;
+  assert.equal(second.sessionId, 'two');
+  assert.equal(resources.snapshot().leases.length, 1);
+  lease.releaseProject({ dir: base.dir }, 'error');
+  assert.equal(resources.snapshot().leases.length, 0);
+  lease.release(first);
+  lease.release(second);
+});
+
 test('a local turn cancelled while the resources are busy leaves the arbiter queue', async () => {
   const resources = createResourceArbiter({ defaultHoldMs: 1000 });
   const screen = await resources.request({ resources: ['screen'], owner: { label: 'desk' } });

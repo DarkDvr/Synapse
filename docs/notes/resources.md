@@ -48,7 +48,7 @@ the machine, one pointer and one focus. A screen grant owns both names.
 
 | consumer | request | when acquired | when released | integration |
 |---|---|---|---|---|
-| local model turn | `ram + vram` | **at send time**, so it takes its machine-wide FIFO place immediately even while its per-server local-model slot is still busy; after grant and slot it becomes active, frees any warm ComfyUI memory, and only then may prompt start | engine turn idle, stop/cancel, launch failure, or hold expiry | `createLocalLease({ resourceArbiter, beforeStart })`; the turn owns a reserved grant but is not reported as the server's active holder until its slot opens |
+| local model project | `ram + vram` | **at send time**, so it takes its machine-wide FIFO place immediately even while its per-server local-model slot is still busy; after grant and slot it becomes active, frees any warm ComfyUI memory, and only then may prompt start | project done (error, terminal plan, Keep Building off with Architect done), operator stop/cancel, launch failure, or hold expiry | `createLocalLease({ resourceArbiter, beforeStart, projectScoped: true })`; the per-server turn detaches between turns while the project's grant stays parked |
 | imagegen batch | `ram + vram` | after the operator allows the render card, before Glia is unloaded or ComfyUI is started/touched | after every job, renderer recovery/free, and any host restore in `finally`; a cancelled HTTP wait leaves the queue | imagegen MCP process POSTs `/api/resources/request`, renews every minute, stops its timer, and releases `/api/resources/release` |
 | desk/screen tool | `screen + input` | after its existing operator permission/timed ask, when the desk takes the screen; a request whose resources are held waits in the arbiter queue | Take Back, call finished, run end, timed expiry, or desk release | `createDesk({ resourceArbiter })` queues timed asks and shell permission grants; the engine reply waits for the grant |
 
@@ -78,6 +78,25 @@ before a cloud project's imagegen request, the four not yet active local turns a
 their places in the arbiter queue; the later imagegen tool cannot overtake them. The
 per-server local-model queue still decides which local turn is active; the arbiter queue
 decides who gets the memory next.
+
+### Project ownership across Multi work
+
+`projectScoped: true` (the server's lease) makes the memory claim belong to the project, not
+one engine turn. When an Architect turn ends, `releaseSession` detaches the local-server turn
+but parks the same arbiter grant under the normalized project directory; `projectTurns` ensures
+different servers/sessions of that project never run two local prompts together. The project's
+worker, retry or report wake claims the parked grant without a second resource request and
+without joining behind projects already waiting. `owned()` includes the parked project so the
+rail/pending working state stays continuous.
+
+`src/project-ownership.js` decides only when the project is done: an error, no `todo`/`doing`
+plan row left (terminal plan), or Keep Building off with the Architect done. Running workers
+and pending report-wake promises count as work. The runner tracks both from `handleTurn`
+acceptance through the report wake; its `onRunsSettled` callback and engine turn-end handling
+call `settleProject`. A live report-wake Architect turn also prevents release. Permission
+asks/refusals (`execution.interrupted`) are pauses, never done. Operator Stop, failed
+prompt/wake and failed worker outcomes call `releaseProject` explicitly. Only then does the
+arbiter grant the slot to the first waiting project.
 
 ### The local turn that calls imagegen
 

@@ -741,7 +741,7 @@ export function windowAction(state, ctx, room) {
   return ctx < room * 0.7 ? 'arm' : 'none';
 }
 
-export function createRunner({ engine, logger, getConfig, guard, notify, modelCache, onModelWindow, desk, localLease }) {
+export function createRunner({ engine, logger, getConfig, guard, notify, modelCache, onModelWindow, desk, localLease, onRunsSettled }) {
   const log = logger.channel('tools');
   // The same milestones into the app channel, which is mirrored to the console:
   // a bat file leaves a window open all day, and "what is it doing" should be
@@ -779,6 +779,10 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
   // and the live path from this; it is also served over HTTP so a page reload
   // mid-run does not lose the picture.
   const running = new Map();
+  // A run starts asynchronously (role checks, journal reads, session creation).
+  // Count it as in flight from the moment handleTurn accepts it until its report
+  // wake has finished, so ownership is never released in one of these gaps.
+  const pending = new Map();
   // Worker sessions whose run is over. Kept so a queued note delivered after the
   // run cannot start an unwatched turn (see the finally in run(), and index.js).
   const retired = new Set();
@@ -1301,10 +1305,29 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
           continue;
         }
         // Deliberately not awaited: the Architect's turn is over, and the worker
-        // reports back through its own message when it is done.
-        run(sessionId, session.directory, request).catch((err) =>
-          log.warn(`delegation ${request.task} failed: ${err.message}`),
-        );      }
+        // reports back through its own message when it is done. The wrapper keeps
+        // project ownership alive until that whole run + report wake has settled.
+        const dirKey = normDir(session.directory);
+        pending.set(dirKey, (pending.get(dirKey) || 0) + 1);
+        let failed = false;
+        run(sessionId, session.directory, request)
+          .catch((err) => {
+            failed = true;
+            log.warn(`delegation ${request.task} failed: ${err.message}`);
+          })
+          .finally(() => {
+            const left = (pending.get(dirKey) || 1) - 1;
+            if (left > 0) pending.set(dirKey, left);
+            else pending.delete(dirKey);
+            if (left <= 0) {
+              try {
+                onRunsSettled?.(session.directory, { failed });
+              } catch (err) {
+                log.warn(`could not settle project ownership for ${session.directory}: ${err.message}`);
+              }
+            }
+          });
+      }
 
       // The Architect asked for nothing this turn. That is usually right — it has
       // just read a report — but twice now it has meant a plan step nobody will
@@ -3140,7 +3163,7 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
       }
     }
     // Every attempt failed: no turn ever started, so nothing may hold the server.
-    localLease?.releaseSession(sessionId);
+    localLease?.releaseProject?.({ sessionId }, 'the worker nudge could not be delivered') || localLease?.releaseSession(sessionId);
     return false;
   }
 
@@ -4103,7 +4126,7 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
         });
         out.info(`wake sent to the Architect for ${dir}: ${description}`);
       } catch (err) {
-        localLease?.releaseSession(architectId);
+        localLease?.releaseProject?.({ sessionId: architectId, dir }, 'the Architect wake failed') || localLease?.releaseSession(architectId);
         const cls = classifyFailure(err.message);
         // Nothing to wake: the Architect's session was deleted under us, which is
         // the operator's own cancellation. Quiet on purpose — a red card for work
@@ -4283,6 +4306,10 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
   /** What is running now, for `GET /api/runs` — so a reloaded UI reopens onto
    *  the same picture the cards had before it. */
   const active = () => [...running.values()];
+  const working = (dir) => {
+    const key = normDir(dir);
+    return running.has(key) || pending.has(key);
+  };
 
   /**
    * Put the operator's words into the live worker's turn.
@@ -4513,6 +4540,7 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
     recoverStops,
     requestsIn,
     active,
+    working,
     retired: (sessionId) => retired.has(String(sessionId || '')),
     steer,
     requestStop,

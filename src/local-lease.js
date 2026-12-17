@@ -33,7 +33,7 @@ export function localServer(config, ref) {
 }
 
 /**
- * @param {{log?: object, notify?: Function, maxHoldMs?: number, resourceArbiter?: object, resourceClaim?: string[], resourceHoldMs?: number}} [options]
+ * @param {{log?: object, notify?: Function, maxHoldMs?: number, resourceArbiter?: object, resourceClaim?: string[], resourceHoldMs?: number, projectScoped?: boolean}} [options]
  */
 export function createLocalLease({
   log = null,
@@ -43,10 +43,15 @@ export function createLocalLease({
   resourceClaim = HEAVY_RESOURCES,
   resourceHoldMs = maxHoldMs,
   beforeStart = null,
+  projectScoped = false,
 } = {}) {
   const queue = []; // waiters, in arrival order
   const held = new Map(); // server key -> handle
   const bySession = new Map(); // session id -> handle
+  // Multi-mode ownership persists across the pauses between turns and workers.
+  // The per-server turn is still exclusive; only its arbiter grant is parked.
+  const parked = new Map(); // normalized project dir -> { grant, ... }
+  const projectTurns = new Map(); // normalized project dir -> active handle
   let seq = 0;
 
   const say = (handle) => handle?.holder || 'another turn';
@@ -104,6 +109,7 @@ export function createLocalLease({
   function start(waiter) {
     const handle = { ...waiter, at: Date.now() };
     held.set(handle.key, handle);
+    if (projectScoped && norm(handle.dir)) projectTurns.set(norm(handle.dir), handle);
     if (handle.sessionId) bySession.set(handle.sessionId, handle);
     handle.holdTimer = setTimeout(() => {
       log?.warn(
@@ -178,10 +184,52 @@ export function createLocalLease({
       });
   }
 
+  function claimParked(project) {
+    const rec = parked.get(project);
+    if (!rec) return null;
+    if (rec.timer) clearTimeout(rec.timer);
+    parked.delete(project);
+    return rec;
+  }
+
+  function park(handle) {
+    if (!projectScoped || !resourceArbiter || !handle.resourceLease) return false;
+    const project = norm(handle.dir);
+    if (!project) return false;
+    const grant = handle.resourceLease;
+    handle.resourceLease = null;
+    const rec = {
+      grant,
+      dir: handle.dir,
+      sessionId: handle.sessionId || null,
+      server: handle.label || '',
+      holder: say(handle),
+    };
+    const left = Math.max(1, (Number(grant.expiresAt) ? Number(grant.expiresAt) - Date.now() : resourceHoldMs) - 50);
+    rec.timer = setTimeout(() => {
+      if (parked.get(project) !== rec) return;
+      parked.delete(project);
+      resourceArbiter.release(grant.token, 'project ownership expired');
+      pump();
+    }, left);
+    rec.timer.unref?.();
+    parked.set(project, rec);
+    return true;
+  }
+
   function pump() {
     for (let i = 0; i < queue.length; ) {
       const waiter = queue[i];
-      if (held.has(waiter.key) || (resourceArbiter && !waiter.resourceLease)) {
+      const project = projectScoped ? norm(waiter.dir) : '';
+      if (projectScoped && project && waiter.projectGrant && !waiter.resourceLease) {
+        const rec = claimParked(project);
+        if (rec) waiter.resourceLease = rec.grant;
+      }
+      if (
+        held.has(waiter.key) ||
+        (projectScoped && project && projectTurns.has(project)) ||
+        (resourceArbiter && !waiter.resourceLease)
+      ) {
         i += 1;
         continue;
       }
@@ -249,7 +297,19 @@ export function createLocalLease({
         signal.addEventListener('abort', waiter.onAbort, { once: true });
       }
       queue.push(waiter);
-      if (resourceArbiter) reserveResources(waiter);
+      if (projectScoped && norm(dir) && resourceArbiter) {
+        const project = norm(dir);
+        const rec = !projectTurns.has(project) ? claimParked(project) : null;
+        const queuedAhead = queue.some((other) => other !== waiter && norm(other.dir) === project);
+        if (rec) {
+          waiter.resourceLease = rec.grant;
+          waiter.projectGrant = true;
+        } else if (projectTurns.has(project) || queuedAhead) {
+          waiter.projectGrant = true;
+        } else {
+          reserveResources(waiter);
+        }
+      } else if (resourceArbiter) reserveResources(waiter);
       if (held.has(serverKey)) {
         const owner = held.get(serverKey);
         log?.info(`local server ${label}: ${holder || 'a turn'} waits for ${say(owner)}`);
@@ -290,6 +350,7 @@ export function createLocalLease({
     dropTimers(handle);
     if (held.get(handle.key) === handle) {
       held.delete(handle.key);
+      if (projectScoped && projectTurns.get(norm(handle.dir)) === handle) projectTurns.delete(norm(handle.dir));
       if (handle.started) {
         log?.info(`local server ${handle.label}: ${say(handle)} is done with it`);
         if (!handle.quiet) {
@@ -309,11 +370,46 @@ export function createLocalLease({
     return true;
   }
 
+  /** The engine turn ended, but a Multi project may still have workers and a
+   *  report wake to run. Release the server turn and park its resource grant
+   *  under the project until the lifecycle says it is done. */
+  function detach(handle) {
+    if (!handle || !handle.started || !projectScoped) return release(handle);
+    if (handle.holdTimer) clearTimeout(handle.holdTimer);
+    if (handle.resourceWaitTimer) clearTimeout(handle.resourceWaitTimer);
+    handle.resourceWaitTimer = null;
+    handle.resourceAbort?.abort();
+    dropTimers(handle);
+    const project = norm(handle.dir);
+    if (held.get(handle.key) === handle) {
+      held.delete(handle.key);
+      if (projectTurns.get(project) === handle) projectTurns.delete(project);
+      log?.info(`local server ${handle.label}: ${say(handle)} is done with it`);
+      if (!handle.quiet) {
+        notify?.({
+          kind: 'lease-server',
+          type: 'lease.free',
+          server: handle.label,
+          holder: say(handle),
+          dir: handle.dir || null,
+          ts: Date.now(),
+        });
+      }
+    }
+    if (handle.sessionId && bySession.get(handle.sessionId) === handle) bySession.delete(handle.sessionId);
+    if (!park(handle) && handle.resourceLease) {
+      resourceArbiter?.release(handle.resourceLease.token, 'local turn ended');
+      handle.resourceLease = null;
+    }
+    pump();
+    return true;
+  }
+
   /** The turn for this session ended: free the server, or leave the queue. */
   function releaseSession(sessionId) {
     if (!sessionId) return false;
     const handle = bySession.get(sessionId);
-    if (handle) return release(handle);
+    if (handle) return projectScoped ? detach(handle) : release(handle);
     const waiter = queue.find((w) => w.sessionId === sessionId);
     if (waiter) {
       giveUp(waiter, 'was cancelled');
@@ -322,17 +418,57 @@ export function createLocalLease({
     return false;
   }
 
+  /** End project ownership now: error, completed plan, Keep Building off with
+   *  the Architect done, operator Stop, or the project leaving. */
+  function releaseProject({ sessionId = '', dir = '' } = {}, why = 'project work finished') {
+    const byDir = norm(dir);
+    let used = false;
+    let handle = (byDir && projectTurns.get(byDir)) || (sessionId && bySession.get(sessionId)) || null;
+    if (!handle && byDir) handle = [...held.values()].find((h) => norm(h.dir) === byDir) || null;
+    if (!handle && sessionId) handle = [...held.values()].find((h) => h.sessionId === sessionId) || null;
+    if (handle) used = release(handle) || used;
+    let rec = byDir ? parked.get(byDir) : null;
+    let key = byDir;
+    if (!rec && sessionId) {
+      key = [...parked.keys()].find((k) => parked.get(k).sessionId === sessionId) || '';
+      rec = key ? parked.get(key) : null;
+    }
+    if (rec) {
+      if (rec.timer) clearTimeout(rec.timer);
+      parked.delete(key);
+      resourceArbiter?.release(rec.grant.token, why);
+      used = true;
+    }
+    for (const waiter of [...queue]) {
+      if ((byDir && norm(waiter.dir) === byDir) || (sessionId && waiter.sessionId === sessionId)) {
+        giveUp(waiter, why);
+        used = true;
+      }
+    }
+    pump();
+    return used;
+  }
+
   const granted = (handle) => Boolean(handle) && (!resourceArbiter || Boolean(handle.resourceLease));
   /** Sessions whose local turn the harness has already accepted: includes the
    *  granted turn freeing renderer memory / handing over before engine.prompt. */
-  const owned = () =>
-    [...held.values()].filter(granted).map((handle) => ({
+  const owned = () => [
+    ...[...held.values()].filter(granted).map((handle) => ({
       sessionId: handle.sessionId || null,
       dir: handle.dir || null,
       server: handle.label || '',
       holder: say(handle),
       started: Boolean(handle.started),
-    }));
+    })),
+    ...[...parked.values()].map((rec) => ({
+      sessionId: rec.sessionId || null,
+      dir: rec.dir || null,
+      server: rec.server || '',
+      holder: rec.holder || '',
+      started: true,
+      parked: true,
+    })),
+  ];
   const holderOf = (serverKey) => {
     const handle = held.get(serverKey);
     return granted(handle) ? handle : null;
@@ -380,6 +516,7 @@ export function createLocalLease({
   function dropDir(dir) {
     const key = norm(dir);
     if (!key) return 0;
+    releaseProject({ dir }, 'project dropped');
     let dropped = 0;
     for (const waiter of [...queue]) {
       if (norm(waiter.dir) === key) {
@@ -397,6 +534,20 @@ export function createLocalLease({
     if (!key) return 0;
     const base = String(to || '').split(/[\\/]/).filter(Boolean).pop() || '';
     let renamed = 0;
+    if (projectScoped) {
+      const rec = parked.get(key);
+      if (rec) {
+        parked.delete(key);
+        rec.dir = to;
+        parked.set(norm(to), rec);
+      }
+      const active = projectTurns.get(key);
+      if (active) {
+        projectTurns.delete(key);
+        active.dir = to;
+        projectTurns.set(norm(to), active);
+      }
+    }
     for (const waiter of queue) {
       if (norm(waiter.dir) !== key) continue;
       const tail = String(waiter.holder || '').split(' - ').slice(1).join(' - ') || 'your message';
@@ -411,5 +562,5 @@ export function createLocalLease({
     queue: queue.map((w) => ({ server: w.label, waiter: w.holder || '', dir: w.dir || null, since: w.at || Date.now() })),
   });
 
-  return { acquire, release, releaseSession, holderOf, waiting, forDir, dropDir, renameDir, owned, state };
+  return { acquire, release, releaseSession, releaseProject, holderOf, waiting, forDir, dropDir, renameDir, owned, state };
 }
