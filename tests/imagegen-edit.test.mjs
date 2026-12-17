@@ -169,6 +169,17 @@ test('warm never disables the VRAM handover before an active upscaler', () => {
   assert.equal(warm['1165:1148'].inputs.offload_model, true);
 });
 
+test('a bypassed upscaler makes the edit cleanup final, so warm can keep the model', () => {
+  const t = editTemplate();
+  // The live edit export points its save at the pictures before the upscaler; its
+  // preview follows, and ComfyUI never runs SeedVR2 on that branch.
+  t['1128'].inputs.images = ['1165:1148', 0];
+  const warm = buildEditGraph(t, { prompt: 'x', references: ['a.png'], keepWarm: true });
+  assert.equal(warm['1165:1164'].inputs.unload_all_models, false);
+  assert.equal(warm['1165:1148'].inputs.offload_model, false);
+  assert.equal(warm['1165:1148'].inputs.offload_cache, false);
+});
+
 test('the template itself is never edited', () => {
   const t = editTemplate();
   const before = JSON.stringify(t);

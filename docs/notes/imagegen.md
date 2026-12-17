@@ -58,9 +58,10 @@ VAE `cache_model` on, CPU offload, shorter-side resolution, max_resolution 2160)
 **bypassed**: the save node and the output previews read the pre-SeedVR2 picture (node
 `910:908`), so ComfyUI prunes it. The operator judged SeedVR2's output worse in this setup.
 The nodes and settings stay in the file for an easy re-enable; the SeedVR2-on copy is
-`synapse_krea2_turbo_api.before-seedvr2-off.json`. The old API graph remains as a fallback and
-still has SeedVR2 enabled, as does the imagegen edit workflow. The editor file itself was not
-edited; re-exporting it would drop the SeedVR2 nodes again.
+`synapse_krea2_turbo_api.before-seedvr2-off.json`. The old API graph remains as a fallback.
+The imagegen edit workflow's SeedVR2 stage was bypassed on 17 Dec too; its nodes stay in the
+file, with the SeedVR2-on copy at `synapse_image_edit_api.before-seedvr2-off.json`. The editor
+file itself was not edited; re-exporting it would drop the SeedVR2 nodes again.
 
 It must be **API format**. ComfyUI's `POST /prompt` accepts only that, and the workflow a
 person saves from the editor is a different shape entirely — it has `nodes`, `links`,
@@ -128,8 +129,10 @@ does anything.
   before an active SeedVR2 pass: disabling it alongside the Qwen models kept both sets
   resident, left about 50 MB of a 16 GB card free, and wedged one edit for over twenty minutes
   at 100% GPU (17 Dec). So the create graph, whose save reads before its pruned SeedVR2
-  stage, still keeps its model warm between batch jobs; the edit graph cleans between its
-  base and upscaler on every job, including the earlier ones in a batch.
+  stage, still keeps its model warm between batch jobs. With SeedVR2 active the edit graph
+  cleans between its base and upscaler on every job, including the earlier ones in a batch;
+  once that stage is bypassed (17 Dec), its cleanup feeds the save directly and warm keeps
+  the edit model resident again.
 - **The picture's tail: base → [upscale] → [key] → the nodes that consume it.** The editor's
   Fast Groups Bypasser has no API form: an export taken while a group is bypassed drops those
   nodes and reconnects the link through them, so a template that carries a stage carries it
@@ -432,10 +435,10 @@ image model shared the card. With the chat model unloaded first and ComfyUI owni
 for the batch, the live fallback `data\comfy\synapse_image_edit_api.json` now uses the full
 Qwen Image 2.1 int8 model, `i2i\qwen_image_2.1_int8_convrot.safetensors`, through the
 standard `UNETLoader`, matching the full-model shape of the Krea2 create graph. The
-Qwen3-VL 8B int8 text encoder, BF16 VAE, seven-step sampler settings and SeedVR2 stage
-remain the template's. The original file is kept as
+Qwen3-VL 8B int8 text encoder, BF16 VAE and seven-step sampler settings remain the
+template's. The original file is kept as
 `synapse_image_edit_api.before-full-int8.json`. The graph still carries its VRAM handover
-*before* the active SeedVR2 stage; it is never warmed away.
+*before* the SeedVR2 stage; if that stage is active it is never warmed away.
 
 The live `imagegen.args` now carries `--reserve-vram 2` beside the full-card startup flags.
 That is one ComfyUI process for both workflows: Windows gets 2 GB of the 16 GB card left
@@ -444,6 +447,16 @@ with that reserve and the restored renderer: a 1440×1440 edit on a neutral test
 completed in **88.7 s** from submission to file (89.8 s through `renderImage` including
 upload/cleanup); SeedVR2 reported a **9.14 GB VRAM peak** and finished its single Euler step
 in 2.73 s. The live launcher shows `--reserve-vram 2` in its own command line after restart.
+
+**The edit upscale is disabled too (17 Dec).** The operator judged the SeedVR2 output
+unnecessary now that both workflows use the better full models. The edit export's save
+(`1128`) and preview (`1127`) now read the pre-upscale picture from the VRAM handover
+(`1165:1148`), so ComfyUI prunes SeedVR2. Its nodes stay in the file and the prior
+full-int8 copy is `synapse_image_edit_api.before-seedvr2-off.json`. The live smoke after
+this change completed a 1440×1440 edit in **66.59 s** on ComfyUI's own clock (67.7 s through
+`renderImage` including upload and cleanup), 22 seconds faster than the upscaled run, and
+the image came back 1440×1440. Because the cleanup now feeds the save directly, warm edit
+batches keep the Qwen model resident between jobs instead of reloading it per picture.
 
 **A timed-out render is declared stuck, not merely unanswered.** `timeoutSec` (the live
 config is 300 s) is a hard per-render deadline. At the deadline `renderImage` calls
@@ -460,7 +473,7 @@ did not remove any of the three jobs.
 
 ## Not measured here yet
 
-- **The x2 upscale at the ceiling — parked.** The flag is off (see above), so nothing has
+- **The x2 upscale at the ceiling — parked.** The flags are off in both live workflows (see above), so nothing has
   measured what an upscale costs at the new ceiling: 2048×2048 drawn, 4096×4096 after the
   upscaler, about 16.8 Mpx of PNG.
   The stage itself is built to survive: `ImageUpscaleWithModel` tiles at 512 with 32 px
