@@ -174,21 +174,66 @@ export function createDesk({ log = null, notify = null, getMessages = null, now 
   }
 
   /**
+   * Queue for the screen resources, then install the same held record `take` makes.
+   * The desk itself remains the authority for what the tools may do with the screen;
+   * the arbiter decides when a timed screen request may begin.
+   */
+  async function takeQueued({
+    dir = '', role = null, task = null, sessionId = null, callId = null,
+    seconds = 0, reason = '', window = '', waitMs = SCREEN_ASK_WAIT_MS,
+  } = {}) {
+    const key = normDir(dir);
+    if (!key) return { ok: false, reason: 'no directory' };
+    if (!resourceArbiter || held?.key === key) return take({ dir, role, task, sessionId, callId, seconds, reason, window });
+    const grant = await resourceArbiter.request({
+      resources: ['screen', 'input'],
+      owner: {
+        kind: 'screen',
+        label: task || role || reason || `${String(dir).split(/[\\/]/).filter(Boolean).pop()} screen tool`,
+        role, dir, sessionId, callId, reason,
+      },
+      holdMs: seconds ? Math.max(60_000, clampSeconds(seconds) * 1000 + 5000) : 24 * 60 * 60 * 1000,
+      waitMs,
+    });
+    if (!grant.ok) return { ok: false, reason: grant.code === 'timeout' ? 'the screen stayed busy until the request expired' : grant.reason || 'the screen was not granted' };
+    // Another desk grant can only have ended while this queued request waited. Clear its
+    // old bookkeeping; the arbiter's token is now the one authoritative permission.
+    if (held && held.key !== key) {
+      stopWatching();
+      if (expiry) clearTimeout(expiry);
+      expiry = 0;
+      held = null;
+    }
+    screenResource = grant;
+    const at = now();
+    const until = seconds ? at + clampSeconds(seconds) * 1000 : 0;
+    held = { dir, key, role, task, sessionId, callId, at, until, reason, window };
+    watch(held);
+    if (until) {
+      expiry = setTimeout(() => release('the time it asked for is over'), Math.max(0, until - now()));
+      expiry.unref?.();
+    }
+    log?.info(`the screen was given to ${task || role || (reason ? `a tool (${reason})` : 'a worker')} (${dir})`);
+    announce('desk.taken');
+    return { ok: true, already: false, held: { ...held } };
+  }
+
+  /**
    * Ask for the screen for a number of seconds. Resolves with the lease or with the
    * reason it was not given — never with a guess.
    *
    * One ask at a time, machine-wide: two cards for one screen is the same question
    * twice, and the second answer would be about the first project.
    */
-  function ask({ seconds = SCREEN_ASK_DEFAULT_SEC, reason = '', window = '' } = {}) {
-    if (held) {
+  function ask({ seconds = SCREEN_ASK_DEFAULT_SEC, reason = '', window = '', dir = '' } = {}) {
+    if (held && !resourceArbiter) {
       return Promise.resolve({ ok: false, reason: `${held.reason || 'a run'} already has the screen (${held.dir})` });
     }
     if (pending) return Promise.resolve({ ok: false, reason: 'another request is waiting for the screen' });
     const secs = clampSeconds(seconds);
     const id = `scr_${now().toString(36)}_${(askCount += 1).toString(36)}`;
     return new Promise((resolve) => {
-      const entry = { id, seconds: secs, reason: String(reason || '').replace(/\s+/g, ' ').trim().slice(0, 200), window: String(window || '').slice(0, 160), at: now(), resolve, timer: 0 };
+      const entry = { id, seconds: secs, reason: String(reason || '').replace(/\s+/g, ' ').trim().slice(0, 200), window: String(window || '').slice(0, 160), dir: String(dir || '').slice(0, 1000), at: now(), resolve, timer: 0 };
       entry.timer = setTimeout(() => {
         pending = null;
         entry.resolve({ ok: false, reason: 'no answer — the request expired' });
@@ -202,7 +247,7 @@ export function createDesk({ log = null, notify = null, getMessages = null, now 
   }
 
   /** The operator's answer to an ask. `allow` gives the lease for its own seconds. */
-  function answer(id, allow) {
+  async function answer(id, allow) {
     if (!pending || pending.id !== id) return { ok: false, reason: 'that request is gone' };
     const entry = pending;
     pending = null;
@@ -213,8 +258,8 @@ export function createDesk({ log = null, notify = null, getMessages = null, now 
       announce('screen.denied', { id, why: 'the operator said no' });
       return { ok: true, allowed: false };
     }
-    const out = take({
-      dir: '<screen>',
+    const out = await takeQueued({
+      dir: entry.dir || '<screen>',
       role: null,
       task: '',
       reason: entry.reason,
@@ -272,6 +317,7 @@ export function createDesk({ log = null, notify = null, getMessages = null, now 
 
   return {
     take,
+    takeQueued,
     release,
     ask,
     answer,

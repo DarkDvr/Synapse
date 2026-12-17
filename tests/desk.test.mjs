@@ -47,6 +47,33 @@ test('the desk will not take the screen if another consumer owns its resources',
   assert.equal(desk.take({ dir: A, role: 'coder-1', task: 't5' }).ok, true);
 });
 
+test('an allowed timed screen ask queues behind the current holder and starts on its release', async () => {
+  const resources = createResourceArbiter({ defaultHoldMs: 60_000 });
+  const desk = createDesk({ resourceArbiter: resources });
+  const first = desk.ask({ seconds: 20, reason: 'clicking A', dir: A });
+  const firstCard = desk.asks()[0];
+  await desk.answer(firstCard.requestId, true);
+  const firstLease = await first;
+  assert.equal(firstLease.ok, true);
+
+  const second = desk.ask({ seconds: 10, reason: 'clicking B', dir: B });
+  const secondCard = desk.asks()[0];
+  let decided = false;
+  const deciding = desk.answer(secondCard.requestId, true).then((out) => { decided = true; return out; });
+  await new Promise((resolve) => setTimeout(resolve, 15));
+  assert.equal(decided, false, 'the operator allowed it, but the screen resources are still held');
+  assert.equal(resources.snapshot().queue[0].owner.dir, B);
+  assert.equal(resources.snapshot().queue.length, 1);
+  let secondLease = null;
+  second.then((out) => { secondLease = out; });
+  desk.release('first tool finished');
+  await deciding;
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(secondLease?.ok, true, 'the queued ask runs once the first holder lets go');
+  assert.equal(desk.holder().dir, B);
+  desk.release('second tool finished');
+});
+
 test('a second project cannot take it while the first holds it', () => {
   const desk = createDesk();
   desk.take({ dir: A, role: 'coder-1', task: 't5' });
@@ -139,7 +166,7 @@ test('a tool asks for the screen, and the answer is a timed lease', async () => 
   assert.ok(said, 'no ask was announced');
   assert.equal(said.ask.seconds, 20);
 
-  const answer = desk.answer(card.requestId, true);
+  const answer = await desk.answer(card.requestId, true);
   assert.equal(answer.ok, true);
   const out = await asked;
   assert.equal(out.ok, true);
@@ -159,12 +186,12 @@ test('an ask is refused while the screen is held, and a no is a no', async () =>
   const held = createDesk();
   const asked = held.ask({ seconds: 5, reason: 'y' });
   const id = held.asks()[0].requestId;
-  assert.equal(held.answer(id, false).allowed, false);
+  assert.equal((await held.answer(id, false)).allowed, false);
   const out = await asked;
   assert.equal(out.ok, false, 'a no is not a lease');
   assert.match(out.reason, /said no/);
   assert.equal(held.busy(), false);
-  assert.equal(held.answer('scr_nope', true).ok, false, 'an unknown id is not an answer');
+  assert.equal((await held.answer('scr_nope', true)).ok, false, 'an unknown id is not an answer');
 });
 
 test('the seconds are clamped, and the door is short', async () => {

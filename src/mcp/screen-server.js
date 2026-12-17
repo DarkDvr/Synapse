@@ -175,9 +175,10 @@ async function takeControl(args = {}) {
   if (!reason) return { ok: false, text: 'Say in one line what you will do — the operator reads it on the card.' };
   const answer = await harnessJson('screen/ask', {
     method: 'POST',
-    body: { seconds, reason, window: `${window.title} (${window.hwnd})` },
-    // The harness waits up to a minute for the operator; the HTTP call must outlast it.
-    timeoutMs: 70_000,
+    body: { seconds, reason, window: `${window.title} (${window.hwnd})`, dir: START_DIR },
+    // The harness first waits up to a minute for the operator, then may wait in the
+    // resource queue behind another screen holder: outlast both.
+    timeoutMs: 2 * 60_000,
   });
   if (!answer) return { ok: false, text: 'Synapse did not answer, so the screen was not asked for. Try again in a moment.' };
   if (!answer.ok) return { ok: false, text: `The screen was not given: ${answer.reason || 'the operator did not answer'}.` };

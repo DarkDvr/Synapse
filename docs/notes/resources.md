@@ -32,7 +32,7 @@ token when it is done.
 |---|---|---|---|---|
 | local model turn | `cpu + gpu` | after its local-server slot is reached, before its prompt can start | engine turn idle, stop/cancel, launch failure, or hold expiry | `createLocalLease({ resourceArbiter })`; pending local handle is not reported as holding the model |
 | imagegen batch | `cpu + gpu` | after the operator allows the render card, before Glia is unloaded or ComfyUI is started/touched | after every job, renderer recovery/free, and Glia restore in `finally`; a cancelled HTTP wait leaves the queue | imagegen MCP process POSTs `/api/resources/request` and releases `/api/resources/release` |
-| desk/screen tool | `screen + input` | after its existing operator permission/timed ask, when the desk takes the screen | Take Back, call finished, run end, timed expiry, or desk release | `createDesk({ resourceArbiter })` records the grant synchronously |
+| desk/screen tool | `screen + input` | after its existing operator permission/timed ask, when the desk takes the screen; a timed screen ask whose resources are held waits in the arbiter queue | Take Back, call finished, run end, timed expiry, or desk release | `createDesk({ resourceArbiter })` queues timed asks; already-approved command/shell grants still use the synchronous claim |
 
 A cloud chat model does not claim CPU/GPU while it thinks. Its imagegen tool claims them when
 it is about to produce an image. A local model project holds CPU/GPU for its active turn; an
@@ -68,10 +68,14 @@ GPU is not mistaken for finished. `GET /api/resources` is the machine-wide read-
 
 ## Limits of this first slice
 
-- **Screen/input are recorded, not queued by the desk.** The desk already has its own operator
-  permission/timed lease and synchronous `take()`. It now claims `screen + input` in the same
-  ledger and refuses if another consumer owns them. Turning its second-project refusal into a
-  FIFO wait requires making its permission/timed-ask path asynchronous; that is not done here.
+- **Screen tool asks queue; command permission grants still claim immediately.** The timed
+  screen tool (`desk.ask` → operator allows → `takeQueued`) waits FIFO on `screen + input`
+  and starts its own clock only after the grant. It carries its project directory so the
+  waiting post lands in the right chats. The older shell permission path calls synchronous
+  `desk.take()` and still refuses a conflicting screen instead of waiting; migrating that
+  path must also make its permission answer await the resource grant before replying to
+  the engine so the model can never act before the lease exists. A second unanswered ask
+  while one screen card is still open is still refused by the desk's one-card rule.
 - **RAM is a catalogue name, not a capacity scheduler.** Requests are exclusive by resource
   name, not byte reservations. A future memory-budget consumer should add amounts/capacity to
   this module rather than a second flag.

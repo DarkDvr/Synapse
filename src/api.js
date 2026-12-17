@@ -4408,7 +4408,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
      */
     screenAsk: async (body = {}) => {
       if (!desk) return { ok: false, reason: 'this build has no screen lease' };
-      return desk.ask({ seconds: body?.seconds, reason: body?.reason, window: body?.window });
+      return desk.ask({ seconds: body?.seconds, reason: body?.reason, window: body?.window, dir: body?.dir });
     },
 
     /** What the tools check before every input: is the screen still ours, and until when. */
@@ -4521,7 +4521,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       // A screen ask is the harness's own card too (7 Dec): the model's tool is waiting on
       // the answer, so the id is answered here and nothing goes to the engine.
       const allowScreen = ['once', 'always', 'allow'].includes(String(body?.decision || ''));
-      const screenAnswer = desk?.answer?.(body?.requestId, allowScreen);
+      const screenAnswer = await desk?.answer?.(body?.requestId, allowScreen);
       if (screenAnswer?.ok) return { ok: true, screen: true, allowed: Boolean(screenAnswer.allowed) };
 
       requireReady();
