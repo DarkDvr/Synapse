@@ -77,6 +77,13 @@ for the per-server queue stage. A resource wait also blocks idle-turn settlement
 turn waiting for memory is not mistaken for finished. `GET /api/resources` is the
 machine-wide read-only view.
 
+The sidebar's STATUS block shows the machine-wide ledger as three compact rows: **RAM**,
+**VRAM**, and **Screen / input**. A free pool has a quiet grey dot and says `free`; a held
+pool is amber, names its holder and adds `· N waiting` when requests are queued. The tooltip
+lists the waiting request labels. `web/resource-status.js` polls the read-only snapshot and
+also refreshes on `resources.*` events; it never acquires or releases anything and changes
+nothing when the snapshot is unchanged.
+
 ## Screen permissions
 
 - The timed screen tool (`desk.ask` → operator allows → `takeQueued`) waits FIFO on
@@ -104,5 +111,6 @@ machine-wide read-only view.
 - **The arbiter is server memory.** Restart clears leases and queues. Startup discovers local
   model residency on demand as before; a cleared queue is intentional because no active turn
   survives the restart.
-- **No UI panel for the full ledger yet.** The API snapshot is available; the chat waiting post
-  and toast are the operator-facing parts implemented here.
+- **The sidebar shows the current holders and queue counts, not the full ledger history.**
+  Per-request timestamps, durations and opaque lease ids remain available through the
+  read-only API snapshot; there is no expandable ledger dialog yet.

@@ -100,6 +100,20 @@
         <span class="status-dot idle"></span>Local LLM
         <span class="status-state" id="llmState">not set</span>
       </div>
+      <!-- The scarce pools from the server's resource ledger. Free is a quiet grey
+           dot; a held pool is amber and names the holder; a queue adds its count. -->
+      <div class="status-row" id="ramRow" title="RAM reserved through the Resource Arbiter">
+        <span class="status-dot idle" id="ramDot"></span>RAM
+        <span class="status-state" id="ramState">free</span>
+      </div>
+      <div class="status-row" id="vramRow" title="VRAM reserved through the Resource Arbiter">
+        <span class="status-dot idle" id="vramDot"></span>VRAM
+        <span class="status-state" id="vramState">free</span>
+      </div>
+      <div class="status-row" id="screenResourcesRow" title="Screen, keyboard and mouse reserved through the Resource Arbiter">
+        <span class="status-dot idle" id="screenResourcesDot"></span>Screen / input
+        <span class="status-state" id="screenResourcesState">free</span>
+      </div>
       <!-- The renderer the image tool uses. The same one dot and three colours as the
            row above: grey is not running, green is running and idle, yellow is drawing.
            The chip is the operator's own hand in both directions: STOP while it runs,

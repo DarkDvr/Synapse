@@ -231,6 +231,7 @@ import {
   liveRunsWiring,
 } from './live-runs.js';
 import { refreshPending, schedulePendingRefresh, schedulePermissionRender, pendingWiring } from './pending.js';
+import { refreshResources } from './resource-status.js';
 import { openRailModal, closeRailModal, renderToolUsage, renderProbe, replyPermission } from './tool-panels.js';
 import {
   renderSettings,
@@ -2201,6 +2202,7 @@ function connectStream() {
         toast('Waiting For Resources', `${who} is waiting for ${ev.request?.resourcesLabel || 'machine resources'}.`, 6000);
       }
       schedulePendingRefresh();
+      refreshResources();
       return;
     }
 
@@ -3501,6 +3503,7 @@ setInterval(() => { pollLiveRate().catch(() => {}); }, 1000);
 
   // Blocked or stalled sessions emit nothing, so they have to be polled for.
   setInterval(refreshPending, 8000);
+  setInterval(refreshResources, 4000);
   // Re-render the rail as sessions cross into "stalled".
   let lastStalled = 0;
   setInterval(() => {
@@ -3679,6 +3682,7 @@ async function bootPage() {
   await loadDesk();
   renderTranscript();
   refreshPending();
+  refreshResources();
   renderProbe();
 }
 
