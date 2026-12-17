@@ -964,13 +964,25 @@ async function main() {
       // is the one release point, so a turn that was stopped or failed cannot leave a
       // server owned by nobody (20 Nov).
       localLease.releaseSession(ev.sessionId);
-      const key = projectDirKey(ev.directory);
-      const workerTurn = Boolean(key && projectArchitect.has(key) && projectArchitect.get(key) !== ev.sessionId);
-      afterTurn(ev.sessionId, type).then(() => {
-        if (workerTurn || !ev.directory) return;
-        if (type === EV.executionFailed) settleProject(ev.directory, { error: true });
-        else if (type === EV.executionSucceeded) settleProject(ev.directory);
-      });
+      const endedSession = ev.sessionId;
+      afterTurn(endedSession, type)
+        .then(async () => {
+          // Session-level execution events do not always carry a location; the
+          // session record is the authority for which project just paused.
+          let dir = String(ev.directory || '');
+          if (!dir) {
+            try {
+              dir = String((await engine.getSession(endedSession))?.directory || '');
+            } catch { /* no session left: no project to settle */ }
+          }
+          if (!dir) return;
+          const key = projectDirKey(dir);
+          const workerTurn = Boolean(key && projectArchitect.has(key) && projectArchitect.get(key) !== endedSession);
+          if (workerTurn) return;
+          if (type === EV.executionFailed) settleProject(dir, { error: true });
+          else if (type === EV.executionSucceeded) settleProject(dir);
+        })
+        .catch((err) => app.warn(`could not settle turn end for ${endedSession}: ${err.message}`));
     }
   });
 

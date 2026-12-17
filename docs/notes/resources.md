@@ -93,7 +93,8 @@ rail/pending working state stays continuous.
 plan row left (terminal plan), or Keep Building off with the Architect done. Running workers
 and pending report-wake promises count as work. The runner tracks both from `handleTurn`
 acceptance through the report wake; its `onRunsSettled` callback and engine turn-end handling
-call `settleProject`. A live report-wake Architect turn also prevents release. Permission
+call `settleProject`; execution events without a location resolve their project from the
+ending session record. A live report-wake Architect turn also prevents release. Permission
 asks/refusals (`execution.interrupted`) are pauses, never done. Operator Stop, failed
 prompt/wake and failed worker outcomes call `releaseProject` explicitly. Only then does the
 arbiter grant the slot to the first waiting project.
@@ -181,14 +182,22 @@ than a second local-server waiting node for one message. A resource wait also bl
 turn waiting for memory is not mistaken for finished. `GET /api/resources` is the
 machine-wide read-only view.
 
-The page does not wait for the next pending HTTP poll to move that number. Every `resources.*`
-event carries the public snapshot; `web/resource-wait.js` finds this request by `waiting.id`
-and recomputes `aheadCount` and `tasksAhead` from that snapshot immediately (distinct project
-identities among overlapping live leases and earlier queue rows). If the request has just left the queue
-or the snapshot is incomplete, `tasksAhead` becomes `null` and the post omits the sentence
-entirely until the authoritative pending answer arrives; it never shows an old count as if it
-were current. Pending polls also carry a generation: only the newest may write its older
-snapshot into state, so a slow response can no longer put the previous count back for seconds.
+The page has **one queue authority**: the latest public arbiter snapshot, updated by every
+`resources.*` event and the four-second read-only refresh. `web/resource-wait.js`'s
+`projectResourceWait(snapshot, project)` looks up this chat's request by session or normalized
+project directory in that snapshot's `queue`, then computes `aheadCount` and `tasksAhead` from
+the same object at render time. `tasksAhead` is the distinct project count among active
+overlapping leases and earlier overlapping queue rows. There is no stored count to go stale.
+If the request is absent because it was granted, removed or cancelled, the function returns
+null and the whole waiting post disappears on that frame. If the snapshot is incomplete the
+count is null and the sentence is omitted.
+
+`state.resourceWait` is only a projection of that snapshot for pane signatures and a bootstrap
+fallback before the first snapshot arrives. Pending polls still carry generation/revision
+checks but their `resourceWait` is ignored whenever a live snapshot exists, so a slower HTTP
+answer cannot overwrite the projection. Opening another chat clears the old projection; its
+transcript derives directly from the same machine-wide snapshot and the newly opened
+project's directory. Every snapshot refresh invalidates pending polls in flight.
 Every arbiter announcement increments a monotonic `revision`, present on its snapshot and on
 `resourceWait`. The page keeps the newest live snapshot, stamps its immediate count with that
 revision and ignores a pending answer older than the live snapshot. Any resource or turn-state

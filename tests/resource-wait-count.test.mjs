@@ -3,7 +3,8 @@
 // recomputes this request's place at once and omits the count while it cannot.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { resourceWaitFromSnapshot, tasksAheadSentence, localTurnSessions } from '../web/resource-wait.js';
+import fs from 'node:fs';
+import { resourceWaitFromSnapshot, projectResourceWait, tasksAheadSentence, localTurnSessions } from '../web/resource-wait.js';
 import { waitPostHtml } from '../web/wait-post.js';
 
 const waiting = {
@@ -90,4 +91,70 @@ test('an immediate snapshot stamps its revision so an older pending answer canno
   assert.notEqual(sameCounts, next, 'a newer snapshot with unchanged numbers still advances the stamp');
   assert.equal(sameCounts.revision, 10);
   assert.equal(sameCounts.tasksAhead, next.tasksAhead);
+});
+
+test('project wait posts are read directly from the one queue snapshot at render time', () => {
+  const live = {
+    revision: 12,
+    leases: [{ id: 'res_truck', resources: ['ram', 'vram'], owner: { kind: 'local-model', dir: 'F:\\p\\truck', label: 'truck - Architect' } }],
+    resources: [
+      { id: 'ram', held: { id: 'res_truck', owner: { dir: 'F:\\p\\truck' } } },
+      { id: 'vram', held: { id: 'res_truck', owner: { dir: 'F:\\p\\truck' } } },
+    ],
+    queue: [
+      { id: 'rq_bunny', resources: ['ram', 'vram'], resourcesLabel: 'RAM + VRAM', owner: { dir: 'F:\\p\\bunny' }, since: 1 },
+      { id: 'rq_house', resources: ['ram', 'vram'], resourcesLabel: 'RAM + VRAM', owner: { dir: 'F:\\p\\house' }, since: 2 },
+      { id: 'rq_test6', resources: ['ram', 'vram'], resourcesLabel: 'RAM + VRAM', owner: { dir: 'F:\\p\\test6' }, since: 3 },
+    ],
+  };
+  assert.equal(projectResourceWait(live, { dir: 'F:\\p\\bunny' }).tasksAhead, 1);
+  assert.equal(projectResourceWait(live, { dir: 'F:\\p\\house' }).tasksAhead, 2);
+  const next = projectResourceWait(live, { dir: 'F:\\p\\test6' });
+  assert.equal(next.tasksAhead, 3, 'one occupied project plus two waiting projects before test6');
+  assert.match(waitPostHtml(null, next), /Tasks ahead of you: 3\./);
+});
+
+test('granting the request removes its post on that snapshot, with no pending poll needed', () => {
+  const live = {
+    revision: 20,
+    leases: [],
+    queue: [
+      { id: 'rq_bunny', resources: ['ram', 'vram'], owner: { dir: 'F:\\p\\bunny' } },
+      { id: 'rq_house', resources: ['ram', 'vram'], owner: { dir: 'F:\\p\\house' } },
+    ],
+  };
+  const before = projectResourceWait(live, { dir: 'F:\\p\\bunny' });
+  assert.equal(before.tasksAhead, 0);
+  assert.ok(waitPostHtml(null, before));
+  // The granted bunny lease no longer has a queue row. A render from this same
+  // snapshot returns null, so neither the count nor the whole post can linger.
+  live.revision = 21;
+  live.leases = [{ id: 'res_bunny', resources: ['ram', 'vram'], owner: { kind: 'local-model', dir: 'F:\\p\\bunny' } }];
+  live.queue.shift();
+  assert.equal(projectResourceWait(live, { dir: 'F:\\p\\bunny' }), null);
+  assert.equal(waitPostHtml(null, projectResourceWait(live, { dir: 'F:\\p\\bunny' })), '');
+  assert.equal(projectResourceWait(live, { dir: 'F:\\p\\house' }).tasksAhead, 1);
+});
+
+test('a different chat can never inherit a stale count from the previously opened project', () => {
+  const live = {
+    revision: 30, leases: [], resources: [],
+    queue: [
+      { id: 'rq_a', resources: ['ram', 'vram'], owner: { dir: 'F:\\p\\alpha', sessionId: 's-a' } },
+      { id: 'rq_b', resources: ['ram', 'vram'], owner: { dir: 'F:\\p\\beta', sessionId: 's-b' } },
+    ],
+  };
+  assert.equal(projectResourceWait(live, { sessionId: 's-a', dir: 'F:\\p\\alpha' }).tasksAhead, 0);
+  assert.equal(projectResourceWait(live, { sessionId: 's-b', dir: 'F:\\p\\beta' }).tasksAhead, 1);
+  assert.equal(projectResourceWait(live, { sessionId: 's-idle', dir: 'F:\\p\\idle' }), null);
+});
+
+test('the transcript derives its post from resourceSnapshot, and snapshot wiring invalidates pending polls', () => {
+  const transcript = fs.readFileSync(new URL('../web/transcript.js', import.meta.url), 'utf8');
+  const app = fs.readFileSync(new URL('../web/app.js', import.meta.url), 'utf8');
+  const status = fs.readFileSync(new URL('../web/resource-status.js', import.meta.url), 'utf8');
+  assert.match(transcript, /const resourceWait = state\.resourceSnapshot[\s\S]{0,180}projectResourceWait\(state\.resourceSnapshot/);
+  assert.match(app, /function applyResourceSnapshot\(snapshot\)[\s\S]{0,500}state\.resourceWait = projectResourceWait/);
+  assert.match(app, /resourceStatusWiring\(\(snapshot\) => \{[\s\S]{0,120}invalidatePending\(\)/);
+  assert.match(status, /snapshotWired\(latest\)/);
 });

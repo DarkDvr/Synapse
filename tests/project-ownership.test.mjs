@@ -30,8 +30,9 @@ test('an error releases regardless of plan or Keep Building', () => {
 test('turn-end wiring parks the lease and settles only after the runner has accepted or finished all work', () => {
   const index = fs.readFileSync('src/index.js', 'utf8');
   assert.match(index, /projectScoped: true/);
-  assert.match(index, /if \(type === EV\.executionFailed\) settleProject\(ev\.directory, \{ error: true \}\)/);
-  assert.match(index, /else if \(type === EV\.executionSucceeded\) settleProject\(ev\.directory\)/);
+  assert.match(index, /if \(type === EV\.executionFailed\) settleProject\(dir, \{ error: true \}\)/);
+  assert.match(index, /else if \(type === EV\.executionSucceeded\) settleProject\(dir\)/);
+  assert.match(index, /engine\.getSession\(endedSession\)\)\?\.directory/, 'session events without a location resolve their project from the session');
   assert.doesNotMatch(index, /executionInterrupted[^\n]*settleProject/, 'a permission refusal interrupt is not project completion');
   assert.match(index, /if \(runner\.working\(dir\)\) return/);
   assert.match(index, /if \(ev\?\.kind === 'run' && ev\.type === 'run\.finished'\) \{[\s\S]{0,80}settleProject/);

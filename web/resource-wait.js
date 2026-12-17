@@ -14,6 +14,73 @@ export function projectKey(owner = {}, fallback = '') {
   return `request:${fallback || owner?.kind || owner?.label || 'unknown'}`;
 }
 
+const normDir = (dir) => String(dir || '').replace(/[\\/]+$/, '').toLowerCase();
+
+function positionInSnapshot(snapshot, own) {
+  const ids = Array.isArray(own.resources) ? own.resources : [];
+  const at = snapshot.queue.indexOf(own);
+  const earlier = snapshot.queue
+    .slice(0, at)
+    .filter((other) => Array.isArray(other?.resources) && other.resources.some((res) => ids.includes(res)));
+  const ahead = new Set();
+  if (Array.isArray(snapshot.leases)) {
+    for (const lease of snapshot.leases) {
+      if (!lease || !Array.isArray(lease.resources) || !lease.resources.some((res) => ids.includes(res))) continue;
+      ahead.add(projectKey(lease.owner, lease.id));
+    }
+  } else if (Array.isArray(snapshot.resources)) {
+    for (const res of ids) {
+      const pool = snapshot.resources.find((row) => row?.id === res);
+      if (!pool) return { aheadCount: earlier.length, tasksAhead: null, earlier };
+      const held = pool.held;
+      if (!held) continue;
+      if (!held.id) return { aheadCount: earlier.length, tasksAhead: null, earlier };
+      ahead.add(projectKey(held.owner, held.id));
+    }
+  } else {
+    return { aheadCount: 0, tasksAhead: null, earlier };
+  }
+  for (const other of earlier) ahead.add(projectKey(other.owner, other.id));
+  return { aheadCount: earlier.length, tasksAhead: ahead.size, earlier };
+}
+
+/**
+ * The ONE source for a project's waiting post: look up this chat's request in
+ * the arbiter's latest public snapshot and read its queue position from that
+ * same object. There is no stored count, no delta to miss and no pending poll
+ * in the path. A grant/removal makes the request absent from `queue`, so the
+ * post disappears on that very event; joining/moving is counted at render time.
+ */
+export function projectResourceWait(snapshot, { sessionId = '', dir = '' } = {}) {
+  if (!snapshot || !Array.isArray(snapshot.queue) || !snapshot.queue.length) return null;
+  const project = normDir(dir);
+  const own = snapshot.queue.find((row) => {
+    const owner = row?.owner || {};
+    return (sessionId && owner.sessionId === sessionId) || (project && normDir(owner.dir) === project);
+  });
+  if (!own) return null;
+  const position = positionInSnapshot(snapshot, own);
+  const ids = Array.isArray(own.resources) ? own.resources : [];
+  const holders = (Array.isArray(snapshot.leases) ? snapshot.leases : [])
+    .filter((lease) => Array.isArray(lease?.resources) && lease.resources.some((res) => ids.includes(res)))
+    .map((lease) => lease.owner?.label || lease.owner?.kind || 'another request');
+  const holder = [...new Set(holders)].join(' + ') || 'another request';
+  return {
+    revision: snapshot.revision,
+    waiting: {
+      id: own.id,
+      resources: [...ids],
+      resourcesLabel: own.resourcesLabel || '',
+      holder,
+      holderResources: own.resourcesLabel || '',
+      since: own.since || snapshot.at || 0,
+    },
+    ahead: position.earlier.map((other) => other.owner?.label || 'another request'),
+    aheadCount: position.aheadCount,
+    tasksAhead: position.tasksAhead,
+  };
+}
+
 export function resourceWaitFromSnapshot(resourceWait, snapshot) {
   const waiting = resourceWait?.waiting;
   if (!waiting || !snapshot || !Array.isArray(snapshot.queue)) return resourceWait;
@@ -28,43 +95,7 @@ export function resourceWaitFromSnapshot(resourceWait, snapshot) {
     return resourceWait.tasksAhead === null ? stamp(resourceWait) : stamp({ ...resourceWait, tasksAhead: null });
   }
   const own = snapshot.queue[at];
-  const ids = Array.isArray(own.resources) ? own.resources : [];
-  const earlier = snapshot.queue
-    .slice(0, at)
-    .filter((other) => Array.isArray(other?.resources) && other.resources.some((res) => ids.includes(res)));
-  const projects = new Set();
-  let readable = true;
-  if (Array.isArray(snapshot.leases)) {
-    // Include the suspended local-model lease beside its active imagegen child,
-    // but deduplicate by project: both are one project ahead for this waiter.
-    for (const lease of snapshot.leases) {
-      if (!lease?.id || !Array.isArray(lease.resources) || !lease.resources.some((res) => ids.includes(res))) continue;
-      projects.add(projectKey(lease.owner, lease.id));
-    }
-  } else {
-    for (const res of ids) {
-      const pool = Array.isArray(snapshot.resources)
-        ? snapshot.resources.find((row) => row?.id === res)
-        : null;
-      if (!pool) {
-        readable = false;
-        break;
-      }
-      const held = pool.held;
-      if (!held) continue;
-      if (!held.id) {
-        readable = false;
-        break;
-      }
-      projects.add(projectKey(held.owner, held.id));
-    }
-  }
-  if (!readable) {
-    return resourceWait.tasksAhead === null ? stamp(resourceWait) : stamp({ ...resourceWait, tasksAhead: null });
-  }
-  const aheadCount = earlier.length;
-  for (const other of earlier) projects.add(projectKey(other.owner, other.id));
-  const tasksAhead = projects.size;
+  const { aheadCount, tasksAhead } = positionInSnapshot(snapshot, own);
   if (resourceWait.aheadCount === aheadCount && resourceWait.tasksAhead === tasksAhead) return stamp(resourceWait);
   return stamp({ ...resourceWait, aheadCount, tasksAhead });
 }

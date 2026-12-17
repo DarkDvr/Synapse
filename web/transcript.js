@@ -16,6 +16,7 @@ import { esc, hhmm, hhmmss, toolTarget, toolFile, toolGeneratedImage, toolNameLa
 import { downloadDetail, downloadLiveKey } from './download-live.js';
 import { renderMarkdown } from './md.js';
 import { waitPostHtml } from './wait-post.js';
+import { projectResourceWait } from './resource-wait.js';
 import { modeNoteHtml } from './mode-note.js';
 import { waitingText } from './waiting.js';
 import { serverNow } from './api.js';
@@ -551,7 +552,15 @@ export function renderTranscript() {
   const pending = wired.renderPermissions();
   // A turn queued for a busy local server is a post of its own, drawn from the
   // server's queue so it survives a switch and a reload (20 Nov).
-const waitPost = waitPostHtml(state.lease, state.resourceWait);
+  // Queue position is read from the live public snapshot at paint time. The
+  // waiting post therefore cannot outlive its request or carry an old position.
+  const resourceWait = state.resourceSnapshot
+    ? projectResourceWait(state.resourceSnapshot, {
+        sessionId: state.sessionId,
+        dir: String(currentProject()?.directory || ''),
+      })
+    : state.resourceWait;
+  const waitPost = waitPostHtml(state.lease, resourceWait);
   // A mode switch with a persona leaves one harness note at the end of the chat;
   // it is not a message and it is not sent to the model.
   const modeNote = modeNoteHtml();

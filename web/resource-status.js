@@ -6,6 +6,12 @@ import { api } from './api.js';
 import { $ } from './dom.js';
 import { esc } from './format.js';
 
+let snapshotWired = () => {};
+/** The app paints the project's queue position from this same public snapshot. */
+export function resourceStatusWiring(fn) {
+  if (typeof fn === 'function') snapshotWired = fn;
+}
+
 const ROWS = [
   { id: 'ram', dom: 'ramChip', label: 'RAM' },
   { id: 'vram', dom: 'vramChip', label: 'VRAM' },
@@ -161,6 +167,7 @@ export function renderResourceLedger(snapshot) {
 export async function refreshResources() {
   try {
     latest = await api('GET', '/api/resources');
+    snapshotWired(latest);
     renderResourceLedger(latest);
     if ($('ledgerModal') && !$('ledgerModal').hidden) renderLedgerDetail(latest);
   } catch {

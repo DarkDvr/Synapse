@@ -232,8 +232,8 @@ import {
   liveRunsWiring,
 } from './live-runs.js';
 import { refreshPending, invalidatePending, schedulePendingRefresh, schedulePermissionRender, pendingWiring } from './pending.js';
-import { refreshResources } from './resource-status.js';
-import { resourceWaitFromSnapshot, localTurnSessions } from './resource-wait.js';
+import { refreshResources, resourceStatusWiring } from './resource-status.js';
+import { projectResourceWait, localTurnSessions } from './resource-wait.js';
 import { openRailModal, closeRailModal, renderToolUsage, renderProbe, replyPermission } from './tool-panels.js';
 import {
   renderSettings,
@@ -994,6 +994,7 @@ async function openSession(id, { keepDraft = false } = {}) {
   state.loadedEarlier = false;
   state.removeInfo = null;
   state.lease = null;
+  state.resourceWait = null;
   resetRemoveExchange();
   // The waiting line and the persona card belong to the chat/project they were
   // read for: clear them before the new fetch can paint a frame of the old one.
@@ -1206,6 +1207,20 @@ function endWait() {
   stopWaitMetrics();
   state.wait = waitEnd();
   tickWait();
+}
+
+/** Project the open project's waiting post from the one authoritative snapshot. */
+function applyResourceSnapshot(snapshot) {
+  if (!snapshot) return false;
+  const rev = Number(snapshot.revision);
+  if (state.resourceSnapshot && (!Number.isFinite(rev) || rev <= Number(state.resourceRevision ?? -1))) return false;
+  state.resourceSnapshot = snapshot;
+  state.resourceRevision = Number.isFinite(rev) ? rev : Number(state.resourceRevision ?? -1);
+  state.resourceWait = projectResourceWait(snapshot, {
+    sessionId: state.sessionId,
+    dir: projectOf(state.sessionId)?.directory || '',
+  });
+  return true;
 }
 
 /** Replace the one line in place. No render: the node is already there. */
@@ -2211,11 +2226,7 @@ function connectStream() {
     if (ev.kind === 'resources') {
       // Any pending request started before this event is older than the snapshot.
       invalidatePending();
-      if (ev.snapshot && Number.isFinite(Number(ev.snapshot.revision)) &&
-          Number(ev.snapshot.revision) > Number(state.resourceRevision ?? -1)) {
-        state.resourceSnapshot = ev.snapshot;
-        state.resourceRevision = Number(ev.snapshot.revision);
-      }
+      const snapshotChanged = applyResourceSnapshot(ev.snapshot);
       // The local turn is working from its resource grant: it may spend the
       // next seconds releasing ComfyUI memory and starting the model before
       // the engine emits execution.started. Show its rail ant and Architect
@@ -2230,21 +2241,11 @@ function connectStream() {
       if (localStarted) {
         renderTree();
         renderRoleActivity();
-        if (state.sessionId && state.busySessions.has(state.sessionId)) {
-          resumeLiveTurn();
-          renderTranscript();
-        }
+        if (state.sessionId && state.busySessions.has(state.sessionId)) resumeLiveTurn();
       }
-      // The event's snapshot is newer than the last pending poll. Recompute this
-      // project's position now, so "Tasks ahead" moves with the queue rather than
-      // sitting on the previous number until an HTTP poll catches up.
-      if (ev.snapshot && state.resourceWait?.waiting) {
-        const next = resourceWaitFromSnapshot(state.resourceWait, ev.snapshot);
-        if (next !== state.resourceWait) {
-          state.resourceWait = next;
-          renderTranscript();
-        }
-      }
+      // Position is derived directly from this snapshot. A grant removes the
+      // request from queue, so its waiting post disappears in this same frame.
+      if (snapshotChanged || localStarted) renderTranscript();
       if (ev.type === 'resources.queued') {
         const who = ev.request?.owner?.label || 'A request';
         toast('Waiting For Resources', `${who} is waiting for ${ev.request?.resourcesLabel || 'machine resources'}.`, 6000);
@@ -3681,6 +3682,10 @@ async function bootPage() {
   liveRunsWiring({ applyRoleCardsLayout, renderDesk });
   // The poll for waiting cards needs the chime's answer and the status chip.
   pendingWiring({ noteWorking, settleEventChip, playSound, blinkTaskbar, holdWait, settleIdleTurn });
+  resourceStatusWiring((snapshot) => {
+    invalidatePending();
+    if (applyResourceSnapshot(snapshot) && state.view === 'session') renderTranscript();
+  });
   // The Settings window asks for the update actions, the model reload, the skills read,
   // the dialog, the status line and the preview sound.
   settingsWindowWiring({

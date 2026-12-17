@@ -21,7 +21,7 @@ import { renderMode } from './mode.js';
 import { syncRuns } from './live-runs.js';
 import { toast } from './toast.js';
 import { resumeLiveTurn } from './live-resume.js';
-import { resourceWaitFromSnapshot } from './resource-wait.js';
+import { projectResourceWait } from './resource-wait.js';
 
 const missing = (name) => () => {
   throw new Error(`pending.js: ${name} was not wired at boot`);
@@ -220,12 +220,14 @@ export async function refreshPending() {
   }));
   state.forms = p.forms || [];
   state.lease = p.lease || null;
-  const pendingWait = p.resourceWait || null;
-  const newest = state.resourceSnapshot;
-  state.resourceWait =
-    pendingWait?.waiting && newest && Number(newest.revision) > Number(pendingWait.revision ?? -1)
-      ? resourceWaitFromSnapshot(pendingWait, newest)
-      : pendingWait;
+  // The live arbiter snapshot is the sole queue authority. Pending's copy is
+  // only a bootstrap fallback before the first snapshot has arrived.
+  state.resourceWait = state.resourceSnapshot
+    ? projectResourceWait(state.resourceSnapshot, {
+        sessionId: state.sessionId,
+        dir: findSession(state.sessionId)?.directory || '',
+      })
+    : (p.resourceWait || null);
   // Now that every chat's work and every waiting card are in hand, the watcher can
   // say what changed anywhere — a chat that finished, or one that needs the operator.
   wired.noteWorking();
