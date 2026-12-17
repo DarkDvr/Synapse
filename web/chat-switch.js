@@ -18,6 +18,7 @@ let loaderAt = 0;
 let loaderShownAt = 0;
 let loaderMinMs = CHAT_LOADER_MIN_MS;
 let loaderTimer = 0;
+let reloadAfter = false;
 
 const reducedMotion = () =>
   Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
@@ -85,6 +86,27 @@ export function beginChatSwitch() {
 export function chatSwitchReady() {
   if (!active || loaderShownAt) return;
   stopLoaderWatch();
+}
+
+/**
+ * A background message reload arrived while the curtain was up. Remember to ask
+ * once more when it lifts: the reload may be the one carrying the final post or
+ * the turn's idle snapshot, and dropping it left a finished chat on the old page.
+ */
+export function deferChatReload() {
+  if (active) reloadAfter = true;
+}
+
+/** The newest open owns the work now; discard a deferred reload from the old one. */
+export function clearChatReload() {
+  reloadAfter = false;
+}
+
+/** Take the pending reload exactly once, when the winning switch has finished. */
+export function takeChatReload() {
+  const wanted = reloadAfter;
+  reloadAfter = false;
+  return wanted;
 }
 
 /**

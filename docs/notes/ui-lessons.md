@@ -141,8 +141,13 @@ columns and two rows at every window size:
   every await; a stale open cannot paint, scroll or lift the curtain. `projects.js` gives
   each rail click an `openIntent`, shares one `creatingChats` promise per project, and
   only the newest intent opens the created session. Polls do not draw during a switch:
-  `loadMessages(forSwitch)` and `renderTranscript(force)` both refuse unless it is the
-  winning switch paint. Sending is held with `state.switching`; the composer stays visible.
+  `renderTranscript(force)` refuses unless it is the winning switch paint. A background
+  `loadMessages` asked for behind the curtain is remembered (`deferChatReload`) and run
+  once the winning switch lifts it; dropping it lost the final post or idle snapshot when
+  a turn ended in that window. `openSession` also clears the old chat's `state.busy`
+  flag with its busy info: leaving it true let a stopped project re-enter
+  `resumeLiveTurn()` and draw the previous turn's reasoning as a pane. Sending is held
+  with `state.switching`; the composer stays visible.
 - **The work area is left-anchored and capped.** `.content-wrap` is a column flex item with
   `width: 100%; margin: 0`; `margin: 0 auto` on it made the whole room shrink-to-fit, so
   Multi looked fine while Single collapsed to ~380px and drifted right. `--work-w: 1240px`

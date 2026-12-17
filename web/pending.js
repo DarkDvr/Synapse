@@ -186,6 +186,21 @@ export async function refreshPending() {
     state.busy = true;
     renderComposer();
   }
+  // Settle a stale open-turn flag before recovering a pane. If the server says this
+  // session is not active and its lock is not held, a completed transcript must not
+  // be mistaken for a live turn — it would rebuild old reasoning into a pane under
+  // a finished post. An active session, or a delegating run, keeps its flag.
+  if (
+    state.sessionId &&
+    state.busy &&
+    state.busyInfo &&
+    !state.busyInfo.busy &&
+    !active.has(state.sessionId) &&
+    !currentRun()
+  ) {
+    state.busy = false;
+    renderComposer();
+  }
   // An active chat opened with no engine events yet has no pane. The transcript
   // poll can arrive before the poll that names this session active, so retry the
   // recovery here as soon as that authority lands.
@@ -273,16 +288,6 @@ export async function refreshPending() {
   // `run.finished` used to leave a run on screen for ever — Stop live over an
   // Architect that had already said it was waiting (see syncRuns).
   await syncRuns();
-  // The same authority for the turn itself. A restart, or a stream that died just
-  // before the end event, leaves `state.busy` true for ever — and the composer then
-  // says "Working — Stop to take over" over a chat that is waiting for the operator.
-  // The server's own answer is the only thing that can settle it. If this races a
-  // turn that is just starting, the next event sets it back and the server refuses
-  // the Send itself, which is the same answer a stale button would have given.
-  if (state.sessionId && state.busy && state.busyInfo && !state.busyInfo.busy && !currentRun()) {
-    state.busy = false;
-    renderComposer();
-  }
   if (
     state.sessionId &&
     idleTurnCanSettle({

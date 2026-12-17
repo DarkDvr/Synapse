@@ -85,13 +85,27 @@ test('reduced motion shows the static status without waiting on fade clocks', as
   curtain.finishChatSwitch();
 });
 
+test('a reload asked for during the curtain is remembered once for the winning switch', () => {
+  curtain.clearChatReload();
+  curtain.deferChatReload();
+  assert.equal(curtain.takeChatReload(), false, 'a reload is deferred only while a switch owns the chat');
+  curtain.beginChatSwitch();
+  curtain.deferChatReload();
+  curtain.deferChatReload();
+  assert.equal(curtain.takeChatReload(), true, 'the reload was dropped behind the curtain');
+  assert.equal(curtain.takeChatReload(), false, 'one deferred reload ran more than once');
+  curtain.finishChatSwitch();
+});
+
 test('the winning session open paints once below the curtain and only its own ticket may lift it', () => {
   const app = read('web/app.js');
   assert.match(app, /const asked = \+\+sessionAsked;[\s\S]{0,160}const mine = \(\) => asked === sessionAsked && state\.sessionId === id;/, 'openSession has no per-click ticket');
   assert.match(app, /await loadMessages\(animate\);[\s\S]*?if \(!mine\(\)\) return;[\s\S]*?chatSwitchReady\(\);[\s\S]*?await waitForChatSwitch\(\);[\s\S]*?if \(!mine\(\)\) return;[\s\S]*?renderTranscript\(true\);/, 'the new chat is not painted under the winning ticket');
   assert.match(app, /if \(animate && mine\(\)\) \{[\s\S]{0,300}?finishChatSwitch\(\);[\s\S]{0,300}?renderComposer\(\);/, 'a stale open can lift the curtain');
+  assert.match(app, /if \(takeChatReload\(\)\) loadMessages\(\)\.catch\(\(\) => \{\}\);/, 'the winning switch never runs the reload that arrived behind its curtain');
   assert.match(app, /async function loadMessages\(forSwitch = false\)/, 'background message loads are not told apart from the switch load');
-  assert.match(app, /if \(state\.switching && !switchingLoad\) return;/, 'a poll can race the winning switch load');
+  assert.match(app, /if \(state\.switching && !switchingLoad\) \{\s*deferChatReload\(\);\s*return;\s*\}/, 'a poll can race the winning switch load or be dropped');
+  assert.match(app, /state\.busy = false;\s*state\.busyInfo = null;/, 'the old chat busy flag can revive a stopped chat pane');
   const transcript = read('web/transcript.js');
   assert.match(transcript, /if \(state\.switching && !forced\) return;/, 'polls can replace the transcript mid-fade');
   assert.match(transcript, /arrive\(el, seenRows, firstDraw && !settleArrivals\);/, 'a switch adds row arrivals on top of the fade');

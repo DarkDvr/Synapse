@@ -12,7 +12,15 @@ import { renderMarkdown } from './md.js';
 import { EV, turnEnded, turnOver, shortEvent } from './events.js';
 import { busyNow, endedOnCut, idleTurnCanSettle, settleIdleView } from './turn-live.js';
 import { state } from './state.js';
-import { beginChatSwitch, chatSwitchReady, waitForChatSwitch, finishChatSwitch } from './chat-switch.js';
+import {
+  beginChatSwitch,
+  chatSwitchReady,
+  waitForChatSwitch,
+  finishChatSwitch,
+  deferChatReload,
+  clearChatReload,
+  takeChatReload,
+} from './chat-switch.js';
 import { resumeLiveTurn } from './live-resume.js';
 import { stashDraft, readDraft } from './drafts.js';
 import { waitBegin, waitStep, waitReasoning, waitWriting, waitRetry, waitMetrics, waitHolding, waitEnd, waitingText } from './waiting.js';
@@ -981,6 +989,7 @@ let sessionAsked = 0;
 async function openSession(id, { keepDraft = false, animate = false } = {}) {
   const asked = ++sessionAsked;
   const mine = () => asked === sessionAsked && state.sessionId === id;
+  clearChatReload();
   if (animate) beginChatSwitch();
   else finishChatSwitch();
   if (animate) clearSelection();
@@ -1030,6 +1039,9 @@ async function openSession(id, { keepDraft = false, animate = false } = {}) {
   // The project lock belongs to the chat that was open, like the permissions and the
   // trace. Keeping it let the previous chat's "busy" answer read as this chat's work,
   // which armed the finished-work chime and sounded it when the poll caught up (14 Nov).
+  // The event flag is per chat too: leaving it true while the new transcript loaded
+  // let a stopped chat recover the previous turn's reasoning into a thinking pane.
+  state.busy = false;
   state.busyInfo = null;
   state.busyInfoSession = null;
   // A stop notice belongs to the chat it was pressed in, and the poll that follows
@@ -1119,6 +1131,9 @@ async function openSession(id, { keepDraft = false, animate = false } = {}) {
       // Send and Stop were held while the new state was taking over. Repaint once the
       // curtain is opening so the controls match the chat now in front of the operator.
       renderComposer();
+      // A reload asked for during the switch may carry the final answer or the turn's
+      // idle snapshot. Run it now instead of losing it behind the curtain.
+      if (takeChatReload()) loadMessages().catch(() => {});
     }
   }
 }
@@ -1368,6 +1383,7 @@ function closeReasoningFolds() {
 
 function showNothing() {
   finishChatSwitch();
+  clearChatReload();
   flushClocks();
   endWait();
   clearModeNote();
@@ -1426,8 +1442,13 @@ async function loadMessages(forSwitch = false) {
   const id = state.sessionId;
   if (!id) return;
   // Background polls must not race a deliberate switch's winning request or paint
-  // half-loaded state under its curtain. The open itself passes forSwitch.
-  if (state.switching && !switchingLoad) return;
+  // half-loaded state under its curtain. Remember them instead of dropping them: the
+  // last event of a turn can land exactly inside this window. The winning open runs
+  // one fresh reload the moment the curtain lifts; the open itself passes forSwitch.
+  if (state.switching && !switchingLoad) {
+    deferChatReload();
+    return;
+  }
   const asked = ++messagesAsked;
   /** Is this answer still the one the page is waiting for? */
   const current = () => state.sessionId === id && asked === messagesAsked;

@@ -87,6 +87,20 @@ test('a late delta cannot open a pane again, and a new chat starts with none', (
   assert.match(source('app.js'), /state\.sessionTrace = \{ key: '', stream: null \};/, 'opening a chat drops the last one\'s pane');
 });
 
+test('a poll that finds the session idle clears busy before it can recover a pane', () => {
+  const js = source('pending.js');
+  const clearsIdle = js.indexOf('!state.busyInfo.busy');
+  const clearsNotActive = js.indexOf('!active.has(state.sessionId)');
+  const recovers = js.indexOf('const resumed = resumeLiveTurn()');
+  assert.ok(clearsIdle > 0 && clearsNotActive > clearsIdle, 'the idle poll has no complete idle guard');
+  assert.ok(clearsIdle < recovers, 'an idle answer can resume a finished turn\'s pane before clearing busy');
+  assert.doesNotMatch(
+    js.slice(recovers),
+    /if \(state\.sessionId && state\.busy && state\.busyInfo && !state\.busyInfo\.busy && !currentRun\(\)\)/,
+    'a second stale-busy clear remains after resumeLiveTurn',
+  );
+});
+
 // The pane vanished right after a shell call in Single mode (21 Nov): the page's `busy` was
 // being read out of the transcript, and between two steps of one turn the transcript's last
 // message is complete — that is the step which issued the tool call. The engine's own list of
@@ -135,4 +149,3 @@ test('an alarm between two steps splits the turn instead of sinking to its botto
   assert.equal(alarmBreaks(messages, []).size, 0, 'no alarm, no break');
   assert.equal(alarmBreaks(messages, [999]).size, 0, 'an alarm after the last step breaks nothing');
 });
-
