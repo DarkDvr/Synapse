@@ -62,6 +62,22 @@ The imagegen batch claims **once for all jobs**. It does not release between the
 and it keeps both pools through unload, renderer startup, stuck-render recovery, cleanup and
 restore. A denied card or a failed reservation happens before any host model is touched.
 
+### The local turn that calls imagegen
+
+A local model calling its own `imagegen` tool is paused inside that running tool call while
+it still owns RAM+VRAM. Treating that call as another project caused a self-deadlock: the
+tool waited for the lease held by the very turn waiting for the tool result.
+
+The arbiter now recognizes the one safe nested case: requester `imagegen`, holder
+`local-model`, both with the same non-empty project directory, and every requested memory
+pool owned by that holder. The imagegen child borrows the pools immediately (not through
+the FIFO), the parent is marked suspended and its hold timer pauses, and other projects stay
+queued. On child release the parent resumes with its remaining hold before FIFO waiters are
+pumped. If the child crashes/expires, the parent resumes then; if the parent was released by
+Stop meanwhile, the child finishes alone and then resources go to the next waiter. A nested
+batch forces Keep Warm off so its last render frees the image model and restores Glia before
+the paused local turn continues. `grants` carry `nested:true` only for this case.
+
 ## Decisive memory handover
 
 The arbiter prevents active jobs overlapping, but a **warm ComfyUI** can still own RAM/VRAM
@@ -109,13 +125,16 @@ Host tools use loopback only:
   both queues. Tokens never appear.
   Malformed JSON on a host write route is a 400 client error; it leaves the ledger unchanged.
 
-Broadcasts use `kind:'resources'`: `resources.queued`, `resources.granted`, `resources.renewed`, `resources.released`
-and `resources.left`. They carry a snapshot for the rail/UI, never a token. A queued request
+Broadcasts use `kind:'resources'`: `resources.queued`, `resources.granted`, `resources.renewed`, `resources.released`,
+`resources.resumed` and `resources.left`. They carry a snapshot for the rail/UI, never a token. A queued request
 also schedules the pending poll and emits a short toast.
 
 `GET /api/pending?session=...` adds `resourceWait`: this project's first queued request,
 the holder and their resources, and how many requests are ahead. The chat draws a harness
-waiting post (`.msg-wait`) with the memory/resource names, holder and queue position; it
+waiting post (`.msg-wait`) that speaks only about this request: for RAM+VRAM it says
+“Your request needs host PC's RAM and VRAM, so it was placed in queue until resources become
+available. Tasks ahead of you: N.” The names follow what the request actually needs
+(RAM/VRAM, or screen and keyboard/mouse); it does not name the holder. It
 survives switching projects and reloading. The local server's existing waiting post remains
 for the per-server queue stage. A resource wait also blocks idle-turn settlement so a live
 turn waiting for memory is not mistaken for finished. `GET /api/resources` is the

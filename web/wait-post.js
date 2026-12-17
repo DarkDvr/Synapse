@@ -36,20 +36,19 @@ export function waitPostHtml(lease, resourceWait = null) {
   const resources = resourceWait?.waiting;
   if (!resources) return serverHtml;
   const label = String(resources.resourcesLabel || (resources.resources || []).join(' + ')).trim() || 'machine resources';
-  const holder = String(resources.holder || '').trim();
-  const held = String(resources.holderResources || '').trim();
   const ahead = Array.isArray(resourceWait?.ahead) ? resourceWait.ahead.filter(Boolean) : [];
-  let sentence;
-  if (!ahead.length) {
-    sentence = holder
-      ? `${holder} is using ${held || label}. This request is first in line for ${label} and starts when that use ends.`
-      : `${label} is in use. This request is first in line and starts when the current use ends.`;
-  } else {
-    const names = ahead.slice(0, 3).join(', then ') + (ahead.length > 3 ? `, then ${ahead.length - 3} more` : '');
-    sentence =
-      `${label} is ${holder ? `held by ${holder}` : 'busy'} — ${ahead.length} ` +
-      `${ahead.length === 1 ? 'request is' : 'requests are'} ahead of this one (${names}). This request starts after them.`;
-  }
+  const names = { ram: 'RAM', vram: 'VRAM', screen: 'screen', input: 'keyboard and mouse' };
+  const ids = resources.resources || [];
+  const parts = ids.map((id) => names[id]).filter(Boolean);
+  const wanted = parts.length > 1
+    ? (ids.includes('screen') && ids.includes('input') && ids.length === 2
+      ? 'screen, keyboard and mouse'
+      : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`)
+    : parts[0] || label.replace(/\s*\+\s*/g, ' and ');
+  const room = Number(resourceWait?.aheadCount ?? ahead.length) || 0;
+  const sentence =
+    `Your request needs host PC's ${wanted}, so it was placed in queue until resources become available. ` +
+    `Tasks ahead of you: ${Math.max(0, room)}.`;
   return `${serverHtml}${waitingHtml(`waiting for ${label}`, sentence)}`;
 }
 

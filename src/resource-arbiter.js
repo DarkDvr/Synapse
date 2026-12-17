@@ -143,7 +143,19 @@ export function createResourceArbiter({
     return true;
   }
 
-  function grant(wait, { queued = true } = {}) {
+  /** A local model calling imagegen is paused on that tool call, not competing with
+   *  it. Let that same project's imagegen borrow both memory pools, then restore the
+   *  local turn's ownership when the batch releases. Other projects keep waiting. */
+  function nestedParentFor(ids, owner) {
+    if (owner?.kind !== 'imagegen' || !owner.dir) return null;
+    const dir = String(owner.dir).replace(/[\\/]+$/, '').toLowerCase();
+    const parent = held.get(ids[0]);
+    if (!parent || parent.owner?.kind !== 'local-model' || parent.suspendedBy) return null;
+    if (String(parent.owner.dir || '').replace(/[\\/]+$/, '').toLowerCase() !== dir) return null;
+    return ids.every((id) => held.get(id) === parent) && byToken.get(parent.token) === parent ? parent : null;
+  }
+
+  function grant(wait, { queued = true, nestedParent = null } = {}) {
     const at = now();
     let token = '';
     // Random collisions are vanishingly unlikely, but a faulty/repeating random
@@ -169,6 +181,15 @@ export function createResourceArbiter({
       holdMs: wait.holdMs,
     };
     byToken.set(token, lease);
+    if (nestedParent) {
+      lease.nested = true;
+      lease.parent = nestedParent;
+      if (nestedParent.holdTimer) clearTimeout(nestedParent.holdTimer);
+      nestedParent.holdTimer = null;
+      nestedParent.suspendedBy = lease;
+      for (const id of lease.resources) if (held.get(id) === nestedParent) held.delete(id);
+      log?.info?.(`resources: ${lease.owner.label || 'imagegen'} borrows ${resourceLabel(lease.resources)} from the active local turn in the same project`);
+    }
     for (const id of lease.resources) held.set(id, lease);
     lease.holdTimer = setTimeout(() => {
       if (byToken.get(token) === lease) release(token, 'the lease expired');
@@ -192,6 +213,7 @@ export function createResourceArbiter({
     owner: { ...lease.owner },
     at: lease.at,
     expiresAt: lease.expiresAt,
+    ...(lease.nested ? { nested: true } : {}),
   });
 
   function pump() {
@@ -232,6 +254,12 @@ export function createResourceArbiter({
       });
     }
     const cleanOwner = publicOwner(owner);
+    const nestedParent = nestedParentFor(ids, cleanOwner);
+    if (nestedParent) {
+      const hold = boundedHold(holdMs, defaultHoldMs);
+      const lease = grant({ resources: ids, owner: cleanOwner, holdMs: hold }, { nestedParent });
+      return Promise.resolve(publicLease(lease));
+    }
     const id = `rq_${(seq += 1).toString(36)}`;
     const at = now();
     return new Promise((resolve) => {
@@ -289,6 +317,21 @@ export function createResourceArbiter({
     for (const id of lease.resources) if (held.get(id) === lease) held.delete(id);
     log?.info?.(`resources: ${lease.owner.label || lease.owner.kind || 'a caller'} released ${resourceLabel(lease.resources)} (${why})`);
     announce('resources.released', { leaseId: lease.id, resources: [...lease.resources], owner: { ...lease.owner }, why });
+    const parent = lease.parent;
+    if (parent && parent.suspendedBy === lease && byToken.get(parent.token) === parent) {
+      parent.suspendedBy = null;
+      if (parent.expiresAt <= now()) {
+        release(parent.token, 'the lease expired while its project tool ran');
+      } else {
+        for (const id of parent.resources) if (!held.has(id)) held.set(id, parent);
+        parent.holdTimer = setTimeout(() => {
+          if (byToken.get(parent.token) === parent && !parent.suspendedBy) release(parent.token, 'the lease expired');
+        }, Math.max(1, parent.expiresAt - now()));
+        parent.holdTimer.unref?.();
+        const { token: _parentToken, ...visible } = publicLease(parent);
+        announce('resources.resumed', { lease: visible });
+      }
+    }
     pump();
     return { ok: true, released: true, resources: [...lease.resources] };
   }
@@ -303,10 +346,12 @@ export function createResourceArbiter({
     const at = now();
     lease.holdMs = ms;
     lease.expiresAt = at + ms;
-    lease.holdTimer = setTimeout(() => {
-      if (byToken.get(lease.token) === lease) release(lease.token, 'the lease expired');
-    }, Math.max(1, ms));
-    lease.holdTimer.unref?.();
+    if (!lease.suspendedBy) {
+      lease.holdTimer = setTimeout(() => {
+        if (byToken.get(lease.token) === lease && !lease.suspendedBy) release(lease.token, 'the lease expired');
+      }, Math.max(1, ms));
+      lease.holdTimer.unref?.();
+    }
     log?.info?.(`resources: ${lease.owner.label || lease.owner.kind || 'a caller'} renewed ${resourceLabel(lease.resources)} for ${Math.round(ms / 60_000)}m (${lease.id})`);
     const { token: _private, ...visible } = publicLease(lease);
     announce('resources.renewed', { lease: visible });

@@ -183,7 +183,7 @@ test('the waiting post names the server and who has it', async () => {
   assert.match(html, /starts when that turn ends/, 'the post must say what happens next');
 });
 
-test('a resource wait draws a chat post naming the memory pools, holder and any request ahead', async () => {
+test('a resource wait explains what the request needs and how many tasks are ahead', async () => {
   const { waitPostHtml } = await import('../web/wait-post.js');
   const html = waitPostHtml(null, {
     waiting: {
@@ -197,20 +197,22 @@ test('a resource wait draws a chat post naming the memory pools, holder and any 
     aheadCount: 1,
   });
   assert.match(html, /waiting for RAM \+ VRAM/);
-  assert.match(html, /RAM \+ VRAM is held by Yuliya NY Quest image tool/);
-  assert.match(html, /1 request is ahead of this one \(Alpha - Architect\)/);
+  assert.match(html, /Your request needs host PC&#39;s RAM and VRAM, so it was placed in queue until resources become available\. Tasks ahead of you: 1\./);
+  assert.doesNotMatch(html, /Yuliya NY Quest image tool|Alpha - Architect/, 'the card talks about this request, not who holds it');
   const first = waitPostHtml(null, {
     waiting: { resourcesLabel: 'RAM + VRAM', holder: 'image tool', holderResources: 'RAM + VRAM', since: 2 },
     ahead: [],
     aheadCount: 0,
   });
-  assert.match(first, /first in line for RAM \+ VRAM/);
+  assert.match(first, /Your request needs host PC&#39;s RAM and VRAM.*Tasks ahead of you: 0\./);
   const both = waitPostHtml(
     { waiting: { server: 'PolyStrata', holder: 'someone' }, ahead: [], held: { server: 'PolyStrata' } },
     { waiting: { resourcesLabel: 'RAM', holder: 'image tool', holderResources: 'RAM', since: 2 }, ahead: [] },
   );
   assert.match(both, /waiting for the local server/);
   assert.match(both, /waiting for RAM/, 'both stages can be explained at once');
+  const screen = waitPostHtml(null, { waiting: { resources: ['screen', 'input'], resourcesLabel: 'Screen + keyboard and mouse' }, ahead: [], aheadCount: 0 });
+  assert.match(screen, /Your request needs host PC&#39;s screen, keyboard and mouse.*Tasks ahead of you: 0\./);
 });
 
 test('states are per chat, and a finished chat is reported once', () => {

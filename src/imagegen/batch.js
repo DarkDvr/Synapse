@@ -40,7 +40,7 @@ export async function runImageBatch(jobs, ops = {}) {
   if (!Array.isArray(jobs) || !jobs.length) {
     return { denied: null, permissionError: null, failure: null, outcomes: [], released: null, restore: null };
   }
-  const cfg = jobs[0].cfg || {};
+  let cfg = jobs[0].cfg || {};
   let loaded = [];
   try {
     loaded = await ops.loadedModels(cfg.engine);
@@ -100,6 +100,13 @@ export async function runImageBatch(jobs, ops = {}) {
         released: null,
         restore: null,
       };
+    }
+    if (resources.nested) {
+      // This render was called by the very local turn that owns RAM/VRAM and is
+      // paused waiting for the tool. Hand the memory back ready for that turn:
+      // keepWarm would leave both models competing when the parent resumes.
+      cfg = { ...cfg, keepWarm: false };
+      jobs = jobs.map((job) => ({ ...job, cfg: { ...job.cfg, keepWarm: false } }));
     }
   }
 

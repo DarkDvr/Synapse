@@ -252,6 +252,18 @@ test('a refused resource reservation stops before unloading any local model or s
   assert.equal(calls.some((row) => ['release', 'render', 'wait', 'restore'].includes(row[0])), false);
 });
 
+test('a nested imagegen call from an active local turn never keeps the renderer warm beside the resuming model', async () => {
+  const { ops, calls } = makeOps();
+  const cfg = { ...CFG, keepWarm: true };
+  ops.acquireResources = async () => ({ ok: true, token: 'borrowed-from-parent', resources: ['ram', 'vram'], nested: true });
+  ops.releaseResources = async (claim) => { calls.push(['release-resources', claim.token, claim.nested]); };
+  const batch = await runImageBatch([job(1, cfg), job(2, cfg)], ops);
+  assert.equal(batch.failure, null);
+  assert.deepEqual(calls.filter((row) => row[0] === 'render').map((row) => row[2]), [true, false], 'last nested render cleans the image model so Glia can resume');
+  assert.equal(calls.some((row) => row[0] === 'restore'), true, 'the paused local turn gets its model restored');
+  assert.equal(batch.restore.deferred, undefined);
+});
+
 test('a stuck render terminates the renderer and the next job starts on the fresh one', async () => {
   const { ops, calls } = makeOps();
   ops.render = async (item, { warm }) => {

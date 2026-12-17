@@ -107,3 +107,56 @@ test('the external imagegen client renews its short lease while alive and stops 
   assert.match(src, /claim\.stopHeartbeat\?\.\(\)/);
   assert.doesNotMatch(src, /holdMs: 2 \* 60 \* 60 \* 1000/);
 });
+
+test('imagegen called by the active local turn borrows memory from that same project, then returns it', async () => {
+  const ra = createResourceArbiter({ defaultHoldMs: 5000 });
+  const project = 'F:/projects/bunny';
+  const parent = await ra.request({ resources: ['ram', 'vram'], owner: { kind: 'local-model', label: 'Bunny - your message', dir: project }, holdMs: 5000 });
+  let otherSettled = false;
+  const other = ra.request({ resources: ['ram', 'vram'], owner: { kind: 'imagegen', label: 'Other project image tool', dir: 'F:/projects/other' }, holdMs: 5000 }).then((out) => { otherSettled = true; return out; });
+  await wait(10);
+  assert.equal(otherSettled, false);
+  const child = await ra.request({ resources: ['ram', 'vram'], owner: { kind: 'imagegen', label: 'Bunny image tool', dir: `${project}/` }, holdMs: 5000 });
+  assert.equal(child.ok, true);
+  assert.equal(child.nested, true, 'same-project tool call is not queued behind its own paused turn');
+  let snap = ra.snapshot();
+  assert.equal(snap.queue.length, 1, 'the other project stays in FIFO');
+  assert.equal(snap.resources.find((r) => r.id === 'ram').held.owner.kind, 'imagegen');
+  assert.equal(snap.resources.find((r) => r.id === 'vram').held.owner.kind, 'imagegen');
+  ra.release(child.token);
+  snap = ra.snapshot();
+  assert.equal(snap.resources.find((r) => r.id === 'ram').held.owner.label, 'Bunny - your message');
+  assert.equal(otherSettled, false, 'restoring the parent does not hand its resources to another project');
+  ra.release(parent.token);
+  const gotOther = await other;
+  assert.equal(gotOther.ok, true);
+  ra.release(gotOther.token);
+  assert.equal(ra.snapshot().leases.length, 0);
+});
+
+test('a nested tool lease that expires returns control to the still-live local turn', async () => {
+  const ra = createResourceArbiter({ defaultHoldMs: 5000 });
+  const dir = 'F:/projects/bunny';
+  const parent = await ra.request({ resources: ['ram', 'vram'], owner: { kind: 'local-model', label: 'Bunny turn', dir }, holdMs: 500 });
+  const child = await ra.request({ resources: ['ram', 'vram'], owner: { kind: 'imagegen', label: 'Bunny tool', dir }, holdMs: 30 });
+  assert.equal(child.nested, true);
+  await wait(65);
+  const snap = ra.snapshot();
+  assert.equal(snap.resources.find((r) => r.id === 'vram').held.owner.label, 'Bunny turn', 'parent resumes after a crashed child expires');
+  assert.equal(snap.leases.some((l) => l.owner.label === 'Bunny tool'), false);
+  ra.release(parent.token);
+  assert.equal(ra.snapshot().leases.length, 0);
+});
+
+test('if the parent ends during a nested tool, the child finishes alone and releases normally', async () => {
+  const ra = createResourceArbiter({ defaultHoldMs: 5000 });
+  const dir = 'F:/projects/bunny';
+  const parent = await ra.request({ resources: ['ram', 'vram'], owner: { kind: 'local-model', label: 'Bunny turn', dir }, holdMs: 5000 });
+  const child = await ra.request({ resources: ['ram', 'vram'], owner: { kind: 'imagegen', label: 'Bunny tool', dir }, holdMs: 5000 });
+  assert.equal(child.nested, true);
+  assert.equal(ra.release(parent.token).ok, true, 'Stop can still release the local turn token while the tool runs');
+  assert.equal(ra.snapshot().resources.find((r) => r.id === 'ram').held.owner.label, 'Bunny tool');
+  assert.equal(ra.release(child.token).ok, true);
+  assert.equal(ra.snapshot().leases.length, 0);
+  assert.equal(ra.snapshot().resources.some((r) => r.held), false);
+});
