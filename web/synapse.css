@@ -684,14 +684,51 @@ body.dark .sidebar-bottom,
 .resource-chip.is-in-use { color: var(--yellow); border-color: rgba(237, 194, 90, 0.65); background: rgba(237, 194, 90, 0.09); }
 .resource-chip:hover,
 .resource-chip:focus-visible { filter: brightness(1.22); background: rgba(255, 255, 255, 0.075); outline: none; }
-.ledger-modal { width: min(620px, 100%); }
-.ledger-body { overflow-y: auto; overscroll-behavior: contain; padding: 2px 0; }
-.ledger-section { margin: 14px 0 6px; color: var(--yellow); font: 600 10.5px var(--mono); letter-spacing: 0.08em; text-transform: uppercase; }
-.ledger-item { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 12px; padding: 9px 2px; border-top: 1px solid rgba(255,255,255,.065); font-size: 12px; line-height: 1.45; }
-.ledger-item > :first-child { color: #f0f1f3; font-weight: 600; }
-.ledger-item > :last-child { min-width: 0; color: #aeb2b9; overflow-wrap: anywhere; }
-.ledger-empty { padding: 10px 2px; border-top: 1px solid rgba(255,255,255,.065); color: var(--muted); font-size: 12px; }
-.ledger-note { padding: 9px 2px 4px; border-top: 1px solid rgba(255,255,255,.065); color: #aeb2b9; font-size: 11.5px; line-height: 1.5; }
+/* The Machine Resources dialog: calm dark panel, scarce pools as four readable
+   tiles, then queues grouped by the stage they are actually waiting at. */
+.ledger-modal { width: min(700px, 100%); padding: 27px 30px 26px; }
+.ledger-modal .panel-head { align-items: center; margin: 0; }
+.ledger-modal h3 { margin: 0; color: #f2f3f5; font: 750 20px/1.25 var(--display); letter-spacing: -.25px; }
+.ledger-modal .modal-sub { margin: 7px 0 23px; color: #989da6; font-size: 12.5px; line-height: 1.55; }
+.ledger-modal .close-x { width: 28px; height: 28px; padding: 0; display: inline-flex; align-items: center; justify-content: center; font-size: 19px; border-radius: 9px; }
+.ledger-body { overflow-y: auto; overscroll-behavior: contain; padding: 0; }
+.ledger-label, .ledger-subhead { color: var(--yellow); font: 700 9.5px/1.2 var(--mono); letter-spacing: .1em; text-transform: uppercase; }
+.ledger-pools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin: 11px 0 24px; }
+.ledger-pool { min-width: 0; min-height: 72px; padding: 12px 13px 11px; border-radius: 11px; border: 1px solid #32363d; background: rgba(255,255,255,.024); }
+.ledger-pool.is-busy { border-color: rgba(237,194,90,.25); background: linear-gradient(135deg, rgba(237,194,90,.075), rgba(237,194,90,.02)); }
+.ledger-pool-head { display: flex; align-items: center; gap: 7px; }
+.ledger-pool-dot { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 3px rgba(53,192,138,.12); }
+.ledger-pool.is-busy .ledger-pool-dot { background: var(--yellow); box-shadow: 0 0 0 3px rgba(237,194,90,.13); }
+.ledger-pool-name { color: #f0f1f3; font: 700 10px/1 var(--mono); letter-spacing: .08em; }
+.ledger-pool-state { margin-left: auto; color: var(--green); font: 700 8.5px/1 var(--mono); letter-spacing: .07em; text-transform: uppercase; }
+.ledger-pool.is-busy .ledger-pool-state { color: var(--yellow); }
+.ledger-pool-holder { margin-top: 10px; color: #d8dbe0; font-size: 11.5px; line-height: 1.4; overflow-wrap: anywhere; }
+.ledger-pool.is-free .ledger-pool-holder { color: #8b919b; }
+.ledger-heading { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; color: #f0f1f3; font: 700 14px/1.2 var(--display); letter-spacing: -.1px; }
+.ledger-count { display: inline-flex; align-items: center; justify-content: center; min-width: 21px; height: 19px; padding: 0 6px; box-sizing: border-box; border-radius: 999px; color: var(--yellow); background: rgba(237,194,90,.12); font: 700 9.5px/1 var(--mono); letter-spacing: 0; }
+.ledger-heading .ledger-count, .ledger-subhead .ledger-count { margin-left: auto; }
+.ledger-waiting { padding: 3px 11px 4px; border-radius: 12px; border: 1px solid rgba(255,255,255,.07); background: rgba(255,255,255,.022); }
+.ledger-subhead { display: flex; align-items: center; gap: 8px; margin: 14px 2px 4px; color: #aeb2ba; }
+.ledger-waiting > .ledger-wait + .ledger-subhead { margin-top: 4px; padding-top: 13px; border-top: 1px solid rgba(255,255,255,.07); }
+.ledger-help { margin: 0 2px 5px; color: #9297a0; font-size: 11.5px; line-height: 1.5; }
+.ledger-wait { display: flex; align-items: flex-start; gap: 10px; padding: 10px 1px; border-bottom: 1px solid rgba(255,255,255,.065); }
+.ledger-wait:last-child { border-bottom: 0; }
+.ledger-pos { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 22px; height: 22px; box-sizing: border-box; border-radius: 7px; color: var(--yellow); border: 1px solid rgba(237,194,90,.27); background: rgba(237,194,90,.055); font: 700 9.5px/1 var(--mono); }
+.ledger-wait.is-local .ledger-pos { color: #aeb2ba; border-color: #383c44; background: rgba(255,255,255,.025); }
+.ledger-wait-copy { display: flex; flex: 1 1 auto; flex-direction: column; gap: 2px; min-width: 0; padding-top: 3px; }
+.ledger-wait-name { color: #e8eaed; font-size: 12.5px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.ledger-wait-reason { color: #969ba4; font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
+.ledger-need, .ledger-stage { flex: none; align-self: center; max-width: 42%; padding: 4px 7px; border-radius: 6px; font: 600 9px/1.25 var(--mono); letter-spacing: .025em; text-align: right; white-space: normal; overflow-wrap: anywhere; }
+.ledger-need { color: var(--yellow); border: 1px solid rgba(237,194,90,.24); background: rgba(237,194,90,.055); }
+.ledger-stage { color: #b8bcc4; border: 1px solid #343840; background: rgba(255,255,255,.025); }
+.ledger-empty { display: flex; align-items: center; gap: 8px; padding: 11px 2px; color: #8f949d; font-size: 12px; line-height: 1.4; }
+.ledger-empty-dot { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 3px rgba(53,192,138,.12); }
+@media (max-width: 520px) {
+  .ledger-modal { padding: 23px 20px; }
+  .ledger-pools { gap: 7px; }
+  .ledger-pool { padding: 11px; }
+  .ledger-need, .ledger-stage { max-width: 36%; }
+}
 /* Which Synapse is running has one home, the title bar's chip: a second line at
    the foot of the status block printed the same number twice. */
 /* Remote Access: a two-state switch, not a button that says "On". The label is

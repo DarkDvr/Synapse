@@ -58,6 +58,8 @@ export function resourceLedgerDetail(snapshot = {}) {
   const name = (owner) => owner?.label || owner?.kind || 'another request';
   const resources = (snapshot.resources || []).map((row) => ({
     label: row.label || String(row.id || '').toUpperCase(),
+    inUse: Boolean(row.held),
+    holder: row.held ? name(row.held.owner) : '',
     held: row.held ? `${name(row.held.owner)} — ${(row.held.resources || []).join(' + ').toUpperCase()}` : 'Free',
   }));
   const queue = (snapshot.queue || []).map((wait, index) => ({
@@ -77,20 +79,36 @@ export function resourceLedgerDetail(snapshot = {}) {
 /** Pure dialog markup. Escaped text only: labels came from clients/projects. */
 export function resourceLedgerBodyHtml(snapshot) {
   const view = resourceLedgerDetail(snapshot);
-  const holders = view.resources.map((row) =>
-    `<div class="ledger-item"><span>${esc(row.label)}</span><span>${esc(row.held)}</span></div>`).join('');
+  const holders = view.resources.map((row) => `<div class="ledger-pool ${row.inUse ? 'is-busy' : 'is-free'}">
+          <div class="ledger-pool-head"><span class="ledger-pool-dot"></span><span class="ledger-pool-name">${esc(row.label)}</span><span class="ledger-pool-state">${row.inUse ? 'In use' : 'Free'}</span></div>
+          <div class="ledger-pool-holder">${row.inUse ? esc(row.holder) : 'Nothing is using it'}</div>
+        </div>`).join('');
   const memoryWaiters = view.queue.map((row) =>
-      `<div class="ledger-item"><span>${row.position}. ${esc(row.label)}</span><span>${esc(row.resources)}${row.reason ? ` — ${esc(row.reason)}` : ''}</span></div>`).join('');
+      `<div class="ledger-wait is-memory">
+          <span class="ledger-pos">${row.position}</span>
+          <div class="ledger-wait-copy"><span class="ledger-wait-name">${esc(row.label)}</span>${row.reason ? `<span class="ledger-wait-reason">${esc(row.reason)}</span>` : ''}</div>
+          <span class="ledger-need">${esc(row.resources)}</span>
+        </div>`).join('');
   const localWaiters = view.localQueue.length
-    ? `<div class="ledger-note">These projects are waiting for their turn with the local model. They will need RAM and VRAM when their turn starts.</div>` +
+    ? `<div class="ledger-subhead"><span>Waiting for the local model</span><span class="ledger-count">${view.localQueue.length}</span></div>
+        <p class="ledger-help">These projects take turns with the local model. RAM and VRAM are requested when each turn starts.</p>` +
       view.localQueue.map((row) =>
-        `<div class="ledger-item"><span>${row.position}. ${esc(row.label)}</span><span>Next up on ${esc(row.server)}</span></div>`).join('')
+        `<div class="ledger-wait is-local">
+          <span class="ledger-pos">${row.position}</span>
+          <div class="ledger-wait-copy"><span class="ledger-wait-name">${esc(row.label)}</span></div>
+          <span class="ledger-stage">Next up on ${esc(row.server)}</span>
+        </div>`).join('')
     : '';
-  const waiting = memoryWaiters || localWaiters
-    ? memoryWaiters + localWaiters
-    : '<div class="ledger-empty">Nothing is waiting in line.</div>';
-  return `<div class="ledger-section">In use now</div>${holders || '<div class="ledger-empty">Nothing has reported yet.</div>'}` +
-    `<div class="ledger-section">Waiting</div>${waiting}`;
+  const memoryCount = view.queue.length ? `<span class="ledger-count">${view.queue.length}</span>` : '';
+  const memoryGroup = memoryWaiters ? `<div class="ledger-subhead"><span>Waiting for memory or screen</span>${memoryCount}</div>${memoryWaiters}` : '';
+  const total = view.queue.length + view.localQueue.length;
+  const waiting = total
+    ? memoryGroup + localWaiters
+    : '<div class="ledger-empty"><span class="ledger-empty-dot"></span><span>Nothing is waiting in line.</span></div>';
+  return `<div class="ledger-label">In use now</div>
+      <div class="ledger-pools">${holders || '<div class="ledger-empty"><span>Nothing has reported yet.</span></div>'}</div>
+      <div class="ledger-heading"><span>Waiting in line</span>${total ? `<span class="ledger-count">${total}</span>` : ''}</div>
+      <div class="ledger-waiting">${waiting}</div>`;
 }
 
 /** Paint the dialog body from a read-only server snapshot. */

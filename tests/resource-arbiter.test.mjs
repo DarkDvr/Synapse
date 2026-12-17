@@ -104,6 +104,7 @@ test('the chat view names the holder and how many requests are ahead without exp
   assert.equal(view.waiting.holder, 'Yuliya image tool');
   assert.deepEqual(view.ahead, ['Alpha turn']);
   assert.equal(view.aheadCount, 1);
+  assert.equal(view.tasksAhead, 2, 'the task using RAM+VRAM is also ahead, plus the queued task');
   const hidden = ra.forOwner({ dir: 'F:\\p\\beta' }, { skip: (dir) => String(dir).includes('alpha') });
   assert.deepEqual(hidden.ahead, ['another request']);
   assert.equal(JSON.stringify(view).includes(hold.token), false);
@@ -112,6 +113,18 @@ test('the chat view names the holder and how many requests are ahead without exp
   ra.release(a.token);
   const b = await two;
   ra.release(b.token);
+});
+
+test('the first waiter behind an active holder has one task ahead, not zero', async () => {
+  const ra = createResourceArbiter({ defaultHoldMs: 1000 });
+  const holder = await ra.request({ resources: ['ram', 'vram'], owner: owner('Holder', { dir: 'F:\\p\\holder' }) });
+  const pending = ra.request({ resources: ['ram', 'vram'], owner: owner('First waiter', { dir: 'F:\\p\\first' }), waitMs: 500 });
+  const view = ra.forOwner({ dir: 'F:\\p\\first' });
+  assert.equal(view.aheadCount, 0, 'no earlier queued request');
+  assert.equal(view.tasksAhead, 1, 'the active holder is one task ahead');
+  ra.release(holder.token);
+  const got = await pending;
+  ra.release(got.token);
 });
 
 test('a synchronous claim records an already-approved screen grant and refuses a conflicting one', async () => {

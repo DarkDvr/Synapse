@@ -98,8 +98,8 @@ test('the ledger dialog names every pool holder and numbered FIFO waiter', () =>
     ],
   });
   assert.deepEqual(detail.resources, [
-    { label: 'RAM', held: 'Alpha Architect — RAM + VRAM' },
-    { label: 'VRAM', held: 'Free' },
+    { label: 'RAM', inUse: true, holder: 'Alpha Architect', held: 'Alpha Architect — RAM + VRAM' },
+    { label: 'VRAM', inUse: false, holder: '', held: 'Free' },
   ]);
   assert.deepEqual(detail.queue, [
     { position: 1, label: 'Beta image tool', resources: 'RAM + VRAM', reason: 'render one picture' },
@@ -110,7 +110,7 @@ test('the ledger dialog names every pool holder and numbered FIFO waiter', () =>
 
 test('projects queued for the local model are visible and readable in the same dialog', () => {
   const snapshot = {
-    resources: [{ id: 'ram', label: 'RAM', held: { owner: { label: 'First project - Architect' }, resources: ['ram', 'vram'] } }],
+    resources: [{ id: 'ram', label: 'RAM', held: { owner: { label: 'First project - Architect' }, resources: ['ram', 'vram'] } }, { id: 'vram', label: 'VRAM', held: { owner: { label: 'First project - Architect' }, resources: ['ram', 'vram'] } }],
     queue: [],
     localQueue: [
       { waiter: 'Fourth project - your message', server: 'Glia', dir: 'F:\\p\\fourth' },
@@ -124,7 +124,7 @@ test('projects queued for the local model are visible and readable in the same d
     { position: 2, label: '<img onerror=boo> - Architect', server: 'Glia' },
   ]);
   const html = resourceLedgerBodyHtml(snapshot);
-  assert.match(html, /These projects are waiting for their turn with the local model/);
+  assert.match(html, /These projects take turns with the local model/);
   assert.match(html, /Fourth project - your message/);
   assert.match(html, /Next up on Glia/);
   assert.match(html, /&lt;img onerror=boo&gt;/, 'labels stay escaped');

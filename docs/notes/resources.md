@@ -130,7 +130,9 @@ Broadcasts use `kind:'resources'`: `resources.queued`, `resources.granted`, `res
 also schedules the pending poll and emits a short toast.
 
 `GET /api/pending?session=...` adds `resourceWait`: this project's first queued request,
-the holder and their resources, and how many requests are ahead. The chat draws a harness
+the holder and their resources, earlier waiters, and `tasksAhead`. `tasksAhead` counts the
+task currently using the resources plus each earlier queued task that shares them; one
+holder lease counts once even when it owns both RAM and VRAM. The chat draws a harness
 waiting post (`.msg-wait`) that speaks only about this request: for RAM+VRAM it says
 “Your request needs host PC's RAM and VRAM, so it was placed in queue until resources become
 available. Tasks ahead of you: N.” The names follow what the request actually needs
@@ -150,8 +152,11 @@ waiting count and request labels stay in each chip's tooltip and accessible name
 `web/resource-status.js` polls the read-only snapshot and also refreshes on `resources.*`
 events; it never acquires or releases anything and changes nothing when the snapshot is
 unchanged. Clicking any chip opens a read-only **Machine Resources** dialog: **In use now**
-lists every pool's current holder; **Waiting** lists memory/screen FIFO waiters with their
-reasons and, separately, projects waiting for their turn with the local model. Those local
+is a two-column grid of pool tiles with a green/amber status dot, holder name and state;
+**Waiting in line** shows the total and groups the queues. Memory/screen FIFO waiters are
+numbered rows with their reason and a resource pill; projects waiting for their turn with
+the local model have a separate heading, count, explanation and compact numbered rows with
+a “Next up on” pill. Those local
 waiters are shown in plain language because they request no memory until their turn starts;
 they must not make the dialog say nothing is waiting. RAM/VRAM chip tooltips also include
 them. Escape, the close button or clicking the backdrop closes the dialog; it updates from

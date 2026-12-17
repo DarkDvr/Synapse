@@ -195,24 +195,26 @@ test('a resource wait explains what the request needs and how many tasks are ahe
     },
     ahead: ['Alpha - Architect'],
     aheadCount: 1,
+    tasksAhead: 2,
   });
   assert.match(html, /waiting for RAM \+ VRAM/);
-  assert.match(html, /Your request needs host PC&#39;s RAM and VRAM, so it was placed in queue until resources become available\. Tasks ahead of you: 1\./);
+  assert.match(html, /Your request needs host PC&#39;s RAM and VRAM, so it was placed in queue until resources become available\. Tasks ahead of you: 2\./);
   assert.doesNotMatch(html, /Yuliya NY Quest image tool|Alpha - Architect/, 'the card talks about this request, not who holds it');
   const first = waitPostHtml(null, {
     waiting: { resourcesLabel: 'RAM + VRAM', holder: 'image tool', holderResources: 'RAM + VRAM', since: 2 },
     ahead: [],
     aheadCount: 0,
+    tasksAhead: 1,
   });
-  assert.match(first, /Your request needs host PC&#39;s RAM and VRAM.*Tasks ahead of you: 0\./);
+  assert.match(first, /Your request needs host PC&#39;s RAM and VRAM.*Tasks ahead of you: 1\./);
   const both = waitPostHtml(
     { waiting: { server: 'PolyStrata', holder: 'someone' }, ahead: [], held: { server: 'PolyStrata' } },
     { waiting: { resourcesLabel: 'RAM', holder: 'image tool', holderResources: 'RAM', since: 2 }, ahead: [] },
   );
   assert.match(both, /waiting for the local server/);
   assert.match(both, /waiting for RAM/, 'both stages can be explained at once');
-  const screen = waitPostHtml(null, { waiting: { resources: ['screen', 'input'], resourcesLabel: 'Screen + keyboard and mouse' }, ahead: [], aheadCount: 0 });
-  assert.match(screen, /Your request needs host PC&#39;s screen, keyboard and mouse.*Tasks ahead of you: 0\./);
+  const screen = waitPostHtml(null, { waiting: { resources: ['screen', 'input'], resourcesLabel: 'Screen + keyboard and mouse' }, ahead: [], aheadCount: 0, tasksAhead: 1 });
+  assert.match(screen, /Your request needs host PC&#39;s screen, keyboard and mouse.*Tasks ahead of you: 1\./);
 });
 
 test('states are per chat, and a finished chat is reported once', () => {

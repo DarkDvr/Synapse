@@ -45,7 +45,10 @@ export function waitPostHtml(lease, resourceWait = null) {
       ? 'screen, keyboard and mouse'
       : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`)
     : parts[0] || label.replace(/\s*\+\s*/g, ' and ');
-  const room = Number(resourceWait?.aheadCount ?? ahead.length) || 0;
+  const room = Number(
+    resourceWait?.tasksAhead ??
+      ((resourceWait?.aheadCount ?? ahead.length) + (String(resources.holder || '').trim() ? 1 : 0)),
+  ) || 0;
   const sentence =
     `Your request needs host PC's ${wanted}, so it was placed in queue until resources become available. ` +
     `Tasks ahead of you: ${Math.max(0, room)}.`;

@@ -382,10 +382,11 @@ export function createResourceArbiter({
     const waiting = queue[at];
     const summary = (owner) => (skip && skip(owner.dir) ? 'another request' : owner.label || owner.kind || 'another request');
     const earlier = queue.slice(0, at).filter((other) => other.resources.some((id) => waiting.resources.includes(id)));
-    const holders = waiting.resources
+    const holderLeases = waiting.resources
       .map((id) => held.get(id))
       .filter(Boolean)
-      .filter((lease, idx, list) => list.indexOf(lease) === idx)
+      .filter((lease, idx, list) => list.indexOf(lease) === idx);
+    const holders = holderLeases
       .map((lease) => ({ owner: { ...lease.owner }, resources: [...lease.resources] }));
     return {
       waiting: {
@@ -397,6 +398,10 @@ export function createResourceArbiter({
       },
       ahead: earlier.map((other) => summary(other.owner)),
       aheadCount: earlier.length,
+      // What the operator sees: the task currently using the resources is also
+      // ahead of this one. Each earlier queued task counts once; one holder lease
+      // counts once even when it owns both RAM and VRAM.
+      tasksAhead: earlier.length + holderLeases.length,
     };
   }
 
