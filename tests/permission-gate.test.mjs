@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 
 import { createPermissionGate } from '../src/permission-gate.js';
 import { createDesk } from '../src/desk.js';
+import { createResourceArbiter } from '../src/resource-arbiter.js';
 import { ROOT } from '../src/paths.js';
 import { normalizeSession } from '../src/engines/base.js';
 
@@ -153,6 +154,42 @@ test('with Auto-Permissions on, the desk card is allowed after the same wait', a
   await new Promise((r) => setTimeout(r, 60));
   assert.equal(replies.at(-1)?.decision, 'once');
   assert.equal(desk.holds(PROJECT), true, 'the screen was handed over by the switch');
+});
+
+test('an allowed screen permission waits for the queued desk grant before it may be replied', async () => {
+  const resources = createResourceArbiter({ defaultHoldMs: 60_000 });
+  const desk = createDesk({ resourceArbiter: resources });
+  desk.take({ dir: 'F:/dev/Synapse.Projects/other', role: 'coder-2', task: 't9', reason: 'holding it' });
+  const { gate, replies } = setup({ desk, timeoutMs: 10 });
+  await gate.handle(event('shell', [SHOT]));
+  let finished = false;
+  const awaitingScreen = gate.prepareAnswer('req_1', 'once').then((out) => { finished = true; return out; });
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  assert.equal(finished, false, 'the answer waits while another project owns the screen');
+  assert.equal(resources.snapshot().queue.length, 1);
+  assert.equal(replies.length, 0, 'the caller must not tell the engine "allow" yet');
+  desk.release('first holder finished');
+  const prepared = await awaitingScreen;
+  assert.deepEqual([prepared.desk, prepared.ok, prepared.allowed], [true, true, true]);
+  assert.equal(desk.holds(PROJECT), true, 'the grant exists before the API sends its reply');
+  assert.equal(replies.length, 0, 'the API owns the engine reply after prepareAnswer returns');
+  desk.release('test finished');
+});
+
+test('an auto-allowed screen permission also waits for the resource before replying', async () => {
+  const resources = createResourceArbiter({ defaultHoldMs: 60_000 });
+  const desk = createDesk({ resourceArbiter: resources });
+  desk.take({ dir: 'F:/dev/Synapse.Projects/other', role: 'coder-2', task: 't9', reason: 'holding it' });
+  const { gate, replies } = setup({ desk, timeoutMs: 10 });
+  await gate.setAutoPermissions('ses_1', true, PROJECT);
+  await gate.handle(event('shell', [SHOT]));
+  await new Promise((resolve) => setTimeout(resolve, 35));
+  assert.equal(replies.length, 0, 'full-auto cannot answer allow until the grant is ready');
+  desk.release('first holder finished');
+  await new Promise((resolve) => setTimeout(resolve, 35));
+  assert.deepEqual(replies.map((r) => r.decision), ['once']);
+  assert.equal(desk.holds(PROJECT), true);
+  desk.release('test finished');
 });
 
 test('allowing the card is what hands the screen over, and then it is not asked again', async () => {

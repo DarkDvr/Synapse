@@ -4534,7 +4534,18 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       // request's `save` patterns for the whole project; for an edit those are
       // `*`, so one click would let the AI edit anything, including Synapse. We
       // answer once and remember this exact action + resource for the session.
-      const decision = wanted === 'always' ? 'once' : wanted;
+      let decision = wanted === 'always' ? 'once' : wanted;
+      // Queue a screen-taking permission in the Resource Arbiter BEFORE replying to
+      // the engine. The engine keeps the tool call blocked until we answer, so this
+      // is the safe place to wait: a second allowed command cannot act early.
+      let screenPrepared = null;
+      if (permissionGate?.prepareAnswer) {
+        screenPrepared = await permissionGate.prepareAnswer(body?.requestId, decision);
+        if (screenPrepared?.desk && decision !== 'reject' && !screenPrepared.ok) {
+          decision = 'reject';
+          app.info(`screen permission could not be granted: ${screenPrepared.reason || 'the resources stayed busy'}`);
+        }
+      }
       const entry = permissionLog?.get?.(body?.requestId);
       // Two views can see the same card. The first answer is the answer; the
       // second is not an error, it is a page that was a moment late — it still

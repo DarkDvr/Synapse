@@ -74,6 +74,7 @@ export function createPermissionGate({
   // automatically. Every ask is held here, not only the ones whose switch is on,
   // so flipping the switch arms a card that is already on screen.
   const pendingAsks = new Map(); // requestId -> { request, info, entry, timer }
+  const preparingDesk = new Map(); // requestId -> promise while its queued screen grant is pending
   // Requests the gate is judging right now. The engine lists a request as pending
   // the moment it raises it, and the page polls that list — so a request the
   // policy is about to answer itself (a write inside the project) would reach the
@@ -350,13 +351,23 @@ export function createPermissionGate({
     // A desk card that was allowed by the switch hands the screen over, exactly as
     // the operator's own click does — and the lease still ends when the call does.
     if (p.deskAsk) {
-      desk?.take?.({
-        dir: p.info?.directory,
-        role: p.info?.role,
-        task: p.info?.task,
-        sessionId: p.request?.sessionId,
-        callId: p.request?.toolCallId || null,
-      });
+      const granted = await grantDesk(p);
+      if (!granted.ok) {
+        try {
+          await engine.replyPermission(p.request.sessionId, p.request.requestId, 'reject');
+          onDecision?.({
+            ...p.entry, effect: 'deny', asked: true, decided: true,
+            decidedBy: wait > 0 ? 'timeout' : 'full-auto',
+            reason: `The screen stayed busy: ${granted.reason || 'no grant was available'}`,
+          });
+          log.warn(`a ${wait > 0 ? 'timed-out' : 'full-auto'} screen permission was not granted: ${granted.reason || 'no grant'}`);
+        } catch (err) {
+          pendingAsks.set(p.request.requestId, p);
+          p.timer = null;
+          log.warn(`could not refuse an unavailable screen request: ${err.message}`);
+        }
+        return;
+      }
     }
     try {
       await engine.replyPermission(p.request.sessionId, p.request.requestId, 'once');
@@ -386,6 +397,49 @@ export function createPermissionGate({
       p.timer = null;
       log.warn(`could not answer a ${wait > 0 ? 'timed-out' : 'full-auto'} ${p.request.action || 'tool'} request: ${err.message}`);
     }
+  }
+
+  /** A shell permission that takes the screen gets a real resource lease before
+   *  the engine is told "allow". The reply waits, so the tool cannot act until
+   *  the grant exists. Older desk test doubles keep the synchronous claim. */
+  async function grantDesk(p, { waitMs: waitForScreen = 6 * 60 * 60 * 1000 } = {}) {
+    if (!p?.deskAsk) return { ok: true };
+    const opts = {
+      dir: p.info?.directory,
+      role: p.info?.role,
+      task: p.info?.task,
+      sessionId: p.request?.sessionId,
+      callId: p.request?.toolCallId || null,
+    };
+    if (desk?.takeQueued) {
+      const out = await desk.takeQueued({ ...opts, waitMs: waitForScreen });
+      return out?.ok ? { ok: true, out } : { ok: false, reason: out?.reason || 'the screen resources are busy' };
+    }
+    const out = desk?.take?.(opts);
+    return out?.ok ? { ok: true, out } : { ok: false, reason: out?.reason || 'the screen is not available' };
+  }
+
+  /**
+   * Claim an already-shown gate card for an answer. This removes its timer and
+   * queues the desk grant BEFORE the API replies to the engine. `answered` stays
+   * as the synchronous hook for callers/tests that only clear card bookkeeping.
+   */
+  function prepareAnswer(requestId, decision = '') {
+    const running = preparingDesk.get(requestId);
+    if (running) return running; // a second view waits for the same grant; it never replies early
+    const p = pendingAsks.get(requestId);
+    if (!p) return Promise.resolve({ pending: false, desk: false, ok: true });
+    if (p.timer) clearTimeout(p.timer);
+    pendingAsks.delete(requestId);
+    if (!p.deskAsk) return Promise.resolve({ pending: true, desk: false, ok: true });
+    if (!decision || decision === 'reject') return Promise.resolve({ pending: true, desk: true, ok: true, allowed: false });
+    const work = grantDesk(p).then((granted) => granted.ok
+      ? { pending: true, desk: true, ok: true, allowed: true }
+      : { pending: true, desk: true, ok: false, allowed: false, reason: granted.reason });
+    preparingDesk.set(requestId, work);
+    const done = () => { if (preparingDesk.get(requestId) === work) preparingDesk.delete(requestId); };
+    work.then(done, done);
+    return work;
   }
 
   /**
@@ -680,5 +734,5 @@ export function createPermissionGate({
     return enabled ? waitMs() : null;
   }
 
-  return { handle, observe, requestOf, remember, setFullAuto, setAutoPermissions, setAutomation, answered, retime, answering: (id) => answering.has(id), autoAllowAt: (id) => pendingAsks.get(id)?.autoAt ?? null, autoTermsFor };
+  return { handle, observe, requestOf, remember, setFullAuto, setAutoPermissions, setAutomation, answered, prepareAnswer, retime, answering: (id) => answering.has(id), autoAllowAt: (id) => pendingAsks.get(id)?.autoAt ?? null, autoTermsFor };
 }
