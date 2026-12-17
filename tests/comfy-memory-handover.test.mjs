@@ -113,6 +113,22 @@ test('cancelling the local turn stops the handover without killing the renderer'
   assert.deepEqual(calls, ['ask']);
 });
 
+test('a hung /free cannot extend the release deadline', async () => {
+  const calls = [];
+  const started = Date.now();
+  const out = await releaseComfyMemory(box, {
+    waitSec: 0.04, pollMs: 8, log: quiet,
+    read: async () => stats(4 * GB),
+    ask: () => { calls.push('ask'); return new Promise(() => {}); },
+    stop: async () => { calls.push('stop'); return { ok: true, killed: 1 }; },
+    up: async () => false,
+  });
+  assert.equal(out.ok, true);
+  assert.equal(out.killed, true);
+  assert.deepEqual(calls, ['ask', 'stop']);
+  assert.ok(Date.now() - started < 800, 'the kill happens on the N-second budget, not the HTTP timeout');
+});
+
 test('a local lease does not start its prompt when memory handover fails, and frees the queue', async () => {
   const resources = createResourceArbiter({ defaultHoldMs: 60_000 });
   let started = 0;

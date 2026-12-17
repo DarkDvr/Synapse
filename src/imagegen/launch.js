@@ -118,7 +118,8 @@ export async function releaseComfyMemory(box = {}, {
   const started = Date.now();
   const deadline = started + Math.max(0.05, Number(waitSec) || 15) * 1000;
   try {
-    await ask(url, Math.min(3000, Math.max(500, deadline - Date.now())));
+    // Do not let a hung /free extend N: the ask gets at most the remaining budget.
+    Promise.resolve(ask(url, Math.min(3000, Math.max(1, deadline - Date.now())))).catch(() => {});
   } catch { /* the memory counter and the decisive timeout decide what happened */ }
   let last = before;
   for (;;) {
@@ -404,7 +405,7 @@ export function comfyStopScript(home, launcher = '') {
  * somebody else's work — the machine is shared — so the path is the identity and the
  * folder comes from the operator's own config.
  */
-export async function stopComfy({ home, launcher = '', log = null } = {}) {
+export async function stopComfy({ home, launcher = '', log = null, timeoutMs = 10_000 } = {}) {
   const dir = String(home || '').trim();
   if (!dir || !/^[A-Za-z]:\\/.test(dir)) {
     return { ok: false, why: 'No ComfyUI folder is configured, so there is nothing to stop.' };
@@ -413,24 +414,37 @@ export async function stopComfy({ home, launcher = '', log = null } = {}) {
   if (!script) return { ok: false, why: 'That is not a folder path, so nothing was stopped.' };
   return new Promise((resolve) => {
     let out = '';
+    let settled = false;
     let child;
+    let killer = null;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      if (killer) clearTimeout(killer);
+      resolve(value);
+    };
     try {
       child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
         windowsHide: true,
         stdio: ['ignore', 'pipe', 'ignore'],
       });
     } catch (err) {
-      resolve({ ok: false, why: err.message });
+      finish({ ok: false, why: err.message });
       return;
     }
+    killer = setTimeout(() => {
+      try { child.kill(); } catch { /* already gone */ }
+      finish({ ok: false, why: `stopping the renderer took more than ${Math.round(timeoutMs / 1000)}s` });
+    }, Math.max(50, Number(timeoutMs) || 10_000));
+    killer.unref?.();
     child.stdout.on('data', (chunk) => {
       out += String(chunk);
     });
-    child.on('error', (err) => resolve({ ok: false, why: err.message }));
+    child.on('error', (err) => finish({ ok: false, why: err.message }));
     child.on('close', () => {
       const killed = out.split(/\r?\n/).map((s) => s.trim()).filter((s) => /^\d+$/.test(s));
       log?.info?.(`image tool: stopped the renderer — ${killed.length} process(es)`);
-      resolve({ ok: true, killed: killed.length, pids: killed.map(Number) });
+      finish({ ok: true, killed: killed.length, pids: killed.map(Number) });
     });
   });
 }

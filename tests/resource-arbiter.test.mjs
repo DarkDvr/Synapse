@@ -13,6 +13,20 @@ test('resource names normalise, and their human label lists what was claimed', (
   assert.equal(resourceLabel(['vram', 'ram']), 'VRAM + RAM');
   assert.equal(resourceLabel('screen,input'), 'Screen + keyboard and mouse');
   assert.deepEqual(normalizeResources(['nothing']), []);
+  assert.deepEqual(normalizeResources(['__proto__', 'constructor', 'ram']), ['ram'], 'inherited names never enter the catalogue');
+});
+
+test('prototype-name requests are invalid and absurd hold times are bounded', async () => {
+  const ra = createResourceArbiter({ defaultHoldMs: 1000 });
+  for (const name of ['__proto__', 'constructor']) {
+    const out = await ra.request({ resources: [name], owner: owner('Prototype probe') });
+    assert.deepEqual([out.ok, out.code], [false, 'invalid']);
+  }
+  assert.equal(ra.snapshot().leases.length, 0);
+  const held = await ra.request({ resources: ['ram'], owner: owner('Long hold'), holdMs: 1e20 });
+  assert.equal(held.ok, true);
+  assert.equal(held.expiresAt - held.at, 24 * 60 * 60 * 1000, 'timers never overflow into an instant expiry');
+  ra.release(held.token);
 });
 
 test('a request gets all its resources or waits, and FIFO fairness covers every shared resource', async () => {

@@ -21,6 +21,8 @@ the machine, one pointer and one focus. A screen grant owns both names.
   imagegen batches claim the shared `HEAVY_RESOURCES` bundle, `ram + vram`; a screen grant
   claims `SCREEN_RESOURCES`, `screen + input`. These named bundles live beside the catalogue
   so server, desk, local lease and the imagegen MCP process cannot drift.
+  Only own catalogue names are accepted (never inherited names such as `__proto__` or
+  `constructor`), and holds are bounded to 24 hours so an extreme value cannot overflow a timer.
 - **Atomic multi-resource requests, FIFO per resource.** A request cannot jump an earlier
   request that wants any of the same resources, without blocking unrelated work. A RAM+VRAM
   request therefore cannot be starved by repeated RAM-only requests, and screen work does
@@ -69,10 +71,13 @@ starts its prompt.
   (`/system_stats`), asks it to free (`/free`), and polls for up to `imagegen.releaseSec`
   (default 15, allowed 1–120). A counter that is already low means nothing to reclaim. After
   asking, success needs either low memory or a material drop; a mere HTTP 200 from `/free`
-  is not proof.
+  is not proof. A hung `/free` does not extend the deadline: the request is issued without
+  waiting and the kill is decided on the N-second clock.
 - **It refuses or gets stuck:** after the deadline the server terminates the configured
   renderer through `stopComfy` — the same install-folder-scoped process selection used for
-  stuck renders — and checks that it stops answering. It never guesses by a generic process
+  stuck renders. The stop command has a 10-second overall cap so a hung PowerShell helper
+  fails rather than holding the local turn forever. It checks that the renderer stops
+  answering and never guesses by a generic process
   name. If no safe home/launcher is configured, or it still answers after termination, the
   attempt fails and the local prompt is not sent; the heavy lease is returned to its FIFO line.
 - **Restart on demand:** after kill, the normal imagegen flow sees ComfyUI down, asks for the

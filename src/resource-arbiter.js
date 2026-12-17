@@ -28,6 +28,11 @@ export const HEAVY_RESOURCES = Object.freeze(['ram', 'vram']);
 export const SCREEN_RESOURCES = Object.freeze(['screen', 'input']);
 
 const MAX_OWNER_TEXT = 240;
+const MAX_HOLD_MS = 24 * 60 * 60 * 1000;
+const boundedHold = (value, fallback) => {
+  const n = Number(value);
+  return Math.min(MAX_HOLD_MS, Number.isFinite(n) && n > 0 ? n : fallback);
+};
 const clean = (value, limit = MAX_OWNER_TEXT) => String(value ?? '').replace(/[\r\n]+/g, ' ').trim().slice(0, limit);
 
 /** Turn any resource collection into the one canonical order this ledger stores. */
@@ -36,7 +41,9 @@ export function normalizeResources(value) {
   const out = [];
   for (const item of raw) {
     const id = String(item || '').trim().toLowerCase();
-    if (!RESOURCE_CATALOG[id] || out.includes(id)) continue;
+    // Own names only: "__proto__" and "constructor" otherwise reach Object.prototype
+    // and become invisible leases outside the catalogue.
+    if (!Object.hasOwn(RESOURCE_CATALOG, id) || out.includes(id)) continue;
     out.push(id);
   }
   return out;
@@ -210,7 +217,7 @@ export function createResourceArbiter({
         resources: ids,
         owner: cleanOwner,
         at,
-        holdMs: Number.isFinite(Number(holdMs)) && Number(holdMs) > 0 ? Number(holdMs) : defaultHoldMs,
+        holdMs: boundedHold(holdMs, defaultHoldMs),
         waitMs: Number.isFinite(Number(waitMs)) && Number(waitMs) > 0 ? Number(waitMs) : 0,
         signal,
         resolve,
@@ -271,7 +278,8 @@ export function createResourceArbiter({
       const conflict = ids.find((id) => held.has(id));
       return { ok: false, reason: `${resourceLabel([conflict])} is in use`, holder: { ...held.get(conflict).owner }, resources: [conflict] };
     }
-    return publicLease(grant({ resources: ids, owner: publicOwner(owner), holdMs, holdMs }, { queued: true }));
+    const bounded = boundedHold(holdMs, defaultHoldMs);
+    return publicLease(grant({ resources: ids, owner: publicOwner(owner), holdMs: bounded }, { queued: true }));
   }
 
   /** What this project/session is waiting for, for the chat's own waiting post. */
