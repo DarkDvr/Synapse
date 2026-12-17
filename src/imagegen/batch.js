@@ -90,7 +90,7 @@ export async function runImageBatch(jobs, ops = {}) {
       resources = { ok: false, why: err.message || String(err) };
     }
     if (!resources?.ok) {
-      const why = resources?.why || 'The image batch could not reserve CPU, GPU and RAM.';
+      const why = resources?.why || 'The image batch could not reserve RAM and VRAM.';
       ops.log?.(`imagegen: resources not granted — ${why}\n`);
       return {
         denied: null,

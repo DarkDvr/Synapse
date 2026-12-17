@@ -282,7 +282,7 @@ const batchOps = {
     return await res.json();
   },
 
-  // The whole batch owns CPU+GPU+RAM from before Glia is unloaded until after its model is
+  // The whole batch owns RAM+VRAM from before Glia is unloaded until after its model is
   // restored (or the batch fails trying). The server's arbiter may keep this POST waiting
   // in line; a close/cancel removes this request, and the opaque token is the only way to
   // release a grant. No other project's active turn is stopped to make room.
@@ -375,7 +375,7 @@ function batchFailureText(failure) {
     );
   }
   if (failure?.stage === 'resources') {
-    return `The render did not start: ${failure.why || 'the resource arbiter did not grant CPU, GPU and RAM.'}`;
+    return `The render did not start: ${failure.why || 'the resource arbiter did not grant RAM and VRAM.'}`;
   }
   return 'The render was not started.';
 }

@@ -422,7 +422,7 @@ async function main() {
   // memory is written to data\permission-memory.json and read back at boot.
   const permissionMemory = createPermissionMemory({ file: PERMISSION_MEMORY_FILE, logger });
   // One ledger for the machine's shared finite resources. A local model turn asks for
-  // CPU+GPU+RAM before its prompt starts; an imagegen batch asks for the same set before
+  // RAM+VRAM before its prompt starts; an imagegen batch asks for the same pair before
   // touching the renderer or unloading a model. A grant is an opaque token only the
   // holder may release; the queue and console posts are its public view.
   const resourceArbiter = createResourceArbiter({

@@ -1,26 +1,30 @@
-// One ledger for the machine's finite resources.
+// One ledger for the machine's scarce memory and operator-device resources.
 //
-// A caller does not ask "is the GPU free?" and then use it: between the answer and the act
+// A caller does not ask "is VRAM free?" and then use it: between the answer and the act
 // another view can make the same decision. It asks for a lease on everything it needs.
 // The arbiter either grants the whole set now or leaves the request in its FIFO queue;
 // the caller acts only after a grant and releases the opaque token when it is done.
 //
+// RAM and VRAM are the limited pools; CPU time and GPU compute can be shared (it only
+// takes longer), so neither is claimed here. A big local model needs both memory pools,
+// as does a render that unloads it first. Screen and input are exclusive because there
+// is one keyboard, mouse and operator focus.
+//
 // Resources are exclusive by name. Requests that share a resource keep their arrival order,
-// while a request on unrelated resources may go ahead. A request for CPU+GPU therefore
-// cannot be starved by a stream of smaller CPU-only requests. Queueing, expiry and release
+// while a request on unrelated resources may go ahead. A request for RAM+VRAM therefore
+// cannot be starved by a stream of smaller memory requests. Queueing, expiry and release
 // happen here, in the Synapse server; tabs, laptops and MCP processes hold only tokens.
 import crypto from 'node:crypto';
 
 export const RESOURCE_CATALOG = Object.freeze({
-  cpu: { label: 'CPU', plural: 'CPU' },
-  gpu: { label: 'GPU', plural: 'GPU' },
   ram: { label: 'RAM', plural: 'RAM' },
+  vram: { label: 'VRAM', plural: 'VRAM' },
   screen: { label: 'Screen', plural: 'screens' },
   input: { label: 'keyboard and mouse', plural: 'keyboard and mouse' },
 });
-// Consumers ask for the same named bundles, in one place. A heavy job holds all
-// three for its whole act; a screen grant holds the operator's two devices.
-export const HEAVY_RESOURCES = Object.freeze(['cpu', 'gpu', 'ram']);
+// Consumers ask for the same named bundles, in one place. A heavy job holds both
+// memory pools for its whole act; a screen grant holds the operator's two devices.
+export const HEAVY_RESOURCES = Object.freeze(['ram', 'vram']);
 export const SCREEN_RESOURCES = Object.freeze(['screen', 'input']);
 
 const MAX_OWNER_TEXT = 240;
