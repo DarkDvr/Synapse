@@ -15,6 +15,7 @@ import { toast } from './toast.js';
 import { projectOf, runIn, dirKey, waitingIn } from './run-view.js';
 import { pruneRoleRates, forgetRoleRates } from './role-rate-store.js';
 import { timersIn } from './timers-ui.js';
+import { queuedProjectFor } from './resource-wait.js';
 
 const missing = (name) => () => {
   throw new Error(`projects.js: ${name} was not wired at boot`);
@@ -279,7 +280,10 @@ let archivedOpen = false;
 function projectRow(p) {
   const chat = newestSession(p);
   const current = projectChatOpen(p);
-  const working = Boolean(chat) && sessionWorking(chat.id);
+  const queued = queuedProjectFor(state.resourceSnapshot, p.directory);
+  // A project waiting in the arbiter queue is already in this machine's work:
+  // it wears the same yellow working animation, with its turn number beside it.
+  const working = Boolean(queued) || (Boolean(chat) && sessionWorking(chat.id));
   const waiting = waitingIn(p.directory);
   // A timer in this project will wake a session by itself, hours from now. The rail
   // is the one place that can say so while every chat in it looks idle.
@@ -289,7 +293,19 @@ function projectRow(p) {
     : '';
   const waitNote =
     waiting === 'answer' ? ' · waiting on your answer' : waiting === 'decision' ? ' · waiting for your decision' : '';
-  const title = `${p.name}${p.private ? ' · private' : ''}${p.archived ? ' · archived' : ''}${working ? ' · working' : ''}${waitNote}${timerNote}${p.exists === false ? ' · folder missing' : ''}`;
+  const queueNote = queued
+    ? ` · waiting in queue: number ${queued.number} for ${queued.resourcesLabel}`
+    : working
+      ? ' · working'
+      : '';
+  const queueTitle = queued
+    ? `Queue number ${queued.number} for ${queued.resourcesLabel}`
+    : '';
+  const stalled = chat && isStalled(chat.id) ? liveDot(chat.id, { clickable: false }) : '';
+  const queueDot = queued
+    ? `<span class="tree-queue${queued.number >= 100 ? ' is-wide' : ''}" role="img" title="${esc(queueTitle)}" aria-label="Queue number ${queued.number}">${queued.number}</span>`
+    : '';
+  const title = `${p.name}${p.private ? ' · private' : ''}${p.archived ? ' · archived' : ''}${queueNote}${waitNote}${timerNote}${p.exists === false ? ' · folder missing' : ''}`;
   return `<div class="tree-project${current ? ' is-current' : ''}${working ? ' has-work' : ''}">
     <div class="tree-row project${current ? ' is-current' : ''}${working ? ' has-work' : ''}${waiting ? ' has-question' : ''}${p.private ? ' is-private' : ''}${p.archived ? ' is-archived' : ''}" data-project-row="${esc(p.id)}">
       <button class="tree-open" data-project="${esc(p.id)}" title="${esc(title)}">
@@ -298,7 +314,7 @@ function projectRow(p) {
       <span class="tree-actions">
         ${timer ? `<span class="tree-timer" title="${esc(`A timer will wake this project at ${hhmm(timer.due)}${timer.comment ? ` — ${timer.comment}` : ''}`)}" aria-label="A timer will wake this project">⏱</span>` : ''}
         ${waiting ? `<span class="tree-wait" title="${waiting === 'answer' ? 'Waiting on your answer' : 'Waiting for your decision'}" aria-label="${waiting === 'answer' ? 'Waiting on your answer' : 'Waiting for your decision'}">?</span>` : ''}
-        ${chat && isStalled(chat.id) ? liveDot(chat.id, { clickable: false }) : ''}
+        ${queued ? queueDot : stalled}
         <button class="tree-menu" data-menu-project="${esc(p.id)}" title="Project menu" aria-label="Project menu" aria-haspopup="menu">⋯</button>
       </span>
     </div>

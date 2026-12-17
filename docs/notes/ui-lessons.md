@@ -856,9 +856,12 @@ run — so they get `Allow Screen` / `Allow Sign-In` and **no Always Allow**.
   setting made for Multi cannot leak into an unrelated Single project. A switch
   leaves one yellow Synapse note with a Compact action, replaced in place on the next
   switch and never changing the conversation by itself.
-- **The one dot left is a red stall mark**, clickable to interrupt. Green "has a
-  conversation" and amber "working" went because the row already says both; a stall is
-  rare enough that its absence need not reserve a 7px hole in every row.
+- **The stalled dot shares its slot with the queue number.** A red stalled mark is
+  clickable to interrupt; green "has a conversation" and amber "working" circles were
+  removed because the row already says both. A project waiting for machine resources
+  instead wears the yellow working border/tape and a spinning ring around its waiting
+  turn number. The queue number replaces the stalled dot while queued, so the two
+  circles never appear together.
 - **No prefill, in any field.** The app would remember project names, addresses and paths
   typed once by mistake and offer them back. `autocomplete=off` is set at boot, on focus
   and on every DOM change, and WebView2's form and password stores are off in `MainWindow`.

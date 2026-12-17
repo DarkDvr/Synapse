@@ -2,19 +2,52 @@
 // project, not a lease: an active local turn and its nested imagegen lease are
 // the same project and count once.
 //
-// Resource events already carry the full public snapshot. Waiting for the next
-// pending poll to translate it left the old number on screen for seconds. If
-// this request can be found in the snapshot, its count is computed here at once;
-// if it has just left the queue, the count is marked unknown so the post omits
-// the sentence until the authoritative pending answer arrives.
+// Resource events already carry the full public snapshot. The waiting post and
+// rail queue numbers are computed from that one snapshot when painted, never
+// from a stored count. A request missing from its queue has its post removed.
+const normDir = (dir) => String(dir || '').replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
+
 export function projectKey(owner = {}, fallback = '') {
-  const dir = String(owner?.dir || '').replace(/[\\/]+$/, '').toLowerCase();
+  const dir = normDir(owner?.dir);
   if (dir) return `dir:${dir}`;
   if (owner?.sessionId) return `session:${owner.sessionId}`;
   return `request:${fallback || owner?.kind || owner?.label || 'unknown'}`;
 }
 
-const normDir = (dir) => String(dir || '').replace(/[\\/]+$/, '').toLowerCase();
+/**
+ * The rail's queue numbers: one turn per waiting project, in FIFO order.
+ * A project with more than one queued request keeps the position of its first
+ * request, so the project behind it sees the number it will actually reach.
+ * The returned entry carries the resources that made the project wait.
+ */
+export function queuedProjectPositions(snapshot) {
+  const positions = new Map();
+  const queue = Array.isArray(snapshot?.queue) ? snapshot.queue : [];
+  for (const row of queue) {
+    if (!row || typeof row !== 'object') continue;
+    const key = projectKey(row.owner, row.id);
+    if (!key || positions.has(key)) continue;
+    const resources = Array.isArray(row.resources) ? [...row.resources] : [];
+    positions.set(key, {
+      number: positions.size + 1,
+      resources,
+      resourcesLabel:
+        row.resourcesLabel || resources.map((id) => String(id).toUpperCase()).join(' + ') || 'machine resources',
+      waitingId: row.id || '',
+    });
+  }
+  return positions;
+}
+
+/** This project's waiting entry, matched by its directory in the same snapshot. */
+export function queuedProjectFor(snapshot, dir) {
+  const wanted = normDir(dir);
+  if (!wanted) return null;
+  const queue = Array.isArray(snapshot?.queue) ? snapshot.queue : [];
+  const row = queue.find((entry) => normDir(entry?.owner?.dir) === wanted);
+  if (!row) return null;
+  return queuedProjectPositions(snapshot).get(projectKey(row.owner, row.id)) || null;
+}
 
 function positionInSnapshot(snapshot, own) {
   const ids = Array.isArray(own.resources) ? own.resources : [];

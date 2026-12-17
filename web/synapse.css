@@ -575,6 +575,38 @@ body.dark .sidebar .nav-link.active > span:first-child { color: #fff; }
   cursor: pointer; animation: dot-breathe 1s ease-in-out infinite;
 }
 .tree-live:hover { box-shadow: 0 0 0 5px rgba(240, 86, 63, 0.3); }
+/* A project waiting its turn in the arbiter queue. The row wears the working
+   tape too; this ring is the one thing that tells the wait apart and how soon
+   the turn comes. It occupies the stalled dot's slot and wins that slot while
+   queued, so a waiting project shows one state, never two circles. The number
+   stays upright while only the ring turns. */
+.tree-queue {
+  position: relative; isolation: isolate;
+  flex: none; width: 18px; height: 18px; margin-right: 1px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 50%;
+  color: var(--yellow);
+  font-family: var(--mono); font-size: 9px; font-weight: 700; line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.tree-queue.is-wide { font-size: 7px; }
+.tree-queue::before {
+  content: ''; position: absolute; inset: 0; z-index: -1; border-radius: 50%;
+  background: conic-gradient(from 0deg,
+    rgba(237, 194, 90, 0.14) 0 20%,
+    rgba(237, 194, 90, 0.48) 58%,
+    var(--yellow) 100%);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 1.9px), #000 calc(100% - 1.55px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 1.9px), #000 calc(100% - 1.55px));
+  animation: queue-turn 1.15s linear infinite;
+}
+@keyframes queue-turn {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tree-queue::before { animation: none; }
+}
 /* The ⋯ door to the project menu. Visible on every row (a hidden door is not a
    door); it brightens under the pointer and on the open row. */
 .tree-menu {

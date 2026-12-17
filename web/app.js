@@ -2238,14 +2238,15 @@ function connectStream() {
         if (!state.busySince.has(id)) state.busySince.set(id, Date.now());
         localStarted = true;
       }
-      if (localStarted) {
+      if (localStarted) renderRoleActivity();
+      if (localStarted && state.sessionId && state.busySessions.has(state.sessionId)) resumeLiveTurn();
+      // Queue numbers are read from this snapshot at paint time. Joining,
+      // advancing or being granted repaints the rail in the same frame; an
+      // unchanged rail keeps its DOM and its running tape/spinner animations.
+      if (snapshotChanged || localStarted) {
         renderTree();
-        renderRoleActivity();
-        if (state.sessionId && state.busySessions.has(state.sessionId)) resumeLiveTurn();
+        renderTranscript();
       }
-      // Position is derived directly from this snapshot. A grant removes the
-      // request from queue, so its waiting post disappears in this same frame.
-      if (snapshotChanged || localStarted) renderTranscript();
       if (ev.type === 'resources.queued') {
         const who = ev.request?.owner?.label || 'A request';
         toast('Waiting For Resources', `${who} is waiting for ${ev.request?.resourcesLabel || 'machine resources'}.`, 6000);
@@ -3684,7 +3685,10 @@ async function bootPage() {
   pendingWiring({ noteWorking, settleEventChip, playSound, blinkTaskbar, holdWait, settleIdleTurn });
   resourceStatusWiring((snapshot) => {
     invalidatePending();
-    if (applyResourceSnapshot(snapshot) && state.view === 'session') renderTranscript();
+    if (applyResourceSnapshot(snapshot)) {
+      renderTree();
+      if (state.view === 'session') renderTranscript();
+    }
   });
   // The Settings window asks for the update actions, the model reload, the skills read,
   // the dialog, the status line and the preview sound.

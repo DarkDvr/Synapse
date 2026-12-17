@@ -198,6 +198,19 @@ checks but their `resourceWait` is ignored whenever a live snapshot exists, so a
 answer cannot overwrite the projection. Opening another chat clears the old projection; its
 transcript derives directly from the same machine-wide snapshot and the newly opened
 project's directory. Every snapshot refresh invalidates pending polls in flight.
+
+The rail reads its queue numbers from that same snapshot. `queuedProjectPositions` walks the
+FIFO queue and numbers **distinct waiting projects** 1, 2, 3…; a project with more than one
+queued request keeps its first request's position, and projects holding a lease are working,
+not waiting. `queuedProjectFor(snapshot, directory)` matches the row to its entry. A queued
+project paints `.has-work` so it wears the yellow working border and moving tape before its
+turn is granted. Its queue number is `.tree-queue`: a small yellow tabular digit in a ring
+that spins around the stationary number (stops under reduced motion). It sits in the old
+stalled-dot slot and replaces that dot while the project is queued — never both. The queue
+number disappears when its request leaves the snapshot; a still-stalled project then shows
+its red dot again. Live resource events and the four-second read-only refresh both repaint
+the rail; an unchanged markup string keeps the existing DOM so tape and ring animations do
+not restart.
 Every arbiter announcement increments a monotonic `revision`, present on its snapshot and on
 `resourceWait`. The page keeps the newest live snapshot, stamps its immediate count with that
 revision and ignores a pending answer older than the live snapshot. Any resource or turn-state
