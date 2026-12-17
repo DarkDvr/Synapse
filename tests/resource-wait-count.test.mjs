@@ -13,8 +13,8 @@ const waiting = {
 const old = { waiting, ahead: [], aheadCount: 0, tasksAhead: 1 };
 const snapshot = ({ holders = ['res_hold'], queue = ['rq_earlier', 'rq_mine', 'rq_after'] } = {}) => ({
   resources: [
-    { id: 'ram', held: holders[0] ? { id: holders[0], resources: ['ram', 'vram'] } : null },
-    { id: 'vram', held: (holders[1] || holders[0]) ? { id: holders[1] || holders[0], resources: ['vram'] } : null },
+    { id: 'ram', held: holders[0] ? { id: holders[0], owner: { dir: `F:\\p\\${holders[0]}` }, resources: ['ram', 'vram'] } : null },
+    { id: 'vram', held: (holders[1] || holders[0]) ? { id: holders[1] || holders[0], owner: { dir: `F:\\p\\${holders[1] || holders[0]}` }, resources: ['vram'] } : null },
     { id: 'screen', held: { id: 'res_screen', resources: ['screen'] } },
   ],
   queue: queue.map((id) => ({ id, resources: id === 'rq_other' ? ['screen'] : ['ram', 'vram'] })),
@@ -59,15 +59,15 @@ test('legacy snapshots without tasksAhead keep their holder-inclusive fallback',
   assert.equal(tasksAheadSentence(legacy), ' Tasks ahead of you: 2.');
 });
 
-test('a nested imagegen child and its suspended local-model parent are two tasks ahead', () => {
+test('a nested imagegen child and its suspended local-model parent are one active project ahead', () => {
   const snap = snapshot({ queue: ['rq_mine'] });
   snap.leases = [
-    { id: 'res_parent', resources: ['ram', 'vram'], owner: { kind: 'local-model', sessionId: 'ses_duck', label: 'duck - your message' } },
-    { id: 'res_child', resources: ['ram', 'vram'], owner: { kind: 'imagegen', label: 'duck image tool' } },
+    { id: 'res_parent', resources: ['ram', 'vram'], owner: { kind: 'local-model', sessionId: 'ses_duck', label: 'duck - your message', dir: 'F:\\p\\duck' } },
+    { id: 'res_child', resources: ['ram', 'vram'], owner: { kind: 'imagegen', label: 'duck image tool', dir: 'F:\\p\\duck' } },
   ];
   const next = resourceWaitFromSnapshot(old, snap);
-  assert.equal(next.tasksAhead, 2, 'the suspended local turn resumes after the imagegen child');
-  assert.match(waitPostHtml(null, next), /Tasks ahead of you: 2\./);
+  assert.equal(next.tasksAhead, 1, 'two leases of one active project count once');
+  assert.match(waitPostHtml(null, next), /Tasks ahead of you: 1\./);
 });
 
 test('a granted local-model lease identifies its session as working before engine execution', () => {

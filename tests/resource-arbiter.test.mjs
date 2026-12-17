@@ -128,7 +128,7 @@ test('the first waiter behind an active holder has one task ahead, not zero', as
   ra.release(got.token);
 });
 
-test('a queued request counts both the nested imagegen tool and its suspended local turn ahead', async () => {
+test('a queued request counts its nested imagegen project once, whichever lease holds the pools', async () => {
   const ra = createResourceArbiter({ defaultHoldMs: 5000 });
   const parent = await ra.request({
     resources: ['ram', 'vram'], owner: owner('Duck - your message', { kind: 'local-model', dir: 'F:\\p\\duck', sessionId: 'ses_duck' }),
@@ -142,7 +142,7 @@ test('a queued request counts both the nested imagegen tool and its suspended lo
   assert.equal(child.nested, true);
   const view = ra.forOwner({ dir: 'F:\\p\\later' });
   assert.equal(view.aheadCount, 0);
-  assert.equal(view.tasksAhead, 2, 'active child plus suspended parent, both with work to finish');
+  assert.equal(view.tasksAhead, 1, 'child and suspended parent are leases of one active project');
   ra.release(child.token);
   ra.release(parent.token);
   const later = await waiting;

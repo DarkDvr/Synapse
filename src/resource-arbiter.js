@@ -54,6 +54,19 @@ export function resourceLabel(ids) {
   return list.map((id) => RESOURCE_CATALOG[id].label).join(' + ');
 }
 
+/**
+ * Which project a lease belongs to for "projects ahead". A local-model turn and
+ * the imagegen call nested inside it hold separate leases but are one active
+ * project: the queued operator counts that project once, not twice. Session is
+ * the fallback when an owner has no folder; an anonymous caller gets its own key.
+ */
+export function projectKey(owner = {}, fallback = '') {
+  const dir = String(owner?.dir || '').replace(/[\\/]+$/, '').toLowerCase();
+  if (dir) return `dir:${dir}`;
+  if (owner?.sessionId) return `session:${owner.sessionId}`;
+  return `request:${fallback || owner?.kind || owner?.label || 'unknown'}`;
+}
+
 function publicOwner(owner = {}) {
   const out = {};
   for (const key of ['kind', 'label', 'role', 'task', 'ref', 'dir', 'sessionId', 'reason', 'callId', 'project']) {
@@ -385,15 +398,17 @@ export function createResourceArbiter({
     const waiting = queue[at];
     const summary = (owner) => (skip && skip(owner.dir) ? 'another request' : owner.label || owner.kind || 'another request');
     const earlier = queue.slice(0, at).filter((other) => other.resources.some((id) => waiting.resources.includes(id)));
-    // Count every live task using a requested pool. During nested imagegen the
-    // active child holds the mapped slot while its parent local-model turn is
-    // suspended on that tool; the parent resumes afterwards, so both are work
-    // ahead of this request (two leases in byToken, one mapped holder).
+    // Every live lease using a requested pool can put a project ahead. During
+    // nested imagegen the child and its suspended parent are two leases of the
+    // SAME active project, so count their distinct project identities once.
     const holderLeases = [...byToken.values()]
       .filter((lease) => lease.resources.some((id) => waiting.resources.includes(id)))
       .filter((lease, idx, list) => list.indexOf(lease) === idx);
     const holders = holderLeases
       .map((lease) => ({ owner: { ...lease.owner }, resources: [...lease.resources] }));
+    const holderProjects = holderLeases.map((lease) => projectKey(lease.owner, lease.id));
+    const queuedProjects = earlier.map((other) => projectKey(other.owner, other.id));
+    const aheadProjects = new Set([...holderProjects, ...queuedProjects]);
     return {
       revision,
       waiting: {
@@ -406,10 +421,10 @@ export function createResourceArbiter({
       },
       ahead: earlier.map((other) => summary(other.owner)),
       aheadCount: earlier.length,
-      // What the operator sees: the task currently using the resources is also
-      // ahead of this one. Each earlier queued task counts once; one holder lease
-      // counts once even when it owns both RAM and VRAM.
-      tasksAhead: earlier.length + holderLeases.length,
+      // What the operator sees: every active project using a requested pool is
+      // ahead, plus each earlier waiting project. One active project counts once
+      // even when it holds two nested leases or owns both RAM and VRAM.
+      tasksAhead: aheadProjects.size,
     };
   }
 

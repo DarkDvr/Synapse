@@ -147,10 +147,11 @@ Broadcasts use `kind:'resources'`: `resources.queued`, `resources.granted`, `res
 also schedules the pending poll and emits a short toast.
 
 `GET /api/pending?session=...` adds `resourceWait`: this project's first queued request,
-the holder and their resources, earlier waiters, `waiting.id` and `tasksAhead`. `tasksAhead` counts **every live lease**
-using the requested pools plus each earlier queued task that shares them. A nested imagegen call has two live
-leases: the active imagegen child and its suspended local-model parent, which resumes after the tool and is
-therefore also a task ahead; a single holder owning both RAM and VRAM counts once. The chat draws a harness
+the holder and their resources, earlier waiters, `waiting.id` and `tasksAhead`. `tasksAhead` counts **distinct
+projects**: every live lease using a requested pool identifies its project by directory (then session, then
+request as fallback), as does each earlier queued request sharing those pools. A local turn and the imagegen
+call nested inside it are two leases of the same active project, so they count once. One holder owning both RAM
+and VRAM also counts once. Active holders and earlier waiting projects form one set of project identities. The chat draws a harness
 waiting post (`.msg-wait`) that speaks only about this request: for RAM+VRAM it says
 “Your request needs host PC's RAM and VRAM, so it was placed in queue until resources become
 available. Tasks ahead of you: N.” The names follow what the request actually needs
@@ -163,8 +164,8 @@ machine-wide read-only view.
 
 The page does not wait for the next pending HTTP poll to move that number. Every `resources.*`
 event carries the public snapshot; `web/resource-wait.js` finds this request by `waiting.id`
-and recomputes `aheadCount` and `tasksAhead` from that snapshot immediately (one unique holder
-lease per task, plus earlier overlapping queue rows). If the request has just left the queue
+and recomputes `aheadCount` and `tasksAhead` from that snapshot immediately (distinct project
+identities among overlapping live leases and earlier queue rows). If the request has just left the queue
 or the snapshot is incomplete, `tasksAhead` becomes `null` and the post omits the sentence
 entirely until the authoritative pending answer arrives; it never shows an old count as if it
 were current. Pending polls also carry a generation: only the newest may write its older

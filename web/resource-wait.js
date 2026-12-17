@@ -1,10 +1,19 @@
-// Keep one project's "tasks ahead" honest from the arbiter's live snapshot.
+// Keep "projects ahead" honest from the arbiter's live snapshot. The unit is a
+// project, not a lease: an active local turn and its nested imagegen lease are
+// the same project and count once.
 //
 // Resource events already carry the full public snapshot. Waiting for the next
 // pending poll to translate it left the old number on screen for seconds. If
 // this request can be found in the snapshot, its count is computed here at once;
 // if it has just left the queue, the count is marked unknown so the post omits
 // the sentence until the authoritative pending answer arrives.
+export function projectKey(owner = {}, fallback = '') {
+  const dir = String(owner?.dir || '').replace(/[\\/]+$/, '').toLowerCase();
+  if (dir) return `dir:${dir}`;
+  if (owner?.sessionId) return `session:${owner.sessionId}`;
+  return `request:${fallback || owner?.kind || owner?.label || 'unknown'}`;
+}
+
 export function resourceWaitFromSnapshot(resourceWait, snapshot) {
   const waiting = resourceWait?.waiting;
   if (!waiting || !snapshot || !Array.isArray(snapshot.queue)) return resourceWait;
@@ -23,39 +32,39 @@ export function resourceWaitFromSnapshot(resourceWait, snapshot) {
   const earlier = snapshot.queue
     .slice(0, at)
     .filter((other) => Array.isArray(other?.resources) && other.resources.some((res) => ids.includes(res)));
-  const holders = new Set();
+  const projects = new Set();
   let readable = true;
   if (Array.isArray(snapshot.leases)) {
-    // The nested-image case exposes two tasks: the active imagegen child lease
-    // and the suspended local-model lease it will resume. Both are ahead of a
-    // queued request, even though only the child is mapped as the pool holder.
+    // Include the suspended local-model lease beside its active imagegen child,
+    // but deduplicate by project: both are one project ahead for this waiter.
     for (const lease of snapshot.leases) {
       if (!lease?.id || !Array.isArray(lease.resources) || !lease.resources.some((res) => ids.includes(res))) continue;
-      holders.add(String(lease.id));
+      projects.add(projectKey(lease.owner, lease.id));
     }
   } else {
-  for (const res of ids) {
-    const pool = Array.isArray(snapshot.resources)
-      ? snapshot.resources.find((row) => row?.id === res)
-      : null;
-    if (!pool) {
-      readable = false;
-      break;
+    for (const res of ids) {
+      const pool = Array.isArray(snapshot.resources)
+        ? snapshot.resources.find((row) => row?.id === res)
+        : null;
+      if (!pool) {
+        readable = false;
+        break;
+      }
+      const held = pool.held;
+      if (!held) continue;
+      if (!held.id) {
+        readable = false;
+        break;
+      }
+      projects.add(projectKey(held.owner, held.id));
     }
-    const held = pool.held;
-    if (!held) continue;
-    if (!held.id) {
-      readable = false;
-      break;
-    }
-    holders.add(String(held.id));
-  }
   }
   if (!readable) {
     return resourceWait.tasksAhead === null ? stamp(resourceWait) : stamp({ ...resourceWait, tasksAhead: null });
   }
   const aheadCount = earlier.length;
-  const tasksAhead = aheadCount + holders.size;
+  for (const other of earlier) projects.add(projectKey(other.owner, other.id));
+  const tasksAhead = projects.size;
   if (resourceWait.aheadCount === aheadCount && resourceWait.tasksAhead === tasksAhead) return stamp(resourceWait);
   return stamp({ ...resourceWait, aheadCount, tasksAhead });
 }
