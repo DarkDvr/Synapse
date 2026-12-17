@@ -211,8 +211,9 @@ test('a resource wait explains what the request needs and how many tasks are ahe
     { waiting: { server: 'PolyStrata', holder: 'someone' }, ahead: [], held: { server: 'PolyStrata' } },
     { waiting: { resourcesLabel: 'RAM', holder: 'image tool', holderResources: 'RAM', since: 2 }, ahead: [] },
   );
-  assert.match(both, /waiting for the local server/);
-  assert.match(both, /waiting for RAM/, 'both stages can be explained at once');
+  assert.doesNotMatch(both, /waiting for the local server/, 'one queued request is not drawn twice');
+  assert.match(both, /waiting for RAM/);
+  assert.equal((both.match(/data-wait-post="1"/g) || []).length, 1);
   const screen = waitPostHtml(null, { waiting: { resources: ['screen', 'input'], resourcesLabel: 'Screen + keyboard and mouse' }, ahead: [], aheadCount: 0, tasksAhead: 1 });
   assert.match(screen, /Your request needs host PC&#39;s screen, keyboard and mouse.*Tasks ahead of you: 1\./);
 });

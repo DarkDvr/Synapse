@@ -12,7 +12,10 @@ import { esc } from './format.js';
 export function waitPostHtml(lease, resourceWait = null) {
   const wait = lease?.waiting;
   let serverHtml = '';
-  if (wait) {
+  // A local-model turn now reserves its machine-wide place at send time. Its
+  // resource wait already describes this exact request (including the active
+  // holder ahead), so do not stack a second "waiting for the local server" node.
+  if (wait && !resourceWait?.waiting) {
     const server = String(wait.server || lease?.held?.server || '').trim() || 'The local server';
     const holder = String(wait.holder || lease?.held?.holder || '').trim();
     const ahead = Array.isArray(lease?.ahead) ? lease.ahead.filter(Boolean) : [];

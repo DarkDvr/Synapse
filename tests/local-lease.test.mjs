@@ -204,6 +204,51 @@ test('a local turn claims RAM+VRAM before it is reported as holding the server',
   assert.equal(resources.snapshot().leases.length, 0, 'the turn frees the same resources on idle');
 });
 
+test('a cloud imagegen request cannot jump five local turns already queued for their model', async () => {
+  const resources = createResourceArbiter({ defaultHoldMs: 5000 });
+  const lease = createLocalLease({ resourceArbiter: resources });
+  const server = localServer(CONFIG, 'polystrata/a');
+  const waiting = [];
+  for (let i = 1; i <= 5; i += 1) {
+    waiting.push(lease.acquire({
+      serverKey: server.key, label: server.label, sessionId: `s${i}`,
+      holder: `Project ${i} - your message`, dir: `F:\\projects\\p${i}`,
+    }));
+  }
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const first = await waiting[0];
+  assert.equal(first.holder, 'Project 1 - your message');
+  assert.deepEqual(resources.snapshot().queue.map((q) => q.owner.label), [
+    'Project 2 - your message', 'Project 3 - your message', 'Project 4 - your message', 'Project 5 - your message',
+  ], 'all later local turns hold their machine-wide place before their own model slot opens');
+
+  let cloudSettled = false;
+  const cloud = resources.request({
+    resources: ['ram', 'vram'], owner: { kind: 'imagegen', label: 'test6 image tool', dir: 'F:\\projects\\p6' },
+    holdMs: 5000, waitMs: 5000,
+  }).then((out) => { cloudSettled = true; return out; });
+  await new Promise((resolve) => setTimeout(resolve, 15));
+  assert.deepEqual(resources.snapshot().queue.map((q) => q.owner.label), [
+    'Project 2 - your message', 'Project 3 - your message', 'Project 4 - your message', 'Project 5 - your message', 'test6 image tool',
+  ]);
+  const view = resources.forOwner({ dir: 'F:\\projects\\p6' });
+  assert.equal(view.aheadCount, 4, 'four queued turns are ahead');
+  assert.equal(view.tasksAhead, 5, 'plus the active local turn: all five projects launched before it');
+  assert.equal(cloudSettled, false, 'the later cloud image tool does not become second in line');
+
+  lease.release(first);
+  for (let i = 1; i < waiting.length; i += 1) {
+    const next = await waiting[i];
+    assert.equal(next.holder, `Project ${i + 1} - your message`);
+    assert.equal(cloudSettled, false, 'it still waits behind the remaining local projects');
+    lease.release(next);
+  }
+  const image = await cloud;
+  assert.equal(image.ok, true);
+  resources.release(image.token);
+  assert.equal(resources.snapshot().leases.length, 0);
+});
+
 test('a local turn cancelled while the resources are busy leaves the arbiter queue', async () => {
   const resources = createResourceArbiter({ defaultHoldMs: 1000 });
   const screen = await resources.request({ resources: ['screen'], owner: { label: 'desk' } });

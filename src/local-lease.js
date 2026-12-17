@@ -51,6 +51,56 @@ export function createLocalLease({
 
   const say = (handle) => handle?.holder || 'another turn';
 
+  function resourceOwner(waiter) {
+    return {
+      kind: 'local-model',
+      label: waiter.holder || waiter.label,
+      role: waiter.kind,
+      ref: waiter.label,
+      dir: waiter.dir,
+      sessionId: waiter.sessionId,
+      reason: 'local model turn',
+    };
+  }
+
+  /** Take this turn's place in the machine-wide FIFO as soon as it is sent, not
+   *  only after its local-server slot opens. Otherwise a cloud imagegen request
+   *  arriving later can jump local turns that are already waiting for their model. */
+  function reserveResources(waiter) {
+    waiter.resourceAbort = new AbortController();
+    waiter.resourcePending = resourceArbiter.request({
+      resources: resourceClaim,
+      owner: resourceOwner(waiter),
+      // The local turn's own watchdog starts when the slot opens and releases
+      // cleanly. Give the arbiter's last-resort expiry one second more so it does
+      // not fire first and leave the local queue thinking the old turn still owns it.
+      holdMs: resourceHoldMs + 1000,
+      signal: waiter.resourceAbort.signal,
+    });
+    waiter.resourcePending
+      .then((grant) => {
+        waiter.resourcePending = null;
+        if (!grant?.ok) {
+          if (!waiter.givenUp && queue.includes(waiter)) {
+            giveUp(waiter, `could not join the resource queue: ${grant?.reason || 'unknown reason'}`);
+          }
+          return;
+        }
+        if (waiter.givenUp || !queue.includes(waiter)) {
+          resourceArbiter.release(grant.token, 'the local turn was already cancelled');
+          return;
+        }
+        waiter.resourceLease = grant;
+        pump();
+      })
+      .catch((err) => {
+        waiter.resourcePending = null;
+        if (waiter.givenUp || !queue.includes(waiter)) return;
+        log?.warn(`local server ${waiter.label}: resources could not be claimed: ${err.message}`);
+        giveUp(waiter, 'could not reserve machine resources');
+      });
+  }
+
   function start(waiter) {
     const handle = { ...waiter, at: Date.now() };
     held.set(handle.key, handle);
@@ -88,42 +138,21 @@ export function createLocalLease({
       begin();
       return;
     }
-    // A local turn needs the processor and the card before its prompt goes to the
-    // model. It keeps its place on this model server, but does not count as holding
-    // the turn until the machine-wide arbiter grants both resources.
-    handle.resourceAbort = new AbortController();
+    // The lease came from this waiter's reservation, made at send time. Now that
+    // the local-model slot is ours, release any warm renderer memory before the
+    // prompt can start, then hand back the active handle.
     if (handle.waitMs > 0) {
       handle.resourceWaitTimer = setTimeout(() => {
-        if (handle.resourcePending && held.get(handle.key) === handle) {
-          release(handle);
-        }
+        if (!handle.started && held.get(handle.key) === handle) release(handle);
       }, handle.waitMs);
       handle.resourceWaitTimer.unref?.();
     }
-    handle.resourcePending = resourceArbiter.request({
-      resources: resourceClaim,
-      owner: {
-        kind: 'local-model',
-        label: handle.holder || handle.label,
-        role: handle.kind,
-        ref: handle.label,
-        dir: handle.dir,
-        sessionId: handle.sessionId,
-        reason: 'local model turn',
-      },
-      holdMs: resourceHoldMs,
-      signal: handle.resourceAbort.signal,
-    });
-    handle.resourcePending
-      .then(async (grant) => {
-        handle.resourcePending = null;
-        if (!grant?.ok || held.get(handle.key) !== handle) {
-          if (grant?.ok) resourceArbiter.release(grant.token, 'local turn had already ended');
-          if (held.get(handle.key) === handle) release(handle);
+    Promise.resolve()
+      .then(async () => {
+        if (held.get(handle.key) !== handle || !handle.resourceLease) {
           handle.resolve(null);
           return;
         }
-        handle.resourceLease = grant;
         if (beforeStart) {
           let ready = true;
           try {
@@ -133,7 +162,7 @@ export function createLocalLease({
             log?.warn(`local server ${handle.label}: memory handover failed: ${err.message}`);
             ready = false;
           }
-          if (held.get(handle.key) !== handle || handle.resourceLease !== grant) return;
+          if (held.get(handle.key) !== handle || !handle.resourceLease) return;
           if (!ready) {
             log?.warn(`local server ${handle.label}: RAM/VRAM could not be released for ${say(handle)}; turn not started`);
             release(handle);
@@ -143,8 +172,7 @@ export function createLocalLease({
         begin();
       })
       .catch((err) => {
-        log?.warn(`local server ${handle.label}: resources could not be claimed: ${err.message}`);
-        handle.resourcePending = null;
+        log?.warn(`local server ${handle.label}: could not start the turn: ${err.message}`);
         if (held.get(handle.key) === handle) release(handle);
         handle.resolve(null);
       });
@@ -153,7 +181,7 @@ export function createLocalLease({
   function pump() {
     for (let i = 0; i < queue.length; ) {
       const waiter = queue[i];
-      if (held.has(waiter.key)) {
+      if (held.has(waiter.key) || (resourceArbiter && !waiter.resourceLease)) {
         i += 1;
         continue;
       }
@@ -170,8 +198,14 @@ export function createLocalLease({
   }
 
   function giveUp(waiter, why = 'gave up waiting') {
+    waiter.givenUp = true;
     const at = queue.indexOf(waiter);
     if (at >= 0) queue.splice(at, 1);
+    waiter.resourceAbort?.abort();
+    if (waiter.resourceLease) {
+      resourceArbiter?.release(waiter.resourceLease.token, 'the local turn gave up waiting');
+      waiter.resourceLease = null;
+    }
     dropTimers(waiter);
     log?.info(`local server ${waiter.label}: ${say(waiter)} ${why}`);
     waiter.resolve(null);
@@ -215,6 +249,7 @@ export function createLocalLease({
         signal.addEventListener('abort', waiter.onAbort, { once: true });
       }
       queue.push(waiter);
+      if (resourceArbiter) reserveResources(waiter);
       if (held.has(serverKey)) {
         const owner = held.get(serverKey);
         log?.info(`local server ${label}: ${holder || 'a turn'} waits for ${say(owner)}`);

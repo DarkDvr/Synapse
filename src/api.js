@@ -4049,10 +4049,11 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
         }
         const underway = `${path.basename(String(directory || ''))} - Architect`;
         const owner = localLease.holderOf(architectServer.key);
-        if (owner) {
+        const parkQueued = () => {
           const holder = `${path.basename(String(directory || ''))} - your message`;
           // On disk before this request returns: a restart must not erase a message the
           // operator has been told is queued, and the next boot sends it (21 Nov).
+          // acquire() immediately takes this turn's machine-wide resource place too.
           putQueued({ sessionId, dir: directory, text, files: attachments, ref: architectRef, label: holder, at: Date.now() });
           localLease
             .acquire({
@@ -4084,10 +4085,12 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
                   app.warn(`a queued message in ${directory} could not start: ${err.message}`);
                 });
             });
-          app.info(
-            `message queued in ${directory}: ${architectServer.label} is busy with ${owner.holder || 'another turn'}`,
-          );
+          app.info(`message queued in ${directory}: ${architectServer.label} is waiting for its resources`);
           return { ok: true, saved, queued: true };
+        };
+        if (owner) {
+          app.info(`message queued in ${directory}: ${architectServer.label} is busy with ${owner.holder || 'another turn'}`);
+          return parkQueued();
         }
         const lease = await localLease.acquire({
           serverKey: architectServer.key,
@@ -4100,6 +4103,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
         });
         if (!lease) {
           const raced = localLease.holderOf(architectServer.key);
+          if (!raced) return parkQueued();
           const err = fail(
             409,
             `${architectServer.label} is a local server and takes one turn at a time.` +

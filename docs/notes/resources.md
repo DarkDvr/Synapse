@@ -48,7 +48,7 @@ the machine, one pointer and one focus. A screen grant owns both names.
 
 | consumer | request | when acquired | when released | integration |
 |---|---|---|---|---|
-| local model turn | `ram + vram` | after its local-server slot is reached, before its prompt can start; a warm ComfyUI must first release memory (or be terminated) | engine turn idle, stop/cancel, launch failure, or hold expiry | `createLocalLease({ resourceArbiter, beforeStart })`; pending local handle is not reported as holding the model |
+| local model turn | `ram + vram` | **at send time**, so it takes its machine-wide FIFO place immediately even while its per-server local-model slot is still busy; after grant and slot it becomes active, frees any warm ComfyUI memory, and only then may prompt start | engine turn idle, stop/cancel, launch failure, or hold expiry | `createLocalLease({ resourceArbiter, beforeStart })`; the turn owns a reserved grant but is not reported as the server's active holder until its slot opens |
 | imagegen batch | `ram + vram` | after the operator allows the render card, before Glia is unloaded or ComfyUI is started/touched | after every job, renderer recovery/free, and any host restore in `finally`; a cancelled HTTP wait leaves the queue | imagegen MCP process POSTs `/api/resources/request`, renews every minute, stops its timer, and releases `/api/resources/release` |
 | desk/screen tool | `screen + input` | after its existing operator permission/timed ask, when the desk takes the screen; a request whose resources are held waits in the arbiter queue | Take Back, call finished, run end, timed expiry, or desk release | `createDesk({ resourceArbiter })` queues timed asks and shell permission grants; the engine reply waits for the grant |
 
@@ -61,6 +61,12 @@ before after acquiring the resources.
 The imagegen batch claims **once for all jobs**. It does not release between the three pictures
 and it keeps both pools through unload, renderer startup, stuck-render recovery, cleanup and
 restore. A denied card or a failed reservation happens before any host model is touched.
+
+All heavy requests therefore share one arrival order. If five local-model projects are sent
+before a cloud project's imagegen request, the four not yet active local turns already hold
+their places in the arbiter queue; the later imagegen tool cannot overtake them. The
+per-server local-model queue still decides which local turn is active; the arbiter queue
+decides who gets the memory next.
 
 ### The local turn that calls imagegen
 
@@ -137,8 +143,9 @@ waiting post (`.msg-wait`) that speaks only about this request: for RAM+VRAM it 
 “Your request needs host PC's RAM and VRAM, so it was placed in queue until resources become
 available. Tasks ahead of you: N.” The names follow what the request actually needs
 (RAM/VRAM, or screen and keyboard/mouse); it does not name the holder. It
-survives switching projects and reloading. The local server's existing waiting post remains
-for the per-server queue stage. A resource wait also blocks idle-turn settlement so a live
+survives switching projects and reloading. A local-model turn queued for its server now has
+that same resource request from send time, so it draws only this unified waiting node rather
+than a second local-server waiting node for one message. A resource wait also blocks idle-turn settlement so a live
 turn waiting for memory is not mistaken for finished. `GET /api/resources` is the
 machine-wide read-only view.
 
