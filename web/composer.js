@@ -251,7 +251,7 @@ export async function send() {
       toast(
         'Waiting For The Local Server',
         'Another project has it. Your message starts when that turn ends — the chat says so while it waits.',
-        7000,
+        9100,
       );
     }
     // The server has accepted it, so the project is busy now: read that state at

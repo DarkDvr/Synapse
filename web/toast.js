@@ -13,9 +13,9 @@ import { esc } from './format.js';
 import { $ } from './dom.js';
 
 /** How long a notice stays, in milliseconds, unless the caller says otherwise.
- *  Five seconds is long enough to read two lines and short enough not to sit over
- *  the chat; hovering pauses it (see below). */
-export const TOAST_MS = 5200;
+ *  About seven seconds is long enough to read two lines and short enough not to sit
+ *  over the chat; hovering pauses it (see below). */
+export const TOAST_MS = 6800;
 
 // ── toast ───────────────────────────────────────────────────────
 export function toast(title, body, ms = TOAST_MS) {

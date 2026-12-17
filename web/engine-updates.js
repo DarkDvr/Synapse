@@ -216,7 +216,7 @@ export async function applyEngineUpdate() {
     toast(
       'Pick a Model',
       `${missing.join(', ')} ${missing.length === 1 ? 'is' : 'are'} no longer in the catalog.`,
-      7000,
+      9100,
     );
   }
   renderUpdateViews();

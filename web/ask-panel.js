@@ -577,7 +577,7 @@ export async function replyForm(formId) {
         ? `The chat will carry on from it, and ${delivery.attached} file${delivery.attached === 1 ? '' : 's'} followed.`
         : 'The chat will carry on from it.',
     );
-    if (delivery.warning) toast('Files Did Not Follow', delivery.warning, 8000);
+    if (delivery.warning) toast('Files Did Not Follow', delivery.warning, 10400);
   } catch (err) {
     // A question can be cancelled under us: the engine rebuilds its locations when
     // it restarts, and every pending form goes with them. Answering one that no

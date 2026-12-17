@@ -1291,6 +1291,10 @@ run — so they get `Allow Screen` / `Allow Sign-In` and **no Always Allow**.
   the view (30 Nov). The rule is one line: Single warns about the Architect, Multi warns
   about whichever role it was; a skipped role is not marked as already said, so it still
   speaks up in a view that shows it.
+- **A toast lasts about seven seconds and holds while hovered.** The default is 6800ms
+  (about 30% longer than 5200ms), and the explicit long notices were raised by the same
+  factor. Hovering pauses the remaining countdown; leaving resumes it.
+  `tests/toast.test.mjs` pins both.
 
 ## A page that cannot reach its server is a state, not a popup
 

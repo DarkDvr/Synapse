@@ -2218,7 +2218,7 @@ function connectStream() {
         toast(
           'Waiting For The Local Server',
           `${ev.holder || 'Another turn'} is using ${ev.server}. ${ev.waiter ? `${ev.waiter} starts` : 'This turn starts'} when it ends.`,
-          7000,
+          9100,
         );
       }
       return;
@@ -2249,7 +2249,7 @@ function connectStream() {
       }
       if (ev.type === 'resources.queued') {
         const who = ev.request?.owner?.label || 'A request';
-        toast('Waiting For Resources', `${who} is waiting for ${ev.request?.resourcesLabel || 'machine resources'}.`, 6000);
+        toast('Waiting For Resources', `${who} is waiting for ${ev.request?.resourcesLabel || 'machine resources'}.`, 7800);
       }
       schedulePendingRefresh();
       refreshResources();
@@ -2580,7 +2580,7 @@ async function checkSkills({ quiet = false } = {}) {
   }
   if (gone.length) parts.push(`folder not found: ${gone.map((p) => p.path).join(', ')}`);
   if (dupes.length) parts.push(`two copies of ${dupes.join(', ')} — the engine picks one`);
-  toast('Some Skills Are Missing', `${parts.join('. ')}. Settings → Tools says where they go.`, 9000);
+  toast('Some Skills Are Missing', `${parts.join('. ')}. Settings → Tools says where they go.`, 11700);
 }
 
 // ── wiring ──────────────────────────────────────────────────────
@@ -3802,7 +3802,7 @@ function notePageError(text) {
   const said = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 240);
   if (!said || pageErrorsSeen.has(said) || pageErrorsSeen.size >= 3) return;
   pageErrorsSeen.add(said);
-  toast('Page Error', said, 12000);
+  toast('Page Error', said, 15600);
 }
 window.addEventListener('error', (e) => notePageError(e.message));
 window.addEventListener('unhandledrejection', (e) => notePageError(e.reason && (e.reason.message || e.reason)));
