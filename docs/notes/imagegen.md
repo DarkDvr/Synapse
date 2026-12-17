@@ -131,8 +131,9 @@ does anything.
   at 100% GPU (17 Dec). So the create graph, whose save reads before its pruned SeedVR2
   stage, still keeps its model warm between batch jobs. With SeedVR2 active the edit graph
   cleans between its base and upscaler on every job, including the earlier ones in a batch;
-  once that stage is bypassed (17 Dec), its cleanup feeds the save directly and warm keeps
-  the edit model resident again.
+  once that stage is bypassed (17 Dec), warm keeps the edit model resident again; the live
+  reference-aligned export below reads the decoded picture through its output scale, so the
+  cleanup pair is pruned entirely.
 - **The picture's tail: base → [upscale] → [key] → the nodes that consume it.** The editor's
   Fast Groups Bypasser has no API form: an export taken while a group is bypassed drops those
   nodes and reconnects the link through them, so a template that carries a stage carries it
@@ -456,7 +457,9 @@ full-int8 copy is `synapse_image_edit_api.before-seedvr2-off.json`. The live smo
 this change completed a 1440×1440 edit in **66.59 s** on ComfyUI's own clock (67.7 s through
 `renderImage` including upload and cleanup), 22 seconds faster than the upscaled run, and
 the image came back 1440×1440. Because the cleanup now feeds the save directly, warm edit
-batches keep the Qwen model resident between jobs instead of reloading it per picture.
+batches keep the Qwen model resident between jobs instead of reloading it per picture. Later
+the same day the edit was re-aligned to the operator's reference canvas and its output scale
+(below); that live export reads the decoded picture directly, so the cleanup pair is inactive.
 
 **The first full-model edit batch was overexposed by the old Turbo sampler settings.**
 The three edits at 14:50–14:52 came back chalk-white: 22.8%, 49.4% and 81.4% of pixels had
@@ -469,8 +472,8 @@ the full step count. Comfy's guide notes that raising CFG over-sharpens edges an
 exposure over-bright or over-dim, while localized edits can take fewer steps but a rewrite
 of the whole frame cannot.
 
-The live edit sampler is now **steps 25, CFG 1.0**, with euler/simple unchanged; the previous
-file is `synapse_image_edit_api.before-base-sampling-settings.json`. Replaying the third
+That correction changed the live edit sampler to **steps 25, CFG 1.0**, with euler/simple
+unchanged (backup `synapse_image_edit_api.before-base-sampling-settings.json`). Replaying the third
 prompt with the same seed and the same 2160×1216 input completed in **149.27 s** on
 ComfyUI's clock (150.2 s through `renderImage`), inside the live 300 s limit. Its 4.87 MB
 PNG retained the sepia linework and warm washes: mean luma 215.0, pixels at or above 245
@@ -479,6 +482,54 @@ because that prompt explicitly asked for white gouache highlights, warm gentle l
 rosy pink; the first two prompts asked for white paper showing through, airy pastels and a
 loose, bright wash, so expect those looks to stay lighter than the source too. The failed
 14:50–14:52 files were left untouched as history.
+
+**Still pale at 15:05:37: the operator's proven reference workflow settled it (17 Dec).**
+The retry at 15:05:37 had the corrected 25 steps and CFG 1 but came back even more clipped:
+mean luma 229.2, 24.7% of pixels at or above 245. The operator supplied
+`F:\AI\ComfyUI\workflows\I2I\Qwen Image Edit 2.1.json`. Its executed API graph is embedded in
+the known-good `F:\AI\ComfyUI\output\qwen_image_edit_00022_.png`; it uses the same full Qwen
+Image 2.1 int8 models, VAE, `--force-fp16` process and 25-step Euler/simple sampler. The
+differences from our custom export were the canvas and tone: the reference keeps the edit on
+the model's own reference-fit canvas (first reference fitted inside 1200×1200 preserving
+aspect) through the text encoder's latent and custom-size switch **off**. Synapse had been
+sampling the full requested 2160×1216 directly on an empty latent with the switch on.
+
+Probes on this machine, same source and models:
+
+| graph | prompt | mean luma | pixels ≥245 | variation (std) | time |
+|---|---|---:|---:|---:|---:|
+| deployed direct 2160×1216, CFG 1 | first requested watercolour | 229.2 | 24.7% | 21.6 | 122.7 s |
+| reference native 1200×672, CFG 1 | same first prompt | 225.0 | 19.3% | 25.6 | 37.7 s |
+| reference native, CFG 2 + gentle negative | same first prompt | 211.0 | 12.9% | 35.0 | 66–75 s |
+| reference native, CFG 1 | neutral "change sofa cushions to forest green" | 140.8 | 0.2% | 38.6 | 35.1 s |
+| reference native, CFG 2 + gentle negative | same neutral edit | 137.8 | 0.2% | 38.7 | 68.7 s |
+
+The neutral control preserves the source's exposure (base mean 148.5, clipped 0.2%): the model,
+VAE, sampler path and `--force-fp16` are sound. The watercolour prompts literally ask for
+**visible white paper, airy pastel pink, loose bright washes and white gouache highlights**,
+so a high-key result is what they request. CFG 1 gives the prompt maximum latitude to bleach
+it. Adding more positive "do not overexpose" words made it paler (mean 229.3, 33.4% clipped);
+CFG 2 with a washout-only negative restored midtone colour while leaving the neutral control
+essentially unchanged. An earlier negative including "pure white background" over-darkened
+the neutral edit to mean luma 108 and was rejected.
+
+The live fallback is now structurally aligned with the reference: switch false follows the
+encoder latent at the aspect-preserving reference canvas, steps 25 / CFG 2 / Euler / simple,
+and the negative prompt is `overexposed, washed out, bleached, pale colours, white haze, low
+contrast, faded`. The decoded edit passes through one `ImageScale` (Lanczos) to the project's
+requested final size; `buildEditGraph` recognises that decoded-output resize and writes the
+requested final size there instead of forcing the model's latent to paint at 2160 wide. The
+previous template is `synapse_image_edit_api.before-reference-pipeline.json`. SeedVR2 stays
+bypassed; the cleanup pair is pruned.
+
+Live replay of the first watercolour prompt and seed produced the requested 2160×1216 in
+**67.6 s** through `renderImage` (the direct full-size graph took 122.7 s). Its mean luma is
+**209.4**, pixels at or above 245 fell from **24.7% to 12.7%**, and luma variation rose from
+**21.6 to 35.3**: the red sofa/curtains, blue book spines, green foliage and warm wooden
+furniture now read through the washes. It is still a light watercolour because the prompt asks
+for white paper and pastel daylight. For a result with the baseline's deeper tan shadows,
+write the style as rich muted washes, warm shadows and source palette, not white paper, airy,
+bright or pastel. The failed project images were left untouched.
 
 **A timed-out render is declared stuck, not merely unanswered.** `timeoutSec` (the live
 config is 300 s) is a hard per-render deadline. At the deadline `renderImage` calls

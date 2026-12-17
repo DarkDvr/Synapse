@@ -783,7 +783,9 @@ function referenceChain(graph, ref) {
  *    stays a wire;
  *  * the seed goes on the sampler's own field, `seed` for a `KSampler`;
  *  * the size is written through the template's switch onto the Int nodes the latent and
- *    the cleanup pass both read, so the picture is drawn and cleaned at one size;
+ *    the cleanup pass both read, so the picture is drawn and cleaned at one size — unless
+ *    the template already carries an `ImageScale` on its decoded output, in which case
+ *    that node takes the requested final size and the model samples at its own canvas;
  *  * the first reference is the baseline and the rest are modifiers: image 1 takes the
  *    template's own chain, every other image gets a copy of it;
  *  * a reference input nobody gave is deleted rather than left wired to a stale picture.
@@ -863,7 +865,20 @@ export function buildEditGraph(template, opts = {}) {
   const size =
     asked ??
     (own ? fitSize(sideValue(graph, own.inputs, 'width'), sideValue(graph, own.inputs, 'height')) : null);
-  if (size) writeSize(graph, sampler, size);
+  // A template may keep the model's own native edit canvas and resize the decoded
+  // picture to the size this call asked for. An ImageScale between the decode and
+  // the save is that hand-off: writing the final size onto the model's latent would
+  // make it paint at the enlarged size instead (2160 wide sampled by the native
+  // 1200-wide reference is slower and noticeably paler — 17 Dec).
+  const outputScale = Object.values(graph).filter(
+    (node) => node?.class_type === 'ImageScale' && Array.isArray(node.inputs?.image),
+  );
+  if (size && outputScale.length === 1) {
+    outputScale[0].inputs.width = size.width;
+    outputScale[0].inputs.height = size.height;
+  } else if (size) {
+    writeSize(graph, sampler, size);
+  }
 
   applySave(graph, { prefix, folder });
   applyWarm(graph, keepWarm);

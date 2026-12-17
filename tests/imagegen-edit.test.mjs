@@ -98,6 +98,20 @@ test('a render leaves the template\'s own sampler settings alone', () => {
   assert.equal(g['459:458'].inputs.scheduler, 'simple');
 });
 
+test('a template with a decoded-output scale samples natively and scales to the requested size', () => {
+  const t = editTemplate();
+  t['459:output_scale'] = {
+    class_type: 'ImageScale',
+    inputs: { image: ['459:457', 0], upscale_method: 'lanczos', width: 1200, height: 672, crop: 'disabled' },
+  };
+  t['1128'].inputs.images = ['459:output_scale', 0];
+  const g = buildEditGraph(t, { prompt: 'x', references: ['a.png'], width: 2160, height: 1216 });
+  assert.deepEqual([g['459:output_scale'].inputs.width, g['459:output_scale'].inputs.height], [2160, 1216]);
+  assert.equal(g['1128'].inputs.images[0], '459:output_scale', 'the save reads the resized output');
+  assert.equal(g['synapse_latent'], undefined, 'the model keeps its own reference-driven latent shape');
+  assert.deepEqual(g['459:458'].inputs.latent_image, ['459:468', 0], 'the original latent path is left intact');
+});
+
 test('the size is written on the Int nodes, and the cleanup pass keeps reading them', () => {
   const g = buildEditGraph(editTemplate(), {
     prompt: 'x',
