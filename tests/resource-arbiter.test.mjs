@@ -102,6 +102,7 @@ test('the chat view names the holder and how many requests are ahead without exp
   const view = ra.forOwner({ dir: 'F:\\p\\beta', sessionId: 's2' });
   assert.deepEqual(view.waiting.resources, ['vram']);
   assert.equal(view.waiting.holder, 'Yuliya image tool');
+  assert.match(view.waiting.id, /^rq_/, 'the request id lets a live snapshot update its own count');
   assert.deepEqual(view.ahead, ['Alpha turn']);
   assert.equal(view.aheadCount, 1);
   assert.equal(view.tasksAhead, 2, 'the task using RAM+VRAM is also ahead, plus the queued task');

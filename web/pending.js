@@ -91,7 +91,7 @@ export function paneSig() {
     ? `lease:${state.lease.waiting.since}:${state.lease.waiting.holder || ''}`
     : '';
   const resources = state.resourceWait?.waiting
-    ? `resource:${state.resourceWait.waiting.since}:${state.resourceWait.waiting.holder || ''}:${state.resourceWait.aheadCount || 0}`
+    ? `resource:${state.resourceWait.waiting.id || ''}:${state.resourceWait.waiting.since}:${state.resourceWait.waiting.holder || ''}:${state.resourceWait.aheadCount || 0}:${state.resourceWait.tasksAhead === null ? 'unknown' : state.resourceWait.tasksAhead ?? 'legacy'}`
     : '';
   const info = state.busyInfo || {};
   return [
@@ -108,13 +108,21 @@ export function paneSig() {
   ].join('|');
 }
 
+let pendingGeneration = 0;
+
 export async function refreshPending() {
+  // Resource and engine events ask for this poll from several places, and an
+  // earlier request can land after a newer one. Only the newest request may
+  // write state: an old queue snapshot used to put the previous "tasks ahead"
+  // number back on screen until the next poll several seconds later.
+  const generation = ++pendingGeneration;
   let p;
   try {
     p = await api('GET', `/api/pending${state.sessionId ? `?session=${encodeURIComponent(state.sessionId)}` : ''}`);
   } catch {
     return;
   }
+  if (generation !== pendingGeneration) return;
   // What the session pane looks like before this poll's answers land. Compared at
   // the end: the poll runs every eight seconds whether or not anything happened.
   const before = paneSig();
@@ -122,9 +130,6 @@ export async function refreshPending() {
   // The engine is the authority on what is running; SSE keeps us snappy
   // between polls and this corrects any drift.
   const active = new Set(p.active || []);
-  for (const id of active) if (!state.busySince.has(id)) state.busySince.set(id, Date.now());
-  for (const id of [...state.busySince.keys()]) if (!active.has(id)) state.busySince.delete(id);
-  state.busySessions = active;
   // The project lock. The server decides; this is the face of it: Send and the
   // mode switch both read it, and both stay open for the cards and Stop.
   //
@@ -132,21 +137,25 @@ export async function refreshPending() {
   // operator opened another project must not label the new one busy, and the previous
   // chat's answer must not either: the working predicate read it as this chat's work and
   // the finished-work chime played for a project finished hours earlier (14 Nov).
-  if (state.sessionId) {
-    const asked = state.sessionId;
-    const info = await api('GET', `/api/busy?session=${encodeURIComponent(asked)}`).catch(() => null);
-    if (asked === state.sessionId) {
-      state.busyInfo = info;
-      state.busyInfoSession = asked;
-      // A message that left before the page knew the chat was being compacted: the
-      // line appears with this poll rather than after the summary. `compacting` is
-      // the server's answer, so it cannot be stale in the direction that matters —
-      // it is only ever true while a compaction really is in flight.
-      if (info?.compacting === true && state.streaming && !state.wait) {
-        wired.holdWait(asked);
-      }
+  const asked = state.sessionId || null;
+  const info = asked
+    ? await api('GET', `/api/busy?session=${encodeURIComponent(asked)}`).catch(() => null)
+    : null;
+  if (generation !== pendingGeneration) return;
+  for (const id of active) if (!state.busySince.has(id)) state.busySince.set(id, Date.now());
+  for (const id of [...state.busySince.keys()]) if (!active.has(id)) state.busySince.delete(id);
+  state.busySessions = active;
+  if (asked && asked === state.sessionId) {
+    state.busyInfo = info;
+    state.busyInfoSession = asked;
+    // A message that left before the page knew the chat was being compacted: the
+    // line appears with this poll rather than after the summary. `compacting` is
+    // the server's answer, so it cannot be stale in the direction that matters —
+    // it is only ever true while a compaction really is in flight.
+    if (info?.compacting === true && state.streaming && !state.wait) {
+      wired.holdWait(asked);
     }
-  } else {
+  } else if (!asked && !state.sessionId) {
     state.busyInfo = null;
     state.busyInfoSession = null;
   }

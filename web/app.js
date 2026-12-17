@@ -233,6 +233,7 @@ import {
 } from './live-runs.js';
 import { refreshPending, schedulePendingRefresh, schedulePermissionRender, pendingWiring } from './pending.js';
 import { refreshResources } from './resource-status.js';
+import { resourceWaitFromSnapshot } from './resource-wait.js';
 import { openRailModal, closeRailModal, renderToolUsage, renderProbe, replyPermission } from './tool-panels.js';
 import {
   renderSettings,
@@ -2201,6 +2202,16 @@ function connectStream() {
       return;
     }
     if (ev.kind === 'resources') {
+      // The event's snapshot is newer than the last pending poll. Recompute this
+      // project's position now, so "Tasks ahead" moves with the queue rather than
+      // sitting on the previous number until an HTTP poll catches up.
+      if (ev.snapshot && state.resourceWait?.waiting) {
+        const next = resourceWaitFromSnapshot(state.resourceWait, ev.snapshot);
+        if (next !== state.resourceWait) {
+          state.resourceWait = next;
+          renderTranscript();
+        }
+      }
       if (ev.type === 'resources.queued') {
         const who = ev.request?.owner?.label || 'A request';
         toast('Waiting For Resources', `${who} is waiting for ${ev.request?.resourcesLabel || 'machine resources'}.`, 6000);

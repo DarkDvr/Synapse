@@ -390,6 +390,7 @@ export function createResourceArbiter({
       .map((lease) => ({ owner: { ...lease.owner }, resources: [...lease.resources] }));
     return {
       waiting: {
+        id: waiting.id,
         resources: [...waiting.resources],
         resourcesLabel: resourceLabel(waiting.resources),
         holder: holders.map((x) => summary(x.owner)).join(' + ') || 'another request',

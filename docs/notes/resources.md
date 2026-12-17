@@ -138,7 +138,7 @@ Host tools use loopback only:
   its new `expiresAt`. An unknown/expired token is refused.
 - `GET /api/resources` — read-only snapshot: catalogue, each resource's current holder, leases,
   memory queue, `queueLimit`, and `localQueue` for turns waiting for their per-server local-model
-  slot before they can request RAM/VRAM. A LAN view sees a private project's owner redacted in
+  slot (their RAM/VRAM request was already reserved at send time). A LAN view sees a private project's owner redacted in
   both queues. Tokens never appear.
   Malformed JSON on a host write route is a 400 client error; it leaves the ledger unchanged.
 
@@ -147,7 +147,7 @@ Broadcasts use `kind:'resources'`: `resources.queued`, `resources.granted`, `res
 also schedules the pending poll and emits a short toast.
 
 `GET /api/pending?session=...` adds `resourceWait`: this project's first queued request,
-the holder and their resources, earlier waiters, and `tasksAhead`. `tasksAhead` counts the
+the holder and their resources, earlier waiters, `waiting.id` and `tasksAhead`. `tasksAhead` counts the
 task currently using the resources plus each earlier queued task that shares them; one
 holder lease counts once even when it owns both RAM and VRAM. The chat draws a harness
 waiting post (`.msg-wait`) that speaks only about this request: for RAM+VRAM it says
@@ -159,6 +159,15 @@ that same resource request from send time, so it draws only this unified waiting
 than a second local-server waiting node for one message. A resource wait also blocks idle-turn settlement so a live
 turn waiting for memory is not mistaken for finished. `GET /api/resources` is the
 machine-wide read-only view.
+
+The page does not wait for the next pending HTTP poll to move that number. Every `resources.*`
+event carries the public snapshot; `web/resource-wait.js` finds this request by `waiting.id`
+and recomputes `aheadCount` and `tasksAhead` from that snapshot immediately (one unique holder
+lease per task, plus earlier overlapping queue rows). If the request has just left the queue
+or the snapshot is incomplete, `tasksAhead` becomes `null` and the post omits the sentence
+entirely until the authoritative pending answer arrives; it never shows an old count as if it
+were current. Pending polls also carry a generation: only the newest may write its older
+snapshot into state, so a slow response can no longer put the previous count back for seconds.
 
 The sidebar places ComfyUI directly below Local LLM. At the bottom, directly above the
 **Tools in Use** and **Tool Probe** chips, one evenly stretched row holds four chips using
@@ -174,9 +183,9 @@ is a two-column grid of pool tiles with a green/amber status dot, holder name an
 **Waiting in line** shows the total and groups the queues. Memory/screen FIFO waiters are
 numbered rows with their reason and a resource pill; projects waiting for their turn with
 the local model have a separate heading, count, explanation and compact numbered rows with
-a “Next up on” pill. Those local
-waiters are shown in plain language because they request no memory until their turn starts;
-they must not make the dialog say nothing is waiting. RAM/VRAM chip tooltips also include
+a “Next up on” pill. Those local waiters have already reserved their RAM/VRAM place at send
+time; this extra section explains that they are still waiting for their per-server local-model
+turn, and they must not make the dialog say nothing is waiting. RAM/VRAM chip tooltips also include
 them. Escape, the close button or clicking the backdrop closes the dialog; it updates from
 the same poll.
 
