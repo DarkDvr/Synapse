@@ -283,18 +283,42 @@ public partial class App : Application
         try { stopped = await Server.StopAsync(); } catch { /* exiting */ }
         if (!stopped)
         {
-            // Quit is a stop like any other. The server refused because work is
-            // live; keep the window and say why instead of killing it anyway.
+            // Work is live. Exit is the emergency door, but it still asks: an idle
+            // Exit stops gracefully above; a busy one offers to end everything now.
             _exiting = false;
             try { if (_tray != null) _tray.Visible = true; } catch { /* exiting */ }
-            System.Windows.MessageBox.Show(
+            ShowWindow();
+            var why = Server.LastStopRefusal.Trim();
+            const string lead = "Synapse is working: ";
+            const string tail = ". Nothing was stopped.";
+            if (why.StartsWith(lead, StringComparison.Ordinal)) why = why[lead.Length..];
+            if (why.EndsWith(tail, StringComparison.Ordinal)) why = why[..^tail.Length];
+            if (string.IsNullOrWhiteSpace(why)) why = "Work is still running.";
+            var answer = System.Windows.MessageBox.Show(
                 _window,
-                Server.LastStopRefusal,
+                "Synapse is still working.\n\n" +
+                why + "\n\n" +
+                "Stop all work and shut down Synapse?\n\n" +
+                "This is an emergency exit. Choosing Yes terminates the engine and every running project immediately. " +
+                "Work that has not finished will be lost.",
                 "Synapse Is Working",
-                MessageBoxButton.OK,
-                MessageBoxImage.Warning);
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning,
+                MessageBoxResult.No);
+            if (answer != MessageBoxResult.Yes) return;
+            _exiting = true;
+            try { if (_tray != null) _tray.Visible = false; } catch { /* exiting */ }
+            // No HTTP request, no graceful shutdown, no wait: the server tree goes
+            // now, taking the engine and all running project processes with it.
+            Server.ForceStop();
+            FinishExit();
             return;
         }
+        FinishExit();
+    }
+
+    void FinishExit()
+    {
         Server.Dispose();
         Console.Dispose();
         try { _tray?.Dispose(); } catch { /* exiting */ }

@@ -89,15 +89,15 @@ public sealed class ServerHost : IDisposable
     /// on when the process still carrying it is *provably ours*, which is the executable
     /// living inside this folder. A recycled pid belongs to somebody else and is left alone.
     /// </summary>
-    void StopLeftovers()
+    void StopLeftovers(int waitMs = 5000)
     {
         // The server first: its tree holds the engine, and the engine holds the MCP
         // children, so one kill takes the lot.
-        KillIfOurs(Path.Combine(_root, "data", "synapse.pid"), "server");
-        KillIfOurs(Path.Combine(_root, "data", "engine.pid"), "engine");
+        KillIfOurs(Path.Combine(_root, "data", "synapse.pid"), "server", waitMs);
+        KillIfOurs(Path.Combine(_root, "data", "engine.pid"), "engine", waitMs);
     }
 
-    void KillIfOurs(string pidFile, string what)
+    void KillIfOurs(string pidFile, string what, int waitMs = 5000)
     {
         int pid;
         try
@@ -124,7 +124,7 @@ public sealed class ServerHost : IDisposable
 
                 _console.Append($"[app] stopping a {what} left by a previous run (pid {pid}){Environment.NewLine}");
                 proc.Kill(entireProcessTree: true);
-                proc.WaitForExit(5000);
+                if (waitMs > 0) proc.WaitForExit(waitMs);
             }
         }
         catch (Exception err)
@@ -391,6 +391,35 @@ public sealed class ServerHost : IDisposable
         if (!await StopAsync()) return false;
         Start();
         return true;
+    }
+
+    /// <summary>
+    /// Emergency exit: do not ask the server, wait for a turn boundary or give a
+    /// wedged child time to co-operate. Kill the server's whole process tree (the
+    /// engine and every project/tool process below it), then clean up any engine
+    /// pid it left, and return immediately for the app to quit.
+    /// </summary>
+    public void ForceStop()
+    {
+        Process? child;
+        lock (_gate)
+        {
+            child = _child;
+            _child = null;
+            _stopping = true;
+        }
+        if (child != null)
+        {
+            try
+            {
+                if (!SafeHasExited(child)) child.Kill(entireProcessTree: true);
+            }
+            catch { /* already gone; the pid fallback below still runs */ }
+            try { child.Dispose(); } catch { /* exiting */ }
+        }
+        // A detached/orphaned engine from an earlier UI is still ours when its pid
+        // names a binary inside this install folder. No process-name matching.
+        StopLeftovers(0);
     }
 
     /// <summary>Did the server answer "not while work is live"?</summary>

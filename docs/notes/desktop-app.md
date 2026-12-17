@@ -112,6 +112,17 @@ the server comes back the shell reloads the page, because everything on it was f
 from a server that no longer exists. `web/offline.html` carries a Start Server button,
 shown only while the server is stopped or has failed.
 
+**Exit Synapse is the emergency door.** It first tries the same graceful shutdown; an
+idle app exits normally. If the server refuses because work is live, the shell no longer
+shows a dead-end error: it brings the window forward and asks one native Yes/No question
+(default No), listing what is running and warning that unfinished work will be lost.
+Choosing Yes calls `ServerHost.ForceStop()` and quits without any further HTTP request or
+timeout. That method kills the server's entire process tree — engine, MCP children and
+running project processes — and then uses Synapse's own pid files/path-scoped check to
+finish off any detached engine left from an earlier UI. It is deliberately not the
+fallback for Stop Server or Restart; those keep their guarded refusal. The shell sources
+must be rebuilt into `Synapse.exe` to change this behaviour (web-only reloads cannot).
+
 ## 5. The window
 
 No frame; `WindowChrome` keeps the resize borders and a maximised window that fits the
