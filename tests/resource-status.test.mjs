@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { resourceLedgerView } from '../web/resource-status.js';
+import { resourceLedgerView, resourceLedgerDetail } from '../web/resource-status.js';
 
 const row = (rows, id) => rows.find((item) => item.id === id);
 
@@ -50,4 +50,29 @@ test('the page carries one RAM, VRAM and Screen/input row wired to the ledger po
   const app = fs.readFileSync(path.join(root, 'web/app.js'), 'utf8');
   assert.match(app, /setInterval\(refreshResources, 4000\)/);
   assert.match(app, /refreshResources\(\);\s+return;/);
+  assert.ok(html.indexOf('id="llmRow"') < html.indexOf('id="comfyRow"'), 'ComfyUI follows Local LLM');
+  assert.ok(html.indexOf('id="comfyRow"') < html.indexOf('id="ramRow"'), 'the resource rows follow ComfyUI');
+  assert.match(html, /id="ledgerModal" hidden/);
+  assert.match(html, /id="ledgerBody"/);
+});
+
+test('the ledger dialog names every pool holder and numbered FIFO waiter', () => {
+  const detail = resourceLedgerDetail({
+    resources: [
+      { id: 'ram', label: 'RAM', held: { owner: { label: 'Alpha Architect' }, resources: ['ram', 'vram'] } },
+      { id: 'vram', label: 'VRAM', held: null },
+    ],
+    queue: [
+      { owner: { label: 'Beta image tool', reason: 'render one picture' }, resourcesLabel: 'RAM + VRAM' },
+      { owner: { label: 'Gamma' }, resourcesLabel: 'RAM' },
+    ],
+  });
+  assert.deepEqual(detail.resources, [
+    { label: 'RAM', held: 'Alpha Architect — RAM + VRAM' },
+    { label: 'VRAM', held: 'Free' },
+  ]);
+  assert.deepEqual(detail.queue, [
+    { position: 1, label: 'Beta image tool', resources: 'RAM + VRAM', reason: 'render one picture' },
+    { position: 2, label: 'Gamma', resources: 'RAM', reason: '' },
+  ]);
 });

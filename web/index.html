@@ -100,6 +100,14 @@
         <span class="status-dot idle"></span>Local LLM
         <span class="status-state" id="llmState">not set</span>
       </div>
+      <!-- The renderer the image tool uses, immediately below the local model.
+           Grey is not running, green is idle, yellow is drawing. The chip starts
+           or stops only the renderer, and never asks. -->
+      <div class="status-row" id="comfyRow" title="The ComfyUI the image tool renders in" hidden>
+        <span class="status-dot idle"></span>ComfyUI
+        <button class="console-open stop-chip" id="comfyChip" type="button" disabled title="Start ComfyUI - starts the renderer and nothing else">START</button>
+        <span class="status-state" id="comfyState">not running</span>
+      </div>
       <!-- The scarce pools from the server's resource ledger. Free is a quiet grey
            dot; a held pool is amber and names the holder; a queue adds its count. -->
       <div class="status-row" id="ramRow" title="RAM reserved through the Resource Arbiter">
@@ -113,15 +121,6 @@
       <div class="status-row" id="screenResourcesRow" title="Screen, keyboard and mouse reserved through the Resource Arbiter">
         <span class="status-dot idle" id="screenResourcesDot"></span>Screen / input
         <span class="status-state" id="screenResourcesState">free</span>
-      </div>
-      <!-- The renderer the image tool uses. The same one dot and three colours as the
-           row above: grey is not running, green is running and idle, yellow is drawing.
-           The chip is the operator's own hand in both directions: STOP while it runs,
-           START while it is down. Neither asks, and START starts the renderer alone. -->
-      <div class="status-row" id="comfyRow" title="The ComfyUI the image tool renders in" hidden>
-        <span class="status-dot idle"></span>ComfyUI
-        <button class="console-open stop-chip" id="comfyChip" type="button" disabled title="Start ComfyUI - starts the renderer and nothing else">START</button>
-        <span class="status-state" id="comfyState">not running</span>
       </div>
       <!-- Which Synapse this is belongs in one place: the title bar's chip. A
            second copy at the foot of the rail said the same thing twice. -->
@@ -407,6 +406,18 @@
       <button class="btn btn-secondary" id="permReasonCancel" type="button">Cancel</button>
       <button class="btn btn-danger" id="permReasonSend" type="button">Submit</button>
     </div>
+  </div>
+</div>
+
+<!-- Resource ledger — read-only holders and FIFO waiters from the server. -->
+<div class="modal-backdrop" id="ledgerModal" hidden>
+  <div class="modal panel ledger-modal" role="dialog" aria-modal="true" aria-labelledby="ledgerTitle">
+    <div class="panel-head">
+      <h3 id="ledgerTitle">Machine Resources</h3>
+      <button class="close-x" id="ledgerClose" type="button" aria-label="Close resource ledger">×</button>
+    </div>
+    <p class="modal-sub">Reserved through Synapse's Resource Arbiter. This view is read-only.</p>
+    <div class="ledger-body" id="ledgerBody"></div>
   </div>
 </div>
 
