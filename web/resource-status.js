@@ -31,6 +31,8 @@ export function resourceLedgerView(snapshot) {
     const holders = held ? [held.label || held.kind || 'in use'] : [];
     const queued = (snapshot.queue || []).filter((wait) => (wait.resources || []).includes(row.id));
     const ahead = queued.length ? queued.map((wait) => wait.owner?.label || wait.owner?.kind || 'a request') : [];
+    const localWaiting = ['ram', 'vram'].includes(row.id) ? (snapshot.localQueue || []) : [];
+    const localAhead = localWaiting.map((wait) => wait.waiter || 'a message');
     const state = !entry ? 'unknown' : holders.length ? 'in-use' : 'free';
     const label = row.id === 'screen' ? 'Screen' : row.id === 'input' ? 'Keyboard and mouse' : row.id.toUpperCase();
     const status = state === 'unknown' ? 'status unavailable' : state === 'free' ? 'free' : `in use by ${holders[0]}`;
@@ -39,8 +41,10 @@ export function resourceLedgerView(snapshot) {
       label: row.label,
       state,
       text: row.label,
-      title: `${label} — ${status}` + (queued.length ? ` · ${queued.length} waiting` : '') +
-        (ahead.length ? `: ${ahead.join(', ')}` : ''),
+      title: `${label} — ${status}` +
+        (queued.length ? ` · ${queued.length} waiting` : '') +
+        (localWaiting.length ? ` · ${localWaiting.length} waiting for the local model` : '') +
+        (ahead.length || localAhead.length ? `: ${[...ahead, ...localAhead].join(', ')}` : ''),
     };
   });
 }
@@ -62,22 +66,38 @@ export function resourceLedgerDetail(snapshot = {}) {
     resources: wait.resourcesLabel || (wait.resources || []).map((id) => id.toUpperCase()).join(' + '),
     reason: wait.owner?.reason || '',
   }));
-  return { resources, queue };
+  const localQueue = (snapshot.localQueue || []).map((wait, index) => ({
+    position: index + 1,
+    label: wait.waiter || wait.dir || 'a message',
+    server: wait.server || 'local model',
+  }));
+  return { resources, queue, localQueue };
 }
 
-/** Paint the dialog body. Escaped text only: labels came from clients/projects. */
-export function renderLedgerDetail(snapshot) {
-  const body = $('ledgerBody');
-  if (!body) return;
+/** Pure dialog markup. Escaped text only: labels came from clients/projects. */
+export function resourceLedgerBodyHtml(snapshot) {
   const view = resourceLedgerDetail(snapshot);
   const holders = view.resources.map((row) =>
     `<div class="ledger-item"><span>${esc(row.label)}</span><span>${esc(row.held)}</span></div>`).join('');
-  const waiting = view.queue.length
-    ? view.queue.map((row) =>
-      `<div class="ledger-item"><span>${row.position}. ${esc(row.label)}</span><span>${esc(row.resources)}${row.reason ? ` — ${esc(row.reason)}` : ''}</span></div>`).join('')
-    : '<div class="ledger-empty">Nothing is waiting for RAM, VRAM or the screen.</div>';
-  body.innerHTML = `<div class="ledger-section">Held now</div>${holders || '<div class="ledger-empty">The server has not reported resources yet.</div>'}` +
-    `<div class="ledger-section">Waiting in line</div>${waiting}`;
+  const memoryWaiters = view.queue.map((row) =>
+      `<div class="ledger-item"><span>${row.position}. ${esc(row.label)}</span><span>${esc(row.resources)}${row.reason ? ` — ${esc(row.reason)}` : ''}</span></div>`).join('');
+  const localWaiters = view.localQueue.length
+    ? `<div class="ledger-note">These projects are waiting for their turn with the local model. They will need RAM and VRAM when their turn starts.</div>` +
+      view.localQueue.map((row) =>
+        `<div class="ledger-item"><span>${row.position}. ${esc(row.label)}</span><span>Next up on ${esc(row.server)}</span></div>`).join('')
+    : '';
+  const waiting = memoryWaiters || localWaiters
+    ? memoryWaiters + localWaiters
+    : '<div class="ledger-empty">Nothing is waiting in line.</div>';
+  return `<div class="ledger-section">In use now</div>${holders || '<div class="ledger-empty">Nothing has reported yet.</div>'}` +
+    `<div class="ledger-section">Waiting</div>${waiting}`;
+}
+
+/** Paint the dialog body from a read-only server snapshot. */
+export function renderLedgerDetail(snapshot) {
+  const body = $('ledgerBody');
+  if (!body) return;
+  body.innerHTML = resourceLedgerBodyHtml(snapshot);
 }
 
 function setLedger(open) {

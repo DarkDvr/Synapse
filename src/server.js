@@ -433,12 +433,15 @@ export function createServer({ api, engine, logger, config, remote, onRemote, wo
         const redact = (owner) => (owner?.dir && isPrivateDir(owner.dir)
           ? { ...owner, label: 'a private project', dir: null, ref: null, sessionId: null, reason: null }
           : owner);
-        return sendJson(res, 200, {
-          ...snap,
-          resources: (snap.resources || []).map((row) => ({ ...row, held: row.held ? { ...row.held, owner: redact(row.held.owner) } : null })),
-          leases: (snap.leases || []).map((row) => ({ ...row, owner: redact(row.owner) })),
-          queue: (snap.queue || []).map((row) => ({ ...row, owner: redact(row.owner) })),
-        });
+  return sendJson(res, 200, {
+    ...snap,
+    resources: (snap.resources || []).map((row) => ({ ...row, held: row.held ? { ...row.held, owner: redact(row.held.owner) } : null })),
+    leases: (snap.leases || []).map((row) => ({ ...row, owner: redact(row.owner) })),
+    queue: (snap.queue || []).map((row) => ({ ...row, owner: redact(row.owner) })),
+    localQueue: (snap.localQueue || []).map((row) => (row.dir && isPrivateDir(row.dir)
+      ? { ...row, waiter: 'a private project', dir: null }
+      : row)),
+  });
       }
       if (fromLan) return sendJson(res, 403, { error: 'resource leases are requested on this machine only' });
       if (seg[1] === 'request' && method === 'POST') {

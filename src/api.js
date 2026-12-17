@@ -4422,8 +4422,23 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
      * The machine-wide resources. The server owns this ledger; callers only read a
      * snapshot or present an opaque grant token when releasing their own claim.
      */
-    resourcesState: async () => resourceArbiter?.snapshot?.() || {
-      at: Date.now(), catalog: [], resources: [], leases: [], queue: [], queueLimit: 0,
+    resourcesState: async () => {
+      const snapshot = resourceArbiter?.snapshot?.() || {
+        at: Date.now(), catalog: [], resources: [], leases: [], queue: [], queueLimit: 0,
+      };
+      // A local-model turn first waits for its model server; only when that slot is
+      // reached does it enter the memory queue. Show both stages so a busy local
+      // server never looks like an empty machine-wide queue.
+      const local = localLease?.state?.() || { held: [], queue: [] };
+      return {
+        ...snapshot,
+        localQueue: (local.queue || []).map((row) => ({
+          waiter: row.waiter || row.dir || 'a message',
+          dir: row.dir || null,
+          server: row.server || '',
+          since: row.since || null,
+        })),
+      };
     },
     resourcesRequest: async (body = {}, { signal = null } = {}) => {
       if (!resourceArbiter) return { ok: false, code: 'unavailable', reason: 'this build has no resource arbiter' };

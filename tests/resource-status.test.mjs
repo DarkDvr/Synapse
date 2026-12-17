@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { resourceLedgerView, resourceLedgerDetail } from '../web/resource-status.js';
+import { resourceLedgerView, resourceLedgerDetail, resourceLedgerBodyHtml } from '../web/resource-status.js';
 
 const row = (rows, id) => rows.find((item) => item.id === id);
 
@@ -105,4 +105,32 @@ test('the ledger dialog names every pool holder and numbered FIFO waiter', () =>
     { position: 1, label: 'Beta image tool', resources: 'RAM + VRAM', reason: 'render one picture' },
     { position: 2, label: 'Gamma', resources: 'RAM', reason: '' },
   ]);
+  assert.deepEqual(detail.localQueue, []);
+});
+
+test('projects queued for the local model are visible and readable in the same dialog', () => {
+  const snapshot = {
+    resources: [{ id: 'ram', label: 'RAM', held: { owner: { label: 'First project - Architect' }, resources: ['ram', 'vram'] } }],
+    queue: [],
+    localQueue: [
+      { waiter: 'Fourth project - your message', server: 'Glia', dir: 'F:\\p\\fourth' },
+      { waiter: '<img onerror=boo> - Architect', server: 'Glia', dir: 'F:\\p\\fifth' },
+    ],
+  };
+  const detail = resourceLedgerDetail(snapshot);
+  assert.deepEqual(detail.queue, [], 'they have not reached the memory reservation queue yet');
+  assert.deepEqual(detail.localQueue, [
+    { position: 1, label: 'Fourth project - your message', server: 'Glia' },
+    { position: 2, label: '<img onerror=boo> - Architect', server: 'Glia' },
+  ]);
+  const html = resourceLedgerBodyHtml(snapshot);
+  assert.match(html, /These projects are waiting for their turn with the local model/);
+  assert.match(html, /Fourth project - your message/);
+  assert.match(html, /Next up on Glia/);
+  assert.match(html, /&lt;img onerror=boo&gt;/, 'labels stay escaped');
+  assert.doesNotMatch(html, /Nothing is waiting in line/);
+  const chips = resourceLedgerView(snapshot);
+  assert.match(row(chips, 'ramChip').title, /2 waiting for the local model/);
+  assert.match(row(chips, 'ramChip').title, /Fourth project - your message/);
+  assert.doesNotMatch(row(chips, 'screenChip').title, /waiting for the local model/);
 });

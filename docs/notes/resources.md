@@ -104,7 +104,9 @@ Host tools use loopback only:
 - `POST /api/resources/renew` — body `{token, holdMs}`; extends only a live lease and returns
   its new `expiresAt`. An unknown/expired token is refused.
 - `GET /api/resources` — read-only snapshot: catalogue, each resource's current holder, leases,
-  queue and `queueLimit`. A LAN view sees a private project's owner redacted. Tokens never appear.
+  memory queue, `queueLimit`, and `localQueue` for turns waiting for their per-server local-model
+  slot before they can request RAM/VRAM. A LAN view sees a private project's owner redacted in
+  both queues. Tokens never appear.
   Malformed JSON on a host write route is a 400 client error; it leaves the ledger unchanged.
 
 Broadcasts use `kind:'resources'`: `resources.queued`, `resources.granted`, `resources.renewed`, `resources.released`
@@ -128,9 +130,13 @@ returns the chips to grey rather than presenting stale green/yellow state. The f
 waiting count and request labels stay in each chip's tooltip and accessible name.
 `web/resource-status.js` polls the read-only snapshot and also refreshes on `resources.*`
 events; it never acquires or releases anything and changes nothing when the snapshot is
-unchanged. Clicking any chip opens a read-only **Machine Resources** dialog listing every
-pool's current holder and the numbered FIFO waiters with their reasons. Escape, the close
-button or clicking the backdrop closes it; the open dialog updates from the same poll.
+unchanged. Clicking any chip opens a read-only **Machine Resources** dialog: **In use now**
+lists every pool's current holder; **Waiting** lists memory/screen FIFO waiters with their
+reasons and, separately, projects waiting for their turn with the local model. Those local
+waiters are shown in plain language because they request no memory until their turn starts;
+they must not make the dialog say nothing is waiting. RAM/VRAM chip tooltips also include
+them. Escape, the close button or clicking the backdrop closes the dialog; it updates from
+the same poll.
 
 ## Screen permissions
 
