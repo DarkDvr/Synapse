@@ -84,11 +84,18 @@ switch is set to and writes the one plain string node on that path. If there is 
 it refuses rather than guess — writing the style constant would silently replace the prompt.
 The style and the other branch stay as the operator saved them.
 
-**There is no negative prompt**, and none is offered. At cfg 1 ComfyUI sets `uncond = None`
-and never runs the unconditional pass (`comfy/samplers.py`, `sampling_function`), so the
-negative text never reaches the model; an empty negative node costs one CLIP encode and
-nothing per step. It is left wired because the sampler requires the input, not because it
-does anything.
+**The workflow owns the default negative prompt; edits may add to it only when CFG is above
+1.** At CFG 1 ComfyUI sets `uncond = None` and never runs the unconditional pass
+(`comfy/samplers.py`, `sampling_function`), so negative text never reaches the sampler; an
+empty negative node costs one CLIP encode and nothing per step. The live edit template keeps
+the operator's own default: `AI slop artifacts. Excessive detail.` `imagegen_edit` exposes an
+optional `negative_prompt` string. Words passed there are appended with a comma after the
+template's default; they never replace it. `buildEditGraph` writes them only when the
+sampler's CFG is above 1. At CFG 1 it leaves the graph's default untouched and the successful
+reply says the addition was not applied. Above 1, if the template's negative text cannot be
+written, the render is refused before anything starts. `imagegen_create` still does not offer
+a negative prompt; its coach tells a model to describe the empty scene instead of what to
+leave out.
 
 ## What Synapse does to the copy
 
@@ -507,29 +514,34 @@ Probes on this machine, same source and models:
 The neutral control preserves the source's exposure (base mean 148.5, clipped 0.2%): the model,
 VAE, sampler path and `--force-fp16` are sound. The watercolour prompts literally ask for
 **visible white paper, airy pastel pink, loose bright washes and white gouache highlights**,
-so a high-key result is what they request. CFG 1 gives the prompt maximum latitude to bleach
-it. Adding more positive "do not overexpose" words made it paler (mean 229.3, 33.4% clipped);
-CFG 2 with a washout-only negative restored midtone colour while leaving the neutral control
-essentially unchanged. An earlier negative including "pure white background" over-darkened
-the neutral edit to mean luma 108 and was rejected.
+so a high-key result is what they request. Adding more positive "do not overexpose" words made
+it paler (mean 229.3, 33.4% clipped).
 
-The live fallback is now structurally aligned with the reference: switch false follows the
-encoder latent at the aspect-preserving reference canvas, steps 25 / CFG 2 / Euler / simple,
-and the negative prompt is `overexposed, washed out, bleached, pale colours, white haze, low
-contrast, faded`. The decoded edit passes through one `ImageScale` (Lanczos) to the project's
-requested final size; `buildEditGraph` recognises that decoded-output resize and writes the
-requested final size there instead of forcing the model's latent to paint at 2160 wide. The
-previous template is `synapse_image_edit_api.before-reference-pipeline.json`. SeedVR2 stays
-bypassed; the cleanup pair is pruned.
+An experiment raised CFG to 2 with an anti-washout negative for the watercolour prompt: the
+probe fell from mean 225.0 / 19.3% clipped to 211.0 / 12.9% with more variation, and a
+neutral control stayed close (137.8 versus 140.8). The operator rejected that as overfitting
+the whole workflow to one image edit; the experiment is **not live**. Higher CFG doubles the
+sampling pass (about 66–75 s versus 35–38 s on the native canvas), and a harsher negative
+containing "pure white background" over-darkened the neutral edit to 108. The live sampler
+is back to the reference's own **steps 25, CFG 1, Euler, simple**, and the live default
+negative is the operator's `AI slop artifacts. Excessive detail.` The overfit state is kept
+only as `synapse_image_edit_api.before-negative-revert.json`. For source-like shadows, the
+prompt itself must ask for rich muted washes and warm shadows rather than white paper, airy,
+bright or pastel; the renderer does not override the style words.
 
-Live replay of the first watercolour prompt and seed produced the requested 2160×1216 in
-**67.6 s** through `renderImage` (the direct full-size graph took 122.7 s). Its mean luma is
-**209.4**, pixels at or above 245 fell from **24.7% to 12.7%**, and luma variation rose from
-**21.6 to 35.3**: the red sofa/curtains, blue book spines, green foliage and warm wooden
-furniture now read through the washes. It is still a light watercolour because the prompt asks
-for white paper and pastel daylight. For a result with the baseline's deeper tan shadows,
-write the style as rich muted washes, warm shadows and source palette, not white paper, airy,
-bright or pastel. The failed project images were left untouched.
+The live fallback remains structurally aligned with the reference: switch false follows the
+encoder latent at the aspect-preserving reference canvas. The decoded edit passes through one
+`ImageScale` (Lanczos) to the project's requested final size; `buildEditGraph` recognises
+that decoded-output resize and writes the requested final size there instead of forcing the
+model's latent to paint at 2160 wide. The previous template is
+`synapse_image_edit_api.before-reference-pipeline.json`. SeedVR2 stays bypassed; the cleanup
+pair is pruned.
+
+Live replay after the revert of the first watercolour prompt and seed produced the requested
+2160×1216 in **37.8 s** through `renderImage` (direct full-size was 122.7 s). Mean luma was
+**222.9**, pixels at or above 245 were **18.6%**, and variation was **25.8** — lighter than
+the CFG-2 experiment by design, because the prompt asked for a light pastel watercolour and
+the sampler follows it faithfully. The failed project images were left untouched.
 
 **A timed-out render is declared stuck, not merely unanswered.** `timeoutSec` (the live
 config is 300 s) is a hard per-render deadline. At the deadline `renderImage` calls

@@ -34,7 +34,7 @@ const editTemplate = (extra = {}) => ({
     class_type: 'TextEncodeQwenImage21',
     inputs: {
       prompt: ['1152', 0],
-      negative_prompt: '',
+      negative_prompt: 'AI slop artifacts. Excessive detail.',
       resolution: 0,
       clip: ['459:1158', 0],
       'images.image_1': ['1123', 0],
@@ -110,6 +110,28 @@ test('a template with a decoded-output scale samples natively and scales to the 
   assert.equal(g['1128'].inputs.images[0], '459:output_scale', 'the save reads the resized output');
   assert.equal(g['synapse_latent'], undefined, 'the model keeps its own reference-driven latent shape');
   assert.deepEqual(g['459:458'].inputs.latent_image, ['459:468', 0], 'the original latent path is left intact');
+});
+
+test('the template negative prompt is the default, and extra negatives append only above CFG 1', () => {
+  const base = 'AI slop artifacts. Excessive detail.';
+  const alone = buildEditGraph(editTemplate(), { prompt: 'x', references: ['a.png'] });
+  assert.equal(alone['459:474'].inputs.negative_prompt, base, 'nothing passed keeps the workflow default');
+
+  const atOne = buildEditGraph(editTemplate(), {
+    prompt: 'x', references: ['a.png'], negative: 'blurry text, watermark',
+  });
+  assert.equal(atOne['459:474'].inputs.negative_prompt, base, 'CFG 1 skips the negative pass, so nothing is appended');
+
+  const higher = editTemplate();
+  higher['459:458'].inputs.cfg = 1.5;
+  const withExtra = buildEditGraph(higher, {
+    prompt: 'x', references: ['a.png'], negative: 'blurry text, watermark',
+  });
+  assert.equal(withExtra['459:474'].inputs.negative_prompt, `${base}, blurry text, watermark`);
+  const emptyExtra = buildEditGraph(higher, {
+    prompt: 'x', references: ['a.png'], negative: '   ',
+  });
+  assert.equal(emptyExtra['459:474'].inputs.negative_prompt, base, 'an empty addition changes no punctuation');
 });
 
 test('the size is written on the Int nodes, and the cleanup pass keeps reading them', () => {
@@ -317,6 +339,7 @@ test('an edit uploads its references, copies the picture in, and leaves nothing 
       {
         mode: 'edit',
         prompt: 'image 1 in widescreen, add the snail from image 2',
+        negative_prompt: 'blurry text, watermark',
         images: [path.join(project, 'one.png'), path.join(project, 'two.png')],
       },
       { projectDir: project, templateFile },
@@ -330,6 +353,7 @@ test('an edit uploads its references, copies the picture in, and leaves nothing 
     assert.equal(seen.graph['1162'].inputs.Number, '1792');
     assert.match(out.note, /follows the baseline/);
     assert.match(out.note, /16-pixel blocks/);
+    assert.match(out.note, /additional negative prompt was not applied: this edit workflow runs at CFG 1/);
     assert.equal(seen.uploads.length, 2);
     assert.equal(seen.uploads[0].name, '1-one.png');
     assert.equal(seen.uploads[1].subfolder, seen.uploads[0].subfolder);
@@ -338,6 +362,7 @@ test('an edit uploads its references, copies the picture in, and leaves nothing 
     const wired = seen.graph['459:474'].inputs;
     assert.equal(seen.graph['470'].inputs.image, `${seen.uploads[0].subfolder}/1-one.png`);
     assert.ok(Array.isArray(wired['images.image_2']), 'the second reference reached the encoder');
+    assert.equal(wired.negative_prompt, 'AI slop artifacts. Excessive detail.', 'CFG 1 left the default negative untouched');
 
     assert.ok(fs.existsSync(out.file), 'the picture is in the project');
     assert.doesNotMatch(path.basename(out.file), /_00001_/, 'the project copy has the clean name');
@@ -346,6 +371,27 @@ test('an edit uploads its references, copies the picture in, and leaves nothing 
     assert.equal(fs.existsSync(path.join(input, seen.uploads[0].subfolder)), false, 'the upload folder is gone');
     const left = path.join(output, 'Synapse');
     assert.equal(fs.existsSync(left) ? fs.readdirSync(left).length : 0, 0, 'nothing of ours stays in the renderer folder');
+
+    const higher = editTemplate();
+    higher['459:458'].inputs.cfg = 1.5;
+    fs.writeFileSync(templateFile, JSON.stringify(higher));
+    const out2 = await renderImage(
+      { url: base, output, keepWarm: true },
+      {
+        mode: 'edit',
+        prompt: 'make the room warmer',
+        negative_prompt: 'blurry text, watermark',
+        images: [path.join(project, 'one.png')],
+      },
+      { projectDir: project, templateFile },
+    );
+    assert.equal(out2.ok, true, out2.why);
+    assert.doesNotMatch(out2.note, /negative prompt was not applied/);
+    assert.equal(
+      seen.graph['459:474'].inputs.negative_prompt,
+      'AI slop artifacts. Excessive detail., blurry text, watermark',
+      'above CFG 1, model-supplied negatives append to the workflow default',
+    );
   } finally {
     server.close();
     fs.rmSync(project, { recursive: true, force: true });
