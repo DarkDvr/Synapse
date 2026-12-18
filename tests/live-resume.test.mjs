@@ -76,6 +76,29 @@ test('live deltas that arrived first are reconciled without duplicating their te
   assert.equal(mergeReasoning('Let me check the file and', 'Let me check the file'), 'Let me check the file and');
 });
 
+test('reconciling the pane from a poll keeps the reader\'s scroll position', () => {
+  reset();
+  state.messages.push(partial([{ type: 'reasoning', text: 'Let me check the file' }]));
+  state.sessionTrace = {
+    key: 'sess:ses_mid',
+    reserved: true,
+    thinkCollapsed: false,
+    stream: {
+      kind: 'think',
+      text: ' file',
+      ended: false,
+      scrolled: true,
+      offset: 420,
+    },
+  };
+  assert.equal(resumeLiveTurn(), true, 'the snapshot fills the missing prefix');
+  assert.equal(state.sessionTrace.stream.text, 'Let me check the file');
+  assert.equal(state.sessionTrace.stream.scrolled, true, 'the reader still owns the pane');
+  assert.equal(state.sessionTrace.stream.offset, 420, 'their scroll position is not reset to the top');
+  assert.equal(state.sessionTrace.reserved, true, 'the pane keeps its full height');
+  assert.match(renderSessionStream(), /think-wrap is-reading/);
+});
+
 test('an inactive chat gets neither a fabricated pane nor a Working… post', () => {
   reset({ active: false });
   assert.equal(resumeLiveTurn(), false);

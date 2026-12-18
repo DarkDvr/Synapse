@@ -206,6 +206,9 @@ function takeOver(trace, event) {
   }
   if (event) {
     view.scrollTop = want.to;
+    // Keep the stored place current even if a transcript render replaces this node
+    // before the next frame loop reads scrollTop back.
+    s.offset = view.scrollTop;
     swallow();
   }
   schedule();

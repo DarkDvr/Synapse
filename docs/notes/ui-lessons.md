@@ -549,6 +549,13 @@ clock and picker joined into one row.
   above it with empty space under them, so the pane looked scrolled past its own text
   (measured: each trailing newline was 20px of body). `paneShown` trims the **display**,
   never `s.text` — the stream keeps its newlines because the next words need them.
+- **A poll that reconciles the live pane must keep the reader's place (18 Dec).**
+  `refreshPending` calls `resumeLiveTurn()` every eight seconds. When the transcript
+  snapshot fills or changes the reasoning text, that rebuilds the stream. Copying only
+  `stream.scrolled` left the new stream's `offset` at zero, so a reader who had scrolled
+  up was thrown to the top on the next poll; it looked intermittent because it happened
+  only when the snapshot differed and the poll actually landed. Carry `stream.offset`
+  into the rebuilt stream, and record it as soon as the wheel moves the view.
 - **A downward wheel while following never takes the pane.** At 100+ tokens a second the
   slide is hundreds of pixels behind the end, so there *is* a position below the follow and
   `takeOver` used to move there on a wheel the operator was using to keep up. `wheelIntent`

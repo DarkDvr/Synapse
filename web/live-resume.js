@@ -113,7 +113,13 @@ export function resumeLiveTurn() {
       const ended = Boolean(recovered.ended || assistant.completed || (same && trace.stream.ended && merged === current));
       if (!same || merged !== current || Boolean(trace.stream.ended) !== ended) {
         const stream = thinkStream(merged, ended);
-        if (same && trace.stream.scrolled) stream.scrolled = true;
+        if (same && trace.stream.scrolled) {
+          // A pending poll runs this reconciliation every eight seconds. If the
+          // operator has taken the pane, keep both the reading flag and their place
+          // in it; the rebuilt pane restores scrollTop from `offset`.
+          stream.scrolled = true;
+          stream.offset = Math.max(0, Number(trace.stream.offset) || 0);
+        }
         trace.key = key;
         trace.stream = stream;
         trace.thinkCollapsed = trace.thinkCollapsed === true;
