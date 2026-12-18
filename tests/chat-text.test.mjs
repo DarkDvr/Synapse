@@ -78,14 +78,22 @@ test('the transcript is drawn from var(--chat-fs), not from a copy of 12.5px', (
   assert.ok(uses >= 40, `only ${uses} declarations follow --chat-fs`);
 });
 
-test('the Project Plan heading and step titles sit four points below the chat size', () => {
+test('the Project Plan heading and step titles sit four points below the chat size, with an 11px floor', () => {
   const css = read('web/synapse.css').replace(/\/\*[\s\S]*?\*\//g, '');
   const heading = /\.rail-plan \.panel-head h3\s*\{([^}]*)\}/.exec(css);
   assert.ok(heading, 'the Project Plan heading rule is gone');
-  assert.match(heading[1], /font-size:\s*calc\(var\(--chat-fs\) - 4px\)/, 'the heading is not four points below the chat');
+  assert.match(
+    heading[1],
+    /font-size:\s*max\(11px,\s*calc\(var\(--chat-fs\) - 4px\)\)/,
+    'the heading is not four points below the chat with an 11px floor',
+  );
   const node = /^\.plan-title\s*\{([^}]*)\}/m.exec(css);
   assert.ok(node, 'the plan node title rule is gone');
-  assert.match(node[1], /font-size:\s*calc\(var\(--chat-fs\) - 4px\)/, 'the node title is not four points below the chat');
+  assert.match(
+    node[1],
+    /font-size:\s*max\(11px,\s*calc\(var\(--chat-fs\) - 4px\)\)/,
+    'the node title is not four points below the chat with an 11px floor',
+  );
 });
 
 // The baseline sets `th { font-size: 9px }` and `td { font-size: 10px }`, and a direct

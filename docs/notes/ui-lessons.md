@@ -1474,8 +1474,9 @@ The ceiling is `clamp(96px, calc(var(--chat-fs) * 11), 34vh)`: it stops growing 
 - `body { min-width: 1310px }`: below that the columns clip, so the window scrolls instead.
   Measured at 1310 — no horizontal overflow, nothing clipped.
 - The Project Plan's heading and step titles follow `--chat-fs`, **four pixels below
-  it** (18 Dec: at an 18px chat they are 14px). The id, the chip and the clock do not
-  move. A plan is read in the same glance as the conversation beside it.
+  it, never below 11px** (18 Dec: at an 18px chat they are 14px; at 15px or smaller
+  they stay 11px). The id, the chip and the clock do not move. A plan is read in the
+  same glance as the conversation beside it.
 - The worker composer's hint is one word, "Steer". The old sentence wrapped to two lines and
   made the box taller than the row it sits in.
 - The rule that closes a turn is the *same* rule as the post divider: `#2b2e35`, 15px of air
