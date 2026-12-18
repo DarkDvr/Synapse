@@ -78,6 +78,16 @@ test('the transcript is drawn from var(--chat-fs), not from a copy of 12.5px', (
   assert.ok(uses >= 40, `only ${uses} declarations follow --chat-fs`);
 });
 
+test('the Project Plan heading and step titles sit two points below the chat size', () => {
+  const css = read('web/synapse.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  const heading = /\.rail-plan \.panel-head h3\s*\{([^}]*)\}/.exec(css);
+  assert.ok(heading, 'the Project Plan heading rule is gone');
+  assert.match(heading[1], /font-size:\s*calc\(var\(--chat-fs\) - 2px\)/, 'the heading is not two points below the chat');
+  const node = /^\.plan-title\s*\{([^}]*)\}/m.exec(css);
+  assert.ok(node, 'the plan node title rule is gone');
+  assert.match(node[1], /font-size:\s*calc\(var\(--chat-fs\) - 2px\)/, 'the node title is not two points below the chat');
+});
+
 // The baseline sets `th { font-size: 9px }` and `td { font-size: 10px }`, and a direct
 // element rule beats the size a table inherits — so a table in the chat kept its cells
 // at 9 and 10px while the prose around them followed the setting. The operator asked
