@@ -197,7 +197,8 @@ fallback before the first snapshot arrives. Pending polls still carry generation
 checks but their `resourceWait` is ignored whenever a live snapshot exists, so a slower HTTP
 answer cannot overwrite the projection. Opening another chat clears the old projection; its
 transcript derives directly from the same machine-wide snapshot and the newly opened
-project's directory. Every snapshot refresh invalidates pending polls in flight.
+project's directory. A genuinely newer snapshot (the first one, or a higher revision)
+invalidates pending polls in flight; a refresh that returns the same revision must not.
 
 The rail reads its queue numbers from that same snapshot. `queuedProjectPositions` walks the
 FIFO queue and numbers **distinct waiting projects** 1, 2, 3…; a project with more than one
@@ -214,10 +215,14 @@ not restart.
 Every arbiter announcement increments a monotonic `revision`, present on its snapshot and on
 `resourceWait`. The page keeps the newest live snapshot, stamps its immediate count with that
 revision and ignores a pending answer older than the live snapshot. Any resource or turn-state
-SSE event also invalidates an HTTP pending poll already in flight (even before the debounced
-replacement starts); without that, the older answer could overwrite both the new count and the
-optimistically added working sessions for several seconds. A stream reconnect clears the prior
-run's busy sessions, resource snapshot and wait before asking the server again.
+SSE event with a newer snapshot also invalidates an HTTP pending poll already in flight (even
+before the debounced replacement starts); without that, the older answer could overwrite both
+the new count and the optimistically added working sessions for several seconds. The same
+condition applies to the four-second read-only refresh: invalidating on every tick discarded
+the eight-second pending poll just before its busy/idle answer landed, so a finished chat kept
+the last `busy:true` and the composer stayed on **Steer** (18 Dec). Only a newer snapshot may
+make a pending poll stale. A stream reconnect clears the prior run's busy sessions, resource
+snapshot and wait before asking the server again.
 
 `GET /api/pending` also returns `starting`: sessions whose local-model turn the harness has already accepted and
 whose arbiter grant is live, but which the engine has not yet listed active. A local turn spends its first seconds

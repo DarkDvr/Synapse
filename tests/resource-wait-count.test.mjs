@@ -155,6 +155,14 @@ test('the transcript derives its post from resourceSnapshot, and snapshot wiring
   const status = fs.readFileSync(new URL('../web/resource-status.js', import.meta.url), 'utf8');
   assert.match(transcript, /const resourceWait = state\.resourceSnapshot[\s\S]{0,180}projectResourceWait\(state\.resourceSnapshot/);
   assert.match(app, /function applyResourceSnapshot\(snapshot\)[\s\S]{0,500}state\.resourceWait = projectResourceWait/);
-  assert.match(app, /resourceStatusWiring\(\(snapshot\) => \{[\s\S]{0,120}invalidatePending\(\)/);
+  const poll = /resourceStatusWiring\(\(snapshot\) => \{([\s\S]*?)\n  \}\);/.exec(app);
+  assert.ok(poll, 'the periodic resource refresh is wired');
+  const guard = poll[1].indexOf('if (!applyResourceSnapshot(snapshot)) return;');
+  const invalidate = poll[1].indexOf('invalidatePending()');
+  assert.ok(guard >= 0 && invalidate > guard, 'an unchanged resource poll must not discard a pending poll');
+  assert.ok(poll[1].includes('renderTree()') && poll[1].includes('renderTranscript()'), 'a newer snapshot still paints');
+  const live = app.slice(app.indexOf("if (ev.kind === 'resources')"), app.indexOf('    // Delegated work:', app.indexOf("if (ev.kind === 'resources')")));
+  assert.ok(live.indexOf('applyResourceSnapshot(ev.snapshot)') < live.indexOf('invalidatePending()'));
+  assert.match(live, /if \(snapshotChanged\) invalidatePending\(\);/);
   assert.match(status, /snapshotWired\(latest\)/);
 });

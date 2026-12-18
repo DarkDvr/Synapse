@@ -23,8 +23,7 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <AssemblyName>Synapse</AssemblyName>
     <RootNamespace>Synapse</RootNamespace>
-    <!-- MSBuild/NuGet rejects a beta label like 2.0b; the app and README carry 2.0b. -->
-    <Version>2.0.0</Version>
+    <Version>2.0.1</Version>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <!-- The mark the page already uses, so the exe, the taskbar, the tray and the
          favicon cannot drift apart. -->

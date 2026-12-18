@@ -2247,9 +2247,10 @@ function connectStream() {
       return;
     }
     if (ev.kind === 'resources') {
-      // Any pending request started before this event is older than the snapshot.
-      invalidatePending();
       const snapshotChanged = applyResourceSnapshot(ev.snapshot);
+      // Only a newer snapshot makes a pending poll older than the news. A repeated
+      // snapshot must not discard the answer that would settle a finished turn.
+      if (snapshotChanged) invalidatePending();
       // The local turn is working from its resource grant: it may spend the
       // next seconds releasing ComfyUI memory and starting the model before
       // the engine emits execution.started. Show its rail ant and Architect
@@ -2506,6 +2507,12 @@ function connectStream() {
         }
         else if (turnOver(ev.type)) {
           state.busy = false;
+          // The server's poll is the backstop, but a turn that just ended should not
+          // keep reading as a live turn for up to a poll. That stale answer is what
+          // leaves the composer saying Steer on a finished chat.
+          if (state.busyInfoSession === ev.sessionId && state.busyInfo?.kind === 'turn') {
+            state.busyInfo = { ...state.busyInfo, busy: false };
+          }
           // A turn that ended on a cut step — a refused call above all — is not "job
           // complete", and the chime said it was (7 Dec). The transcript is the record
           // the page already has; the last word of the turn decides.
@@ -3679,11 +3686,14 @@ async function bootPage() {
   // The poll for waiting cards needs the chime's answer and the status chip.
   pendingWiring({ noteWorking, settleEventChip, playSound, blinkTaskbar, holdWait, settleIdleTurn });
   resourceStatusWiring((snapshot) => {
+    // The four-second poll returns the same revision most of the time. Invalidating
+    // an in-flight pending poll on every tick starves it: its two requests are
+    // discarded just before the busy/idle answer lands, leaving Steer on a finished
+    // chat. Only genuinely newer resource state can make a pending poll stale.
+    if (!applyResourceSnapshot(snapshot)) return;
     invalidatePending();
-    if (applyResourceSnapshot(snapshot)) {
-      renderTree();
-      if (state.view === 'session') renderTranscript();
-    }
+    renderTree();
+    if (state.view === 'session') renderTranscript();
   });
   // The Settings window asks for the update actions, the model reload, the skills read,
   // the dialog, the status line and the preview sound.

@@ -124,5 +124,10 @@ test('the ring spins around a stationary tabular number, and stops turning under
 
 test('resource snapshots repaint the rail both live and from the periodic refresh', () => {
   assert.match(app, /if \(snapshotChanged \|\| localStarted\) \{\s*renderTree\(\);\s*renderTranscript\(\);/);
-  assert.match(app, /resourceStatusWiring\(\(snapshot\) => \{[\s\S]{0,180}if \(applyResourceSnapshot\(snapshot\)\) \{\s*renderTree\(\);/);
+  const wiring = /resourceStatusWiring\(\(snapshot\) => \{([\s\S]*?)\n  \}\);/.exec(app);
+  assert.ok(wiring, 'the periodic resource refresh is wired');
+  assert.ok(
+    wiring[1].includes('renderTree()') && wiring[1].includes('renderTranscript()'),
+    'periodic snapshots repaint the rail and transcript',
+  );
 });

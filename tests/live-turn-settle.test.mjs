@@ -86,3 +86,12 @@ test('the page wires the poll and stop.done to the same idle settlement', () => 
   assert.match(app, /ev\.type === 'stop\.done'[\s\S]*settleIdleTurn\(\{ force: true \}\)/, 'stop.done leaves the waiting line up');
   assert.match(app, /EV\.executionInterrupted\) schedulePendingRefresh\(\)/, 'an interrupt does not ask the server which ending it was');
 });
+
+test('a turn that ends clears its busy answer immediately so the composer returns to Send', () => {
+  const app = read('web/app.js');
+  assert.match(
+    app,
+    /else if \(turnOver\(ev\.type\)\) \{\s*state\.busy = false;[\s\S]{0,500}state\.busyInfoSession === ev\.sessionId && state\.busyInfo\?\.kind === 'turn'[\s\S]{0,180}state\.busyInfo = \{ \.\.\.state\.busyInfo, busy: false \};/,
+    'the finished turn can leave busyInfo.busy true until the next poll',
+  );
+});
