@@ -228,9 +228,9 @@ export function paintPlan(body) {
 }
 
 /**
- * The session's own stopwatch, in the plan footer: time spent working, paused
- * whenever the cards show nobody working. It is rendered here so a plan poll
- * repaints it with the right value instead of zeroing it.
+ * The clock in the plan footer: a plan's total age when there is one, or the
+ * session's own working stopwatch when there is no plan yet. It is rendered here
+ * so a plan poll repaints it with the right value instead of zeroing it.
  *
  * The number itself comes from `planClockText` in clocks.js, which owns the two meanings
  * (a plan's age when there is a plan, this stopwatch when there is not).
@@ -240,7 +240,7 @@ export function planClockMarkup() {
   const text = planClockText();
   if (!text) return '';
   const title = Number(state.planState?.bornAt)
-    ? 'Time this plan has spent working since it was made. The project being idle is not plan time, and a replaced plan starts again.'
+    ? 'Total time since this plan was written. It keeps counting while the project is idle, and starts again only when the plan file is replaced.'
     : 'Time this chat has spent working — it pauses whenever no card is working, and whenever you are being waited on.';
   return `<span class="plan-clock" id="planClock" title="${esc(title)}">${text}</span>`;
 }

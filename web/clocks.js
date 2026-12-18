@@ -27,9 +27,9 @@ export function clocksWiring(fns) {
 }
 
 // ── clocks ──────────────────────────────────────────────────────
-// Three stopwatches: how long a card has been working right now, how long that
-// role has worked in total this session, and how much wall time the session has
-// spent working at all. Two of them are display-only.
+// The role cards' stopwatches (the current stretch and this session's total) plus
+// the plan's own total age. The plan clock is the wall time since its file was
+// written; it is not one of the working stopwatches and is not kept here.
 //
 // Deliberately client-side and derived from what is already on screen — a live
 // run for a worker, the open turn for the Architect — because the server has no
@@ -44,9 +44,6 @@ export function loadClocks(sessionId) {
   const c = {
     sessionId: sessionId || null,
     session: { ms: 0, since: null, last: 0 },
-    // The plan's active time, from the plan file's birth: bornAt is what it belongs to,
-    // and it is dropped the moment a different plan appears.
-    plan: { ms: 0, since: null, bornAt: 0 },
     roles: {},
     ticks: 0,
     at: 0,
@@ -62,9 +59,6 @@ export function loadClocks(sessionId) {
       c.session.since = Number(raw.session?.since) || null;
       c.session.last = Math.max(0, Number(raw.session?.last) || 0);
       c.at = Math.max(0, Number(raw.at) || 0);
-      c.plan.ms = Math.max(0, Number(raw.plan?.ms) || 0);
-      c.plan.since = Number(raw.plan?.since) || null;
-      c.plan.bornAt = Number(raw.plan?.bornAt) || 0;
       for (const [role, v] of Object.entries(raw.roles || {})) {
         c.roles[role] = {
           ms: Math.max(0, Number(v?.ms) || 0),
@@ -105,7 +99,6 @@ function saveClocks() {
       clockKey(c.sessionId),
       JSON.stringify({
         session: { ms: c.session.ms, since: c.session.since, last: c.session.last },
-        plan: { ms: c.plan?.ms || 0, since: c.plan?.since || null, bornAt: c.plan?.bornAt || 0 },
         roles,
         at: c.at,
       }),
@@ -217,7 +210,7 @@ export function reconcileClocks({ busy = false, endedAt = null, fallbackMs = 0, 
   }
   const known = Number(endedAt) || 0;
   const saved = Number(c.at) || 0;
-  for (const rec of [c.session, c.roles.architect, c.plan]) {
+  for (const rec of [c.session, c.roles.architect]) {
     if (!rec?.since) continue;
     const end = known >= rec.since ? known : saved >= rec.since ? saved : now;
     rec.last = Math.max(0, end - rec.since);
@@ -337,27 +330,6 @@ export function tickClocks() {
     changed = true;
   }
 
-  // The plan's own stopwatch: the same active time the cards measure, counted from the
-  // moment the plan file was made. An idle project is not plan time, which is what the
-  // operator asked for after the wall clock it briefly was (4 Dec). A replaced plan
-  // starts again; the total is kept with the session so a reload does not restart it.
-  const bornAt = Number(state.planState?.bornAt) || 0;
-  const plan = (c.plan ||= { ms: 0, since: null, bornAt: 0 });
-  if (plan.bornAt !== bornAt) {
-    plan.bornAt = bornAt;
-    plan.ms = 0;
-    plan.since = null;
-    changed = true;
-  }
-  if (bornAt) {
-    if (anyWorking && !plan.since) plan.since = now;
-    else if (!anyWorking && plan.since) {
-      plan.ms += now - plan.since;
-      plan.since = null;
-      changed = true;
-    }
-  }
-
   paintClocks(now);
   // Persist on a real transition, and every so often while running: the totals
   // only move at transitions, so this is a handful of writes per run.
@@ -412,24 +384,18 @@ export function roleTime(role, now) {
 /**
  * What the plan footer's clock says now.
  *
- * The plan's own age, from the moment its file was made: the whole time this plan has
- * been in hand, whether a card was working or not. It used to be this chat's stopwatch —
- * time the session had spent working, which pauses and carries across plans — so the
- * number at the foot of a work list counted something else entirely (4 Dec). A plan that
- * is replaced starts again, because its file is new; the same file amended keeps going.
+ * The plan's total age, from the moment its file was written: the whole wall time
+ * this plan has been in hand, whether a card was working or not. It used to be this
+ * chat's stopwatch, then a working-only accumulator kept in localStorage; both reset
+ * or paused on the way to what the operator asked for (18 Dec). A plan file that is
+ * replaced gets a new birth time and starts again; the same file amended keeps going.
  *
  * With no plan file at all (Single mode, or a project that never had one) the chat's own
  * stopwatch is the only clock there is, and it stays as it was.
  */
 export function planClockText(now = Date.now()) {
   const bornAt = Number(state.planState?.bornAt) || 0;
-  if (bornAt > 0) {
-    const plan = state.clocks?.plan;
-    // No accumulator yet (a page that loaded before this existed): the plan's age is the
-    // honest answer until the first tick starts the real one.
-    const ms = plan ? plan.ms + (plan.since ? now - plan.since : 0) : Math.max(0, now - bornAt);
-    return hhmmss(Math.max(0, ms));
-  }
+  if (bornAt > 0) return hhmmss(Math.max(0, now - bornAt));
   const c = state.clocks;
   if (!c) return '';
   return hhmmss(c.session.ms + (c.session.since ? now - c.session.since : 0));

@@ -926,14 +926,24 @@ run — so they get `Allow Screen` / `Allow Sign-In` and **no Always Allow**.
   resize, the plan's own scroll and when the cards settle. A hard line through a card looks
   like clipping; a fade looks like scrolling. A panel's scroller must not be scoped to
   where the panel used to live: `.inspector .rail-panel …` stopped matching when it moved.
-- **Three stopwatches, all client-side:** `HH:MM:SS / HH:MM:SS` on each card (the current
-  task, then the role's total for this session) and the session's total in the plan footer.
-  They derive from what the cards already show, so waiting on a question, a permission or a
-  finished plan stops them without inventing a second notion of "working". Totals live in
-  `localStorage` keyed by session id, and the current interval restarts from now on reload,
-  because time with the page closed is not time measured. The clock is advanced from the
+- **The role cards' stopwatches stay client-side:** `HH:MM:SS / HH:MM:SS` on each card
+  (the current task, then the role's total for this session). They derive from what the
+  cards already show, so waiting on a question, a permission or a finished plan stops
+  them without inventing a second notion of "working". Totals live in `localStorage`
+  keyed by session id, and the current interval restarts from now on reload, because
+  time with the page closed is not time measured. The clock is advanced from the
   **session's** busy state (`advanceClock` in `web/clocks.js`), not from the cards in the
   DOM, or opening another project stopped the Architect's clock.
+- **The plan footer is total plan time, not a working stopwatch (18 Dec).** Once a plan
+  file exists its number is `now - bornAt`: wall time since the plan was written,
+  including idle time. A reload cannot restart it because `bornAt` is the file's birth
+  time from the server, not a page accumulator. Amending the same file keeps that birth;
+  replacing the plan file gives it a new birth and resets the clock. Only when there is
+  no plan at all does the footer fall back to the session's working stopwatch. An
+  earlier version accumulated only while a card worked (4 Dec); that paused on every
+  idle stretch and its stored `plan` accumulator could reset to zero while a reload was
+  still loading the plan, so it is gone. Do not put the plan total back into
+  `localStorage`.
 - **The plan footer is only the clock.** The `tok/s` label beside it was removed on
   **17 Nov** because it read as a stray value under the chat and duplicated the role cards;
   `planRate` no longer exists anywhere in `web/`, and Single mode has no rate row at all.
