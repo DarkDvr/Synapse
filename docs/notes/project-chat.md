@@ -477,8 +477,10 @@ What cannot be covered with this engine:
 A private project was created and deleted inside four minutes as a test, and three
 things came back. Each is removed at delete now:
 
-- **the engine's project row** — `forgetProject` removes it, its `worktree` rows, and
-  the shell output under `data\opencode\shell\<project id>`;
+- **the engine's project row** — after the chats have gone through the engine's own API,
+  `forgetProject` removes a folder-specific `project` row that owns no sessions, its
+  `worktree` rows, and the shell output under `data\opencode\shell\<project id>`. It never
+  removes the shared `global` row or any row that still owns a chat (18 Dec);
 - **the engine's own log** (`log\opencode.log`) names the folder it booted for and the
   `cwd` of every shell command — the tool calls in plain words. `purgeEngineLog`
   rewrites those lines out, at the switch and again at delete;
@@ -496,6 +498,25 @@ pages** until the next engine start VACUUMs them, the **shared browser profile**
 **projects registry**.
 
 The lesson: "deleted" and "forgotten" are different words.
+
+**The project row owns its chats (18 Dec).** A `session_v2` row references its project
+row with `ON DELETE CASCADE`, so deleting a `project` row directly deletes every session
+hanging off it and all of their messages. In the older engine every project's chat
+belongs to one shared `global` project row, whose `worktree` names a single folder, and
+more than one row can name the same folder. Synapse picked the first matching row by
+path and deleted it. Deleting that one folder therefore deleted `global`, and SQLite
+cascaded every project's conversation and messages away. The laptop showed the shape:
+four linked sessions before; one session delete was requested, but all four vanished;
+the next chats were created under a recreated `global` row. The store's next VACUUM
+rewrote the pages, so the old chats were not recoverable from the database.
+
+The purge now never deletes `global`, and never deletes another project row unless
+`session_v2` proves it owns zero sessions. The check and the guarded `DELETE` happen in
+one immediate write transaction; if the session table is absent or a row still owns a
+session, the row is left and the log says so. Shared `shell\global` output is left for
+the same reason: it can belong to live sessions in other projects. `worktree` rows still
+go by directory because they do not own sessions. Leaving a path in the shared row is
+the deliberate cost of not destroying live conversations.
 
 ## Invariants
 

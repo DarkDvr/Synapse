@@ -10,12 +10,16 @@
 //   - the project's own `.project\scratch`, which travelled to the Recycle Bin.
 //
 // This module removes the first two; the caller removes the third before the
-// folder is recycled. The engine writes nothing here once its sessions are gone,
-// so this is housekeeping, not a race.
+// folder is recycled. The engine keeps its store open while it runs, so the removal
+// uses a busy timeout and a write transaction.
 //
-// The engine keeps its store open while it runs. `moveProject` already writes to
-// it this way, with a busy timeout, and the engine reads these rows per request
-// rather than caching them.
+// A project row is also the owner of sessions: `session_v2.project_id` deletes
+// through ON DELETE CASCADE. Older engines store every project's chat under one
+// shared `global` project row, whose worktree names just one folder. Removing a
+// row picked only by its folder path therefore deleted every other project's chat
+// too (measured 18 Dec: four projects, one project deleted, all four histories
+// cascaded away). We never remove `global`, and only remove another project row
+// after proving inside the write transaction that it owns no sessions.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -29,18 +33,43 @@ export function engineDir(dir) {
 }
 
 /**
- * The engine's id for a folder, or '' when it has never seen it.
+ * The engine's own project rows for a folder.
+ *
+ * More than one row can name the same folder, including the shared `global`
+ * row, so callers must not assume a folder has at most one owner.
+ */
+function projectIdsForDir(db, dir) {
+  const wanted = engineDir(dir).toLowerCase();
+  if (!wanted) return [];
+  return db
+    .prepare("select id from project where replace(lower(worktree), '\\', '/') = ?")
+    .all(wanted)
+    .map((row) => String(row.id || ''))
+    .filter(Boolean);
+}
+
+/**
+ * A folder-specific engine project id, or '' when it has none.
  *
  * `worktree` is stored with forward slashes and the operator's casing, so the
- * comparison is done on a normalised form in SQL.
+ * comparison is done on a normalised form in SQL. The shared `global` row is
+ * never returned: it is not a folder's own project and may own live chats from
+ * other projects.
  */
 export function projectIdForDir(db, dir) {
-  const wanted = engineDir(dir).toLowerCase();
-  if (!wanted) return '';
-  const row = db
-    .prepare("select id from project where replace(lower(worktree), '\\', '/') = ?")
-    .get(wanted);
-  return row?.id ? String(row.id) : '';
+  return projectIdsForDir(db, dir).find((id) => id !== 'global') || '';
+}
+
+/** Whether the engine store carries the table whose rows a project delete cascades. */
+function hasSessionTable(db) {
+  return Boolean(
+    db.prepare("select 1 from sqlite_master where type = 'table' and name = 'session_v2'").get(),
+  );
+}
+
+/** How many live session rows depend on a project row. */
+function sessionsForProject(db, id) {
+  return Number(db.prepare('select count(*) n from session_v2 where project_id = ?').get(id)?.n || 0);
 }
 
 /**
@@ -96,27 +125,72 @@ export async function purgeProjectTraces({ dataDir, dir, log = null } = {}) {
 
   const store = path.join(dataDir, 'opencode');
   const dbFile = path.join(store, 'opencode.db');
+  let shellIds = [];
   if (fs.existsSync(dbFile)) {
     let db = null;
     try {
       const { DatabaseSync } = await import('node:sqlite');
       db = new DatabaseSync(dbFile);
       db.exec('pragma busy_timeout = 5000');
-      const id = projectIdForDir(db, dir);
-      if (id) {
-        result.projectId = id;
-        const worktrees = db.prepare('delete from worktree where project_id = ?').run(id);
-        result.worktreeRows = Number(worktrees?.changes || 0);
-        // The engine also keeps a `global` worktree row per directory it has seen — a
-        // list of every folder ever opened, which outlives the project (measured
-        // 16 Nov: 90 of 97 rows pointed at folders that no longer exist). The path is
-        // content of its own, so it goes by directory as well as by id.
-        const byDir = db
-          .prepare("delete from worktree where replace(lower(directory), '\\', '/') = ?")
-          .run(engineDir(dir).toLowerCase());
-        result.worktreeRows += Number(byDir?.changes || 0);
-        const projects = db.prepare('delete from project where id = ?').run(id);
-        result.projectRows = Number(projects?.changes || 0);
+      const ids = projectIdsForDir(db, dir);
+      if (ids.includes('global')) {
+        log?.warn?.(
+          "kept the engine's shared global project row in place so every chat stored under it survives",
+        );
+      }
+      if (ids.length) {
+        const sessionsKnown = hasSessionTable(db);
+        if (!sessionsKnown && ids.some((id) => id !== 'global')) {
+          log?.warn?.('could not check which engine project rows still own sessions; leaving them in place');
+        }
+        db.exec('begin immediate');
+        try {
+          if (sessionsKnown) {
+            for (const id of ids) {
+              if (id === 'global') continue;
+              const sessions = sessionsForProject(db, id);
+              if (sessions > 0) {
+                log?.warn?.(
+                  `kept engine project row ${id}: it still owns ${sessions} conversation${sessions === 1 ? '' : 's'}`,
+                );
+                continue;
+              }
+              const worktrees = db.prepare('delete from worktree where project_id = ?').run(id);
+              result.worktreeRows += Number(worktrees?.changes || 0);
+              // Belt and braces: the guard is part of the delete, inside the same
+              // write transaction that made the session count trustworthy.
+              const projects = db
+                .prepare(
+                  "delete from project where id = ? and id <> 'global' " +
+                    'and not exists (select 1 from session_v2 where project_id = project.id)',
+                )
+                .run(id);
+              if (Number(projects?.changes || 0) !== 1) {
+                throw new Error(`refusing to forget engine project row ${id}: it still owns conversations`);
+              }
+              result.projectRows += 1;
+              shellIds.push(id);
+              if (!result.projectId) result.projectId = id;
+            }
+          }
+          // The engine also keeps a `global` worktree row per directory it has seen — a
+          // list of every folder ever opened, which outlives the project (measured
+          // 16 Nov: 90 of 97 rows pointed at folders that no longer exist). The path is
+          // content of its own, so it goes by directory as well as by id. Worktree rows
+          // do not own sessions, so this does not cascade into any chat.
+          const byDir = db
+            .prepare("delete from worktree where replace(lower(directory), '\\', '/') = ?")
+            .run(engineDir(dir).toLowerCase());
+          result.worktreeRows += Number(byDir?.changes || 0);
+          db.exec('commit');
+        } catch (err) {
+          try {
+            db.exec('rollback');
+          } catch {
+            // The failed statement may already have ended the transaction.
+          }
+          throw err;
+        }
       }
       // The brief handed to a session is stored twice: once as the session's entry and
       // once as a content-addressed blob. The entry goes with the session; the blob has
@@ -164,14 +238,14 @@ export async function purgeProjectTraces({ dataDir, dir, log = null } = {}) {
     }
   }
 
-  if (result.projectId) {
+  for (const id of shellIds) {
     // The tool output lives per project id, and is plain files on disk.
-    const shells = path.join(store, 'shell', result.projectId);
+    const shells = path.join(store, 'shell', id);
     try {
       if (fs.existsSync(shells)) {
         const files = fs.readdirSync(shells).length;
         fs.rmSync(shells, { recursive: true, force: true });
-        result.shells = files;
+        result.shells += files;
       }
     } catch (err) {
       log?.warn?.(`could not remove the deleted project's shell output: ${err.message}`);

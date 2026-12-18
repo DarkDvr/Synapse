@@ -32,6 +32,13 @@ function store({ projectDir = DIR, otherDir = 'F:\\dev\\Synapse.Projects\\kept' 
   db.exec('create table instruction_blob (hash text primary key, value text)');
   db.exec('create table instruction_state (session_id text primary key, initial_values text, current_values text)');
   db.exec('create table instruction_entry (session_id text, key text, value text, primary key (session_id, key))');
+  // The engine's chats belong to a project row and go with it (measured 18 Dec).
+  db.exec(
+    'create table session_v2 (id text primary key, project_id text not null references project(id) on delete cascade, directory text)',
+  );
+  db.exec(
+    'create table session_message (id text primary key, session_id text not null references session_v2(id) on delete cascade, data text)',
+  );
   db.prepare('insert into project values (?, ?)').run(ID, projectDir.replace(/\\/g, '/'));
   db.prepare('insert into project values (?, ?)').run(OTHER, otherDir.replace(/\\/g, '/'));
   db.prepare('insert into worktree values (?, ?)').run(ID, projectDir.replace(/\\/g, '/'));
@@ -85,6 +92,93 @@ test('a project row is found whatever the slashes or the casing', () => {
   assert.equal(projectIdForDir(db, 'f:/DEV/synapse.projects/ABC123_TEST'), ID);
   assert.equal(projectIdForDir(db, 'F:\\dev\\Synapse.Projects\\never-seen'), '');
   db.close();
+});
+
+test('a shared global project row is never the row we forget, and its chats survive', async () => {
+  const { data, opencode } = store();
+  const db = new DatabaseSync(path.join(opencode, 'opencode.db'));
+  // This is the older engine's shape: every project's chat hangs off one
+  // `global` project row, and that row remembers the first project's folder.
+  db.prepare('delete from project where id = ?').run(ID);
+  db.prepare('delete from worktree where project_id = ?').run(ID);
+  db.prepare('insert into project values (?, ?)').run('global', DIR.replace(/\\/g, '/'));
+  db.prepare('insert into session_v2 values (?, ?, ?)').run('ses_deleted', 'global', DIR.replace(/\\/g, '/'));
+  db.prepare('insert into session_v2 values (?, ?, ?)').run('ses_other', 'global', LIVE.replace(/\\/g, '/'));
+  db.prepare('insert into session_message values (?, ?, ?)').run('msg_deleted', 'ses_deleted', 'the deleted project\'s history');
+  db.prepare('insert into session_message values (?, ?, ?)').run('msg_other', 'ses_other', 'another project\'s history');
+  db.close();
+  const sharedShell = path.join(opencode, 'shell', 'global');
+  fs.mkdirSync(sharedShell, { recursive: true });
+  fs.writeFileSync(path.join(sharedShell, 'sh_shared.out'), 'tool output used by live chats');
+
+  const warned = [];
+  const result = await purgeProjectTraces({
+    dataDir: data,
+    dir: DIR,
+    log: { warn: (m) => warned.push(m) },
+  });
+
+  assert.equal(result.projectId, '', 'the shared row is not returned as a project to forget');
+  assert.equal(result.projectRows, 0, 'the shared project row is left alone');
+  assert.equal(result.shells, 0, 'shared shell output is not removed');
+  assert.equal(fs.existsSync(path.join(sharedShell, 'sh_shared.out')), true);
+  assert.ok(warned.some((m) => /global project row/.test(m)), 'the log says the shared row was kept');
+
+  const after = new DatabaseSync(path.join(opencode, 'opencode.db'));
+  assert.equal(after.prepare('select count(*) c from project where id = ?').get('global').c, 1);
+  assert.deepEqual(
+    after.prepare('select id from session_v2 order by id').all().map((r) => r.id),
+    ['ses_deleted', 'ses_other'],
+    'both projects\' chats survive the cleanup',
+  );
+  assert.equal(after.prepare('select count(*) c from session_message').get().c, 2, 'no messages are cascaded away');
+  assert.equal(projectIdForDir(after, DIR), '', 'only a non-global project row can name the project to forget');
+  after.close();
+});
+
+test('a project row that still owns a chat is kept, with its shell output', async () => {
+  const { data, opencode } = store();
+  const db = new DatabaseSync(path.join(opencode, 'opencode.db'));
+  db.prepare('insert into session_v2 values (?, ?, ?)').run('ses_live', ID, DIR.replace(/\\/g, '/'));
+  db.prepare('insert into session_message values (?, ?, ?)').run('msg_live', 'ses_live', 'history still in use');
+  db.close();
+  const warned = [];
+  const result = await purgeProjectTraces({
+    dataDir: data,
+    dir: DIR,
+    log: { warn: (m) => warned.push(m) },
+  });
+
+  assert.equal(result.projectId, '', 'a row that still owns a chat is not forgotten');
+  assert.equal(result.projectRows, 0);
+  assert.equal(result.shells, 0);
+  assert.ok(warned.some((m) => /still (owns|hold)|still depend/i.test(m)), 'the log explains why the row was kept');
+  const after = new DatabaseSync(path.join(opencode, 'opencode.db'));
+  assert.equal(after.prepare('select count(*) c from project where id = ?').get(ID).c, 1);
+  assert.equal(after.prepare('select count(*) c from session_v2 where id = ?').get('ses_live').c, 1);
+  assert.equal(after.prepare('select count(*) c from session_message where id = ?').get('msg_live').c, 1);
+  after.close();
+  assert.equal(fs.existsSync(path.join(opencode, 'shell', ID)), true);
+});
+
+test('without a session table, project rows are left alone rather than guessed safe', async () => {
+  const { data, opencode } = store();
+  const db = new DatabaseSync(path.join(opencode, 'opencode.db'));
+  db.exec('drop table session_message');
+  db.exec('drop table session_v2');
+  db.close();
+  const warned = [];
+  const result = await purgeProjectTraces({
+    dataDir: data,
+    dir: DIR,
+    log: { warn: (m) => warned.push(m) },
+  });
+  assert.equal(result.projectId, '');
+  assert.equal(result.projectRows, 0);
+  assert.ok(warned.some((m) => /session/i.test(m)), 'the log says the session check could not be made');
+  const after = new DatabaseSync(path.join(opencode, 'opencode.db'));
+  assert.equal(after.prepare('select count(*) c from project where id = ?').get(ID).c, 1);
+  after.close();
 });
 
 test('purging removes the deleted project\'s traces and keeps every referenced instruction blob', async () => {
