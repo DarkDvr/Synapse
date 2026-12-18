@@ -28,8 +28,9 @@ export function clocksWiring(fns) {
 
 // ── clocks ──────────────────────────────────────────────────────
 // The role cards' stopwatches (the current stretch and this session's total) plus
-// the plan's own total age. The plan clock is the wall time since its file was
-// written; it is not one of the working stopwatches and is not kept here.
+// the plan's own working total. The plan clock runs while any role is working,
+// pauses on idle, and belongs to task t1's identity; it is kept here beside the
+// session and role totals so a reload does not restart it.
 //
 // Deliberately client-side and derived from what is already on screen — a live
 // run for a worker, the open turn for the Architect — because the server has no
@@ -44,6 +45,7 @@ export function loadClocks(sessionId) {
   const c = {
     sessionId: sessionId || null,
     session: { ms: 0, since: null, last: 0 },
+    plan: { ms: 0, since: null, key: '', bornAt: 0 },
     roles: {},
     ticks: 0,
     at: 0,
@@ -59,6 +61,12 @@ export function loadClocks(sessionId) {
       c.session.since = Number(raw.session?.since) || null;
       c.session.last = Math.max(0, Number(raw.session?.last) || 0);
       c.at = Math.max(0, Number(raw.at) || 0);
+      c.plan.ms = Math.max(0, Number(raw.plan?.ms) || 0);
+      c.plan.since = Number(raw.plan?.since) || null;
+      // `key` is new here. An older page stored only bornAt beside ms/since; that
+      // record is adopted once when bornAt matches the loaded plan.
+      c.plan.key = String(raw.plan?.key || '');
+      c.plan.bornAt = Number(raw.plan?.bornAt) || 0;
       for (const [role, v] of Object.entries(raw.roles || {})) {
         c.roles[role] = {
           ms: Math.max(0, Number(v?.ms) || 0),
@@ -99,6 +107,7 @@ function saveClocks() {
       clockKey(c.sessionId),
       JSON.stringify({
         session: { ms: c.session.ms, since: c.session.since, last: c.session.last },
+        plan: { ms: c.plan?.ms || 0, since: c.plan?.since || null, key: c.plan?.key || '', bornAt: c.plan?.bornAt || 0 },
         roles,
         at: c.at,
       }),
@@ -126,6 +135,94 @@ export function roleIsWorking(role) {
   // session with the *open* chat, so a worker's permission kept its clock running
   // while the operator was looking at the card (16 Nov).
   return !waiting(run.workerId);
+}
+
+/**
+ * The identity the plan timer belongs to: task t1's title.
+ *
+ * Status, note, role and the rest of t1's fields change as the work proceeds and
+ * must not touch the clock. A new plan gives t1 a different title, and that is
+ * the one event that resets it. `null` means the page does not know this chat's
+ * plan yet (still loading, or the previous chat's plan); it must not reset.
+ */
+export function planResetKey(planState = state.planState) {
+  if (!planState || typeof planState !== 'object') return null;
+  if (planState.sessionId && state.sessionId && planState.sessionId !== state.sessionId) return null;
+  const tasks = planState.plan?.tasks;
+  if (!Array.isArray(tasks) || !tasks.length) return '';
+  const first = tasks.find((task) => String(task?.id || '') === 't1');
+  if (!first) return '';
+  return `t1:${String(first.title || '').replace(/\s+/g, ' ').trim()}`;
+}
+
+/**
+ * Work already on record for the open plan's tasks.
+ *
+ * This is only the first seed for a chat that has no saved plan clock yet (a new
+ * install, a cleared browser, or the version between the two active-time fixes
+ * that saved no plan accumulator). After that the clock's own total is the truth;
+ * later t1 changes reset it to zero rather than re-reading this history.
+ */
+export function recordedPlanWorkMs(planState = state.planState) {
+  const tasks = Array.isArray(planState?.plan?.tasks) ? planState.plan.tasks : [];
+  const spent = planState?.spent && typeof planState.spent === 'object' ? planState.spent : {};
+  let total = 0;
+  for (const task of tasks) {
+    const ms = Number(spent[String(task?.id || '')]);
+    if (Number.isFinite(ms) && ms > 0) total += ms;
+  }
+  return total;
+}
+
+/**
+ * Advance the plan's working total for one tick.
+ *
+ * - While any role is active: a single `since` interval runs from the first tick.
+ * - With no role active: the interval is banked into `ms` and stops.
+ * - When t1's identity changes: the total and interval start again at zero; if a
+ *   role is working right now, the new interval starts at this tick.
+ * - While the plan is unknown (a page still loading it): touch nothing.
+ *
+ * Pure, so all four rules are tested without a browser. Returns whether anything
+ * changed so the caller knows to persist it.
+ */
+export function advancePlanClock(
+  rec,
+  { key = null, working = false, bornAt = 0, seedMs = 0, now = Date.now() } = {},
+) {
+  if (!rec || key === null) return false;
+  let changed = false;
+  const oldBorn = Number(rec.bornAt) || 0;
+  const fresh = !rec.key && !oldBorn;
+  // Migrate the previous active-time record once, only when its bornAt belongs
+  // to this same file; a wall-clock record never arrived here because that
+  // version kept no plan accumulator.
+  const legacy = !rec.key && oldBorn > 0 && oldBorn === Number(bornAt);
+  const same = key ? rec.key === key || legacy : rec.key === '';
+  if (!same) {
+    rec.ms = key && fresh ? Math.max(0, Number(seedMs) || 0) : 0;
+    rec.since = null;
+    changed = true;
+  }
+  if (rec.key !== key) {
+    rec.key = key;
+    changed = true;
+  }
+  if (oldBorn !== Number(bornAt)) {
+    rec.bornAt = Number(bornAt) || 0;
+    changed = true;
+  }
+  if (key && working) {
+    if (!rec.since) {
+      rec.since = now;
+      changed = true;
+    }
+  } else if (rec.since) {
+    rec.ms += Math.max(0, now - rec.since);
+    rec.since = null;
+    changed = true;
+  }
+  return changed;
 }
 
 /**
@@ -210,7 +307,7 @@ export function reconcileClocks({ busy = false, endedAt = null, fallbackMs = 0, 
   }
   const known = Number(endedAt) || 0;
   const saved = Number(c.at) || 0;
-  for (const rec of [c.session, c.roles.architect]) {
+  for (const rec of [c.session, c.roles.architect, c.plan]) {
     if (!rec?.since) continue;
     const end = known >= rec.since ? known : saved >= rec.since ? saved : now;
     rec.last = Math.max(0, end - rec.since);
@@ -330,6 +427,19 @@ export function tickClocks() {
     changed = true;
   }
 
+  // The plan's working total follows the same union of active roles. Its reset
+  // is task t1's identity, not the file's timestamps and not a page load.
+  const plan = (c.plan ||= { ms: 0, since: null, key: '', bornAt: 0 });
+  if (
+    advancePlanClock(plan, {
+      key: planResetKey(),
+      working: anyWorking,
+      bornAt: Number(state.planState?.bornAt) || 0,
+      seedMs: recordedPlanWorkMs(),
+      now,
+    })
+  ) changed = true;
+
   paintClocks(now);
   // Persist on a real transition, and every so often while running: the totals
   // only move at transitions, so this is a handful of writes per run.
@@ -384,19 +494,28 @@ export function roleTime(role, now) {
 /**
  * What the plan footer's clock says now.
  *
- * The plan's total age, from the moment its file was written: the whole wall time
- * this plan has been in hand, whether a card was working or not. It used to be this
- * chat's stopwatch, then a working-only accumulator kept in localStorage; both reset
- * or paused on the way to what the operator asked for (18 Dec). A plan file that is
- * replaced gets a new birth time and starts again; the same file amended keeps going.
+ * The plan's total working time: every moment any role was active, paused while
+ * none is. Its identity is task t1's title, so a new first task starts the total
+ * again; status updates and a page reload do not. A page that has not loaded its
+ * plan yet shows the saved total (or the session's stopwatch when there is none).
  *
  * With no plan file at all (Single mode, or a project that never had one) the chat's own
  * stopwatch is the only clock there is, and it stays as it was.
  */
 export function planClockText(now = Date.now()) {
-  const bornAt = Number(state.planState?.bornAt) || 0;
-  if (bornAt > 0) return hhmmss(Math.max(0, now - bornAt));
+  const key = planResetKey();
   const c = state.clocks;
+  const rec = c?.plan;
+  if (key) {
+    if (!rec) return '00:00:00';
+    const legacy = !rec.key && Number(rec.bornAt) === Number(state.planState?.bornAt) && Number(rec.bornAt) > 0;
+    if (rec.key !== key && !legacy) return '00:00:00';
+    return hhmmss(Math.max(0, rec.ms + (rec.since ? now - rec.since : 0)));
+  }
+  // Plan not loaded yet: show the saved total for this chat without resetting it.
+  if (key === null && rec?.key) {
+    return hhmmss(Math.max(0, rec.ms + (rec.since ? now - rec.since : 0)));
+  }
   if (!c) return '';
   return hhmmss(c.session.ms + (c.session.since ? now - c.session.since : 0));
 }

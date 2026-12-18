@@ -13,7 +13,7 @@ import { $ } from './dom.js';
 import { api } from './api.js';
 import { currentRun } from './run-view.js';
 import { orderPlan, parentOf } from './plan-order.js';
-import { planClockText } from './clocks.js';
+import { planClockText, planResetKey } from './clocks.js';
 
 const missing = (name) => () => {
   throw new Error(`plan-pane.js: ${name} was not wired at boot`);
@@ -57,7 +57,9 @@ export async function loadPlan() {
   try {
     const loaded = await api('GET', `/api/sessions/${encodeURIComponent(id)}/plan`);
     if (state.sessionId !== id) return;
-    state.planState = loaded;
+    // The plan and its timer belong to this chat, even if a switch follows before
+    // the next clock tick can look at it.
+    state.planState = { ...loaded, sessionId: id };
   } catch {
     if (state.sessionId !== id) return;
     state.planState = null;
@@ -228,9 +230,10 @@ export function paintPlan(body) {
 }
 
 /**
- * The clock in the plan footer: a plan's total age when there is one, or the
- * session's own working stopwatch when there is no plan yet. It is rendered here
- * so a plan poll repaints it with the right value instead of zeroing it.
+ * The clock in the plan footer: total time this plan's roles have been active,
+ * paused on idle and reset when task t1 changes. With no plan it is the session's
+ * own working stopwatch. It is rendered here so a plan poll repaints it with the
+ * right value instead of zeroing it.
  *
  * The number itself comes from `planClockText` in clocks.js, which owns the two meanings
  * (a plan's age when there is a plan, this stopwatch when there is not).
@@ -239,8 +242,8 @@ export function planClockMarkup() {
   if (!state.clocks) return '';
   const text = planClockText();
   if (!text) return '';
-  const title = Number(state.planState?.bornAt)
-    ? 'Total time since this plan was written. It keeps counting while the project is idle, and starts again only when the plan file is replaced.'
+  const title = planResetKey()
+    ? 'Time this plan has spent with a role active. It pauses when no role is active, and starts again from zero when task t1 changes.'
     : 'Time this chat has spent working — it pauses whenever no card is working, and whenever you are being waited on.';
   return `<span class="plan-clock" id="planClock" title="${esc(title)}">${text}</span>`;
 }

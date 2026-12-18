@@ -934,16 +934,22 @@ run — so they get `Allow Screen` / `Allow Sign-In` and **no Always Allow**.
   time with the page closed is not time measured. The clock is advanced from the
   **session's** busy state (`advanceClock` in `web/clocks.js`), not from the cards in the
   DOM, or opening another project stopped the Architect's clock.
-- **The plan footer is total plan time, not a working stopwatch (18 Dec).** Once a plan
-  file exists its number is `now - bornAt`: wall time since the plan was written,
-  including idle time. A reload cannot restart it because `bornAt` is the file's birth
-  time from the server, not a page accumulator. Amending the same file keeps that birth;
-  replacing the plan file gives it a new birth and resets the clock. Only when there is
-  no plan at all does the footer fall back to the session's working stopwatch. An
-  earlier version accumulated only while a card worked (4 Dec); that paused on every
-  idle stretch and its stored `plan` accumulator could reset to zero while a reload was
-  still loading the plan, so it is gone. Do not put the plan total back into
-  `localStorage`.
+- **The plan footer is total time with any role active (18 Dec, final rule).** It counts
+  **only while at least one role is active**, pauses when none is, and starts again at
+  zero **when task `t1`'s title changes** — a new plan. Status, note and role changes on
+  `t1` are progress, not a reset. It is the same union of active cards the session clock
+  uses (`anyWorking` in `tickClocks`), so a waiting role is not active. The total and
+  the current absolute `since` live beside the session/role clocks in `localStorage`,
+  keyed by session; `plan.key` is the `t1:<title>` identity. A reload restores both, so
+  time away is not billed (the existing reconcile closes the interval at the last real
+  end), and once a role runs again it continues from the saved total. A plan that is
+  not loaded yet, or is the previous chat's (`loadPlan` tags `sessionId`), is unknown
+  and must not reset the record. A first run with no saved plan record is seeded once
+  from the server-provided `spent` of the tasks in the open plan; after that the
+  accumulator is the truth. Two earlier attempts were wrong: only working time but
+  reset on a missing plan (4 Dec), and wall time including idle (18 Dec morning). Do
+  not derive the footer from `now - bornAt`, and do not reset it from file birth
+  timestamps.
 - **The plan footer is only the clock.** The `tok/s` label beside it was removed on
   **17 Nov** because it read as a stray value under the chat and duplicated the role cards;
   `planRate` no longer exists anywhere in `web/`, and Single mode has no rate row at all.
