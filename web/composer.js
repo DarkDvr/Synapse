@@ -242,10 +242,18 @@ export async function send() {
       files: files.map((f) => ({ name: f.name, mime: f.mime, data: f.data })),
     });
     if (sent?.queued) {
-      // It is in the local server's queue, not in the engine yet. The chat says so in
-      // Synapse's own post (drawn from the server's answer); the operator's echo goes,
-      // because a post that looks sent but is not in the transcript is the one the next
-      // load erased (20 Nov).
+      // It is in the local server's queue, not in the engine yet. The operator's words
+      // stay visible, visibly marked queued, from the server-backed pending snapshot
+      // (plus this local copy until the next poll so the echo never blinks out). The
+      // `local-` entry itself goes: the transcript reload would erase it, and a plain
+      // sent-looking post that disappears is the bug from 20 Nov.
+      state.queuedSend = {
+        sessionId: state.sessionId,
+        text,
+        files: files.map((f) => ({ name: f.name, mime: f.mime })),
+        at: Date.now(),
+        confirmed: false,
+      };
       state.messages = (state.messages || []).filter(
         (m) => !(String(m.id).startsWith('local-') && m.type === 'user' && m.text === text),
       );

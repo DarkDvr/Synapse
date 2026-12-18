@@ -40,7 +40,7 @@ import { providerId } from './providers.js';
 import { isLocalProvider, providerUp, modelDisplayName } from './providers.js';
 import { fetchProviderLive } from './provider-live.js';
 import { localServer } from './local-lease.js';
-import { loadQueued, putQueued, dropQueued, renameQueuedDir } from './queued-sends.js';
+import { loadQueued, queuedMessageView, putQueued, dropQueued, renameQueuedDir } from './queued-sends.js';
 import { providerApiKey } from './config.js';
 import { configureBrowserAsks } from './browser/ask.js';
 import { browserSettings } from './browser/settings.js';
@@ -436,6 +436,8 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
   listTimers = () => ({ timers: [], recent: [] }),
   cancelTimer = () => ({ ok: false }),
   addTimerNote = () => ({ ok: false }),
+  // The message ledger read by /api/pending; tests supply their own queue.
+  loadQueue = loadQueued,
 }) {
   const app = logger.channel('app');
 
@@ -1117,7 +1119,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
     } catch { /* an unreadable resource ledger is not itself proof of work */ }
 
     try {
-      const queued = loadQueued();
+      const queued = loadQueue();
       if (queued.length) add(`${queued.length} message(s) waiting for the local server`);
     } catch { /* an unreadable queue is not proof of work */ }
 
@@ -4970,6 +4972,22 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
         }),
       );
 
+      let lease = null;
+      if (focusDir && localLease) {
+        lease = localLease.forDir(focusDir, focusSessionId, {
+          skip: remote ? (dir) => isPrivateDir(dir) : null,
+        });
+        // A message waiting for a local server is the operator's own words, not
+        // only a harness notice. The server ledger survives a reload and a restart;
+        // carry its text and attachment names with the queue place that owns it.
+        // A private chat was already removed from focusSessionId above, so its
+        // message never travels to a LAN view.
+        if (lease?.waiting?.kind === 'send' && focusSessionId) {
+          const entry = loadQueue().find((e) => String(e.sessionId || '') === String(focusSessionId));
+          const queued = queuedMessageView(entry);
+          if (queued) lease = { ...lease, queued };
+        }
+      }
       return {
         permissions: [...visiblePermissions, ...visibleAsks, ...(desk?.asks?.() || [])],
         forms: await Promise.all(
@@ -5013,12 +5031,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
         // This chat's place in the local server's queue, if it is in one. The page
         // draws its waiting post from this, so the post survives a switch or a reload.
         // A remote view never sees a private project named in the queue ahead of it.
-        lease:
-          focusDir && localLease
-            ? localLease.forDir(focusDir, focusSessionId, {
-                skip: remote ? (dir) => isPrivateDir(dir) : null,
-              })
-            : null,
+        lease,
         resourceWait: resourceArbiter?.forOwner?.(
           { dir: focusDir || '', sessionId: focusSessionId || '' },
           { skip: remote ? (dir) => isPrivateDir(dir) : null },

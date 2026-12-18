@@ -149,6 +149,10 @@ export const state = {
   // This chat's place in the local server's queue, from GET /api/pending: the
   // waiting post is drawn from it, and it survives a switch or a reload (20 Nov).
   lease: null,
+  // The message just sent while that queue waits. The server's queued copy is the
+  // durable source; this local copy bridges the moment before the next poll and a
+  // running server that predates the queued message being carried in /api/pending.
+  queuedSend: null,
   // This chat's place in the machine-wide resource queue: what it is waiting for and
   // who currently holds those resources. Also server-owned, so it survives reloads.
   resourceWait: null,

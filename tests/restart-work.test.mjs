@@ -48,6 +48,9 @@ function makeApi({
     runs: { active: () => liveRuns },
     desk: null,
     localLease: null,
+    // These cases use their own fixtures; never let a real message waiting for
+    // the operator's local server make the empty queue look busy.
+    loadQueue: () => [],
     engineUpdate: null,
     synapseUpdate: null,
     restart: async () => { restartCalls.push(true); return { ok: true }; },

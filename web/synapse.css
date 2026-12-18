@@ -1895,6 +1895,19 @@ body[data-mode="single"] #runAuto { display: none; }
   margin-left: 0;
 }
 .msg.user .msg-reuse { margin-left: 0; }
+/* The operator's message is saved in the local server's queue but has not been
+   sent to the engine yet. It is still their post, with a quieter violet rule and
+   an explicit state chip; the harness notice underneath says what it waits for. */
+.msg.user.is-queued .msg-body { border-left-color: var(--violet-line); }
+.msg.user.is-queued .msg-text { color: #bdb9d3; }
+.msg-queue-state {
+  display: inline-flex; align-items: center;
+  height: calc(var(--chat-fs) * 1.28); padding: 0 7px;
+  border-radius: 99px; border: 1px solid var(--violet-line);
+  background: var(--violet-faint); color: #d8d4ff;
+  font-size: calc(var(--chat-fs) * 0.72); font-weight: 400; line-height: 1;
+  letter-spacing: 0.02em;
+}
 .msg.assistant { --speaker: var(--green); }
 .msg.harness { --speaker: var(--yellow); }
 /* A PROHIBITED refusal is the one harness line in red. It is not a report and not

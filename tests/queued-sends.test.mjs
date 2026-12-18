@@ -8,7 +8,15 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { loadQueued, saveQueued, putQueued, dropQueued, renameQueuedDir } from '../src/queued-sends.js';
+import {
+  loadQueued,
+  queuedMessageView,
+  saveQueued,
+  putQueued,
+  dropQueued,
+  renameQueuedDir,
+} from '../src/queued-sends.js';
+import { createApi } from '../src/api.js';
 
 const tmp = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'synapse-queue-')), 'queued.json');
 
@@ -54,4 +62,88 @@ test('a rename moves a waiting message on disk too', () => {
   assert.equal(entry.dir, 'F:\\p\\queue-f2');
   assert.equal(entry.label, 'queue-f2 - your message');
   assert.equal(renameQueuedDir('F:\\p\\nope', 'F:\\p\\x', file), 0);
+});
+
+test('the browser sees a queued message with attachment names, never their bytes', () => {
+  const view = queuedMessageView({
+    sessionId: 'ses_a',
+    dir: 'F:\\p\\a',
+    text: 'Some issues I found:\n1. Save button',
+    files: [
+      { name: 'screen.png', mime: 'image/png', data: 'A'.repeat(500_000), uri: 'data:image/png;base64,AAAA' },
+      { name: 'notes.txt', mime: 'text/plain', data: 'secret bytes' },
+    ],
+    ref: 'glia/local',
+    at: 1797616403409,
+  });
+  assert.deepEqual(view, {
+    text: 'Some issues I found:\n1. Save button',
+    files: [
+      { name: 'screen.png', mime: 'image/png' },
+      { name: 'notes.txt', mime: 'text/plain' },
+    ],
+    at: 1797616403409,
+  });
+  assert.equal(JSON.stringify(view).includes('data:image'), false);
+  assert.equal(queuedMessageView(null), null);
+  assert.equal(queuedMessageView({ sessionId: 's', text: '' }), null, 'an empty queue record shows no blank post');
+});
+
+test('/api/pending carries the queued message only for that chat’s send place', async () => {
+  const quiet = { info() {}, debug() {}, warn() {}, error() {} };
+  const entry = {
+    sessionId: 'ses_a',
+    dir: 'F:/p/a',
+    text: 'A queued request',
+    files: [{ name: 'shot.png', mime: 'image/png', data: 'A'.repeat(50_000) }],
+    at: 12345,
+  };
+  const sendLease = {
+    waiting: { server: 'Glia', holder: 'imagegen-ns - your message', kind: 'send', since: 12345 },
+    held: null,
+    ahead: [],
+    aheadCount: 0,
+  };
+  const timerLease = {
+    waiting: { server: 'Glia', holder: 'demo - a timer', kind: 'timer', since: 12345 },
+    held: null,
+    ahead: [],
+    aheadCount: 0,
+  };
+  const api = createApi({
+    getConfig: () => ({}),
+    applyConfig: async () => {},
+    engine: {
+      status: () => ({ ready: true, kind: 'stub' }),
+      listPendingPermissions: async () => [],
+      listActiveSessions: async () => [],
+      listSessions: async () => [],
+      listForms: async () => [],
+      getSession: async (id) => ({ id, directory: id === 'ses_a' ? 'F:/p/a' : 'F:/p/b' }),
+    },
+    logger: { channel: () => quiet },
+    getBootError: () => null,
+    projects: {},
+    toolStats: null,
+    probe: null,
+    modelCache: null,
+    inspectModel: null,
+    probeDir: null,
+    runs: null,
+    engineUpdate: null,
+    restart: null,
+    notify: null,
+    guard: null,
+    localLease: { forDir: (_dir, id) => (id === 'ses_a' ? sendLease : timerLease) },
+    loadQueue: () => [entry],
+  });
+  const out = await api.pending('ses_a');
+  assert.deepEqual(out.lease.queued, {
+    text: 'A queued request',
+    files: [{ name: 'shot.png', mime: 'image/png' }],
+    at: 12345,
+  });
+  assert.equal(JSON.stringify(out).includes('AAAA'), false, 'attachment bytes came back on the poll');
+  const other = await api.pending('ses_b');
+  assert.equal(other.lease.queued, undefined, 'a waiting timer or another chat got the queued message');
 });

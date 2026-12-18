@@ -27,6 +27,23 @@ export function loadQueued(file = QUEUED_SENDS_FILE) {
   }
 }
 
+/**
+ * What the chat shows beside a waiting message: its words and attachment names.
+ *
+ * The file bytes stay in the ledger and never go back on every pending poll. The
+ * browser paints this as the operator's own message with a queued state, before
+ * the harness notice that says which local server it is waiting for.
+ */
+export function queuedMessageView(entry) {
+  if (!entry || typeof entry.text !== 'string') return null;
+  const files = (Array.isArray(entry.files) ? entry.files : [])
+    .map((f) => ({ name: String(f?.name || 'attachment'), mime: String(f?.mime || '') }))
+    .filter((f) => f.name);
+  const text = entry.text;
+  if (!text && !files.length) return null;
+  return { text, files, at: Number(entry.at) || 0 };
+}
+
 /** Replace the whole ledger. Silent: a full disk is not a reason to fail a send. */
 export function saveQueued(list, file = QUEUED_SENDS_FILE) {
   try {

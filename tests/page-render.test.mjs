@@ -1162,3 +1162,52 @@ test('a terminal event settles a compaction before its message has been loaded',
   assert.doesNotMatch(html, /Compacting/);
   assert.match(html, />3s<\/span>/, 'the card lost the duration it watched');
 });
+
+test('a sent message waiting for the local server is drawn as the operator’s queued post', () => {
+  const at = Date.now();
+  const page = reset([
+    { id: 'u0', type: 'user', text: 'Earlier request', created: at - 60_000 },
+    { id: 'a0', type: 'assistant', created: at - 50_000, completed: at - 49_000, parts: [{ type: 'text', text: 'Earlier answer.' }] },
+  ]);
+  state.lease = {
+    waiting: { server: 'Glia', holder: 'imagegen-ns - your message', kind: 'send', since: at },
+    queued: { text: 'Make the toolbar icons consistent\nand close popups on outside clicks', files: [], at },
+  };
+  state.resourceWait = null;
+  state.queuedSend = null;
+  renderTranscript();
+  let html = page.innerHTML;
+  assert.match(html, /class="msg user is-queued" data-msg="user" data-queued-post="1"/);
+  assert.match(html, /<span class="msg-queue-state"[^>]*>queued<\/span>/);
+  assert.match(html, /Make the toolbar icons consistent\nand close popups on outside clicks/);
+  assert.match(html, /data-wait-post="1"/, 'the harness notice is still there');
+  assert.ok(html.indexOf('is-queued') > html.indexOf('Earlier answer.'), 'queued post is not at the end');
+  assert.ok(html.indexOf('is-queued') < html.indexOf('data-wait-post="1"'), 'queued post comes before the wait notice');
+
+  // Immediate echo while the next pending poll is in flight (and on the old server).
+  state.lease = null;
+  state.queuedSend = {
+    sessionId: 'ses_test',
+    text: 'Fresh queued words',
+    files: [{ name: 'shot.png', mime: 'image/png' }],
+    at: Date.now(),
+    confirmed: false,
+  };
+  state.renderSig = '';
+  renderTranscript();
+  html = page.innerHTML;
+  assert.match(html, /Fresh queued words/);
+  assert.match(html, /shot\.png/);
+  assert.match(html, /is-queued/);
+  assert.doesNotMatch(html, /data-wait-post="1"/, 'no server wait notice has arrived yet');
+
+  // Once the server queue has gone, the local provisional post leaves too.
+  state.lease = null;
+  state.queuedSend = { ...state.queuedSend, at: Date.now() - 10_000, confirmed: true };
+  state.renderSig = '';
+  renderTranscript();
+  html = page.innerHTML;
+  assert.doesNotMatch(html, /Fresh queued words|is-queued/);
+  state.lease = null;
+  state.queuedSend = null;
+});

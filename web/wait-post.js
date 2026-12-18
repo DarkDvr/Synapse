@@ -7,11 +7,35 @@
 // the harness's own voice: this turn is waiting, that other one has the server, and
 // this starts when it ends. It is drawn from the server's queue, which is why it
 // survives switching projects and closing the page.
-import { esc } from './format.js';
+import { esc, fileChip, hhmm } from './format.js';
 import { tasksAheadSentence } from './resource-wait.js';
 
-export function waitPostHtml(lease, resourceWait = null) {
+/**
+ * The operator's own message while it sits in the local server's queue.
+ *
+ * It is their words and attachments, marked queued — not a sent message and not
+ * a harness report. The server's queued ledger supplies it, so switching chats or
+ * reloading does not make it disappear.
+ */
+function queuedMessageHtml(queued) {
+  if (!queued || typeof queued !== 'object') return '';
+  const text = typeof queued.text === 'string' ? queued.text : '';
+  const files = (Array.isArray(queued.files) ? queued.files : [])
+    .map((f) => ({ name: String(f?.name || 'attachment'), mime: String(f?.mime || '') }))
+    .filter((f) => f.name);
+  if (!text && !files.length) return '';
+  const at = Number(queued.at) || 0;
+  const stamp = at ? `<span class="msg-time">${esc(hhmm(at))}</span>` : '';
+  const chips = files.length ? `<span class="msg-files">${files.map((f) => fileChip(f)).join('')}</span>` : '';
+  return `<div class="msg user is-queued" data-msg="user" data-queued-post="1"><div class="msg-body">
+      <div class="msg-head"><span class="msg-role">You</span><span class="msg-head-right"><span class="msg-queue-state" title="Saved and queued. It will be sent when this chat's turn can start.">queued</span>${stamp}</span></div>
+      ${text ? `<div class="msg-text">${esc(text)}</div>` : ''}${chips}
+    </div></div>`;
+}
+
+export function waitPostHtml(lease, resourceWait = null, localQueued = null) {
   const wait = lease?.waiting;
+  const queuedHtml = queuedMessageHtml(lease?.queued || localQueued);
   let serverHtml = '';
   // A local-model turn now reserves its machine-wide place at send time. Its
   // resource wait already describes this exact request (including the active
@@ -38,7 +62,7 @@ export function waitPostHtml(lease, resourceWait = null) {
   }
 
   const resources = resourceWait?.waiting;
-  if (!resources) return serverHtml;
+  if (!resources) return `${queuedHtml}${serverHtml}`;
   const label = String(resources.resourcesLabel || (resources.resources || []).join(' + ')).trim() || 'machine resources';
   const ahead = Array.isArray(resourceWait?.ahead) ? resourceWait.ahead.filter(Boolean) : [];
   const names = { ram: 'RAM', vram: 'VRAM', screen: 'screen', input: 'keyboard and mouse' };
@@ -52,7 +76,7 @@ export function waitPostHtml(lease, resourceWait = null) {
   const sentence =
     `Your request needs host PC's ${wanted}, so it was placed in queue until resources become available.` +
     tasksAheadSentence(resourceWait);
-  return `${serverHtml}${waitingHtml(`waiting for ${label}`, sentence)}`;
+  return `${queuedHtml}${serverHtml}${waitingHtml(`waiting for ${label}`, sentence)}`;
 }
 
 function waitingHtml(role, sentence) {

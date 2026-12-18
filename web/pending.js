@@ -93,7 +93,10 @@ export function paneSig() {
   // The waiting post appears and disappears with this chat's place in the server's
   // queue; its start time makes a new wait a new signature.
   const lease = state.lease?.waiting
-    ? `lease:${state.lease.waiting.since}:${state.lease.waiting.holder || ''}`
+    ? `lease:${state.lease.waiting.since}:${state.lease.waiting.holder || ''}:${state.lease.queued ? `${state.lease.queued.at || ''}:${String(state.lease.queued.text || '').length}:${(state.lease.queued.files || []).length}` : ''}`
+    : '';
+  const queuedSend = state.queuedSend?.sessionId === state.sessionId
+    ? `queued-send:${state.queuedSend.at}:${String(state.queuedSend.text || '').length}:${(state.queuedSend.files || []).length}:${state.queuedSend.confirmed ? 1 : 0}`
     : '';
   const resources = state.resourceWait?.waiting
     ? `resource:${state.resourceWait.waiting.id || ''}:${state.resourceWait.waiting.since}:${state.resourceWait.waiting.holder || ''}:${state.resourceWait.aheadCount || 0}:${state.resourceWait.tasksAhead === null ? 'unknown' : state.resourceWait.tasksAhead ?? 'legacy'}`
@@ -103,6 +106,7 @@ export function paneSig() {
     perms,
     forms,
     lease,
+    queuedSend,
     resources,
     state.busy ? 1 : 0,
     state.canStop ? 1 : 0,
@@ -240,6 +244,15 @@ export async function refreshPending() {
   }));
   state.forms = p.forms || [];
   state.lease = p.lease || null;
+  // The optimistic queued echo lasts only until the server's own answer confirms
+  // it. Once confirmed, the queue leaving /api/pending means this message has
+  // started (or was stopped): take the echo down. An unconfirmed one is kept for
+  // a few seconds so a poll that was already in flight at Send cannot blink it out.
+  const localQueued = state.queuedSend;
+  if (localQueued && asked && asked === state.sessionId && localQueued.sessionId === asked) {
+    if (state.lease?.waiting?.kind === 'send') localQueued.confirmed = true;
+    else if (localQueued.confirmed || Date.now() - Number(localQueued.at || 0) > 5000) state.queuedSend = null;
+  }
   // The live arbiter snapshot is the sole queue authority. Pending's copy is
   // only a bootstrap fallback before the first snapshot has arrived.
   state.resourceWait = state.resourceSnapshot

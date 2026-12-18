@@ -564,7 +564,16 @@ export function renderTranscript(force = false) {
         dir: String(currentProject()?.directory || ''),
       })
     : state.resourceWait;
-  const waitPost = waitPostHtml(state.lease, resourceWait);
+  // The server carries a queued message with its queue place. Until that next
+  // poll, the just-sent local copy keeps the words on screen; once confirmed,
+  // the server's copy and the queue itself decide when it leaves (becomes the
+  // engine's real user message).
+  const localQueued = state.queuedSend?.sessionId === state.sessionId
+    && (state.lease?.waiting || (!state.queuedSend.confirmed && Date.now() - Number(state.queuedSend.at || 0) <= 5000))
+    ? state.queuedSend
+    : null;
+  const queued = state.lease?.queued || localQueued;
+  const waitPost = waitPostHtml(state.lease, resourceWait, queued);
   // A mode switch with a persona leaves one harness note at the end of the chat;
   // it is not a message and it is not sent to the model.
   const modeNote = modeNoteHtml();
@@ -630,7 +639,7 @@ export function renderTranscript(force = false) {
     : '0';
   const localSteers = steerStore(state.sessionId).pending;
   const sig = hasHistory
-    ? `${showable.map((m) => `${m.id}:${m.completed || 0}:${messageSig(m)}`).join(',')}|${pending.length}|${(Array.isArray(localSteers) ? localSteers : []).map((m) => m.id || '').join(',')}|${modeNote ? state.modeNote?.at || 1 : 0}|${waitPost ? 1 : 0}|${state.streaming}|${traceSig()}|${alarmsHere().length}|${state.decisionSeq}|${state.comfyProgress ? `${state.comfyProgress.step}/${state.comfyProgress.steps}` : ''}|${state.comfyPhase || ''}|${downloadLiveKey(state.downloadLive)}|${
+    ? `${showable.map((m) => `${m.id}:${m.completed || 0}:${messageSig(m)}`).join(',')}|${pending.length}|${(Array.isArray(localSteers) ? localSteers : []).map((m) => m.id || '').join(',')}|${modeNote ? state.modeNote?.at || 1 : 0}|${waitPost ? `1:${queued?.at || 0}:${String(queued?.text || '').length}:${(queued?.files || []).length}` : 0}|${state.streaming}|${traceSig()}|${alarmsHere().length}|${state.decisionSeq}|${state.comfyProgress ? `${state.comfyProgress.step}/${state.comfyProgress.steps}` : ''}|${state.comfyPhase || ''}|${downloadLiveKey(state.downloadLive)}|${
         compactPost ? `${compactPost.at}:${compactPost.summary.length}` : ''
       }|${state.earlierCursor ? 1 : 0}|${timerSig}|${powerSig}|${turnSig}|${removeSig}|${compactionLifecycleSig()}`
     : '';

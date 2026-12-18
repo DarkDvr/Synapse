@@ -218,6 +218,41 @@ test('a resource wait explains what the request needs and how many tasks are ahe
   assert.match(screen, /Your request needs host PC&#39;s screen, keyboard and mouse.*Tasks ahead of you: 1\./);
 });
 
+test('the queued message itself is drawn as You, before the waiting notice', async () => {
+  const { waitPostHtml } = await import('../web/wait-post.js');
+  const at = new Date(2026, 11, 18, 20, 53, 23).getTime();
+  const lease = {
+    waiting: { server: 'Glia', holder: 'imagegen-ns - your message', kind: 'send', since: at },
+    queued: {
+      text: 'Some issues I found:\n1. Save button -> <floppy icon>\n2. TAB inserts a tab',
+      files: [{ name: 'screen.png', mime: 'image/png' }],
+      at,
+    },
+  };
+  const html = waitPostHtml(lease);
+  assert.match(html, /class="msg user is-queued" data-msg="user" data-queued-post="1"/);
+  assert.match(html, /<span class="msg-role">You<\/span>/);
+  assert.match(html, /<span class="msg-queue-state"[^>]*>queued<\/span>/);
+  assert.match(html, /Some issues I found:\n1\. Save button -&gt; &lt;floppy icon&gt;\n2\. TAB inserts a tab/);
+  assert.match(html, /screen\.png/, 'the attachment name is part of the message');
+  assert.doesNotMatch(html, /data:image/, 'no file bytes are needed to name the attachment');
+  assert.ok(html.indexOf('is-queued') < html.indexOf('data-wait-post="1"'), 'the message comes before its harness notice');
+
+  // A resource wait replaces the server sentence but not the message the operator sent.
+  const both = waitPostHtml(
+    null,
+    { waiting: { resources: ['ram', 'vram'], resourcesLabel: 'RAM + VRAM', since: at }, ahead: [] },
+    lease.queued,
+  );
+  assert.match(both, /is-queued/);
+  assert.match(both, /waiting for RAM \+ VRAM/);
+  assert.ok(both.indexOf('is-queued') < both.indexOf('data-wait-post="1"'));
+
+  // No queue entry: no invented post, and empty wording alone never paints.
+  assert.equal(waitPostHtml({ waiting: lease.waiting }), waitPostHtml({ waiting: lease.waiting }, null, null));
+  assert.doesNotMatch(waitPostHtml({ waiting: lease.waiting }, null, { text: '', files: [] }), /is-queued/);
+});
+
 test('states are per chat, and a finished chat is reported once', () => {
   const projects = [
     { directory: A, sessions: [{ id: 'ses_a' }] },

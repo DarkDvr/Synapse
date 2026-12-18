@@ -1452,11 +1452,21 @@ local whatever its type says). A turn takes the lease before its prompt and rele
 `idle` in `src/index.js` — one release point, so the operator's send, a worker run and the Architect's wake
 are all covered, including a turn that is stopped or fails.
 
-An operator's message is refused at once, naming who holds the server, and the words stay in the composer: a
-prompt that has not reached the engine is not a post in the chat, so parking it erased the post on the next
-switch and read as work that finished (20 Nov). Runs and wakes wait in the queue until Stop cancels them; a
-lease nobody releases lets go after six hours. Two different local servers, and every cloud model, never
-wait.
+An operator's message sent while the local server is busy takes a queue place instead of being refused. It
+is written to `data\queued-sends.json` before the request returns, so a restart can resume it, and it is
+not yet an engine message: Stop cancels it and it leaves the ledger only after the engine accepts its prompt.
+Runs and wakes also wait in the queue; a lease nobody releases lets go after six hours. Two different local
+servers, and every cloud model, never wait.
+
+**A queued operator message is visible as their own message (18 Dec).** `/api/pending` carries
+`lease.queued = { text, files: [{ name, mime }], at }` from the ledger while the lease waiter is `kind:
+'send'`. Attachment bytes never travel back on the poll. The chat draws it as a `You` post with a quieter
+violet rule and a `queued` chip, before the yellow harness notice that says which server it is waiting for;
+the resource-wait notice still replaces the server sentence when both describe the same request. A just-sent
+local copy (`state.queuedSend`) bridges the poll in flight and an older running server, is confirmed by the
+lease, and disappears once the queue place is gone; the engine's real user message then takes its place.
+Before this the optimistic post was deleted and only the harness notice was drawn, so the operator could
+not see what they had sent. A remote view never receives a private project's queued text.
 
 **Every turn-start asks, and until 14 Dec two did not.** The lease only works if the code that starts the
 turn takes it before the prompt: the operator's message, a worker's prompt, a run's architect wake and a
