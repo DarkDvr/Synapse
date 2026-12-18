@@ -137,7 +137,7 @@ columns and two rows at every window size:
   flashes it. The reveal is 180ms. Only `opacity` transitions, and the load-bearing box
   stays put: `chat-view` wraps the transcript and loader, while the dock border, cards,
   rail and composer keep their geometry. `prefers-reduced-motion` removes the waits and
-  the pulse. Each `openSession` carries its own `sessionAsked` ticket and checks it after
+  the animations. Each `openSession` carries its own `sessionAsked` ticket and checks it after
   every await; a stale open cannot paint, scroll or lift the curtain. `projects.js` gives
   each rail click an `openIntent`, shares one `creatingChats` promise per project, and
   only the newest intent opens the created session. Polls do not draw during a switch:
@@ -148,6 +148,16 @@ columns and two rows at every window size:
   flag with its busy info: leaving it true let a stopped project re-enter
   `resumeLiveTurn()` and draw the previous turn's reasoning as a pane. Sending is held
   with `state.switching`; the composer stays visible.
+- **The wait says what it is doing (18 Dec).** The tiny pulsing dot became a quiet
+  violet glass card whose three transcript sheets fan open, with a real status beside
+  them. The browser's streaming `api()` path reports received bytes against the
+  server's `Content-Length`: `Receiving the latest messages · 64%` is measured wire
+  progress, not a timer. There is no engine progress to quote — a page arrives whole
+  — so before headers it says `Fetching the latest messages…`, after the fetch it
+  names `Preparing 80 messages…` and then `Laying out 80 messages…`. A reply with no
+  length keeps the moving bar instead of inventing a percentage. Progress belongs to
+  the switch ticket: a stale reply cannot repaint a newer target's loader. The card is
+  decoration plus fact; the art contains no made-up message wording.
 - **The work area is left-anchored and capped.** `.content-wrap` is a column flex item with
   `width: 100%; margin: 0`; `margin: 0 auto` on it made the whole room shrink-to-fit, so
   Multi looked fine while Single collapsed to ~380px and drifted right. `--work-w: 1240px`

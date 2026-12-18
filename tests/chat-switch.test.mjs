@@ -85,6 +85,37 @@ test('reduced motion shows the static status without waiting on fade clocks', as
   curtain.finishChatSwitch();
 });
 
+test('the loader reports received bytes, then the messages being prepared and laid out', () => {
+  const detail = page.el('chatLoaderDetail');
+  const meter = page.el('chatLoaderMeter');
+  const fill = page.el('chatLoaderMeterFill');
+  curtain.beginChatSwitch();
+  assert.equal(detail.textContent, 'Fetching the latest messages…');
+  assert.equal(meter.classList.contains('is-measured'), false);
+  assert.equal(meter.getAttribute('aria-valuenow'), null);
+
+  curtain.noteChatTransfer(0, 4000);
+  assert.equal(detail.textContent, 'Receiving the latest messages · 0%');
+  curtain.noteChatTransfer(1234, 4000);
+  assert.equal(detail.textContent, 'Receiving the latest messages · 31%');
+  assert.equal(meter.classList.contains('is-measured'), true);
+  assert.equal(meter.getAttribute('aria-valuenow'), '31');
+  assert.equal(fill.style.transform, 'scaleX(0.308)');
+
+  curtain.noteChatLoadStage('preparing', { count: 1 });
+  assert.equal(detail.textContent, 'Preparing 1 message…');
+  assert.equal(meter.getAttribute('aria-valuenow'), '100');
+  curtain.noteChatLoadStage('drawing', { count: 80 });
+  assert.equal(detail.textContent, 'Laying out 80 messages…');
+  assert.equal(fill.style.transform, 'scaleX(1.000)');
+
+  // A new target under the same shared curtain starts with the first sentence again.
+  curtain.beginChatSwitch();
+  assert.equal(detail.textContent, 'Fetching the latest messages…');
+  assert.equal(meter.classList.contains('is-measured'), false);
+  curtain.finishChatSwitch();
+});
+
 test('a reload asked for during the curtain is remembered once for the winning switch', () => {
   curtain.clearChatReload();
   curtain.deferChatReload();

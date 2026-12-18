@@ -19,6 +19,77 @@ let loaderShownAt = 0;
 let loaderMinMs = CHAT_LOADER_MIN_MS;
 let loaderTimer = 0;
 let reloadAfter = false;
+let loading = { phase: 'fetch', received: 0, total: 0, count: 0, measured: false, progress: 0 };
+
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/**
+ * Paint the loader's one sentence from the stage the page is actually in.
+ *
+ * The fetch reports compressed-wire size through Content-Length, so its bar is
+ * real received bytes rather than a timed guess. Once the page is in hand there
+ * is no further engine progress to quote: it says how many messages it is laying
+ * out and leaves the same bar complete. A page with no length keeps the moving
+ * bar instead of inventing a percentage.
+ */
+function paintLoaderNote() {
+  const detail = $('chatLoaderDetail');
+  if (!detail) return;
+  if (loading.phase === 'receive') {
+    detail.textContent = loading.measured
+      ? `Receiving the latest messages · ${Math.round(loading.progress * 100)}%`
+      : 'Receiving the latest messages…';
+  } else if (loading.phase === 'preparing') {
+    detail.textContent = loading.count
+      ? `Preparing ${plural(loading.count, 'message')}…`
+      : 'Preparing the conversation…';
+  } else if (loading.phase === 'drawing') {
+    detail.textContent = loading.count
+      ? `Laying out ${plural(loading.count, 'message')}…`
+      : 'Laying out the conversation…';
+  } else {
+    detail.textContent = 'Fetching the latest messages…';
+  }
+  const meter = $('chatLoaderMeter');
+  const fill = $('chatLoaderMeterFill');
+  if (meter) {
+    meter.classList.toggle('is-measured', loading.measured);
+    if (loading.measured) meter.setAttribute('aria-valuenow', String(Math.round(loading.progress * 100)));
+    else meter.removeAttribute('aria-valuenow');
+  }
+  if (fill) {
+    fill.style.transform = loading.measured ? `scaleX(${Math.max(0, Math.min(1, loading.progress)).toFixed(3)})` : '';
+  }
+}
+
+/** A new wait starts at its first sentence; a reused curtain does not keep the old target's. */
+function resetLoaderNote() {
+  loading = { phase: 'fetch', received: 0, total: 0, count: 0, measured: false, progress: 0 };
+  paintLoaderNote();
+}
+
+/** Real bytes of the transcript fetch, as the browser reports them while reading. */
+export function noteChatTransfer(received, total) {
+  if (!active) return;
+  const got = Math.max(0, Number(received) || 0);
+  const size = Math.max(0, Number(total) || 0);
+  loading.phase = 'receive';
+  loading.received = size ? Math.min(got, size) : got;
+  loading.total = size;
+  loading.measured = size > 0;
+  loading.progress = size > 0 ? loading.received / size : 0;
+  paintLoaderNote();
+}
+
+/** The fetch has finished: name the messages now being set out, or the drawing. */
+export function noteChatLoadStage(phase, { count = 0 } = {}) {
+  if (!active) return;
+  if (phase !== 'preparing' && phase !== 'drawing') return;
+  loading.phase = phase;
+  loading.count = Math.max(0, Number(count) || 0);
+  if (loading.measured) loading.progress = 1;
+  paintLoaderNote();
+}
 
 const reducedMotion = () =>
   Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
@@ -56,6 +127,7 @@ function stopLoaderWatch() {
  * make the loader blink.
  */
 export function beginChatSwitch() {
+  resetLoaderNote();
   if (active) {
     watchLoader();
     return;

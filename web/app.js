@@ -20,6 +20,8 @@ import {
   deferChatReload,
   clearChatReload,
   takeChatReload,
+  noteChatTransfer,
+  noteChatLoadStage,
 } from './chat-switch.js';
 import { resumeLiveTurn } from './live-resume.js';
 import { stashDraft, readDraft } from './drafts.js';
@@ -1087,6 +1089,7 @@ async function openSession(id, { keepDraft = false, animate = false } = {}) {
     // Its late answer must not paint, scroll, draw cards or lift the shared curtain.
     if (!mine()) return;
     if (animate) {
+      noteChatLoadStage('drawing', { count: (state.messages || []).length });
       chatSwitchReady();
       await waitForChatSwitch();
       if (!mine()) return;
@@ -1453,9 +1456,21 @@ async function loadMessages(forSwitch = false) {
   /** Is this answer still the one the page is waiting for? */
   const current = () => state.sessionId === id && asked === messagesAsked;
   try {
-    const answer = await api('GET', `/api/sessions/${encodeURIComponent(id)}/messages`);
+    const answer = await api(
+      'GET',
+      `/api/sessions/${encodeURIComponent(id)}/messages`,
+      undefined,
+      switchingLoad
+        ? {
+            onProgress: ({ received, total }) => {
+              if (current()) noteChatTransfer(received, total);
+            },
+          }
+        : undefined,
+    );
     if (!current()) return;
     const loaded = answer.messages;
+    if (switchingLoad) noteChatLoadStage('preparing', { count: loaded.length });
     const loadedIds = new Set(loaded.map((m) => String(m?.id || '')).filter(Boolean));
     // Once the operator has asked for older messages, a poll must not throw them
     // away. Only messages strictly older than this newest page are kept: that

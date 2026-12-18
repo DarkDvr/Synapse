@@ -1686,14 +1686,17 @@ body[data-mode="single"] #runAuto { display: none; }
 
 /* The loader shares no focus or clicks and sits above the hidden transcript.
    It appears only after the cover's fade has had time to finish; a load that
-   lands before then lifts the curtain without ever flashing it. */
+   lands before then lifts the curtain without ever flashing it.
+
+   Three transcript sheets fan open around the status copy. They are decoration,
+   not fake messages: no wording is invented inside them, and the real status
+   beside them names the bytes and messages in hand. Violet is the surface accent
+   throughout; the quiet card sits on the same ink as the chat. */
 .chat-loader {
   position: absolute; inset: 0; z-index: 2;
-  display: flex; align-items: center; justify-content: center; gap: 9px;
+  display: grid; place-items: center;
+  padding: 24px;
   pointer-events: none;
-  color: var(--muted);
-  font-size: calc(var(--chat-fs) * 0.86);
-  letter-spacing: 0.01em;
   opacity: 0; visibility: hidden;
   transition: opacity 0.14s ease-out, visibility 0s linear 0.14s;
 }
@@ -1701,18 +1704,131 @@ body[data-mode="single"] #runAuto { display: none; }
   opacity: 1; visibility: visible;
   transition: opacity 0.14s ease-out, visibility 0s;
 }
-.chat-loader-mark {
-  width: 7px; height: 7px; flex: none; border-radius: 50%;
-  background: var(--violet-bright);
-  box-shadow: 0 0 0 4px rgba(124, 116, 255, 0.12);
-  animation: chat-loader-beat 1.35s ease-in-out infinite;
+.chat-loader-card {
+  position: relative; overflow: hidden;
+  display: flex; align-items: center; gap: 18px;
+  max-width: min(440px, 100%);
+  padding: 20px 25px 20px 20px;
+  border-radius: 18px;
+  border: 1px solid rgba(139, 123, 255, 0.28);
+  background:
+    radial-gradient(120% 160% at 8% 18%, rgba(98, 91, 246, 0.24), transparent 56%),
+    linear-gradient(150deg, rgba(38, 36, 67, 0.96), rgba(21, 22, 31, 0.97));
+  box-shadow: 0 22px 55px rgba(4, 5, 12, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.07);
 }
-@keyframes chat-loader-beat {
-  0%, 100% { opacity: 0.32; transform: scale(0.82); }
-  50% { opacity: 1; transform: scale(1); }
+/* One slow pass of light across the glass, much quieter than the status words. */
+.chat-loader-card::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(108deg, transparent 27%, rgba(255, 255, 255, 0.055) 46%, transparent 66%);
+  transform: translateX(-115%);
+  animation: chat-loader-wash 3.2s ease-in-out infinite;
+}
+.chat-loader-art, .chat-loader-copy { position: relative; z-index: 1; }
+.chat-loader-art {
+  position: relative; width: 78px; height: 64px; flex: none; display: block;
+}
+.chat-loader-glow {
+  position: absolute; inset: 3px 2px 0 4px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at 50% 54%, rgba(139, 123, 255, 0.5), rgba(98, 91, 246, 0.16) 43%, transparent 72%);
+  filter: blur(5px);
+  animation: chat-loader-glow 2.05s ease-in-out infinite;
+}
+.chat-loader-sheet {
+  position: absolute; left: 17px; top: 15px;
+  width: 44px; height: 32px; border-radius: 9px;
+  border: 1px solid rgba(173, 164, 255, 0.68);
+  background: linear-gradient(148deg, rgba(117, 105, 248, 0.66), rgba(55, 48, 122, 0.72));
+  box-shadow: 0 8px 17px rgba(4, 5, 12, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.17);
+  transform-origin: 50% 78%;
+}
+.chat-loader-sheet::before, .chat-loader-sheet::after {
+  content: ""; position: absolute; left: 8px; height: 2px; border-radius: 2px;
+  background: rgba(235, 232, 255, 0.82);
+}
+.chat-loader-sheet::before { top: 9px; width: 17px; }
+.chat-loader-sheet::after { top: 15px; width: 26px; opacity: 0.5; }
+.chat-loader-sheet.is-left {
+  z-index: 1; opacity: 0.55; transform: translate(-4px, 3px) rotate(-7deg);
+  animation: chat-loader-left 2.05s cubic-bezier(0.45, 0, 0.25, 1) infinite;
+}
+.chat-loader-sheet.is-mid {
+  z-index: 2; transform: translateY(0) scale(0.97);
+  animation: chat-loader-mid 2.05s cubic-bezier(0.45, 0, 0.25, 1) infinite;
+}
+.chat-loader-sheet.is-right {
+  z-index: 3; opacity: 0.55; transform: translate(4px, 3px) rotate(7deg);
+  animation: chat-loader-right 2.05s cubic-bezier(0.45, 0, 0.25, 1) infinite;
+}
+.chat-loader-copy { display: flex; flex-direction: column; min-width: 0; }
+.chat-loader-title {
+  display: block; color: #f5f3ff;
+  font: 750 clamp(20px, calc(var(--chat-fs) * 1.24), 25px)/1.18 var(--display);
+  letter-spacing: -0.3px;
+}
+.chat-loader-detail {
+  display: block; margin-top: 4px;
+  color: #c1bedb;
+  font-size: clamp(12.5px, calc(var(--chat-fs) * 0.75), 14px);
+  line-height: 1.45; letter-spacing: 0.005em;
+  font-variant-numeric: tabular-nums;
+}
+.chat-loader-meter {
+  position: relative; display: block; overflow: hidden;
+  width: min(270px, 100%); height: 4px; margin-top: 12px;
+  border-radius: 99px; background: rgba(139, 123, 255, 0.16);
+  box-shadow: inset 0 0 0 1px rgba(139, 123, 255, 0.08);
+}
+.chat-loader-meter-fill {
+  display: block; width: 100%; height: 100%; border-radius: inherit;
+  background: linear-gradient(90deg, #625bf6, #b9b2ff 50%, #625bf6);
+  background-size: 200% 100%;
+  transform-origin: left center;
+}
+.chat-loader-meter:not(.is-measured) .chat-loader-meter-fill {
+  width: 36%;
+  animation: chat-loader-slide 1.45s cubic-bezier(0.45, 0, 0.2, 1) infinite;
+}
+.chat-loader-meter.is-measured .chat-loader-meter-fill {
+  animation: chat-loader-sheen 1.25s linear infinite;
+}
+@keyframes chat-loader-left {
+  0%, 74%, 100% { transform: translate(-4px, 3px) rotate(-7deg); opacity: 0.55; }
+  24%, 48% { transform: translate(-10px, -1px) rotate(-24deg); opacity: 0.96; }
+}
+@keyframes chat-loader-mid {
+  0%, 74%, 100% { transform: translateY(0) scale(0.97); }
+  24%, 48% { transform: translateY(-4px) scale(1.04); }
+}
+@keyframes chat-loader-right {
+  0%, 74%, 100% { transform: translate(4px, 3px) rotate(7deg); opacity: 0.55; }
+  24%, 48% { transform: translate(10px, -1px) rotate(24deg); opacity: 0.96; }
+}
+@keyframes chat-loader-glow {
+  0%, 74%, 100% { opacity: 0.55; transform: scale(0.9); }
+  24%, 48% { opacity: 1; transform: scale(1.08); }
+}
+@keyframes chat-loader-wash {
+  0%, 18%, 100% { transform: translateX(-115%); }
+  62%, 80% { transform: translateX(115%); }
+}
+@keyframes chat-loader-slide {
+  0% { transform: translateX(-115%); }
+  100% { transform: translateX(300%); }
+}
+@keyframes chat-loader-sheen {
+  0% { background-position: 190% 0; }
+  100% { background-position: -190% 0; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .chat-loader-mark { animation: none; opacity: 0.85; transform: none; }
+  .chat-loader-sheet, .chat-loader-glow, .chat-loader-card::after, .chat-loader-meter-fill {
+    animation: none !important;
+  }
+  .chat-loader-card::after { opacity: 0; }
+  .chat-loader-sheet.is-left { transform: translate(-4px, 3px) rotate(-7deg); opacity: 0.7; }
+  .chat-loader-sheet.is-mid { transform: translateY(0) scale(0.97); }
+  .chat-loader-sheet.is-right { transform: translate(4px, 3px) rotate(7deg); opacity: 0.7; }
+  .chat-loader-meter:not(.is-measured) .chat-loader-meter-fill { width: 42%; transform: none; opacity: 0.65; }
   .chat-scroll, .chat-tools, .chat-loader { transition: none; }
 }
 

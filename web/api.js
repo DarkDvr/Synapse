@@ -15,7 +15,7 @@ import { state } from './state.js';
  * `{ notBusy: true }` is "send it as a message", and a 503 is "the engine is not
  * answering".
  */
-export async function api(method, path, body) {
+export async function api(method, path, body, options = {}) {
   const res = await fetch(path, {
     method,
     headers: {
@@ -29,7 +29,38 @@ export async function api(method, path, body) {
     },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
-  const text = await res.text();
+  let text = '';
+  // A transcript page is the one reply large enough to read while it arrives. With
+  // Content-Length in hand this is real received-byte progress, never a timed
+  // guess; every other caller keeps the simple res.text() path.
+  if (typeof options.onProgress === 'function' && typeof res.body?.getReader === 'function') {
+    const encoder = String(res.headers.get('content-encoding') || '').toLowerCase();
+    const total = encoder ? 0 : Math.max(0, Number(res.headers.get('content-length')) || 0);
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let received = 0;
+    const seen = (bytes) => {
+      try {
+        options.onProgress({ received: bytes, total, lengthComputable: total > 0 });
+      } catch { /* a drawing problem must never break the request */ }
+    };
+    seen(0);
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!value) continue;
+        received += value.byteLength;
+        text += decoder.decode(value, { stream: true });
+        seen(received);
+      }
+      text += decoder.decode();
+    } finally {
+      reader.releaseLock?.();
+    }
+  } else {
+    text = await res.text();
+  }
   // Two clocks. Every countdown here compares a timestamp the server wrote with
   // "now" on this machine, and a remote PC's clock can be minutes off - which is
   // why a countdown that had just started read "picked now" in the other room

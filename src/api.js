@@ -30,6 +30,7 @@ import { setRefusalHandler } from './refusal-watch.js';
 import { braveEntries, entryBlockingWrite, protectionEntries, protectionFor } from './protection.js';
 import { mayRecycleFolder } from './projects.js';
 import { folderBytes, folderLabel } from './folder-size.js';
+import { MESSAGE_PAGE_SIZE, trimMessagesForBrowser } from './transcript-page.js';
 
 // A workspace this big cannot be staged as a revert inside the engine's thirty seconds.
 // Three gigabytes is far above any project here that has not downloaded something huge.
@@ -3753,10 +3754,21 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       requireReady();
       // Older pages come from the engine's opaque cursor. The newest page is still
       // the one that decides Remove Exchange; an older page has no "last" message.
-      const page = typeof engine.getMessagesPage === 'function'
-        ? await engine.getMessagesPage(sessionId, cursor ? { cursor } : {})
-        : { messages: await engine.getMessages(sessionId), cursor: null };
-      const messages = Array.isArray(page.messages) ? page.messages : [];
+      let page;
+      if (typeof engine.getMessagesPage === 'function') {
+        page = await engine.getMessagesPage(sessionId, {
+          limit: MESSAGE_PAGE_SIZE,
+          ...(cursor ? { cursor } : {}),
+        });
+      } else {
+        const all = await engine.getMessages(sessionId);
+        page = { messages: Array.isArray(all) ? all.slice(-MESSAGE_PAGE_SIZE) : [], cursor: null };
+      }
+      const full = Array.isArray(page.messages) ? page.messages : [];
+      // Compute the delete boundary from the full normalized page, then send only
+      // the fields the browser reads. `raw.content` is the same content already in
+      // `parts`, and was most of the multi-megabyte transcript download.
+      const messages = trimMessagesForBrowser(full);
       if (cursor) {
         return {
           messages,
@@ -3764,7 +3776,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
           remove: { available: false, reason: 'older page' },
         };
       }
-      const remove = lastExchange(messages);
+      const remove = lastExchange(full);
       return {
         messages,
         cursor: page.cursor || null,

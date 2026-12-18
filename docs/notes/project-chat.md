@@ -84,13 +84,22 @@ operator sees the error (504); the engine refusing to compact → 502; a working
 → 409; nothing to compact → 400. There is no silent discard — the handover is the
 point.
 
-**The transcript is a window, not the whole store.** The first load is the newest 200
-engine messages. When the engine returns an older `cursor` (with `order=desc` that is
-`cursor.next`), the chat shows a **Load Earlier** button at the top; it fetches that page, prepends it and moves the
-scroll by the added height. Once earlier pages are loaded, a poll merges the newest
-page with the older messages instead of replacing them. The cursor and merge are why
-a weeks-old chat stays bounded on screen without silently dropping what the operator
-just loaded.
+**The transcript is a window, not the whole store.** The first load is the newest 80
+engine messages (`MESSAGE_PAGE_SIZE`, `src/transcript-page.js`); 80 keeps recent turns
+in view while bounding the poll and render. When the engine returns an older `cursor`
+(with `order=desc` that is `cursor.next`), the chat shows a **Load Earlier** button at
+the top; it fetches that page, prepends it and moves the scroll by the added height.
+Once earlier pages are loaded, a poll merges the newest page with the older messages
+instead of replacing them. The cursor and merge are why a weeks-old chat stays
+bounded on screen without silently dropping what the operator just loaded.
+
+**Only the browser's copy is trimmed.** A normalized engine message carries `raw`
+beside the fields the page draws. That duplicate was most of the download: 6.2 MB for
+one chat's newest 200 messages, 22 MB for 60 image-heavy messages. `api.messages`
+now sends `raw` with only the parts the page reads — `status`, `tokens`, `time`,
+`error`, `files`, `metadata` — while server-side callers keep the complete record.
+Measured on the real chats, that cuts the payload by 61–99% without changing a
+visible message; the smaller 80-message window then takes the render down with it.
 
 There is no new session and no `synapse.compacted` post for this path. Legacy chats
 created by the old replacement compact still show their start post from metadata; the

@@ -257,8 +257,21 @@
                    the old chat only after the fade has covered it; no skeleton guesses
                    what the new conversation contains. -->
               <div class="chat-loader" id="chatLoader" role="status">
-                <span class="chat-loader-mark" aria-hidden="true"></span>
-                <span>Opening conversation</span>
+                <div class="chat-loader-card">
+                  <span class="chat-loader-art" aria-hidden="true">
+                    <span class="chat-loader-glow"></span>
+                    <span class="chat-loader-sheet is-left"></span>
+                    <span class="chat-loader-sheet is-mid"></span>
+                    <span class="chat-loader-sheet is-right"></span>
+                  </span>
+                  <span class="chat-loader-copy">
+                    <strong class="chat-loader-title">Opening conversation</strong>
+                    <span class="chat-loader-detail" id="chatLoaderDetail">Fetching the latest messages…</span>
+                    <span class="chat-loader-meter" id="chatLoaderMeter" role="progressbar" aria-label="Loading the conversation" aria-valuemin="0" aria-valuemax="100">
+                      <span class="chat-loader-meter-fill" id="chatLoaderMeterFill"></span>
+                    </span>
+                  </span>
+                </div>
               </div>
             </div>
             <div class="chat-tools" id="chatTools">

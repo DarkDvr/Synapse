@@ -9,9 +9,6 @@ more — open a note for it.
 
 ## The chat, before the rebuild
 
-- **The transcript never shows more than the newest 200 messages.** `getMessages` asks
-  for `limit=200&order=desc`; a long chat silently starts at message 201, with no
-  marker and no way to reach what was cut. (18 Nov, `src/engines/opencode.js`.)
 - **`state.open` is never pruned.** Every fold and card the operator opens adds a key
   for the page's life; a compact drops the messages but not their keys. (18 Nov,
   `web/state.js`.)
