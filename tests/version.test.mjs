@@ -17,11 +17,20 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
 test('package.json, the exe and the README carry one version', () => {
   const pkg = JSON.parse(read('package.json'));
-  assert.match(String(pkg.version || ''), /^\d+\.\d+\.\d+$/, 'package.json holds major.minor.patch');
+  assert.match(
+    String(pkg.version || ''),
+    /^(?:\d+\.\d+\.\d+|\d+\.\d+b\d*)$/,
+    'package.json holds major.minor.patch, or a beta label like 2.0b',
+  );
 
   const csproj = /<Version>([^<]*)<\/Version>/.exec(read('shell/Synapse.csproj'));
   assert.ok(csproj, 'shell/Synapse.csproj has a <Version>');
-  assert.equal(csproj[1].trim(), pkg.version, 'the exe’s file properties must match package.json');
+  // NuGet rejects a suffix like 2.0b in Version, so the exe carries its numeric
+  // base (2.0.0) while package.json, the README and the UI show 2.0b.
+  const exeVersion = /^\d+\.\d+b\d*$/.test(pkg.version)
+    ? pkg.version.replace(/^(\d+)\.(\d+)b\d*$/, '$1.$2.0')
+    : pkg.version;
+  assert.equal(csproj[1].trim(), exeVersion, 'the exe’s file properties must carry the matching version');
 
   const line = new RegExp(`\\*\\*Version ${pkg.version.replace(/\./g, '\\.')}\\*\\*`);
   assert.match(read('README.md'), line, 'README.md states the same version');

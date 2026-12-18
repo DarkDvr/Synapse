@@ -9,6 +9,11 @@ tag is what a bug report points at.
 - **Minor — `1.0.0` → `1.1.0`.** A feature, a new screen, a change to how the harness
   behaves, a contract other code relies on.
 - **Major — `1.0.0` → `2.0.0`.** An old config, project or model choice stops working.
+- **Beta milestone — `2.0b`.** A major-milestone label the operator asked to show in
+  the rail, README and release tag. `compareVersions` reads it as `2.0.0`, and release
+  asset names carry `2.0b` so old updaters pick the update zip by matching the tag.
+  MSBuild/NuGet rejects `2.0b` in `<Version>`, so the exe carries the numeric `2.0.0`
+  while `package.json` and the README show `2.0b`; the version test checks that mapping.
 
 ## Where the number lives
 
