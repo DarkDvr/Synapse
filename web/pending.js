@@ -21,6 +21,7 @@ import { renderMode } from './mode.js';
 import { syncRuns } from './live-runs.js';
 import { resumeLiveTurn } from './live-resume.js';
 import { projectResourceWait } from './resource-wait.js';
+import { syncQuietCompaction } from './compaction-lifecycle.js';
 
 const missing = (name) => () => {
   throw new Error(`pending.js: ${name} was not wired at boot`);
@@ -109,6 +110,7 @@ export function paneSig() {
     info.state || '',
     info.project || '',
     info.driver?.name || '',
+    info.compacting ? `compacting:${Number(info.compactingAt) || 0}` : '',
   ].join('|');
 }
 
@@ -154,6 +156,11 @@ export async function refreshPending() {
   if (asked && asked === state.sessionId) {
     state.busyInfo = info;
     state.busyInfoSession = asked;
+    // The chip and the chat row are two faces of the same fact. A page that opened
+    // while the harness was already compacting missed the start event, and a
+    // compaction that failed sends no completed event; the authoritative poll fills
+    // both gaps. A manual Compact owns its own stand-in and is left alone here.
+    syncQuietCompaction(asked, info?.compacting === true, Number(info?.compactingAt) || Date.now());
     // A message that left before the page knew the chat was being compacted: the
     // line appears with this poll rather than after the summary. `compacting` is
     // the server's answer, so it cannot be stale in the direction that matters —

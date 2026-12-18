@@ -25,13 +25,23 @@ export function resetCompactions({ keepPending = false } = {}) {
 }
 
 /**
- * The operator started a manual compact from this page: show its row now, before
- * the request has even reached the engine. The click time is the clock's start.
+ * Show a compaction before its engine message can be drawn: either a manual
+ * Compact from the click, or the harness's own compaction while the answer is read.
+ * `at` is the moment the row's clock starts.
  */
-export function beginManualCompaction(sessionId, at = Date.now()) {
+export function beginCompactionStandIn(sessionId, at = Date.now(), kind = 'manual') {
   const id = String(sessionId || '');
   if (!id) return null;
   const view = state.compaction || (state.compaction = emptyCompaction());
+  const from = kind === 'quiet' ? 'quiet' : 'manual';
+  const since = Number(at);
+  const previous = view.pending;
+  if (previous?.sessionId === id && previous.kind === from) {
+    // A poll can discover the compaction before its event lands. Keep the clock
+    // that started first, so neither refreshes nor a reload reset it.
+    if (Number.isFinite(since) && (!previous.since || since < previous.since)) previous.since = since;
+    return previous;
+  }
   const known = new Set(
     (state.messages || [])
       .filter((m) => m?.type === 'compaction' && m.id)
@@ -39,27 +49,39 @@ export function beginManualCompaction(sessionId, at = Date.now()) {
   );
   view.pending = {
     sessionId: id,
-    since: Number.isFinite(Number(at)) ? Number(at) : Date.now(),
+    since: Number.isFinite(since) ? since : Date.now(),
+    kind: from,
     jobId: '',
     known,
   };
   return view.pending;
 }
 
-/** The manual request ended without a handover (or its card is already loaded). */
-export function endManualCompaction(sessionId = '') {
+/** The operator started a manual compact from this page. */
+export function beginManualCompaction(sessionId, at = Date.now()) {
+  return beginCompactionStandIn(sessionId, at, 'manual');
+}
+
+/** A request ended without a handover (or its card is already loaded). */
+export function endCompactionStandIn(sessionId = '', kind = '') {
   const view = state.compaction;
   if (!view?.pending) return false;
   if (sessionId && view.pending.sessionId !== String(sessionId)) return false;
+  if (kind && view.pending.kind !== kind) return false;
   view.pending = null;
   return true;
 }
 
+/** The manual request ended without a handover (or its card is already loaded). */
+export function endManualCompaction(sessionId = '') {
+  return endCompactionStandIn(sessionId, 'manual');
+}
+
 /**
- * The running row a manual compact shows until the engine's own message arrives.
- * A compaction message already present before the click is old history, not this job.
+ * The running row shown until the engine's own message arrives. A compaction
+ * message already present before the request is old history, not this job.
  */
-export function pendingManualCompaction() {
+export function pendingCompactionStandIn() {
   const view = state.compaction || {};
   const pending = view.pending;
   if (!pending?.sessionId || pending.sessionId !== state.sessionId) return null;
@@ -69,7 +91,33 @@ export function pendingManualCompaction() {
     if (known.has(String(m.id))) continue;
     if (compactionVisible(m)) return null;
   }
-  return { since: Number(pending.since) || 0 };
+  return { since: Number(pending.since) || 0, kind: pending.kind || 'manual' };
+}
+
+/** The running row a manual compact shows until the engine's own message arrives. */
+export function pendingManualCompaction() {
+  const pending = pendingCompactionStandIn();
+  return pending?.kind === 'manual' ? pending : null;
+}
+
+/**
+ * Keep the quiet compaction's stand-in in step with the server's busy answer.
+ * This covers a page opened mid-compaction (it missed the start event) and a
+ * compaction that failed without a `project.compacted` event. A manual Compact
+ * owns its own row and is never touched by the poll.
+ */
+export function syncQuietCompaction(sessionId, active, at = Date.now()) {
+  const id = String(sessionId || '');
+  const view = state.compaction || (state.compaction = emptyCompaction());
+  const pending = view.pending?.sessionId === id ? view.pending : null;
+  if (active === true) {
+    if (pending) return false;
+    beginCompactionStandIn(id, at, 'quiet');
+    return true;
+  }
+  if (pending?.kind !== 'quiet') return false;
+  view.pending = null;
+  return true;
 }
 
 /** The engine's own sentence for a failed compaction, wherever its event carries it. */

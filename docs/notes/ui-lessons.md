@@ -356,6 +356,15 @@ clock and picker joined into one row.
   keeps the stand-in until the finished message loads. Loading and reading stay in the
   waiting line above. "The conversation is being summarised" is the **running** row's
   stand-in for a size it does not have yet. A failure is not
+  **The quiet compaction has the same row** (18 Dec): "Compacting…" on the chip with
+  no card in the chat is two stories for one fact. The harness compaction while the
+  answer is read starts the same stand-in from `project.compacting`, at the event's
+  `at`; `/api/busy` carries `compactingAt` for a page opened later, and its next
+  non-compacting answer removes a failed row. At completion the quiet event loads the
+  finished engine message so the stand-in becomes `Compacted` in place. That load must
+  not run while a send is held for the same compaction: the held send already reloads
+  after the server accepts its words.
+  A failure is not
   "Compacted": the name says `Compaction failed:` and the engine's error sentence sits
   in the row's red target for as much width as the chat has, with the full text in its
   tooltip and fold. That is stronger than the old red pill beside a row that still said

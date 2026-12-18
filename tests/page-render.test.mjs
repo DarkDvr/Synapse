@@ -12,7 +12,18 @@ import { mirrorSteer } from '../src/shell-mirror.js';
 installPage();
 const { state } = await import('../web/state.js');
 const { renderTranscript, transcriptWiring, renderMessage } = await import('../web/transcript.js');
-const { resetCompactions, noteCompactionLifecycle, reconcileCompactionMessages, beginManualCompaction, endManualCompaction, pendingManualCompaction } = await import('../web/compaction-lifecycle.js');
+const {
+  resetCompactions,
+  noteCompactionLifecycle,
+  reconcileCompactionMessages,
+  beginManualCompaction,
+  endManualCompaction,
+  pendingManualCompaction,
+  beginCompactionStandIn,
+  endCompactionStandIn,
+  pendingCompactionStandIn,
+  syncQuietCompaction,
+} = await import('../web/compaction-lifecycle.js');
 const { EV } = await import('../web/events.js');
 const { steerStore } = await import('../web/steer.js');
 const { chatScrollWiring } = await import('../web/chat-scroll.js');
@@ -257,6 +268,80 @@ test('old completed compactions do not clear the new manual row', () => {
   assert.match(page.innerHTML, /compact:pending/, 'an earlier compaction cleared the pending manual row');
   assert.match(page.innerHTML, /<span class="tool-name">Compacting<\/span>/);
   assert.match(page.innerHTML, /<span class="tool-name">Compacted<\/span>/, 'the older compaction was lost');
+});
+
+test('a quiet compaction shows a Compacting row while the chip says it is working', () => {
+  const at = Date.now();
+  const page = reset([
+    { id: 'u1', type: 'user', text: 'go', created: at - 3000 },
+    { id: 'a1', type: 'assistant', completed: true, created: at - 2000, parts: [{ type: 'text', text: 'Final answer.' }] },
+  ]);
+  beginCompactionStandIn('ses_test', at - 1500, 'quiet');
+  renderTranscript();
+  const html = page.innerHTML;
+  assert.equal((html.match(/tool-card is-compact-card/g) || []).length, 1, 'the quiet compaction has no row');
+  assert.match(html, /data-tool-card="compact:pending"/);
+  assert.match(html, /<span class="tool-name">Compacting<\/span>/);
+  assert.match(html, /data-compact-since="\d+"/, 'the running row has no clock');
+  assert.ok(html.indexOf('compact:pending') > html.indexOf('Final answer.'), 'the row is not at the bottom of the chat');
+  assert.equal(pendingCompactionStandIn()?.kind, 'quiet');
+
+  // The poll says the same thing: it neither duplicates the row nor resets its clock.
+  assert.equal(syncQuietCompaction('ses_test', true, at - 500), false);
+  assert.equal(pendingCompactionStandIn()?.since, at - 1500);
+  renderTranscript();
+  assert.equal((page.innerHTML.match(/tool-card is-compact-card/g) || []).length, 1);
+});
+
+test('a quiet compaction stand-in gives way to the finished engine row', () => {
+  const at = Date.now();
+  const first = [
+    { id: 'u1', type: 'user', text: 'go', created: at - 3000 },
+    { id: 'a1', type: 'assistant', completed: true, created: at - 2000, parts: [{ type: 'text', text: 'Final answer.' }] },
+  ];
+  const page = reset(first);
+  beginCompactionStandIn('ses_test', at - 1500, 'quiet');
+  renderTranscript();
+  assert.match(page.innerHTML, /compact:pending/);
+
+  const done = [
+    ...first,
+    { id: 'c1', type: 'compaction', created: at, raw: { status: 'completed' } },
+  ];
+  state.messages = done;
+  reconcileCompactionMessages(done, at + 500);
+  state.renderSig = '';
+  renderTranscript();
+  assert.match(page.innerHTML, /<span class="tool-name">Compacted<\/span>/);
+  assert.doesNotMatch(page.innerHTML, /Compacting|compact:pending/);
+  assert.equal(pendingCompactionStandIn(), null, 'the stand-in outlived the finished engine row');
+});
+
+test('a page opened mid-compaction gets the row from the busy poll, and a failure removes it', () => {
+  const at = Date.now();
+  const page = reset([
+    { id: 'a1', type: 'assistant', completed: true, created: at - 2000, parts: [{ type: 'text', text: 'Final answer.' }] },
+  ]);
+  assert.equal(syncQuietCompaction('ses_test', true, at - 1500), true, 'the poll did not open the row');
+  renderTranscript();
+  assert.match(page.innerHTML, /<span class="tool-name">Compacting<\/span>/);
+  assert.match(page.innerHTML, new RegExp(`data-compact-since="${at - 1500}"`), 'the row lost the server clock');
+
+  assert.equal(syncQuietCompaction('ses_test', false, at + 200), true, 'the poll did not close the failed row');
+  state.renderSig = '';
+  renderTranscript();
+  assert.doesNotMatch(page.innerHTML, /is-compact-card|Compacting/);
+});
+
+test('the quiet poll sync never removes a manual compaction row', () => {
+  const at = Date.now();
+  reset([
+    { id: 'a1', type: 'assistant', completed: true, created: at - 2000, parts: [{ type: 'text', text: 'Final answer.' }] },
+  ]);
+  beginManualCompaction('ses_test', at - 1500);
+  assert.equal(syncQuietCompaction('ses_test', false, at), false);
+  assert.equal(pendingManualCompaction()?.since, at - 1500);
+  endManualCompaction('ses_test');
 });
 
 test('a stale reload cannot put a settled compaction back to running', () => {

@@ -210,6 +210,7 @@ test('the decision is taken on the transcript in hand, not remembered', async ()
 test('a message sent while the compaction runs waits for it', async () => {
   let release;
   const gate = new Promise((resolve) => { release = resolve; });
+  const startedAfter = Date.now();
   const b = bench({
     compact: async () => {
       await gate;
@@ -219,6 +220,8 @@ test('a message sent while the compaction runs waits for it', async () => {
   const running = b.compactor.check('s1');
   await tick();
   assert.equal(b.compactor.quietlyCompacting('s1'), true);
+  const startedAt = b.compactor.quietlyCompactingSince('s1');
+  assert.ok(startedAt >= startedAfter && startedAt <= Date.now(), 'the running compaction has no start time');
   let settled = false;
   b.compactor.settled('s1').then(() => { settled = true; });
   await tick();
@@ -228,6 +231,7 @@ test('a message sent while the compaction runs waits for it', async () => {
   await tick();
   assert.equal(settled, true);
   assert.equal(b.compactor.quietlyCompacting('s1'), false);
+  assert.equal(b.compactor.quietlyCompactingSince('s1'), 0, 'the finished compaction kept its old start time');
 });
 
 test('a chat with nothing in flight is settled at once', async () => {

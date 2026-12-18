@@ -29,7 +29,7 @@ import { loadPersona, clearPersonaState, renderPersonaCard } from './persona.js'
 import { setModeNote, clearModeNote } from './mode-note.js';
 import { esc, relTime, hhmm, hhmmss, toolTarget, versionTag, shortSpan, fmtBytes, samePath, ago, shortName, projectImageUrl } from './format.js';
 import { settleSteerCopies, steerStore } from './steer.js';
-import { resetCompactions, noteCompactionLifecycle, reconcileCompactionMessages } from './compaction-lifecycle.js';
+import { resetCompactions, noteCompactionLifecycle, reconcileCompactionMessages, beginCompactionStandIn } from './compaction-lifecycle.js';
 import { loadPlan, renderPlan, updatePlanOverflow, planPaneWiring } from './plan-pane.js';
 import {
   loadProjects,
@@ -2082,8 +2082,14 @@ function connectStream() {
     // now instead of up to eight seconds later.
     if (ev.kind === 'project' && ev.type === 'project.compacting') {
       if (ev.sessionId === state.sessionId) {
+        // The chip and the chat must tell the same story. The stand-in row starts
+        // with the harness's event, before the engine's own compaction message can
+        // be drawn, and sits at the end without moving a reader who is further up.
+        invalidatePending();
+        beginCompactionStandIn(ev.sessionId, Number(ev.at) || Date.now(), 'quiet');
         schedulePendingRefresh();
         renderCompactChip();
+        renderTranscript();
       }
       return;
     }
@@ -2095,10 +2101,13 @@ function connectStream() {
       const inPlace = ev.inPlace === true || ev.sessionId === ev.oldSessionId;
       if (inPlace) {
         if (ev.quiet === true) {
-          // It happened below an answer the operator is reading, and reloading the
-          // transcript would move the page under them. The compaction row is history:
-          // it arrives with the next natural load (a send, a switch, a reload). What
-          // changes now is only what is waiting — the chip and the composer.
+          // The chat already has the running row. Fetch the finished message so that
+          // row says "Compacted" in place; a render keeps the reader's scroll anchor,
+          // and nothing is auto-scrolled unless they were following the end. If a
+          // message is being held for this compaction, its send reloads the transcript
+          // when the server accepts it: don't replace the operator's painted words now.
+          invalidatePending();
+          if (ev.sessionId === state.sessionId && !state.streaming) loadMessages();
           schedulePendingRefresh();
           renderCompactChip();
           renderComposer();

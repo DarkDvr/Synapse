@@ -1518,3 +1518,5 @@ because it did not witness the work.
 **The `compacting` flag on `/api/busy` is about one session.** It used to be a count of how many active
 sessions had been filtered out as quietly compacting, which put "Compacting…" on whatever chat asked — a
 compaction in one project labelled another (13 Dec). It is now asked about the session being described.
+The same answer carries `compactingAt`, the moment the harness started that compaction, so a page opened
+mid-summary draws the running row with its real clock instead of hiding it or starting from zero (18 Dec).

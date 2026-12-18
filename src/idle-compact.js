@@ -143,11 +143,15 @@ export function createIdleCompactor({
   log = console,
 } = {}) {
   const running = new Map(); // sessionId -> promise
+  // When the compaction began, for a page that opens while it is already running.
+  // The chip and the row then show the real age instead of restarting the clock.
+  const since = new Map();
 
   /** The compaction in flight for this chat, or a promise that is already done. */
   const settled = (sessionId) => running.get(String(sessionId || '')) || Promise.resolve();
 
   const quietlyCompacting = (sessionId) => running.has(String(sessionId || ''));
+  const quietlyCompactingSince = (sessionId) => Number(since.get(String(sessionId || '')) || 0);
 
   const attempt = async (sessionId) => {
     if (!sessionId || !enabled() || running.has(sessionId)) return false;
@@ -168,6 +172,7 @@ export function createIdleCompactor({
       `compacting ${sessionId} while the answer is read: ${plan.used} of ${plan.room} tokens used, ` +
         `the last turns added up to ${plan.growth} and the next needs about ${plan.need}`,
     );
+    const sinceAt = Date.now();
     const promise = Promise.resolve()
       .then(async () => {
         try {
@@ -185,16 +190,19 @@ export function createIdleCompactor({
       .then(
         (value) => {
           running.delete(sessionId);
+          since.delete(sessionId);
           return value;
         },
         (err) => {
           running.delete(sessionId);
+          since.delete(sessionId);
           throw err;
         },
       );
     // Registered before anything can await it, so a send that arrives in the same
     // tick waits for the compaction rather than racing it.
     running.set(sessionId, promise);
+    since.set(sessionId, sinceAt);
     return promise;
   };
 
@@ -210,6 +218,7 @@ export function createIdleCompactor({
     consider: (sessionId) => attempt(sessionId).then((done) => done !== false),
     settled,
     quietlyCompacting,
+    quietlyCompactingSince,
     /** For a test: run one attempt now. */
     check: (sessionId) => attempt(sessionId),
     state: () => ({ running: [...running.keys()] }),

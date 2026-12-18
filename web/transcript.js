@@ -28,7 +28,7 @@ import { chatAtBottom, chatFollows, scrollChatToBottom, renderChatNav, captureCh
 import { currentProject, roleLabel, groupTurns, currentForm } from './run-view.js';
 import { renderTrace, tracesFor, traceSig, renderSessionStream, settleTraces } from './traces.js';
 import { compactRow, durationText } from './compact-row.js';
-import { compactionView, compactionVisible, compactionLifecycleSig, pendingManualCompaction } from './compaction-lifecycle.js';
+import { compactionView, compactionVisible, compactionLifecycleSig, pendingCompactionStandIn } from './compaction-lifecycle.js';
 import { renderRemoveChip, removeButtonHtml } from './remove-exchange.js';
 import { nodeWindow, moreNodes, loadNodesHtml, settleWindow, LEAVE_HOLD_MS, LEAVE_FADE_MS } from './node-window.js';
 import { explainProviderError } from './provider-error.js';
@@ -573,10 +573,11 @@ export function renderTranscript(force = false) {
   // this path remains so older chats still show their start post.
   const compactPost = wired.compactPostOf();
   const postHtml = compactPost ? compactPostHtml(compactPost) : '';
-  // A manual Compact has a row from the click, before the engine has admitted or
+  // A manual Compact has a row from the click, and a harness compaction while the
+  // answer is read has one from its start event: before the engine has admitted or
   // written anything. It sits at the end and gives way when the engine's own
   // compaction message is in the transcript.
-  const pendingCompact = pendingManualCompaction();
+  const pendingCompact = pendingCompactionStandIn();
   // A question needs room even when the conversation is empty: the panel is the
   // dock's own child and takes its height from the dock, so a freshly opened
   // session (a strip of composer) would show a 64px form with its buttons

@@ -144,27 +144,38 @@ the API asks the decision once, there. A turn that delegated offers nothing, so 
 that just started is never compacted around. No schedule, no retries: a no is a no,
 and the next turn end asks again.
 
-**What the chat shows — the point of the feature.** Nothing happens on screen while
-it runs:
+**What the chat shows — the point of the feature.** The chat stays usable while it
+runs:
 
 - The engine's frames for that session are not relayed (`src/server.js`). Without
   that, a page draws the compaction as a turn: the rail marks the project working,
   Stop lights up, the composer locks, the waiting line counts a turn nobody started.
 - `/api/pending` and `/api/busy` leave the session out of the active list and answer
   `compacting: true` instead, so the composer, the mode switch and the rail all stay
-  idle. The Compact chip reads `Compacting…` — the one control that says what is
-  happening.
+  idle. The Compact chip reads `Compacting…`, and the chat has one running
+  `Compacting` tool-shaped row at its end from the start event itself (18 Dec). The
+  two say the same thing; the chat no longer has a state the chip alone reports.
+  The row is a stand-in, like a manual Compact's click row: it gives way to the
+  engine's completed message when that is loaded, never doubles it, and starts its
+  clock at the event's `at` (the server also carries `compactingAt` on `/api/busy`).
+  A page opened mid-compaction starts the row from that bus answer, and a failed
+  compaction has its row removed when the authoritative poll says it is no longer
+  running. Neither path changes the composer.
 - A message sent meanwhile is **held by the server** until the summary is in
   (`sendMessage` waits on `settled`). The engine's compaction is a turn of its own, so
   a prompt sent into it joins the summary; the wait is the one the compaction was
   moved here to save. The line says `Compacting the context before your message…`.
-- The compaction row is **not pushed** under the reader: `project.compacted` carries
-  `quiet: true` and the page skips the transcript reload. The row is history and
-  arrives with the next natural load — the next send, a switch, a reload.
+- The row is drawn at the end **without stealing the reader's place**. It appears and
+  becomes `Compacted` in place: `project.compacted` carries `quiet: true`, and the
+  page loads the finished engine message while the transcript's scroll anchor holds
+  someone who is reading further up. If a send is being held, that send's own load
+  performs the refresh after the server accepts the message, so the operator's
+  painted words are not replaced mid-wait.
 
 **When it fails** nothing is written and nothing is lost: the engine refusing, a
-compaction with no handover, or Stop pressed during the hold all end with the chat
-exactly as it was, one log line, and the next turn compacting where it always did.
+ compaction with no handover, or Stop pressed during the hold all remove the running
+ row on the next busy poll, leave the chat as it was, write one log line, and let the
+ next turn compact where it always did.
 
 **The switch** is Settings → Engine → Compaction → *Compact while you read the
 answer* (`engine.opencode.compactionIdle`, on by default). Off, the engine's own

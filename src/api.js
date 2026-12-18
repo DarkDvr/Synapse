@@ -940,6 +940,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
    * it is (see `busyFor`).
    */
   const quietlyCompacting = (sessionId) => idleCompactor.quietlyCompacting(sessionId);
+  const quietCompactionSince = (sessionId) => idleCompactor.quietlyCompactingSince?.(sessionId) || 0;
 
   // Is each local model server answering, and when did we last ask. Four seconds:
   // the sidebar polls, and a dead port must not be retried on every tick.
@@ -1020,7 +1021,9 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       forms: (forms || []).map((f) => ({ ...f, directory })),
       driver: drivers.get(sessionId) || drivers.get(normDir(directory)) || null,
     });
-    return quietly.has(sessionId) ? { ...info, compacting: true } : info;
+    return quietly.has(sessionId)
+      ? { ...info, compacting: true, compactingAt: quietCompactionSince(sessionId) || Date.now() }
+      : info;
   }
 
   /** Finish project ownership from the chat the operator sees, even while the
