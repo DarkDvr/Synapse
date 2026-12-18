@@ -3134,9 +3134,9 @@ body.is-paused .chat-dock { animation: pause-glow 1.6s ease-in-out infinite; }
 .rail-panel .panel-head { margin-bottom: 11px; align-items: center; }
 .rail-panel .panel-head h3 { font-size: 12.5px; }
 /* The plan is read in the same glance as the conversation beside it, so its heading
-   and step titles follow the chat's size, two points below it (18 Dec). The Tools
+   and step titles follow the chat's size, four points below it (18 Dec). The Tools
    panels keep their own: a table of probe results is not prose. */
-.rail-plan .panel-head h3 { font-size: calc(var(--chat-fs) - 2px); }
+.rail-plan .panel-head h3 { font-size: calc(var(--chat-fs) - 4px); }
 
 /* the small red "Error" affordance, matching the reference app's:
    borderless, faint red fill, red label */
@@ -3295,10 +3295,10 @@ body.is-paused .chat-dock { animation: pause-glow 1.6s ease-in-out infinite; }
 .plan-title {
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
   overflow: hidden; overflow-wrap: anywhere;
-  /* Follows the chat's size, two points below it: the plan is read in the same
+  /* Follows the chat's size, four points below it: the plan is read in the same
      glance as the conversation beside it (18 Dec). The id, the chip and the clock
      stay fixed — they are an address and a state, not prose. */
-  font-size: calc(var(--chat-fs) - 2px); line-height: 1.4; font-weight: 600; color: #9aa0a8;
+  font-size: calc(var(--chat-fs) - 4px); line-height: 1.4; font-weight: 600; color: #9aa0a8;
 }
 .plan-task[data-status="doing"] .plan-title { color: #fff; font-weight: 700; }
 /* Under the dot, centred, and quiet: it is an address, not a title. */
