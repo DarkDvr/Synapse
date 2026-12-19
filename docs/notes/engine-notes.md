@@ -697,6 +697,16 @@ wording, and the later reread edit succeeded.
   false positive from the guard's memory being tied to the disposed location instance, not stale content.
   A scratch 2.4.5 engine test then read a file, evicted its location, confirmed it disappeared, and resumed
   the same session with a direct edit; the baseline came back from plugin storage and the edit succeeded.
+- **One-time boundary when v2.2.2 first started (19 Dec).** v2.2.0 and v2.2.1 never wrote to durable
+  storage; their baselines lived only in the disposed location instance. Synapse restarted at 19:23:25
+  with v2.2.2, so that fresh engine had no saved baseline for any read made before the restart. At 20:16
+  Adamant's edits of `docs\Playtest_Manual.html` (last recorded read 13 Dec) and `docs\DECISIONS.md`
+  (last read 18:37) received "you have not read the current version". Both were read again at 20:17
+  and saved to durable storage; their retries succeeded. This was the upgrade gap, not another eviction
+  losing a v2.2.2 baseline. Do not backfill from old transcript entries: no trustworthy hash of what
+  those older tool versions showed is stored, and a reread is the safe migration. A scratch process
+  restart test with v2.2.2 on both sides then confirmed a stored baseline survives a full engine stop
+  and start: read, stop, restart, edit without rereading -> Edited, file changed.
 - **`edit` and `write` on an existing file are checked against that baseline.** Equal hash: allowed.
   Different hash: `Edit refused: <path> changed on disk since you last read it. Read the updated version
   before editing it again. Nothing was written.` No read at all: `Edit refused: you have not read the current
