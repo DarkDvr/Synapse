@@ -28,10 +28,21 @@ async function withDir(fn) {
   }
 }
 
-function harness(dir) {
+function memoryStorage() {
+  const values = new Map();
+  return {
+    values,
+    get: async (key) => values.get(key),
+    set: async (key, value) => { values.set(key, value); },
+    remove: async (key) => { values.delete(key); },
+  };
+}
+
+function harness(dir, storage = null) {
   return createReadBeforeEditGuard({
     directoryFor: async () => dir,
     fallbackDirectory: dir,
+    storage,
   });
 }
 
@@ -234,6 +245,77 @@ test('a later operator save after the model’s own edit is refused again', asyn
   });
 });
 
+test('a read baseline survives an engine location eviction and plugin reload', async () => {
+  await withDir(async (dir) => {
+    const file = path.join(dir, 'page.html');
+    fs.writeFileSync(file, 'version one\n');
+    const store = memoryStorage();
+    const beforeEvict = harness(dir, store);
+    await read(beforeEvict, 'page.html', 'r-old-instance');
+    assert.equal(store.values.size, 1, 'the read baseline was not made durable');
+
+    // The engine evicts the idle location, then boots a fresh plugin instance.
+    // Its in-memory maps are empty; the unchanged file must still be recognised.
+    const afterReload = harness(dir, store);
+    const edit = event('edit', 'e-after-reload', { path: 'page.html', oldString: 'one', newString: 'two' });
+    await afterReload.before(edit);
+    const decision = permission(edit);
+    assert.equal(await afterReload.evaluate(decision), false, 'an unchanged file was refused after location reload');
+    assert.equal(decision.effect, 'allow');
+    fs.writeFileSync(file, 'version two\n');
+    await afterReload.after({ ...edit, ...completed });
+
+    // The model’s own successful write updates the durable baseline too.
+    const afterSecondReload = harness(dir, store);
+    const next = event('edit', 'e-next-reload', { path: 'page.html', oldString: 'two', newString: 'three' });
+    await afterSecondReload.before(next);
+    assert.equal(await afterSecondReload.evaluate(permission(next)), false);
+    assert.equal(store.values.size, 1, 'one file keeps one baseline instead of growing storage');
+  });
+});
+
+test('after a location reload the durable baseline still refuses an operator-changed file', async () => {
+  await withDir(async (dir) => {
+    const file = path.join(dir, 'page.html');
+    fs.writeFileSync(file, 'version one\n');
+    const store = memoryStorage();
+    await read(harness(dir, store), 'page.html', 'r-before');
+    // Reload alone must not cause a refusal: only an actual content change does.
+    fs.writeFileSync(file, 'operator saved this\n');
+    const afterReload = harness(dir, store);
+    const edit = event('edit', 'e-reloaded', { path: 'page.html' });
+    await afterReload.before(edit);
+    const decision = permission(edit);
+    assert.equal(await afterReload.evaluate(decision), true);
+    assert.match(decision.message, /^Edit refused: page\.html changed on disk since you last read it\./);
+    await afterReload.after({ ...edit, status: 'error', error: { message: decision.message } });
+    assert.equal(fs.readFileSync(file, 'utf8'), 'operator saved this\n');
+  });
+});
+
+test('a read that overlaps a save clears the durable baseline too', async () => {
+  await withDir(async (dir) => {
+    const file = path.join(dir, 'page.html');
+    fs.writeFileSync(file, 'old baseline\n');
+    const store = memoryStorage();
+    const guard = harness(dir, store);
+    await read(guard, 'page.html', 'r-good');
+    assert.equal(store.values.size, 1);
+    const overlap = event('read', 'r-overlap', { path: 'page.html' });
+    await guard.before(overlap);
+    fs.writeFileSync(file, 'saved during read\n');
+    await guard.after({ ...overlap, ...completed });
+    assert.equal(store.values.size, 0, 'the superseded baseline survived a mixed read');
+    const edit = event('edit', 'e-after-overlap', { path: 'page.html' });
+    const afterReload = harness(dir, store);
+    await afterReload.before(edit);
+    const decision = permission(edit);
+    assert.equal(await afterReload.evaluate(decision), true);
+    assert.match(decision.message, /you have not read the current version/);
+    await afterReload.after({ ...edit, status: 'error', error: { message: decision.message } });
+  });
+});
+
 test('an explicit permission deny keeps precedence; the pending read refusal is not used', async () => {
   await withDir(async (dir) => {
     const file = path.join(dir, 'prohibited.html');
@@ -290,9 +372,11 @@ test('the default export registers tool hooks and permission.evaluate for the re
     assert.equal(plugin.id, 'synapse.read-before-edit');
     const toolHooks = {};
     const permissionHooks = {};
+    const store = memoryStorage();
     await plugin.setup({
       location: { directory: dir },
       session: { get: async () => ({ location: { directory: dir } }) },
+      storage: store,
       tool: { hook: async (name, callback) => { toolHooks[name] = callback; return { dispose() {} }; } },
       permission: { hook: async (name, callback) => { permissionHooks[name] = callback; return { dispose() {} }; } },
     });
@@ -302,6 +386,7 @@ test('the default export registers tool hooks and permission.evaluate for the re
     const r = event('read', 'r1', { path: 'page.html' });
     await toolHooks['execute.before'](r);
     await toolHooks['execute.after']({ ...r, ...completed });
+    assert.equal(store.values.size, 1, 'plugin setup did not hand durable storage to the guard');
     fs.writeFileSync(file, 'operator\n');
     const edit = event('edit', 'e1', { path: file });
     await toolHooks['execute.before'](edit);

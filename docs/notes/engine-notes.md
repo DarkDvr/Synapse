@@ -685,7 +685,18 @@ wording, and the later reread edit succeeded.
 - **The guard is per model session**, keyed by the canonical absolute path. A successful `read` records the
   file's SHA-256 only when the hash is the same before and after the read (an operator save during the read
   is a mixed observation and records nothing). A failed read records nothing. Any agent's own read is not
-  evidence another session saw the file.
+  evidence another session saw the file. Each baseline is cached in memory and stored through the plugin's
+  durable `ctx.storage`, keyed by a hash of session ID and canonical path. The engine evicts an idle location
+  automatically (observed hourly on the projects root and after an hour idle on Adamant), disposing the
+  plugin instance and its memory. On reload the guard reads the durable baseline on a cache miss. An
+  unchanged file therefore keeps its allowance; a changed file still reports changed on disk. Own reads and
+  writes update durable storage, overlapping reads remove it, and a storage failure falls back to memory.
+- **Why this matters (19 Dec).** Adamant read and successfully edited `v2.0 PLAN.md` at 16:15. The engine
+  evicted Adamant's idle location at 18:22:55 and booted it fresh at 18:23:01. The 18:57 edit was refused
+  as "you have not read the current version" although the operator had not touched the file. That was a
+  false positive from the guard's memory being tied to the disposed location instance, not stale content.
+  A scratch 2.4.5 engine test then read a file, evicted its location, confirmed it disappeared, and resumed
+  the same session with a direct edit; the baseline came back from plugin storage and the edit succeeded.
 - **`edit` and `write` on an existing file are checked against that baseline.** Equal hash: allowed.
   Different hash: `Edit refused: <path> changed on disk since you last read it. Read the updated version
   before editing it again. Nothing was written.` No read at all: `Edit refused: you have not read the current

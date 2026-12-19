@@ -11,7 +11,10 @@
 // successful write advances it to what it just wrote, so consecutive edits do not
 // need a read after every one. A read that overlaps an external save is not a clean
 // observation and does not become a baseline. A newly created file has nothing to
-// lose and is allowed without a read.
+// lose and is allowed without a read. Baselines live in the engine's durable
+// per-plugin storage, so the engine evicting and later reloading an idle location
+// does not forget what the session already read. The file's hash still decides:
+// an unchanged file keeps its baseline, a changed one is refused as stale.
 //
 // The refusal is a `permission.evaluate` decision, which runs after the engine's
 // explicit rules have been evaluated and before a prompt or execution. An explicit
@@ -70,8 +73,9 @@ export function createReadBeforeEditGuard({
   hash = hashFile,
   platform = process.platform,
   fallbackDirectory = '',
+  storage = null,
 } = {}) {
-  // `${sessionID}\0${canonicalPath}` -> hash of the version that session has seen.
+  // Durable key (hash of session + canonical path) -> hash of the seen version.
   const seen = new Map();
   // Calls in flight. execute.after pairs by the engine's own call id.
   const reads = new Map();
@@ -98,7 +102,9 @@ export function createReadBeforeEditGuard({
     }
     const absolute = path.resolve(directory, entered);
     const canonical = path.normalize(platform === 'win32' ? absolute.toLowerCase() : absolute);
-    const key = `${String(event.sessionID || '')}\0${canonical}`;
+    const key = 'read-before-edit:' + createHash('sha256')
+      .update(`${String(event.sessionID || '')}\0${canonical}`)
+      .digest('hex');
     return { key, absolute, shown: entered.trim() };
   }
 
@@ -107,6 +113,44 @@ export function createReadBeforeEditGuard({
   }
 
   const toolOf = (event) => String(event?.tool || '').toLowerCase();
+
+  async function baselineOf(key) {
+    if (seen.has(key)) return seen.get(key);
+    if (!storage) return undefined;
+    try {
+      const saved = await storage.get(key);
+      if (typeof saved === 'string' && /^[0-9a-f]{64}$/.test(saved)) {
+        seen.set(key, saved);
+        return saved;
+      }
+    } catch {
+      // Persistence is best effort: an unavailable store only loses a baseline
+      // after a reload; the guard still refuses to edit on an unseen version.
+    }
+    return undefined;
+  }
+
+  async function remember(key, digest) {
+    seen.set(key, digest);
+    if (!storage) return;
+    try {
+      await storage.set(key, digest);
+    } catch {
+      // Keep the in-memory baseline so the current location instance still works.
+      // A later edit that needs a fresh read is safer than one on a guessed copy.
+    }
+  }
+
+  async function forget(key) {
+    seen.delete(key);
+    if (!storage) return;
+    try {
+      await storage.remove(key);
+    } catch {
+      // A failed delete cannot make an unchanged disk hash match another version;
+      // a stale baseline is compared by content hash before it is ever trusted.
+    }
+  }
 
   async function before(event) {
     const tool = toolOf(event);
@@ -122,7 +166,7 @@ export function createReadBeforeEditGuard({
     const at = await target(event);
     if (!at) return;
     const current = await hash(at.absolute);
-    const known = seen.get(at.key);
+    const known = await baselineOf(at.key);
     // No file yet: write is creating one. A missing/unreadable file is left to the
     // engine's own not-found error; it has no content for this guard to protect.
     if (current === null) {
@@ -168,8 +212,8 @@ export function createReadBeforeEditGuard({
       if (!pending || event.status !== 'completed') return;
       const now = await hash(pending.absolute);
       // Only an unchanged file across the read proves the version the model saw.
-      if (now !== null && now === pending.before) seen.set(pending.key, now);
-      else seen.delete(pending.key);
+      if (now !== null && now === pending.before) await remember(pending.key, now);
+      else await forget(pending.key);
       return;
     }
     if (!FILE_EDIT_TOOLS.has(tool)) return;
@@ -177,8 +221,8 @@ export function createReadBeforeEditGuard({
     writes.delete(call);
     if (!pending || event.status !== 'completed') return;
     const now = await hash(pending.absolute);
-    if (now !== null) seen.set(pending.key, now);
-    else seen.delete(pending.key);
+    if (now !== null) await remember(pending.key, now);
+    else await forget(pending.key);
   }
 
   return { before, evaluate, after };
@@ -204,6 +248,7 @@ export default {
     const guard = createReadBeforeEditGuard({
       directoryFor,
       fallbackDirectory: String(ctx.location?.directory || ''),
+      storage: ctx.storage || null,
     });
     await ctx.tool.hook('execute.before', (event) => guard.before(event));
     await ctx.permission.hook('evaluate', (event) => guard.evaluate(event));
