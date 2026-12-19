@@ -13,9 +13,13 @@
 // observation and does not become a baseline. A newly created file has nothing to
 // lose and is allowed without a read.
 //
-// The refusal is a Tool.Error from `execute.before`, so the engine sends its words
-// to the model as the failed call's result and the turn continues. Synapse's page
-// paints that one call amber, not red; it is a request to read, not a broken tool.
+// The refusal is a `permission.evaluate` decision, which runs after the engine's
+// explicit rules have been evaluated and before a prompt or execution. An explicit
+// deny therefore stays the engine's own denial; the guard never preempts policy.
+// For an allowed or ask-with-no-policy-rule call, the guard's deny carries its
+// words to the model as the failed call's result and the turn continues. Synapse's
+// page paints that one call amber, not red; it is a request to read, not a broken
+// tool.
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -72,6 +76,10 @@ export function createReadBeforeEditGuard({
   // Calls in flight. execute.after pairs by the engine's own call id.
   const reads = new Map();
   const writes = new Map();
+  // Calls the guard wants refused, paired to permission.evaluate by call id.
+  // Explicit policy denials never reach permission.evaluate: their own error wins
+  // and execute.after clears this pending refusal without using it.
+  const refusals = new Map();
 
   async function target(event) {
     const raw = event?.input && typeof event.input === 'object' ? event.input : null;
@@ -126,13 +134,34 @@ export function createReadBeforeEditGuard({
       return;
     }
     const message = readRefusal(at.shown, Boolean(known));
-    throw new Error(message);
+    // No engine call id means permission.evaluate cannot pair the refusal; fail
+    // closed here rather than letting the stale edit through unguarded.
+    if (!call) throw new Error(message);
+    refusals.set(call, message);
+  }
+
+  /**
+   * OpenCode calls this after resolving the session's permission rules. A final
+   * `deny` is never offered to plugins, so this runs only for a call the policy
+   * would allow or ask about. Turn our pending refusal into a denial with the
+   * read-first wording; any other call keeps the policy's decision untouched.
+   */
+  async function evaluate(event) {
+    const source = event?.source;
+    if (!source || source.type !== 'tool' || !source.id) return false;
+    const key = `${String(event.sessionID ?? event.sessionId ?? '')}\0${String(source.id)}`;
+    const message = refusals.get(key);
+    if (!message) return false;
+    event.effect = 'deny';
+    event.message = message;
+    return true;
   }
 
   async function after(event) {
     const tool = toolOf(event);
     const call = callKey(event);
     if (!call) return;
+    refusals.delete(call);
     if (tool === 'read') {
       const pending = reads.get(call);
       reads.delete(call);
@@ -152,7 +181,7 @@ export function createReadBeforeEditGuard({
     else seen.delete(pending.key);
   }
 
-  return { before, after };
+  return { before, evaluate, after };
 }
 
 /** OpenCode V2 local plugin. It needs no package import: a plain definition loads. */
@@ -177,6 +206,7 @@ export default {
       fallbackDirectory: String(ctx.location?.directory || ''),
     });
     await ctx.tool.hook('execute.before', (event) => guard.before(event));
+    await ctx.permission.hook('evaluate', (event) => guard.evaluate(event));
     await ctx.tool.hook('execute.after', (event) => guard.after(event));
   },
 };

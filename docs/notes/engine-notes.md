@@ -665,9 +665,22 @@ green. The setting is read on every ask and `retime()` re-arms open cards.
 the model adds a page, the operator edits it, the model works on it again. Synapse now bundles a local
 OpenCode V2 plugin at `src/engine-plugins/read-before-edit/` and registers it under `plugins` in the
 engine's isolated config (other operator plugins are preserved, and repeated config writes do not duplicate
-it). It uses `ctx.tool.hook('execute.before'/'execute.after')`, so the refusal happens inside the engine
-before the built-in tool executes; it is not a prompt reminder or a permission card. The model receives it
-as that edit call's `Tool.Error` and the turn continues.
+it). It uses `ctx.tool.hook('execute.before'/'execute.after')` to record reads and candidates, then
+`ctx.permission.hook('evaluate')` to put the refusal into the engine's permission decision. Evaluate runs
+after the engine's configured rules and before any permission prompt or execution. The hook's
+`event.effect = 'deny'` and `event.message` become that edit call's `Tool.Error`; the turn continues. A
+current edit is not touched by the guard and goes through the normal permission decision.
+
+**Permissions keep their own refusal.** A final `deny` in the engine rules never calls evaluate hooks, so
+the guard cannot preempt it; the engine's original denial is the result. Synapse's Prohibited list is
+different: the engine rules say `ask` and Synapse's gate decides. Because the stale refusal happens at
+evaluate, the first attempt at a Prohibited path without a read is stopped as the amber "Edit refused"
+warning before the gate sees an ask and emits its red PROHIBITED line. The write still does not happen; a
+later attempt after a permitted read reaches the normal gate and is PROHIBITED. The guard never widens a
+decision: it either leaves a non-stale decision alone or changes a stale call to `deny`. Verified
+in a scratch engine: a session with a configured edit/write deny never received the amber refusal;
+without that explicit deny, a stale matching edit returned `permission.rejected` with the "Edit refused:"
+wording, and the later reread edit succeeded.
 
 - **The guard is per model session**, keyed by the canonical absolute path. A successful `read` records the
   file's SHA-256 only when the hash is the same before and after the read (an operator save during the read

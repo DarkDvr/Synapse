@@ -37,6 +37,25 @@ function harness(dir) {
 
 const event = (tool, id, input, sessionID = 'ses_model') => ({ tool, id, sessionID, input });
 const completed = { status: 'completed' };
+const permission = (ev, effect = 'allow') => ({
+  sessionID: ev.sessionID,
+  action: ev.tool,
+  resources: [ev.input.path],
+  source: { type: 'tool', messageID: 'msg_1', id: ev.id },
+  effect,
+});
+
+/** The engine path for a stale edit: before records it, evaluate denies it, after closes it. */
+async function refused(guard, ev, expected = /Edit refused:/) {
+  await guard.before(ev);
+  const decision = permission(ev);
+  assert.equal(await guard.evaluate(decision), true, 'the pending refusal was not offered to permission.evaluate');
+  assert.equal(decision.effect, 'deny');
+  assert.match(decision.message, expected);
+  assert.equal(isReadRefusal(decision.message), true);
+  await guard.after({ ...ev, status: 'error', error: { message: decision.message } });
+  return decision.message;
+}
 
 async function read(guard, name, id = 'read-' + name, sessionID = 'ses_model', dir = '') {
   const ev = event('read', id, { path: dir ? path.join(dir, name) : name }, sessionID);
@@ -53,6 +72,9 @@ test('a fresh read then edit is allowed; the edit advances the model’s own bas
 
     const first = event('edit', 'e1', { path: 'page.html', oldString: 'One', newString: 'Two' });
     await guard.before(first); // no throw: read the current hash
+    const decision = permission(first);
+    assert.equal(await guard.evaluate(decision), false);
+    assert.equal(decision.effect, 'allow', 'a current read must not change the policy decision');
     fs.writeFileSync(file, '<h1>Two</h1>\n');
     await guard.after({ ...first, ...completed });
 
@@ -75,14 +97,13 @@ test('an operator save after the read refuses the whole edit, even when oldStrin
     // The model's oldString still matches exactly. Only the file version changed.
     fs.writeFileSync(file, '<h1>One</h1>\n<section>Operator edit</section>\n');
     const edit = event('edit', 'e1', { path: 'page.html', oldString: 'One', newString: 'Two' });
-    await assert.rejects(() => guard.before(edit), (err) => {
-      assert.ok(err instanceof Error);
-      assert.match(err.message, /^Edit refused: page\.html changed on disk since you last read it\./);
-      assert.match(err.message, /Read the updated version before editing it again\./);
-      assert.match(err.message, /Nothing was written\./);
-      assert.equal(isReadRefusal(err.message), true);
-      return true;
-    });
+    const message = await refused(
+      guard,
+      edit,
+      /^Edit refused: page\.html changed on disk since you last read it\./,
+    );
+    assert.match(message, /Read the updated version before editing it again\./);
+    assert.match(message, /Nothing was written\./);
     assert.equal(fs.readFileSync(file, 'utf8'), '<h1>One</h1>\n<section>Operator edit</section>\n', 'a refused edit changed the file');
   });
 });
@@ -93,14 +114,12 @@ test('a file not read at all is refused, naming the missing current version', as
     fs.writeFileSync(file, 'operator content\n');
     const guard = harness(dir);
     for (const tool of ['edit', 'write']) {
-      await assert.rejects(
-        () => guard.before(event(tool, 'x-' + tool, { path: 'new-page.html', content: 'replacement' })),
-        (err) => {
-          assert.match(err.message, /^Edit refused: you have not read the current version of new-page\.html\./);
-          assert.match(err.message, /Nothing was written\./);
-          return true;
-        },
+      const message = await refused(
+        guard,
+        event(tool, 'x-' + tool, { path: 'new-page.html', content: 'replacement' }),
+        /^Edit refused: you have not read the current version of new-page\.html\./,
       );
+      assert.match(message, /Nothing was written\./);
     }
     assert.equal(fs.readFileSync(file, 'utf8'), 'operator content\n');
   });
@@ -113,11 +132,14 @@ test('reading the changed version is the way back; a changed file with no read i
     const guard = harness(dir);
     await read(guard, 'page.html');
     fs.writeFileSync(file, 'version two — operator\n');
-    await assert.rejects(() => guard.before(event('edit', 'e1', { path: 'page.html' })), /Edit refused:/);
+    await refused(guard, event('edit', 'e1', { path: 'page.html' }));
 
     await read(guard, 'page.html', 'read-again');
     const retry = event('edit', 'e2', { path: 'page.html' });
     await guard.before(retry);
+    const decision = permission(retry);
+    assert.equal(await guard.evaluate(decision), false);
+    assert.equal(decision.effect, 'allow');
     // The built-in edit has changed the file on disk; the model's own retry is now current.
     fs.writeFileSync(file, 'version two — operator + model\n');
     await guard.after({ ...retry, ...completed });
@@ -134,7 +156,7 @@ test('a read that overlaps an external save does not bless either version', asyn
     await guard.before(ev);
     fs.writeFileSync(file, 'saved while reading\n');
     await guard.after({ ...ev, ...completed });
-    await assert.rejects(() => guard.before(event('edit', 'e1', { path: 'page.html' })), /you have not read the current version/);
+    await refused(guard, event('edit', 'e1', { path: 'page.html' }), /you have not read the current version/);
     assert.equal(fs.readFileSync(file, 'utf8'), 'saved while reading\n');
   });
 });
@@ -147,7 +169,7 @@ test('a failed read does not become evidence of seeing the file', async () => {
     const ev = event('read', 'r-failed', { path: 'page.html' });
     await guard.before(ev); // hash seen before the attempt
     await guard.after({ ...ev, status: 'error', error: { message: 'read failed' } });
-    await assert.rejects(() => guard.before(event('edit', 'e1', { path: 'page.html' })), /Edit refused:/);
+    await refused(guard, event('edit', 'e1', { path: 'page.html' }));
     assert.equal(fs.readFileSync(file, 'utf8'), 'real content\n');
   });
 });
@@ -158,11 +180,15 @@ test('a new file can be created without a read; its own creation becomes its bas
     const guard = harness(dir);
     const create = event('write', 'w-new', { path: 'brand-new.html', content: 'first\n' });
     await guard.before(create); // nonexistent: nothing to overwrite
+    assert.equal(await guard.evaluate(permission(create)), false, 'creating a new file was turned into a refusal');
     assert.equal(fs.existsSync(file), false, 'the guard itself must not write');
     fs.writeFileSync(file, 'first\n');
     await guard.after({ ...create, ...completed });
     const next = event('write', 'w-next', { path: 'brand-new.html', content: 'second\n' });
     await guard.before(next);
+    const decision = permission(next);
+    assert.equal(await guard.evaluate(decision), false);
+    assert.equal(decision.effect, 'allow');
     fs.writeFileSync(file, 'second\n');
     await guard.after({ ...next, ...completed });
     assert.equal(fs.readFileSync(file, 'utf8'), 'second\n');
@@ -176,10 +202,13 @@ test('the baseline is per model session, and absolute and relative names identif
     const guard = harness(dir);
     await read(guard, 'shared.html', 'r-s1', 'ses_one');
     // The same file named absolutely matches what ses_one read relatively.
-    await guard.before(event('edit', 'e1', { path: file }, 'ses_one'));
+    const allowed = event('edit', 'e1', { path: file }, 'ses_one');
+    await guard.before(allowed);
+    assert.equal(await guard.evaluate(permission(allowed)), false);
     // Another model (a worker or a second chat) has not seen it, even if this one has.
-    await assert.rejects(
-      () => guard.before(event('write', 'w2', { path: file }, 'ses_two')),
+    await refused(
+      guard,
+      event('write', 'w2', { path: file }, 'ses_two'),
       /Edit refused: you have not read the current version/,
     );
     // Tools that do not change a file and are not read are ignored.
@@ -200,8 +229,31 @@ test('a later operator save after the model’s own edit is refused again', asyn
     await guard.after({ ...own, ...completed });
 
     fs.writeFileSync(file, 'v3 operator after reading\n');
-    await assert.rejects(() => guard.before(event('edit', 'e2', { path: 'page.html' })), /changed on disk since you last read/);
+    await refused(guard, event('edit', 'e2', { path: 'page.html' }), /changed on disk since you last read/);
     assert.equal(fs.readFileSync(file, 'utf8'), 'v3 operator after reading\n');
+  });
+});
+
+test('an explicit permission deny keeps precedence; the pending read refusal is not used', async () => {
+  await withDir(async (dir) => {
+    const file = path.join(dir, 'prohibited.html');
+    fs.writeFileSync(file, 'protected\n');
+    const guard = harness(dir);
+    const edit = event('edit', 'e-deny', { path: 'prohibited.html' });
+    await guard.before(edit);
+    // The engine resolves a final deny before plugin evaluate hooks, so this hook
+    // is not called. The engine's own policy error is the result the model sees.
+    await guard.after({ ...edit, status: 'error', error: { message: 'PROHIBITED: protected location' } });
+    const stale = permission(edit);
+    assert.equal(await guard.evaluate(stale), false, 'a stale refusal survived a final policy deny');
+    assert.equal(stale.effect, 'allow', 'the guard mutated a decision it was not asked to make');
+    assert.equal('message' in stale, false);
+    assert.equal(fs.readFileSync(file, 'utf8'), 'protected\n');
+
+    // With no final deny, the same kind of call still reaches our deliberate denial.
+    const retry = event('edit', 'e-retry', { path: 'prohibited.html' });
+    await refused(guard, retry, /you have not read the current version/);
+    assert.equal(fs.readFileSync(file, 'utf8'), 'protected\n');
   });
 });
 
@@ -231,27 +283,34 @@ test('normalized tool parts carry warning, don’t count as a failed tool, and o
   assert.equal(broken.failed, true);
 });
 
-test('the default export is a V2 local plugin registering both tool hooks', async () => {
+test('the default export registers tool hooks and permission.evaluate for the refusal', async () => {
   await withDir(async (dir) => {
     const file = path.join(dir, 'page.html');
     fs.writeFileSync(file, 'before\n');
     assert.equal(plugin.id, 'synapse.read-before-edit');
-    const hooks = {};
+    const toolHooks = {};
+    const permissionHooks = {};
     await plugin.setup({
       location: { directory: dir },
       session: { get: async () => ({ location: { directory: dir } }) },
-      tool: { hook: async (name, callback) => { hooks[name] = callback; return { dispose() {} }; } },
+      tool: { hook: async (name, callback) => { toolHooks[name] = callback; return { dispose() {} }; } },
+      permission: { hook: async (name, callback) => { permissionHooks[name] = callback; return { dispose() {} }; } },
     });
-    assert.deepEqual(Object.keys(hooks).sort(), ['execute.after', 'execute.before']);
+    assert.deepEqual(Object.keys(toolHooks).sort(), ['execute.after', 'execute.before']);
+    assert.deepEqual(Object.keys(permissionHooks), ['evaluate']);
     // Relative input resolves through ctx.session.get; a bare before/after pair works.
     const r = event('read', 'r1', { path: 'page.html' });
-    await hooks['execute.before'](r);
-    await hooks['execute.after']({ ...r, ...completed });
+    await toolHooks['execute.before'](r);
+    await toolHooks['execute.after']({ ...r, ...completed });
     fs.writeFileSync(file, 'operator\n');
-    await assert.rejects(
-      () => hooks['execute.before'](event('edit', 'e1', { path: file })),
-      /Edit refused:/,
-    );
+    const edit = event('edit', 'e1', { path: file });
+    await toolHooks['execute.before'](edit);
+    const decision = permission(edit);
+    assert.equal(await permissionHooks.evaluate(decision), true);
+    assert.equal(decision.effect, 'deny');
+    assert.match(decision.message, /^Edit refused:/);
+    await toolHooks['execute.after']({ ...edit, status: 'error', error: { message: decision.message } });
+    assert.equal(fs.readFileSync(file, 'utf8'), 'operator\n');
     assert.equal(fs.existsSync(READ_BEFORE_EDIT_PLUGIN), true);
   });
 });
