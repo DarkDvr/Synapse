@@ -44,6 +44,20 @@ const hashFile = async (file) => {
   }
 };
 
+// Cheap identity of a file's current on-disk version. The guard hashes only a
+// tracked file whose fingerprint changed while the model's shell command ran;
+// unchanged files cost one stat before and one after, not two full reads.
+const fingerprintFile = async (file) => {
+  try {
+    const stat = await fs.stat(file, { bigint: true });
+    if (!stat.isFile()) return null;
+    return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
+  } catch {
+    // Deleted, locked or unreadable files cannot be refresh candidates.
+    return null;
+  }
+};
+
 /**
  * The wording the model receives, and the page uses to recognise this one warning.
  *
@@ -73,6 +87,7 @@ export function isReadRefusal(message) {
 export function createReadBeforeEditGuard({
   directoryFor = async () => '',
   hash = hashFile,
+  fingerprint = fingerprintFile,
   platform = process.platform,
   fallbackDirectory = '',
   storage = null,
@@ -212,12 +227,11 @@ export function createReadBeforeEditGuard({
     if (SHELL_TOOLS.has(tool)) {
       if (!call) return;
       await hydrateTracked();
-      const before = [];
-      for (const file of tracked.values()) {
-        if (file.sessionID !== String(event.sessionID || '')) continue;
-        const digest = await hash(file.absolute);
-        if (digest !== null) before.push({ ...file, digest });
-      }
+      const files = [...tracked.values()].filter((file) => file.sessionID === String(event.sessionID || ''));
+      const before = (await Promise.all(files.map(async (file) => {
+        const stamp = await fingerprint(file.absolute);
+        return stamp === null ? null : { ...file, stamp };
+      }))).filter(Boolean);
       shells.set(call, before);
       return;
     }
@@ -280,9 +294,14 @@ export function createReadBeforeEditGuard({
       const before = shells.get(call);
       shells.delete(call);
       if (!before || event.status !== 'completed') return;
-      for (const file of before) {
-        const now = await hash(file.absolute);
-        if (now !== null && now !== file.digest) await remember(file, now);
+      const updates = (await Promise.all(before.map(async (file) => {
+        const stamp = await fingerprint(file.absolute);
+        if (stamp === null || stamp === file.stamp) return null;
+        const digest = await hash(file.absolute);
+        return digest === null ? null : { file, digest };
+      }))).filter(Boolean);
+      for (const { file, digest } of updates) {
+        await remember(file, digest);
       }
       return;
     }

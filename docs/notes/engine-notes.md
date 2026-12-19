@@ -714,12 +714,20 @@ wording, and the later reread edit succeeded.
   model ran `fix_enemy_cards*.py` at 20:14–20:19; its 20:26 `edit` of `docs\Enemy_Cards.html` warned
   "changed on disk". A `Copy-Item` at 21:36 created `.project\scratch\sim_v4.py`; its next edit warned
   "you have not read". Both writers were the model, not the operator. Now `execute.before` for `shell`
-  hashes every tracked file of that session, and `execute.after` on a completed command compares them:
-  files whose bytes changed between those two hooks advance the session's durable baseline. Failed
+  snapshots a cheap fingerprint (device, file ID, size, mtime, ctime) of every tracked file of that
+  session. `execute.after` on a completed command compares those fingerprints and hashes only files whose
+  fingerprint changed while the command ran; those advance the session's durable baseline. Failed
   commands never advance it. This attributes only changes overlapping a successful model command and only
   files already tracked by a read/edit/write; a new file created by a shell copy is still unread until read.
   An operator save outside the command remains stale. A save during the same successful command cannot be
   told apart from the command's rewrite and is treated as the model's change.
+- **Shell tracking is proportional to tracked-file count, not project size.** An untouched 1 GB tracked
+  file costs two metadata stats per shell command and no content read. Only files changed during that
+  command are read and hashed. Fingerprints use bigint nanosecond times so a same-size rewrite in quick
+  succession still differs; if a writer deliberately preserved every fingerprint field, the guard would
+  miss the refresh and warn later (fail safe), not silently bless an unseen version. A test injects a
+  counting hash and confirms zero content reads before a shell, one after when one of two tracked files
+  changes, and no hash of the untouched file.
 - **Why not use mtime instead of SHA?** Filesystem mtime tells when a write landed, not who wrote it.
   It can be preserved by copies or coarse/clock-skewed, and an operator save also has a newer mtime than
   the model's last read or post. Allowing a newer mtime would move the false positive into a false negative

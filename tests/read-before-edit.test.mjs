@@ -8,6 +8,7 @@
 // paints its deliberate refusal as an amber warning, not a red failed call.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -400,6 +401,40 @@ test('a failed shell command does not bless its partial file rewrite', async () 
     fs.writeFileSync(file, 'partial rewrite\n');
     await guard.after({ ...command, status: 'error', error: { message: 'exit 1' } });
     await refused(guard, event('edit', 'e-after-failure', { path: 'manual.html' }), /changed on disk since you last read it/);
+  });
+});
+
+test('shell tracking hashes only tracked files whose disk fingerprint changed', async () => {
+  await withDir(async (dir) => {
+    const changedFile = path.join(dir, 'changed.txt');
+    const untouchedFile = path.join(dir, 'untouched.txt');
+    fs.writeFileSync(changedFile, 'old\n');
+    fs.writeFileSync(untouchedFile, 'same\n');
+    let hashes = 0;
+    const guard = createReadBeforeEditGuard({
+      directoryFor: async () => dir,
+      fallbackDirectory: dir,
+      storage: memoryStorage(),
+      hash: async (file) => {
+        hashes++;
+        return createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+      },
+    });
+    await read(guard, 'changed.txt', 'r1');
+    await read(guard, 'untouched.txt', 'r2');
+    hashes = 0;
+
+    const command = event('shell', 'python-script', { command: 'python rewrite_one.py' });
+    await guard.before(command);
+    assert.equal(hashes, 0, 'the pre-command snapshot read file contents instead of metadata');
+    fs.writeFileSync(changedFile, 'new\n');
+    await guard.after({ ...command, ...completed });
+    assert.equal(hashes, 1, 'the post-command pass hashed an unchanged tracked file');
+
+    const edit = event('edit', 'edit-changed', { path: 'changed.txt' });
+    await guard.before(edit);
+    assert.equal(await guard.evaluate(permission(edit)), false);
+    assert.equal(hashes, 2, 'only the edited tracked file should be hashed on its next access');
   });
 });
 
