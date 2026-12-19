@@ -30,6 +30,8 @@ import path from 'node:path';
 export const PLUGIN_ID = 'synapse.read-before-edit';
 
 const FILE_EDIT_TOOLS = new Set(['edit', 'write']);
+const SHELL_TOOLS = new Set(['shell', 'bash']);
+const STORAGE_PREFIX = 'read-before-edit:';
 const REFUSAL = 'Edit refused:';
 
 const hashFile = async (file) => {
@@ -77,9 +79,14 @@ export function createReadBeforeEditGuard({
 } = {}) {
   // Durable key (hash of session + canonical path) -> hash of the seen version.
   const seen = new Map();
+  // Files with a baseline, so a successful model shell command can advance the
+  // hashes of the tracked files it rewrote.
+  const tracked = new Map();
+  let hydrated = false;
   // Calls in flight. execute.after pairs by the engine's own call id.
   const reads = new Map();
   const writes = new Map();
+  const shells = new Map();
   // Calls the guard wants refused, paired to permission.evaluate by call id.
   // Explicit policy denials never reach permission.evaluate: their own error wins
   // and execute.after clears this pending refusal without using it.
@@ -102,10 +109,10 @@ export function createReadBeforeEditGuard({
     }
     const absolute = path.resolve(directory, entered);
     const canonical = path.normalize(platform === 'win32' ? absolute.toLowerCase() : absolute);
-    const key = 'read-before-edit:' + createHash('sha256')
+    const key = STORAGE_PREFIX + createHash('sha256')
       .update(`${String(event.sessionID || '')}\0${canonical}`)
       .digest('hex');
-    return { key, absolute, shown: entered.trim() };
+    return { key, absolute, shown: entered.trim(), sessionID: String(event.sessionID || '') };
   }
 
   function callKey(event) {
@@ -113,15 +120,51 @@ export function createReadBeforeEditGuard({
   }
 
   const toolOf = (event) => String(event?.tool || '').toLowerCase();
+  const digestOf = (value) => {
+    const digest = typeof value === 'string' ? value : value?.hash;
+    return typeof digest === 'string' && /^[0-9a-f]{64}$/.test(digest) ? digest : '';
+  };
+
+  function track(at) {
+    if (at?.key && at.absolute) tracked.set(at.key, { key: at.key, absolute: at.absolute, sessionID: at.sessionID });
+  }
+
+  async function hydrateTracked() {
+    if (hydrated) return;
+    hydrated = true;
+    if (!storage || typeof storage.scan !== 'function') return;
+    let after;
+    try {
+      for (let pages = 0; pages < 10000; pages++) {
+        const page = await storage.scan({ prefix: STORAGE_PREFIX, limit: 200, ...(after ? { after } : {}) });
+        for (const entry of page?.entries || []) {
+          const value = entry?.value;
+          if (value && typeof value === 'object' && typeof value.path === 'string' && digestOf(value)) {
+            track({ key: entry.key, absolute: value.path, sessionID: String(value.sessionID || '') });
+          }
+        }
+        if (!page?.next || page.next === after) break;
+        after = page.next;
+      }
+    } catch {
+      // Old durable values carried only a digest. They keep working when their
+      // path is next read or edited; this instance just cannot refresh them by
+      // scanning after an unrelated shell command.
+    }
+  }
 
   async function baselineOf(key) {
     if (seen.has(key)) return seen.get(key);
     if (!storage) return undefined;
     try {
       const saved = await storage.get(key);
-      if (typeof saved === 'string' && /^[0-9a-f]{64}$/.test(saved)) {
-        seen.set(key, saved);
-        return saved;
+      const digest = digestOf(saved);
+      if (digest) {
+        seen.set(key, digest);
+        if (saved && typeof saved === 'object' && typeof saved.path === 'string') {
+          track({ key, absolute: saved.path, sessionID: String(saved.sessionID || '') });
+        }
+        return digest;
       }
     } catch {
       // Persistence is best effort: an unavailable store only loses a baseline
@@ -130,11 +173,12 @@ export function createReadBeforeEditGuard({
     return undefined;
   }
 
-  async function remember(key, digest) {
-    seen.set(key, digest);
+  async function remember(at, digest) {
+    track(at);
+    seen.set(at.key, digest);
     if (!storage) return;
     try {
-      await storage.set(key, digest);
+      await storage.set(at.key, { hash: digest, path: at.absolute, sessionID: at.sessionID });
     } catch {
       // Keep the in-memory baseline so the current location instance still works.
       // A later edit that needs a fresh read is safer than one on a guessed copy.
@@ -159,12 +203,28 @@ export function createReadBeforeEditGuard({
       const at = await target(event);
       // Hash before the read starts. A save while the read runs makes the two
       // hashes differ, and after() then refuses to bless that mixed observation.
-      if (call && at) reads.set(call, { ...at, before: await hash(at.absolute) });
+      if (call && at) {
+        track(at);
+        reads.set(call, { ...at, before: await hash(at.absolute) });
+      }
+      return;
+    }
+    if (SHELL_TOOLS.has(tool)) {
+      if (!call) return;
+      await hydrateTracked();
+      const before = [];
+      for (const file of tracked.values()) {
+        if (file.sessionID !== String(event.sessionID || '')) continue;
+        const digest = await hash(file.absolute);
+        if (digest !== null) before.push({ ...file, digest });
+      }
+      shells.set(call, before);
       return;
     }
     if (!FILE_EDIT_TOOLS.has(tool)) return;
     const at = await target(event);
     if (!at) return;
+    track(at);
     const current = await hash(at.absolute);
     const known = await baselineOf(at.key);
     // No file yet: write is creating one. A missing/unreadable file is left to the
@@ -212,8 +272,18 @@ export function createReadBeforeEditGuard({
       if (!pending || event.status !== 'completed') return;
       const now = await hash(pending.absolute);
       // Only an unchanged file across the read proves the version the model saw.
-      if (now !== null && now === pending.before) await remember(pending.key, now);
+      if (now !== null && now === pending.before) await remember(pending, now);
       else await forget(pending.key);
+      return;
+    }
+    if (SHELL_TOOLS.has(tool)) {
+      const before = shells.get(call);
+      shells.delete(call);
+      if (!before || event.status !== 'completed') return;
+      for (const file of before) {
+        const now = await hash(file.absolute);
+        if (now !== null && now !== file.digest) await remember(file, now);
+      }
       return;
     }
     if (!FILE_EDIT_TOOLS.has(tool)) return;
@@ -221,7 +291,7 @@ export function createReadBeforeEditGuard({
     writes.delete(call);
     if (!pending || event.status !== 'completed') return;
     const now = await hash(pending.absolute);
-    if (now !== null) await remember(pending.key, now);
+    if (now !== null) await remember(pending, now);
     else await forget(pending.key);
   }
 

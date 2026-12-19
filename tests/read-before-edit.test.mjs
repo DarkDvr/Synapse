@@ -35,6 +35,14 @@ function memoryStorage() {
     get: async (key) => values.get(key),
     set: async (key, value) => { values.set(key, value); },
     remove: async (key) => { values.delete(key); },
+    scan: async ({ prefix = '', limit = 100, after = '' } = {}) => {
+      const keys = [...values.keys()].filter((key) => key.startsWith(prefix) && key > after).sort();
+      const page = keys.slice(0, limit);
+      return {
+        entries: page.map((key) => ({ key, value: values.get(key) })),
+        next: keys.length > limit && page.length ? page.at(-1) : undefined,
+      };
+    },
   };
 }
 
@@ -313,6 +321,85 @@ test('a read that overlaps a save clears the durable baseline too', async () => 
     assert.equal(await afterReload.evaluate(decision), true);
     assert.match(decision.message, /you have not read the current version/);
     await afterReload.after({ ...edit, status: 'error', error: { message: decision.message } });
+  });
+});
+
+test('a file rewritten by the model’s own shell command advances its baseline', async () => {
+  await withDir(async (dir) => {
+    const file = path.join(dir, 'manual.html');
+    fs.writeFileSync(file, '<h1>Old wording</h1>\n');
+    const store = memoryStorage();
+    const guard = harness(dir, store);
+    await read(guard, 'manual.html');
+
+    const command = event('shell', 'python-fix', { command: 'python .project/scratch/fix_manual.py' });
+    await guard.before(command);
+    fs.writeFileSync(file, '<h1>New wording</h1>\n');
+    await guard.after({ ...command, ...completed });
+
+    const edit = event('edit', 'edit-after-python', { path: 'manual.html', oldString: 'New', newString: 'Final' });
+    await guard.before(edit);
+    const decision = permission(edit);
+    assert.equal(await guard.evaluate(decision), false, 'the model’s own Python rewrite was treated as an operator save');
+    assert.equal(decision.effect, 'allow');
+    assert.match(store.values.get([...store.values.keys()][0]).hash, /^[0-9a-f]{64}$/);
+    assert.equal(store.values.get([...store.values.keys()][0]).path, file);
+  });
+});
+
+test('a shell-written baseline is durable and refreshes after another location reload', async () => {
+  await withDir(async (dir) => {
+    const file = path.join(dir, 'manual.html');
+    fs.writeFileSync(file, 'first\n');
+    const store = memoryStorage();
+    await read(harness(dir, store), 'manual.html');
+
+    // A fresh plugin instance has no in-memory path list. The durable record
+    // identifies the file, so a script it runs can still advance that baseline.
+    const afterReload = harness(dir, store);
+    const command = event('shell', 'python-fix', { command: 'python write_manual.py' });
+    await afterReload.before(command);
+    fs.writeFileSync(file, 'second\n');
+    await afterReload.after({ ...command, ...completed });
+
+    const edit = event('edit', 'e-after-reload', { path: 'manual.html', oldString: 'second', newString: 'third' });
+    const nextInstance = harness(dir, store);
+    await nextInstance.before(edit);
+    assert.equal(await nextInstance.evaluate(permission(edit)), false);
+  });
+});
+
+test('a shell command does not bless an operator save made outside that command', async () => {
+  await withDir(async (dir) => {
+    const file = path.join(dir, 'manual.html');
+    fs.writeFileSync(file, 'read version\n');
+    const guard = harness(dir);
+    await read(guard, 'manual.html');
+
+    fs.writeFileSync(file, 'operator save before the command\n');
+    const command = event('shell', 'readonly-command', { command: 'python sim.py' });
+    await guard.before(command);
+    await guard.after({ ...command, ...completed });
+    await refused(
+      guard,
+      event('edit', 'e-after-command', { path: 'manual.html' }),
+      /changed on disk since you last read it/,
+    );
+    assert.equal(fs.readFileSync(file, 'utf8'), 'operator save before the command\n');
+  });
+});
+
+test('a failed shell command does not bless its partial file rewrite', async () => {
+  await withDir(async (dir) => {
+    const file = path.join(dir, 'manual.html');
+    fs.writeFileSync(file, 'read version\n');
+    const guard = harness(dir);
+    await read(guard, 'manual.html');
+    const command = event('shell', 'failing-python', { command: 'python broken_fix.py' });
+    await guard.before(command);
+    fs.writeFileSync(file, 'partial rewrite\n');
+    await guard.after({ ...command, status: 'error', error: { message: 'exit 1' } });
+    await refused(guard, event('edit', 'e-after-failure', { path: 'manual.html' }), /changed on disk since you last read it/);
   });
 });
 

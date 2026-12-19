@@ -686,11 +686,13 @@ wording, and the later reread edit succeeded.
   file's SHA-256 only when the hash is the same before and after the read (an operator save during the read
   is a mixed observation and records nothing). A failed read records nothing. Any agent's own read is not
   evidence another session saw the file. Each baseline is cached in memory and stored through the plugin's
-  durable `ctx.storage`, keyed by a hash of session ID and canonical path. The engine evicts an idle location
-  automatically (observed hourly on the projects root and after an hour idle on Adamant), disposing the
-  plugin instance and its memory. On reload the guard reads the durable baseline on a cache miss. An
-  unchanged file therefore keeps its allowance; a changed file still reports changed on disk. Own reads and
-  writes update durable storage, overlapping reads remove it, and a storage failure falls back to memory.
+  durable `ctx.storage`, keyed by a hash of session ID and canonical path; its value carries the digest,
+  canonical path and session so a later plugin instance can find tracked files without the old memory.
+  The engine evicts an idle location automatically (observed hourly on the projects root and after an hour
+  idle on Adamant), disposing the plugin instance and its memory. On reload the guard reads the durable
+  baseline on a cache miss. An unchanged file therefore keeps its allowance; a changed file still reports
+  changed on disk. Own reads and writes update durable storage, overlapping reads remove it, and a storage
+  failure falls back to memory.
 - **Why this matters (19 Dec).** Adamant read and successfully edited `v2.0 PLAN.md` at 16:15. The engine
   evicted Adamant's idle location at 18:22:55 and booted it fresh at 18:23:01. The 18:57 edit was refused
   as "you have not read the current version" although the operator had not touched the file. That was a
@@ -707,6 +709,24 @@ wording, and the later reread edit succeeded.
   those older tool versions showed is stored, and a reread is the safe migration. A scratch process
   restart test with v2.2.2 on both sides then confirmed a stored baseline survives a full engine stop
   and start: read, stop, restart, edit without rereading -> Edited, file changed.
+- **The model also edits through Python and shell commands (fixed in v2.2.3).** The guard originally tracked
+  only `edit` and `write`, so its own Python scripts made tracked files look operator-changed. On 19 Dec the
+  model ran `fix_enemy_cards*.py` at 20:14–20:19; its 20:26 `edit` of `docs\Enemy_Cards.html` warned
+  "changed on disk". A `Copy-Item` at 21:36 created `.project\scratch\sim_v4.py`; its next edit warned
+  "you have not read". Both writers were the model, not the operator. Now `execute.before` for `shell`
+  hashes every tracked file of that session, and `execute.after` on a completed command compares them:
+  files whose bytes changed between those two hooks advance the session's durable baseline. Failed
+  commands never advance it. This attributes only changes overlapping a successful model command and only
+  files already tracked by a read/edit/write; a new file created by a shell copy is still unread until read.
+  An operator save outside the command remains stale. A save during the same successful command cannot be
+  told apart from the command's rewrite and is treated as the model's change.
+- **Why not use mtime instead of SHA?** Filesystem mtime tells when a write landed, not who wrote it.
+  It can be preserved by copies or coarse/clock-skewed, and an operator save also has a newer mtime than
+  the model's last read or post. Allowing a newer mtime would move the false positive into a false negative
+  that overwrites unseen operator work. On 19 Dec at 21:40, `System_utility.md` had no saved baseline under
+  v2.2.2; it was read at 21:40:21. The same minute the manual's mtime was 21:40:03, after its last model read
+  at 21:16:19, and its bytes already held D-066 changes unlike any logged model edit that turn. The guard
+  correctly stopped the model's attempted edit over that unknown write; mtime would not identify its writer.
 - **`edit` and `write` on an existing file are checked against that baseline.** Equal hash: allowed.
   Different hash: `Edit refused: <path> changed on disk since you last read it. Read the updated version
   before editing it again. Nothing was written.` No read at all: `Edit refused: you have not read the current
@@ -714,8 +734,10 @@ wording, and the later reread edit succeeded.
   a refusal, so even an oldString that still matches elsewhere cannot carry the stale edit through.
 - **Its own successful write becomes the next baseline**, so consecutive edits work without re-reading its
   own output. Creating a new file has no content to lose and needs no read; a missing or unreadable existing
-  file is left to the engine's normal error. The direct file tools are the cooperative boundary: an
-  unrestricted shell redirect can still bypass it, the same limit as policy.
+  file is left to the engine's normal error. A successful model shell command also advances the baseline
+  of tracked files whose bytes it rewrote while it ran, so a Python script's save no longer looks like an
+  operator edit. Files it creates without a read, and changes outside its own tool calls, stay untracked
+  until the model reads them.
 - **The refusal is an amber warning on that one tool call, not a red failure.** Normalized tool parts carry
   `warning: true` and do not increment failed-tool stats; the page shows the edit name, target and
   `Edit refused` pill in the warning palette, keeps the full wording inside the expandable detail (and
