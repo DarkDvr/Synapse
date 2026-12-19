@@ -14,7 +14,7 @@ import {
   normalizeSession,
   parseModelRef,
 } from './base.js';
-import { ROOT, TEMP_DIR, SEARCH_SERVER, DELEGATE_SERVER, LEASE_SERVER, TIMER_SERVER, SCREEN_SERVER, GIT_SERVER, PROCESS_SERVER, BROWSER_SERVER, SKILL_SERVER, IMAGEGEN_SERVER, ENGINE_PID_FILE, SKILLS_DIR, VENDOR_ENGINE } from '../paths.js';
+import { ROOT, TEMP_DIR, SEARCH_SERVER, DELEGATE_SERVER, LEASE_SERVER, TIMER_SERVER, SCREEN_SERVER, GIT_SERVER, PROCESS_SERVER, BROWSER_SERVER, SKILL_SERVER, IMAGEGEN_SERVER, ENGINE_PID_FILE, SKILLS_DIR, READ_BEFORE_EDIT_PLUGIN, VENDOR_ENGINE } from '../paths.js';
 import { providerApiKey } from '../config.js';
 import { vacuumStore } from '../engine-store.js';
 import { purgeProjectTraces } from '../engine-project-purge.js';
@@ -359,6 +359,22 @@ export class OpenCodeEngine extends Engine {
       },
       mcp: { ...legacyMcp, servers },
     };
+
+    // A model may not overwrite a file without first reading the version it is
+    // about to change. The engine's local V2 plugin runs in its server and can
+    // refuse the call before built-in edit/write executes. Keep every unrelated
+    // plugin the operator put here; replace only the entries carrying our marker.
+    const plugins = (Array.isArray(cfg.plugins) ? cfg.plugins : []).filter((entry) => {
+      if (typeof entry === 'string') {
+        return path.resolve(entry) !== path.resolve(READ_BEFORE_EDIT_PLUGIN);
+      }
+      return entry?.options?.managedBy !== 'synapse.read-before-edit';
+    });
+    plugins.push({
+      package: READ_BEFORE_EDIT_PLUGIN,
+      options: { managedBy: 'synapse.read-before-edit' },
+    });
+    next.plugins = plugins;
 
     // Per-model limit overrides. The engine's catalog is conservative for some
     // free models: DeepSeek V4.1 Flash Free advertises 200k context, but the

@@ -2602,6 +2602,19 @@ details:not([open]) > [data-fold-body] { display: none; }
   max-height: 200px; overflow-x: hidden; overflow-y: auto;
 }
 .tool-body pre.is-error { color: #ffb4a6; }
+/* The read-before-edit guard did not fail: it asks the model to read a changed
+   file before retrying. One edit call wears amber, its pill says what happened,
+   and the wording stays inside the card instead of becoming a chat-wide alarm. */
+.tool-card.is-warning {
+  border-color: rgba(232, 163, 61, 0.42);
+  background: #201e19;
+}
+.tool-card.is-warning .tool-head:hover { background: rgba(232, 163, 61, 0.075); }
+.tool-card.is-warning .tool-head .tool-name { color: #f0c578; }
+.tool-card.is-warning .tool-target { color: #bfa97d; }
+.tool-card.is-warning .tool-detail { border-top-color: rgba(232, 163, 61, 0.2); }
+.tool-card.is-warning .status-dot.warn { animation: none; }
+.tool-body pre.is-warning { color: #edc783; }
 
 /* Chips on nodes carry the regular weight: the node's own name is the only heavier run. */
 .state-pill {

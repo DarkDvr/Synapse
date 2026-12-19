@@ -1725,14 +1725,18 @@ export function downloadStopChip(part) {
 // A tool call is one line until you ask for the detail - you rarely need the
 // full payload, and a busy turn produces dozens of them.
 export function renderTool(part) {  const status = String(part.status || 'unknown').toLowerCase();
-  const failed = Boolean(part.failed) || /error|fail/.test(status);
+  // A refused edit based on a stale copy is a warning, not a failed tool: the
+  // server's normalized part carries `warning`; the prefix keeps an older server's
+  // transcript recognisable too. It must not pick up any error/red treatment below.
+  const warning = Boolean(part.warning) || /^Edit refused:/.test(String(part.error || '').trim());
+  const failed = !warning && (Boolean(part.failed) || /error|fail/.test(status));
   const running = /run|stream|pend|progress/.test(status);
   // The engine leaves a part as `streaming` when the turn is cut (a Stop, an app
   // restart, a dead session); nothing will ever finish it. Once the chat is no
   // longer busy that part is history, not live, so the card says Stopped instead
   // of a streaming dot that never ends (22 Nov).
   const stale = running && !state.busy;
-  const cls = stale ? '' : running ? 'warn' : failed ? 'err' : 'ok';
+  const cls = stale ? '' : running || warning ? 'warn' : failed ? 'err' : 'ok';
 
   // A stable key so an open card survives a re-render; toolSeq is only the
   // fallback for a part with no message identity.
@@ -1852,13 +1856,15 @@ export function renderTool(part) {  const status = String(part.status || 'unknow
   const quietPill = Boolean(liveHtml);
   const label = stale
     ? 'Stopped'
-    : failed
-      ? (hasExit ? `Exit ${part.exitCode}` : 'Failed')
-      : downloading && downloadLabel
-        ? downloadLabel
-        : drawingCall && running
-          ? 'Drawing'
-          : status;
+    : warning
+      ? 'Edit refused'
+      : failed
+        ? (hasExit ? `Exit ${part.exitCode}` : 'Failed')
+        : downloading && downloadLabel
+          ? downloadLabel
+          : drawingCall && running
+            ? 'Drawing'
+            : status;
   const detail = part.error || output || '(no output)';
 
   // A chip only when the call reached outside the project: green when the policy
@@ -1880,8 +1886,11 @@ export function renderTool(part) {  const status = String(part.status || 'unknow
   const failNote = failed
     ? String(part.error || output || '').split(/\r?\n/).map((l) => l.trim()).find(Boolean) || ''
     : '';
+  const warningNote = warning
+    ? String(part.error || output || '').split(/\r?\n/).map((l) => l.trim()).find(Boolean) || ''
+    : '';
 
-  return `<div class="tool-card${open ? ' open' : ''}" data-tool-card="${esc(id)}"${file ? ` data-file="${esc(file)}"` : ''}>
+  return `<div class="tool-card${open ? ' open' : ''}${warning ? ' is-warning' : ''}" data-tool-card="${esc(id)}"${file ? ` data-file="${esc(file)}"` : ''}>
     <div class="tool-head" role="button" tabindex="0" data-tool-toggle="${esc(id)}" aria-expanded="${open}" aria-controls="${esc(id)}-detail">
       <span class="status-dot ${cls}" role="img" aria-label="${esc(label)}"></span>
       <span class="tool-name">${esc(toolLabel(part))}</span>
@@ -1891,13 +1900,13 @@ export function renderTool(part) {  const status = String(part.status || 'unknow
       ${liveHtml}${tookHtml}
       ${stopChip}${openChip}${getChip}<span class="tool-target" title="${esc(target)}">${esc(target)}</span>
       ${permChip}
-      ${quietPill ? '' : `<span class="tool-state state-pill ${cls}"${failNote ? ` title="${esc(failNote.slice(0, 240))}"` : ''}>${esc(label)}</span>`}
+      ${quietPill ? '' : `<span class="tool-state state-pill ${cls}"${warningNote || failNote ? ` title="${esc((warningNote || failNote).slice(0, 240))}"` : ''}>${esc(label)}</span>`}
       <span class="tool-chev" aria-hidden="true">›</span>
     </div>
     <div class="tool-detail" id="${esc(id)}-detail"${open ? '' : ' hidden'}>
       ${input ? `<div class="tool-body"><pre>${esc(input)}</pre></div>` : ''}
       ${output ? `<div class="tool-body"><pre${failed ? ' class="is-error"' : ''}>${esc(output)}</pre></div>` : ''}
-      ${part.error ? `<div class="tool-body"><pre class="is-error">${esc(part.error)}</pre></div>` : ''}
+      ${part.error ? `<div class="tool-body"><pre class="${warning ? 'is-warning' : 'is-error'}">${esc(part.error)}</pre></div>` : ''}
     </div>
   </div>`;
 }

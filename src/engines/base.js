@@ -324,6 +324,11 @@ export function normalizeMessage(raw) {
         );
         const ok =
           !error && !/error|fail/i.test(rawStatus) && !(exitCode !== null && exitCode !== 0) && !looksBroken;
+        // The read-before-edit guard refuses to act on a stale copy; that is a
+        // request for one extra read, not a broken tool. The message is the only
+        // structured marker the engine carries across its tool-error boundary, and
+        // the plugin's wording starts with this exact prefix (read-before-edit).
+        const warning = /^Edit refused:/.test(String(error || '').trim());
 
         msg.parts.push({
           type: 'tool',
@@ -336,7 +341,8 @@ export function normalizeMessage(raw) {
           error,
           ok,
           exitCode,
-          failed: !ok,
+          warning,
+          failed: !ok && !warning,
           // The engine stamps every tool part; this is what makes the census
           // able to say how *fast* a tool is, not just whether it worked.
           startedAt: part.time?.created ?? null,

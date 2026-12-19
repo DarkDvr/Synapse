@@ -54,6 +54,10 @@ the grid can make definite. `panel.css` owns the two-column stage now.
   width and height and paint as a 4px square.
 - **No duplicate status labels:** a failed tool card shows the `Failed` pill only,
   a failed probe row the `Error` button only.
+- **A warning is still a tool call, not an alarm.** The read-before-edit guard's refusal
+  tints only that edit card amber (border, name, dot, `Edit refused` pill); its full
+  sentence lives inside the expandable detail and pill tooltip, not as another chat
+  post. A real broken edit keeps the red error treatment.
 - **Scrollbars are ours.** `::-webkit-scrollbar` styled thin and dark (plus
   `scrollbar-width` / `scrollbar-color`) — Chromium stops drawing its native bar
   the moment that pseudo-element is styled, which is what removes the Windows

@@ -3805,6 +3805,10 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
       // The engine's own copy of the result: the digest rule compares answers, and it
       // needs no extra call to get one (13 Nov).
       output: String(part.output ?? '').slice(0, 2000),
+      // A read-before-edit refusal is a warning on that call, not a failure. These
+      // ride the progress tick so a worker's trace can tint it once the call ends.
+      error: String(part.error ?? '').slice(0, 2000),
+      warning: Boolean(part.warning),
     };
   }
 

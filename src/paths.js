@@ -18,6 +18,9 @@ export const WEB_DIR = path.join(ROOT, 'web');
 // to be installed on this machine. The operator's own folders are extra paths on
 // top of this one; this one is the product.
 export const SKILLS_DIR = path.join(ROOT, 'skills');
+// Bundled OpenCode plugin: refuse a file edit when that session has not read the
+// current version. The engine loads it from its isolated config (see opencode.js).
+export const READ_BEFORE_EDIT_PLUGIN = path.join(ROOT, 'src', 'engine-plugins', 'read-before-edit');
 export const DATA_DIR = path.join(ROOT, 'data');
 export const LOGS_DIR = path.join(ROOT, 'logs');
 // "Always Allow" choices, by session. Kept on disk so a restart does not make the

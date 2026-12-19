@@ -661,6 +661,36 @@ denied before a card exists. **Zero is a real wait (29 Oct)**: `timeoutSec: 0` d
 answers `once` on the next microtask with `decidedBy: 'full-auto'` and `asked: false`, so the chip is
 green. The setting is read on every ask and `retime()` re-arms open cards.
 
+**A stale edit is refused before it writes (19 Dec).** The operator and a model edit the same file in turns:
+the model adds a page, the operator edits it, the model works on it again. Synapse now bundles a local
+OpenCode V2 plugin at `src/engine-plugins/read-before-edit/` and registers it under `plugins` in the
+engine's isolated config (other operator plugins are preserved, and repeated config writes do not duplicate
+it). It uses `ctx.tool.hook('execute.before'/'execute.after')`, so the refusal happens inside the engine
+before the built-in tool executes; it is not a prompt reminder or a permission card. The model receives it
+as that edit call's `Tool.Error` and the turn continues.
+
+- **The guard is per model session**, keyed by the canonical absolute path. A successful `read` records the
+  file's SHA-256 only when the hash is the same before and after the read (an operator save during the read
+  is a mixed observation and records nothing). A failed read records nothing. Any agent's own read is not
+  evidence another session saw the file.
+- **`edit` and `write` on an existing file are checked against that baseline.** Equal hash: allowed.
+  Different hash: `Edit refused: <path> changed on disk since you last read it. Read the updated version
+  before editing it again. Nothing was written.` No read at all: `Edit refused: you have not read the current
+  version of <path>. Read the file before editing it. Nothing was written.` The built-in tool never runs on
+  a refusal, so even an oldString that still matches elsewhere cannot carry the stale edit through.
+- **Its own successful write becomes the next baseline**, so consecutive edits work without re-reading its
+  own output. Creating a new file has no content to lose and needs no read; a missing or unreadable existing
+  file is left to the engine's normal error. The direct file tools are the cooperative boundary: an
+  unrestricted shell redirect can still bypass it, the same limit as policy.
+- **The refusal is an amber warning on that one tool call, not a red failure.** Normalized tool parts carry
+  `warning: true` and do not increment failed-tool stats; the page shows the edit name, target and
+  `Edit refused` pill in the warning palette, keeps the full wording inside the expandable detail (and
+  tooltip), and adds no chat alarm, toast or synthetic post. Ordinary broken edits stay red. Worker traces
+  carry `warning` and `error` on their tool notes through `runs.js` → `live-runs.js` → `traces.js` and use
+  the same amber treatment. In a scratch 2.4.5 engine with a mock model, a matching `edit` based on an
+  operator-saved copy was refused, the model re-read and its retry succeeded, and its own following edit was
+  allowed without another read.
+
 **A refusal explains itself, through a synthetic note.** The reply body's `message` is dropped on the
 reject path in 2.1.2 — the error is always "The user declined this tool call" — so the gate follows the
 rejection with a `synthetic` message: why, that a workaround is not allowed, and where to escalate

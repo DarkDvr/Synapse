@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { OpenCodeEngine } from '../src/engines/opencode.js';
 import { normalize } from '../src/config.js';
+import { READ_BEFORE_EDIT_PLUGIN } from '../src/paths.js';
 import { tmpdir } from './tmpdir.mjs';
 
 const checks = [];
@@ -60,6 +61,28 @@ const written = (dirs) => JSON.parse(fs.readFileSync(path.join(dirs.config, 'ope
   // not a budget and is always ours (9 Dec).
   check('0 writes no keep budget, so the engine keeps its own', !cfg.compaction?.keep, JSON.stringify(cfg.compaction));
   check('but the background switch is still pinned', cfg.compaction?.background === false, JSON.stringify(cfg.compaction));
+}
+
+// Every launch loads Synapse's read-before-edit guard without losing operator plugins.
+{
+  const dirs = home();
+  const custom = { package: '/somewhere/operator-plugin', options: { strict: true } };
+  fs.writeFileSync(
+    path.join(dirs.config, 'opencode', 'opencode.json'),
+    JSON.stringify({
+      plugins: ['opencode-operator-plugin', custom, { package: READ_BEFORE_EDIT_PLUGIN, options: { managedBy: 'synapse.read-before-edit' } }],
+    }),
+    'utf8',
+  );
+  const engine = new OpenCodeEngine({}, { logger: silentLogger() });
+  engine.ensureEngineConfig(dirs);
+  engine.ensureEngineConfig(dirs);
+  const cfg = written(dirs);
+  const ours = (cfg.plugins || []).filter((p) => p?.options?.managedBy === 'synapse.read-before-edit');
+  check('the read-before-edit guard is registered as a bundled local plugin', ours.length === 1 && ours[0].package === READ_BEFORE_EDIT_PLUGIN, JSON.stringify(cfg.plugins));
+  check('its entry point exists', fs.existsSync(path.join(READ_BEFORE_EDIT_PLUGIN, 'index.js')), READ_BEFORE_EDIT_PLUGIN);
+  check('operator plugins survive the rebuild', cfg.plugins?.some((p) => p === 'opencode-operator-plugin') && cfg.plugins?.some((p) => p?.package === custom.package), JSON.stringify(cfg.plugins));
+  check('repeated config writes do not duplicate the guard', (cfg.plugins || []).length === 3, JSON.stringify(cfg.plugins));
 }
 
 // A provider limit is still written, and the two do not fight over the same keys.
@@ -210,4 +233,3 @@ process.exit(failed.length ? 1 : 0);
   const cfg = written(dirs);
   check('no switch from the harness writes no compaction block', !('compaction' in cfg), JSON.stringify(cfg.compaction));
 }
-

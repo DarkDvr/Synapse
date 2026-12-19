@@ -149,23 +149,28 @@ export function renderTrace(t) {
     const took = /(?:Rendered|Edited|Downloaded)\b[\s\S]*?\bin ([\d.]+)s/i.exec(String(tool?.output || ''));
     const tookHtml = took ? `<span class="tool-took" title="the whole render, cleanup included">(${Math.round(Number(took[1]))} sec)</span>` : '';
     const output = String(tool?.output || '').trim();
+    const refusal = String(tool?.error || '').trim();
+    const warning = Boolean(tool?.warning) || /^Edit refused:/.test(refusal || output);
+    const errorBody = warning && (refusal || output)
+      ? `<div class="tool-body"><pre class="is-warning">${esc(refusal || output)}</pre></div>`
+      : '';
     const bodies = [
       input ? `<div class="tool-body"><pre>${esc(input)}</pre></div>` : '',
-      output ? `<div class="tool-body"><pre>${esc(output)}</pre></div>` : '',
+      warning ? errorBody : output ? `<div class="tool-body"><pre>${esc(output)}</pre></div>` : '',
     ].join('');
     // The same card the Architect's tool call wears, body and all: one component, one
     // place, and the head's toggle is the chat's own (11 Dec).
     const head =
       `<div class="tool-head" role="button" tabindex="0" data-tool-toggle="${esc(key)}" ` +
       `aria-expanded="${open ? 'true' : 'false'}" aria-controls="${esc(key)}-detail">` +
-      `<span class="status-dot ok" role="img" aria-label="tool call"></span>` +
+      `<span class="status-dot ${warning ? 'warn' : 'ok'}" role="img" aria-label="${warning ? 'edit refused' : 'tool call'}"></span>` +
       `<span class="tool-name">${esc(toolNameLabel(name))}</span>` +
       `${liveHtml}${tookHtml}${leaseClock(tool, lease)}${openChip}${getChip}` +
       `<span class="tool-target" title="${esc(target)}">${esc(target)}</span>` +
       `${bodies ? '<span class="tool-chev" aria-hidden="true">›</span>' : ''}` +
       `</div>`;
     return (
-      `<div class="tool-card trace-card${open ? ' open' : ''}" data-tool-card="${esc(key)}"${line}${fileAttr}>` +
+      `<div class="tool-card trace-card${warning ? ' is-warning' : ''}${open ? ' open' : ''}" data-tool-card="${esc(key)}"${line}${fileAttr}>` +
       head +
       (bodies ? `<div class="tool-detail" id="${esc(key)}-detail"${open ? '' : ' hidden'}>${bodies}</div>` : '') +
       `</div>`

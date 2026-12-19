@@ -11,7 +11,7 @@ import { mirrorSteer } from '../src/shell-mirror.js';
 
 installPage();
 const { state } = await import('../web/state.js');
-const { renderTranscript, transcriptWiring, renderMessage } = await import('../web/transcript.js');
+const { renderTranscript, transcriptWiring, renderMessage, renderTool } = await import('../web/transcript.js');
 const {
   resetCompactions,
   noteCompactionLifecycle,
@@ -27,7 +27,7 @@ const {
 const { EV } = await import('../web/events.js');
 const { steerStore } = await import('../web/steer.js');
 const { chatScrollWiring } = await import('../web/chat-scroll.js');
-const { traceKeyOf } = await import('../web/traces.js');
+const { traceKeyOf, renderTrace } = await import('../web/traces.js');
 
 // The five things app.js hands these modules at boot. A renderer that is missing one
 // throws by design, so the test names them out loud rather than mocking them away.
@@ -1093,6 +1093,84 @@ test('a worker’s running image call wears the renderer’s step', async () => 
   } finally {
     state.comfyProgress = before;
   }
+});
+
+test('a read-before-edit refusal wears amber on that edit card, not a red failure or a separate alarm', () => {
+  const at = Date.now();
+  const message = 'Edit refused: app/ui/index.html changed on disk since you last read it. Read the updated version before editing it again. Nothing was written.';
+  const part = {
+    id: 'edit-call-1',
+    type: 'tool',
+    name: 'edit',
+    status: 'error',
+    input: { path: 'app/ui/index.html', oldString: '<main>', newString: '<main class="new">' },
+    error: message,
+    failed: false,
+    warning: true,
+    _k: 'part:edit-call-1',
+  };
+  const html = renderTool(part);
+  assert.match(html, /class="tool-card is-warning"/, 'the refused edit is not tinted as a warning');
+  assert.match(html, /class="status-dot warn"/, 'the edit dot is not amber');
+  assert.match(html, /class="tool-state state-pill warn"[^>]*title="Edit refused: app\/ui\/index\.html/, 'the warning chip does not explain itself');
+  assert.match(html, />Edit refused<\/span>/, 'the node does not say what happened');
+  assert.match(html, /<pre class="is-warning">Edit refused: app\/ui\/index\.html changed on disk/, 'the wording is not inside the card');
+  assert.doesNotMatch(html, /is-error|status-dot err|state-pill err/, 'a refusal to act on a stale copy was painted as a failed tool');
+
+  // Even from an older server that did not normalize warning, the deliberate prefix does not become red.
+  const inferred = renderTool({ ...part, warning: undefined, failed: true });
+  assert.match(inferred, /is-warning/);
+  assert.doesNotMatch(inferred, /is-error|status-dot err|state-pill err/);
+
+  // A genuine broken edit keeps the existing red failure design.
+  const broken = renderTool({
+    ...part,
+    error: 'Could not find oldString in app/ui/index.html. It must match exactly.',
+    failed: true,
+    warning: false,
+  });
+  assert.match(broken, /class="status-dot err"/);
+  assert.match(broken, /state-pill err/);
+  assert.match(broken, /<pre class="is-error">Could not find oldString/);
+  assert.doesNotMatch(broken, /is-warning/);
+
+  const page = reset([
+    { id: 'u1', type: 'user', text: 'Add the next page.', created: at - 5000 },
+    { id: 'a1', type: 'assistant', created: at - 2000, completed: at, parts: [part] },
+  ]);
+  renderTranscript();
+  const chat = page.innerHTML;
+  assert.match(chat, /class="tool-card is-warning"/);
+  assert.equal((chat.match(/Edit refused:/g) || []).length, 2, 'the wording appears as chip tooltip and detail, not as an extra chat post');
+  assert.doesNotMatch(chat, /msg[^"]*is-warning|toast/, 'the refusal became a chat-wide alert');
+});
+
+test('a worker’s refused edit is an amber tool card with the wording inside', () => {
+  const message = 'Edit refused: app/ui/index.html changed on disk since you last read it. Read the updated version before editing it again. Nothing was written.';
+  const html = renderTrace({
+    key: 'k-guard',
+    role: 'coder-1',
+    task: 't1',
+    startedAt: 1,
+    finishedAt: 2,
+    notes: [{
+      at: 2,
+      text: 'editing app/ui/index.html',
+      tool: {
+        id: 'c-guard',
+        name: 'edit',
+        target: 'app/ui/index.html',
+        input: JSON.stringify({ path: 'app/ui/index.html', oldString: '<main>', newString: '<main class="new">' }),
+        output: '',
+        error: message,
+        warning: true,
+      },
+    }],
+  });
+  assert.match(html, /class="tool-card trace-card is-warning"/);
+  assert.match(html, /class="status-dot warn"[^>]*aria-label="edit refused"/);
+  assert.match(html, /<pre class="is-warning">Edit refused: app\/ui\/index\.html changed on disk/);
+  assert.doesNotMatch(html, /is-error|status-dot err|state-pill err/);
 });
 
 test('a compaction appears on its first delta without resetting the render guard', () => {

@@ -747,6 +747,16 @@ export function handleRunEvent(ev) {
       const seen = callId
         ? trace.notes.some((n) => (typeof n === 'object' ? String(n?.tool?.id || '') === callId : false))
         : trace.notes.some((n) => (typeof n === 'string' ? n : n?.text) === line);
+      // Progress repeats the latest call on every tick. Its result arrives on a later
+      // tick, including a read-before-edit refusal that turns the call amber.
+      const drawn = callId
+        ? trace.notes.find((n) => n && typeof n === 'object' && String(n?.tool?.id || '') === callId)
+        : null;
+      if (drawn?.tool) {
+        drawn.tool.output = String(run.tool.output || '');
+        drawn.tool.error = String(run.tool.error || '');
+        drawn.tool.warning = Boolean(run.tool.warning);
+      }
       if (!repeated && !seen) {
         // The tool object rides the note so the trace can draw the Architect's
         // one-line card; `text` is the floor when the operator turns the cards off
@@ -765,6 +775,8 @@ export function handleRunEvent(ev) {
             file: String(run.tool.file || ''),
             input: String(run.tool.input || ''),
             output: String(run.tool.output || ''),
+            error: String(run.tool.error || ''),
+            warning: Boolean(run.tool.warning),
           },
         });
         if (trace.notes.length > 60) trace.notes.splice(0, trace.notes.length - 60);
