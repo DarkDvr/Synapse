@@ -152,21 +152,21 @@ test('the create model defaults to krea2 when omitted, blank, or passed as Krea2
 });
 
 test('a create model this harness does not offer is refused rather than rendered as Krea2', () => {
-  const picked = normalizeCreateModel('dirty_moss');
-  assert.match(picked.error, /does not have image model "dirty_moss"/);
+  const picked = normalizeCreateModel('unknown_model');
+  assert.match(picked.error, /does not have image model "unknown_model"/);
   assert.doesNotMatch(picked.error, /Available|krea2|krea 2/i, 'a refusal does not list accepted names');
   assert.equal(picked.model, undefined);
 });
 
-test('dirtymoss, in any case, selects its workflow while omitted and krea2 keep the configured one', () => {
+test('moss, in any case, selects its workflow while omitted and krea2 keep the configured one', () => {
   const configured = path.join(ROOT, 'configured-krea2.json');
-  const dirtyMoss = path.join(ROOT, 'data', 'comfy', 'synapse_dirty_moss_v3_api.json');
-  assert.ok(fs.existsSync(dirtyMoss), 'the Dirty Moss workflow file exists');
-  for (const value of ['dirtymoss', 'DirtyMoss', ' DIRTYMOSS ']) {
+  const moss = path.join(ROOT, 'data', 'comfy', 'synapse_moss_v3_api.json');
+  assert.ok(fs.existsSync(moss), 'the Moss workflow file exists');
+  for (const value of ['moss', 'Moss', ' MOSS ']) {
     const picked = normalizeCreateModel(value);
     assert.equal(picked.error, undefined, JSON.stringify(value));
-    assert.equal(picked.model, 'dirtymoss', JSON.stringify(value));
-    assert.equal(workflowForCreateModel(picked.model, configured), dirtyMoss);
+    assert.equal(picked.model, 'moss', JSON.stringify(value));
+    assert.equal(workflowForCreateModel(picked.model, configured), moss);
   }
   for (const value of [undefined, '', 'krea2', 'KREA2']) {
     const picked = normalizeCreateModel(value);

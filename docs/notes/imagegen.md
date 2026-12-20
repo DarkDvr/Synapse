@@ -69,27 +69,28 @@ subgraph definitions, `SetNode`/`GetNode` pairs and group bypassers. Pressing
 `Workflow > Export (API)` is the whole conversion, and the tool refuses the editor file by
 name rather than sending something that will fail obscurely.
 
-**Dirty Moss V3 (21 Dec).** The operator supplied an API export for Dirty Moss V3. A copy of
+**Moss V3 (21 Dec).** The operator supplied an API export for Moss V3. A copy of
 the Krea2 Synapse graph, changed over to that model, sits at
-`data\comfy\synapse_dirty_moss_v3_api.json`. Krea2 remains the configured create workflow:
+`data\comfy\synapse_moss_v3_api.json`. Krea2 remains the configured create workflow:
 `imagegen.workflow` points at `synapse_krea2_turbo_api.json`, and only an explicit model
-argument selects Dirty Moss. The copy keeps Synapse's four-slot
+argument selects Moss. The copy keeps Synapse's four-slot
 `Lora Loader Stack (rgthree)`, size Int nodes, project `SaveImageKJ`, style-selector prompt
 path, and the bypassed SeedVR2 nodes. Only the model path and its settings come from the
-Dirty Moss export: `Dirty-MossV3.safetensors`, `qwen3.5_9b_int8_convrot.safetensors` through
+export: `Dirty-MossV3.safetensors` (the loader's own filename, kept as supplied),
+`qwen3.5_9b_int8_convrot.safetensors` through
 the `moss_image` CLIP loader, `flux2-vae.safetensors`, AuraFlow shift 5, and 25 steps / CFG 3
-/ euler / beta. The default `SaveImageKJ` prefix is renamed to `DirtyMoss_v3_`. The export's
+/ euler / beta. The default `SaveImageKJ` prefix is renamed to `Moss_v3_`. The export's
 dynamic size branches and `Power Lora Loader (rgthree)` are replaced by the Krea2 Synapse
-machinery: fixed size Int nodes and the four-slot stack the image tool can fill. No Dirty
-Moss render has been run yet.
+machinery: fixed size Int nodes and the four-slot stack the image tool can fill. No Moss
+render has been run yet.
 
 `imagegen_create` takes an optional `model` argument (21 Dec). Omitting it, leaving it blank
-or passing `krea2` uses the configured Krea2 workflow; passing `dirtymoss` in any case uses
-`data\comfy\synapse_dirty_moss_v3_api.json` instead. Another name is refused before a
+or passing `krea2` uses the configured Krea2 workflow; passing `moss` in any case uses
+`data\comfy\synapse_moss_v3_api.json` instead. Another name is refused before a
 permission card or render rather than quietly rendering Krea2. The tool schema gives the
 property only a string type and the `krea2` default — no description, enum, or hint about
 other values — a refusal does not list the accepted names, and render replies, progress and
-permission text do not name the model used. Models are not told the Dirty Moss selector;
+permission text do not name the model used. Models are not told the Moss selector;
 only the operator supplies it. The edit tool has no `model` argument and keeps its own
 workflow.
 

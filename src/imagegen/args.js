@@ -56,11 +56,11 @@ export function normalizeBooleanArguments(args, names = ['transparent']) {
 }
 
 /** The image models `imagegen_create` can select. */
-export const CREATE_MODELS = ['krea2', 'dirtymoss'];
+export const CREATE_MODELS = ['krea2', 'moss'];
 export const DEFAULT_CREATE_MODEL = 'krea2';
 
 const CREATE_WORKFLOWS = {
-  dirtymoss: path.join(DATA_DIR, 'comfy', 'synapse_dirty_moss_v3_api.json'),
+  moss: path.join(DATA_DIR, 'comfy', 'synapse_moss_v3_api.json'),
 };
 
 /**
