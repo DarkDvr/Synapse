@@ -37,6 +37,7 @@ import {
   booleanArgSchema,
   normalizeBooleanArguments,
   normalizeCreateModel,
+  workflowForCreateModel,
   DEFAULT_CREATE_MODEL,
 } from '../imagegen/args.js';
 import { HEAVY_RESOURCES } from '../resource-arbiter.js';
@@ -381,7 +382,7 @@ const batchOps = {
     const templateFile = String(
       job.editing
         ? job.cfg.editWorkflow || IMAGE_EDIT_WORKFLOW_FILE
-        : job.cfg.workflow || IMAGE_WORKFLOW_FILE,
+        : workflowForCreateModel(job.args.model, job.cfg.workflow || IMAGE_WORKFLOW_FILE),
     );
     if (job.editing && !fs.existsSync(templateFile)) {
       return {

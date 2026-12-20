@@ -4,6 +4,8 @@
 // the text "true"/"True" in its tool call. The harness validates the call against the
 // schema before this MCP server runs, so the schema has to let the text through and the
 // server has to read it. JSON booleans are unchanged.
+import path from 'node:path';
+import { DATA_DIR } from '../paths.js';
 
 /** The string spellings accepted in addition to a real JSON boolean. */
 export const BOOLEAN_STRINGS = ['true', 'false', 'True', 'False', 'TRUE', 'FALSE'];
@@ -54,8 +56,12 @@ export function normalizeBooleanArguments(args, names = ['transparent']) {
 }
 
 /** The image models `imagegen_create` can select. */
-export const CREATE_MODELS = ['krea2'];
+export const CREATE_MODELS = ['krea2', 'dirtymoss'];
 export const DEFAULT_CREATE_MODEL = 'krea2';
+
+const CREATE_WORKFLOWS = {
+  dirtymoss: path.join(DATA_DIR, 'comfy', 'synapse_dirty_moss_v3_api.json'),
+};
 
 /**
  * Normalize `imagegen_create`'s optional `model` argument.
@@ -73,4 +79,14 @@ export function normalizeCreateModel(value) {
     };
   }
   return { model: text };
+}
+
+/**
+ * The workflow a normalized create model renders with.
+ *
+ * Krea2 is the configured create workflow. A named alternative uses its own template;
+ * an unrecognized name never reaches this function because normalization refuses it.
+ */
+export function workflowForCreateModel(model, configuredWorkflow) {
+  return CREATE_WORKFLOWS[model] || configuredWorkflow;
 }
