@@ -297,6 +297,7 @@ contract('Prohibited adds a typed path in the table’s last row, not a picker',
 // model aside at the limit. The setting is a number beside the switch.
 contract('the loop setting is a count, and the card says what happened', () => {
   const js = ui();
+  assert.match(read('web/settings-panes.js'), /setGroup\(\s*'Looping \(local models only\)',/, 'the section header says the loop guard applies to local models only');
   assert.match(js, /worker\.loopLimit/);
   assert.match(js, /asking it to carry on/);
   assert.match(js, /marked ISSUES, next coder/);

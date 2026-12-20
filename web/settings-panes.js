@@ -206,7 +206,7 @@ function settingsEngine(c) {
 function settingsWorkers(c) {
   return [
     setGroup(
-      'Looping',
+      'Looping (local models only)',
       `<label class="set-check" title="Beta, experimental. Watches for a repeat — the same tool call four times in a window of twelve, or the same read-only answer three times — in a delegated run (interrupt and nudge) and in the operator's own turn (a steer, never an interrupt). It has produced false strikes on real work; off by default until it earns trust.">` +
         `<input data-path="worker.loopGuard" type="checkbox" ${c.worker?.loopGuard === true ? 'checked' : ''} />` +
         `<span>Detect looping (beta, experimental)</span></label>` +
