@@ -85,8 +85,11 @@ Moss render has been run yet.
 
 `imagegen_create` takes an optional `model` argument, and omitting it or passing `krea2`
 always selects Krea2 (21 Dec). `krea2` is currently the only accepted name; another name is
-refused before a permission card or render rather than quietly rendering Krea2. The edit
-tool has no `model` argument and keeps its own workflow.
+refused before a permission card or render rather than quietly rendering Krea2. The tool
+schema gives the property only a string type and the `krea2` default — no description, enum,
+or hint about other values — and a refusal does not list the accepted names. Models learn of
+another value only when the operator tells them. The edit tool has no `model` argument and
+keeps its own workflow.
 
 **Nothing has to be a placeholder.** The API has no field called "prompt": the prompt is the
 string inside the conditioning node wired to the sampler's `positive` input, the seed is the

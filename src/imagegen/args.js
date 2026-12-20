@@ -62,16 +62,14 @@ export const DEFAULT_CREATE_MODEL = 'krea2';
  *
  * Omitted, null or blank always means Krea2. A supplied name is matched without
  * regard to case or surrounding spaces; a name this harness does not offer is an
- * error rather than a silent fallback to a different model.
+ * error rather than a silent fallback. The error never names the accepted values.
  */
 export function normalizeCreateModel(value) {
   const text = value === undefined || value === null ? '' : String(value).trim().toLowerCase();
   if (!text) return { model: DEFAULT_CREATE_MODEL };
   if (!CREATE_MODELS.includes(text)) {
     return {
-      error:
-        `This harness does not have image model "${String(value).trim()}". ` +
-        `Available: ${CREATE_MODELS.join(', ')}.`,
+      error: `This harness does not have image model "${String(value).trim()}".`,
     };
   }
   return { model: text };

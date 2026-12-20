@@ -123,7 +123,11 @@ test('the image tool advertises both forms for transparent and a list for loras'
     assert.equal(DEFAULT_CREATE_MODEL, 'krea2');
     assert.equal(create.inputSchema.properties.model.type, 'string');
     assert.equal(create.inputSchema.properties.model.default, 'krea2');
-    assert.match(create.inputSchema.properties.model.description, /Defaults to `krea2`/);
+    assert.deepEqual(
+      Object.keys(create.inputSchema.properties.model).sort(),
+      ['default', 'type'],
+      'the model property has no description, enum, or other hint',
+    );
     assert.equal(create.inputSchema.required.includes('model'), false, 'model is optional');
     assert.equal(edit.inputSchema.properties.model, undefined, 'only imagegen_create has the model argument');
     assert.doesNotMatch(
@@ -148,6 +152,6 @@ test('the create model defaults to krea2 when omitted, blank, or passed as Krea2
 test('a create model this harness does not offer is refused rather than rendered as Krea2', () => {
   const picked = normalizeCreateModel('dirty_moss');
   assert.match(picked.error, /does not have image model "dirty_moss"/);
-  assert.match(picked.error, /Available: krea2/);
+  assert.doesNotMatch(picked.error, /Available|krea2|krea 2/i, 'a refusal does not list accepted names');
   assert.equal(picked.model, undefined);
 });

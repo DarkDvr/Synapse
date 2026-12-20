@@ -135,9 +135,6 @@ const TOOL = {
       model: {
         type: 'string',
         default: DEFAULT_CREATE_MODEL,
-        description:
-          'The image model to render with. Defaults to `krea2`; `krea2` is the only model currently ' +
-          'available.',
       },
     },
     required: ['prompt'],
