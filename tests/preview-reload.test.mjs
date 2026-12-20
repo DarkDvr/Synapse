@@ -91,3 +91,39 @@ test('a hidden box keeps its picture, so showing it again is instant', () => {
   assert.equal(probe.loads(), 2, 'a new picture was not loaded');
   assert.equal(probe.src(), `data:image/png;base64,BBBBBB`);
 });
+
+test('a rewritten project picture is fetched again when its chip is hovered after closing', () => {
+  installPage();
+  state.sessionId = 'ses_1';
+  state.view = 'session';
+  state.projects = [{ id: 'p1', name: 'Adamant', directory: 'F:/proj', sessions: [{ id: 'ses_1' }] }];
+  const box = document.getElementById('attachPreview');
+  const probe = counted();
+  // Both assistant bubbles named the same project path, but the second picture
+  // overwrote the first on disk before its message appeared.
+  const chip = { dataset: { src: '.project/shots/ss-armor-card-preview.png', alt: 'Armor card preview.png' } };
+  composer.showChatImagePreview(chip);
+  const first = probe.src();
+  assert.equal(probe.loads(), 1, 'the first hover did not fetch the project picture');
+  assert.match(first, /^\/api\/image\?dir=F%3A%2Fproj&path=\.project%2Fshots%2Fss-armor-card-preview\.png&_preview=\d+-\d+$/);
+  probe.img.onload();
+  assert.equal(box.hidden, false);
+
+  // Closing and reopening the same path must not reuse the already-decoded old bitmap.
+  composer.hideAttachPreview();
+  assert.equal(box.hidden, true);
+  composer.showChatImagePreview(chip);
+  const second = probe.src();
+  assert.equal(probe.loads(), 2, 'the same path was treated as an immutable data URI');
+  assert.notEqual(second, first, 'the reopened project URL was not refreshed');
+  assert.match(second, /&_preview=\d+-\d+$/);
+  assert.equal(box.hidden, true, 'the old decoded picture remained visible while the fresh one loaded');
+  probe.img.onload();
+  assert.equal(box.hidden, false, 'the fresh project picture did not appear');
+
+  // Transcript redraws re-hover the same visible chip many times a minute; that
+  // must still reuse the fresh picture instead of restarting every load.
+  composer.showChatImagePreview(chip);
+  composer.showChatImagePreview(chip);
+  assert.equal(probe.loads(), 2, 'a redraw-driven re-hover reloaded the current picture');
+});

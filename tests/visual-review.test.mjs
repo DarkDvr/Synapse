@@ -359,9 +359,13 @@ test('--diff finds a moved control, keeps the mock intact, and can gate on it', 
     const { diff } = JSON.parse(r.stdout.split('\n').find((l) => l.includes('"diff"')));
     assert.ok(diff.percent > 0, 'a changed page differs from the mock');
     assert.ok(diff.regions >= 1, 'the change has to be somewhere, and the region names it');
+    // The mock's height can be a few pixels over --height when content overflows.
+    // Compare against the picture that was actually compared, not a guessed frame.
+    const mockSize = fs.readFileSync(mock);
+    const frame = { width: mockSize.readUInt32BE(16), height: mockSize.readUInt32BE(20) };
     for (const b of diff.boxes) {
       assert.ok(b.x >= 0 && b.y >= 0 && b.w > 0 && b.h > 0, 'a region is a positive rectangle');
-      assert.ok(b.x + b.w <= 400 && b.y + b.h <= 320, 'a region stays inside the picture');
+      assert.ok(b.x + b.w <= frame.width && b.y + b.h <= frame.height, 'a region stays inside the picture');
     }
     assert.deepEqual(fs.readFileSync(mock), mockBytes, 'the mock is the reference and is never rewritten');
     assert.ok(fs.existsSync(path.join(dir, 'page-400-build.png')), 'the build render has its own name');

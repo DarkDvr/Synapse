@@ -863,9 +863,16 @@ let previewTimer = 0;
 // What the box is already showing. A live turn rebuilds the transcript dozens of times a
 // minute, so a hover over the same chip arrives again and again; assigning `img.src` each
 // time made the browser decode the picture again from nothing, and the box sat there with
-// its name and an empty frame while a full-page screenshot loaded (2 Dec). The bytes are
-// the same bytes: only a different picture is a new request.
+// its name and an empty frame while a full-page screenshot loaded (2 Dec). The bytes in
+// an attachment are fixed, so those need one load only. A /api/image URL names a project
+// file, and that file can be rewritten at the same path between turns (20 Dec: the armor
+// card preview); that URL must be checked again when the preview reopens. The fresh URL
+// carries a request nonce because the old decoded picture otherwise stays in the element.
 let previewSrc = '';
+let previewLoading = false;
+let previewRequest = 0;
+let previewCheckedAt = 0;
+const PREVIEW_RECHECK_MS = 1000;
 
 /** The chat panel's own room, with a small inset so the preview never touches an edge. */
 function previewFrame() {
@@ -909,18 +916,31 @@ function previewFor(anchor, src, name) {
   // A picture that is already decoded appears at once. A new one is shown when its bytes
   // are in — an empty frame with a title is what the operator photographed, and it reads
   // as a picture that never arrives (2 Dec).
-  if (previewSrc === src) {
+  const projectFile = src.startsWith('/api/image?');
+  const same = previewSrc === src;
+  if (same && previewLoading) {
+    if (!box.hidden) placePreviewBox();
+    return;
+  }
+  if (same && (!projectFile || (box.hidden === false && Date.now() - previewCheckedAt < PREVIEW_RECHECK_MS))) {
     box.hidden = false;
     placePreviewBox();
     return;
   }
   previewSrc = src;
+  previewLoading = true;
+  previewCheckedAt = Date.now();
+  const request = (previewRequest += 1);
   const show = () => {
+    if (request !== previewRequest) return;
+    previewLoading = false;
     box.hidden = false;
     placePreviewBox();
   };
   img.onload = show;
   img.onerror = () => {
+    if (request !== previewRequest) return;
+    previewLoading = false;
     // Say which kind of nothing this is. A chip outlives its file: a model's own tidy-up
     // can delete `.project/shots`, and then the picture behind an old answer is gone —
     // "could not be loaded" left the operator asking whether the message was too old for
@@ -938,7 +958,9 @@ function previewFor(anchor, src, name) {
       })
       .catch(() => said('could not be loaded'));
   };
-  img.src = src;
+  // The server already sends no-store. A changing URL is still needed: the preview <img>
+  // keeps its old decoded bitmap when handed the same src after the file was overwritten.
+  img.src = projectFile ? `${src}&_preview=${Date.now()}-${request}` : src;
 }
 
 /** Centre the open preview in the chat panel. */
@@ -958,6 +980,9 @@ export function hideAttachPreview() {
   if (!box) return;
   box.hidden = true;
   previewAnchor = null;
+  previewRequest += 1;
+  if (previewLoading) previewSrc = '';
+  previewLoading = false;
   const img = $('attachPreviewImg');
   if (img) {
     img.onload = null;

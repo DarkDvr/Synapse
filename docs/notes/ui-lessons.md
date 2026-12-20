@@ -1326,6 +1326,16 @@ run — so they get `Allow Screen` / `Allow Sign-In` and **no Always Allow**.
   keeps the bytes on `_files` (the message has no `raw` until the engine echoes it), and
   `attachmentImage` already reads that shape — so a steer can preview its picture the
   moment it is painted instead of after the echo.
+- **A project-file URL is not an immutable attachment (20 Dec).** Adamant reused
+  `.project/shots/ss-armor-card-preview.png` for two answers; the second overwrote it
+  on disk. `/api/image` already sent `no-store`, but the preview element kept its old
+  decoded bitmap and `previewSrc === src` skipped assigning the same URL again. A
+  same-path hover kept showing the old card until another picture or a reload reset the
+  element. Attachments and message pictures are fixed `data:` bytes and still load once.
+  A `/api/image?` preview gets a request nonce when reopened (or rechecked after a
+  second); while hidden it loads fresh before appearing, while a transcript redraw
+  re-hovers the already visible picture it reuses that fresh bitmap. Tests drive the
+  same project URL through load, close, reopen and repeated re-hover.
 - **A tool card names its file only from the arguments.** `data-file` comes from
   `path`/`filePath`/`files[0]`, never from the visible target: a target is often a
   command or a pattern, and a menu that opens `npm test` in an editor is a lie. A
