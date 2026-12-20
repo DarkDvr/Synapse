@@ -115,6 +115,7 @@ test('the watcher nudges a loop once, by steer', async () => {
   const guard = createTurnGuard({
     engine,
     sessionId: 'sess_1',
+    local: true,
     log: { warn() {} },
     notify: (n) => notes.push(n),
     now: () => 1_000_000,
@@ -126,6 +127,59 @@ test('the watcher nudges a loop once, by steer', async () => {
   assert.equal(notes.length, 0, 'one strike is not news yet');
 });
 
+test('a cloud model never gets a tool-loop or pace nudge', async () => {
+  const parts = [1, 2, 3, 4].map((n) => msgPart(n));
+  const fast = {
+    id: 'cloud-step',
+    type: 'assistant',
+    parts,
+    raw: { tokens: { output: 3000 }, time: { firstToken: 0, streamed: 10_000 } },
+  };
+  const { engine, prompts } = fakeEngine({ active: ['sess_1'], messages: [fast] });
+  const notes = [];
+  const guard = createTurnGuard({
+    engine,
+    sessionId: 'sess_1',
+    local: false,
+    loops: true,
+    rateGuard: true,
+    rateMax: 200,
+    now: () => 1_000_000,
+    log: { warn() {} },
+    notify: (n) => notes.push(n),
+  });
+  await guard.poll();
+  assert.equal(prompts.length, 0, 'a cloud model was nudged for a local-only loop shape');
+  assert.equal(notes.length, 0, 'a cloud loop alarm was raised');
+  assert.equal(guard.state().strikes, 0);
+  assert.equal(guard.state().window, 0);
+});
+
+test('the same pace and repeated tools still nudge a local model', async () => {
+  const parts = [1, 2, 3, 4].map((n) => msgPart(n));
+  const fast = {
+    id: 'local-step',
+    type: 'assistant',
+    parts,
+    raw: { tokens: { output: 3000 }, time: { firstToken: 0, streamed: 10_000 } },
+  };
+  const { engine, prompts } = fakeEngine({ active: ['sess_1'], messages: [fast] });
+  const guard = createTurnGuard({
+    engine,
+    sessionId: 'sess_1',
+    local: true,
+    loops: true,
+    rateGuard: true,
+    rateMax: 200,
+    now: () => 1_000_000,
+    log: { warn() {} },
+  });
+  await guard.poll();
+  assert.equal(prompts.length, 1, 'the local pace strike did not nudge');
+  assert.match(prompts[0].text, /300 tokens a second/);
+  assert.equal(guard.state().strikes, 1);
+});
+
 test('a healthy turn is left alone', async () => {
   const parts = [
     { type: 'tool', name: 'read', id: 'a', input: { path: 'a.md' }, output: long(600) },
@@ -134,7 +188,7 @@ test('a healthy turn is left alone', async () => {
     { type: 'tool', name: 'read', id: 'd', input: { path: 'a.md' }, output: long(602) },
   ];
   const { engine, prompts } = fakeEngine({ active: ['sess_1'], messages: [{ parts }] });
-  const guard = createTurnGuard({ engine, sessionId: 'sess_1', log: { warn() {} } });
+  const guard = createTurnGuard({ engine, sessionId: 'sess_1', local: true, log: { warn() {} } });
   await guard.poll();
   assert.equal(prompts.length, 0);
 });
@@ -155,6 +209,7 @@ test('one nudge spends the calls that struck, so a later part cannot re-fire it'
   const guard = createTurnGuard({
     engine,
     sessionId: 'sess_1',
+    local: true,
     log: { warn() {} },
     now: () => clock,
   });
@@ -185,7 +240,7 @@ test('the watcher starts at this send, not at the chat history', async () => {
   };
   const messages = [old];
   const { engine, prompts } = fakeEngine({ active: ['sess_1'], messages });
-  const guard = createTurnGuard({ engine, sessionId: 'sess_1', log: { warn() {} }, since: 1_000_000 });
+  const guard = createTurnGuard({ engine, sessionId: 'sess_1', local: true, log: { warn() {} }, since: 1_000_000 });
   await guard.poll();
   assert.equal(prompts.length, 0, 'an earlier turn is not this turn');
   messages.push({
@@ -199,13 +254,13 @@ test('the watcher starts at this send, not at the chat history', async () => {
 test('no nudge after the turn ends, and none for another session', async () => {
   const parts = [1, 2, 3, 4].map((n) => msgPart(n));
   const idle = fakeEngine({ active: [], messages: [{ parts }] });
-  const guard = createTurnGuard({ engine: idle.engine, sessionId: 'sess_1', log: { warn() {} } });
+  const guard = createTurnGuard({ engine: idle.engine, sessionId: 'sess_1', local: true, log: { warn() {} } });
   await guard.poll();
   assert.equal(idle.prompts.length, 0, 'an idle session is nobody to nudge');
   assert.equal(guard.state().stopped, true, 'and the watcher stops');
 
   const other = fakeEngine({ active: ['sess_1'], messages: [{ parts }] });
-  const guard2 = createTurnGuard({ engine: other.engine, sessionId: 'sess_2', log: { warn() {} } });
+  const guard2 = createTurnGuard({ engine: other.engine, sessionId: 'sess_2', local: true, log: { warn() {} } });
   await guard2.poll();
   assert.equal(other.prompts.length, 0, 'only its own session');
 });

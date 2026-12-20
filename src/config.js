@@ -293,6 +293,8 @@ export const DEFAULTS = {
     // nine requests, not hundreds.
     retryBaseSec: 10,
     retryCapSec: 300,
+    // Local models only: a cloud model never runs any loop detector, whatever this
+    // switch says. The classifier is localServer(), not a provider name.
     // A worker that repeats one phrase is not working, however fast the tokens
     // come. When the same phrase runs for ten seconds with nothing new beside it,
     // the harness interrupts the worker, lowers its thinking effort one step and
@@ -307,14 +309,15 @@ export const DEFAULTS = {
   // switch stays in Settings, and docs/notes/engine-notes.md records what it does and what
   // it got wrong.
   loopGuard: false,
-    // The reasoning half, and it has its own switch because it is a different rule with a
-    // different risk: a step that copies one whole sentence eight times and never calls a
-    // tool. Eight verbatim copies of a line 24 characters or longer is not a judgement
-    // call — healthy thinking repeats its intent, not its sentences — so this one is ON by
-    // default, and it is the one that interrupts (a steer cannot reach a step that never
-    // ends). See src/reasoning-loop.js and docs/notes/engine-notes.md (10 Dec).
+    // The reasoning half is local-only too. It has its own switch because it is a
+    // different rule with a different risk: a step that copies one whole sentence
+    // eight times and never calls a tool. Healthy thinking repeats its intent, not
+    // its sentences, but cloud models are verbose enough that they never get this
+    // detector at all. Among local models it is ON by default and interrupts (a
+    // steer cannot reach a step that never ends). See docs/notes/engine-notes.md.
     reasoningGuard: true,
-    // The pace half of the guard, off until the operator turns it on: a model that
+    // The pace half of the guard for local models only, off until the operator
+    // turns it on: a model that
     // repeats itself decodes faster, but a model that is merely fast is not a loop, so
     // the switch is theirs. `loopRateMax` is the absolute line — no model on this machine
     // sustains over 200 tokens a second, and one that does is repeating (8 Dec).

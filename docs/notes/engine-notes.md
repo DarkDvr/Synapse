@@ -1324,7 +1324,20 @@ the harness runs them in the project when the worker says it is done.
 line and one sentence in the Architect's brief tell a model the field exists. The worker is told the
 commands in its task message, so a task without checks costs no extra context.
 
-## The loop guard: three shapes, two watchers
+## The loop guard: three shapes, two watchers — local models only
+
+**Cloud models never run any of these detectors (21 Dec).** The phrase, repeated-tool, repeated-answer,
+repeated-explanation, reasoning-sentence and pace checks are evidence only about a model whose server runs
+on this machine. A cloud model can decode quickly and repeat a verbose explanation innocently; the guard
+must not nudge, interrupt, mark or count a loop for it. The authority is the existing `localServer(config,
+ref)` / `isLocalProvider` classification used by the local lease and load window — never a provider name.
+Both watcher factories enforce it as a hard gate in addition to their switches: `createTurnGuard` and the
+runner's `waitForIdle` default `local` to false and enable detection only when it is true and the
+corresponding loop switch is on. The API already passes whether the Architect's model is local; the runner
+passes `localWorker` for each delegated attempt. Cloud turns keep their silence window, retries, stall and
+lease handling, long-command notes and background-output mirror; those are not loop detection. Tests cover
+cloud reasoning, tool, and pace signals producing no strike, plus a cloud worker repeating one tool through
+the real runner with no loop count, mark, note or loop interrupt, while local detection tests still pass.
 
 A model that loops does one of three things:
 

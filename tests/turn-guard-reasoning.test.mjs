@@ -35,7 +35,7 @@ function loopDeltas(times = 12) {
   return out;
 }
 
-function guardFor({ messages = [], active = ['s1'], notify = () => {}, onTurnEnd = null } = {}) {
+function guardFor({ messages = [], active = ['s1'], notify = () => {}, onTurnEnd = null, local = true } = {}) {
   const calls = { interrupt: 0, synthetic: [], prompt: [] };
   const guard = createTurnGuard({
     engine: {
@@ -55,6 +55,7 @@ function guardFor({ messages = [], active = ['s1'], notify = () => {}, onTurnEnd
     dir: 'F:/dev/Synapse.Projects/adamant-v2.0-remake',
     since: T0,
     loops: true,
+    local,
     // The detector's own rhythm, so the test does not have to stream 4,000 characters.
     reasoningLoop: { scanEvery: 100 },
     notify,
@@ -103,6 +104,17 @@ test('healthy thinking is left alone', async () => {
   assert.equal(guard.state().looped, false);
 });
 
+test('a cloud model repeating the same reasoning is never stopped or buffered as a loop', async () => {
+  const notes = [];
+  const { guard, calls } = guardFor({ local: false, notify: (note) => notes.push(note) });
+  for (const ev of loopDeltas()) guard.observe(ev);
+  await settle();
+  assert.equal(calls.interrupt, 0, 'a cloud model was interrupted for repeating its reasoning');
+  assert.equal(calls.synthetic.length, 0, 'a cloud model was told it was looping');
+  assert.equal(notes.length, 0, 'the operator was told a cloud model was looping');
+  assert.equal(guard.state().looped, false);
+});
+
 test('a nudge that did not help is not repeated, and the second stop is said plainly', async () => {
   const notes = [];
   const { guard, calls } = guardFor({ notify: (note) => notes.push(note) });
@@ -140,6 +152,7 @@ test('with the reasoning guard switched off, a loop is not stopped', async () =>
     sessionId: 's1',
     since: T0,
     loops: false,
+    local: true,
     reasoningLoop: false,
     notify: (note) => notes.push(note),
     log: { warn() {}, info() {} },
@@ -165,4 +178,3 @@ test('the engine events reach the guard, or the whole guard never runs', () => {
   assert.match(api, /turnGuards\.get\(ev\.sessionId\)\?\.observe\?\.\(ev\)/, 'api.js does not feed the guard');
   assert.match(api, /if \(looped\) \{/, 'the silent-turn rescue does not know about a loop');
 });
-

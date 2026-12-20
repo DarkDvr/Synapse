@@ -2034,6 +2034,9 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
         // in the transcript is the starting point of the next attempt.
         let rungRetries = 0;
         let rungResumes = 0;
+        // The same provider authority as the local lease and load window. Cloud
+        // workers keep the stall/resume path but get no loop detection at all.
+        const localWorker = Boolean(localServer(getConfig() || {}, modelRef));
         // When the usage cap was first seen in this attempt. Reset by any other
         // kind of turn; a cap that clears and returns starts a new grace.
         let usageSince = 0;
@@ -2055,12 +2058,13 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
               window: contextWindow(modelRef),
               steer: true,
               loopGuard: settings.loopGuard,
+              local: localWorker,
               maxSteps: settings.maxTurns,
               leaseGraceMs: settings.leaseGraceSec * 1000,
               // A local model that never loads is not a stall to resume: it is a
               // server the operator has to look at. A cloud model keeps the stall
               // and resume below, which is what a flaky provider needs.
-              noResponseMs: localServer(getConfig() || {}, modelRef) ? LOCAL_LOAD_MS : 0,
+              noResponseMs: localWorker ? LOCAL_LOAD_MS : 0,
               // The per-step speed, for the card. The page cannot read this worker's
               // transcript, so each finished step's rate is sent to it as an event.
               onRate: (step) => {
@@ -3424,7 +3428,7 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
    * A pending question also pauses the clock: the operator may take hours, and
    * the transcript itself says so.
    */
-  async function waitForIdle(sessionId, before, stallMs, onTool, signal, { window = null, steer = false, onContext = null, onCompact = null, onActivity = null, loopGuard = false, maxSteps = 0, leaseGraceMs = 300_000, onLease = null, onPoll = null, onRate = null, noResponseMs = 0 } = {}) {
+  async function waitForIdle(sessionId, before, stallMs, onTool, signal, { window = null, steer = false, onContext = null, onCompact = null, onActivity = null, loopGuard = false, local = false, maxSteps = 0, leaseGraceMs = 300_000, onLease = null, onPoll = null, onRate = null, noResponseMs = 0 } = {}) {
     const startedAt = Date.now();
     let lastActivity = startedAt;
     let lastCtx = 0;
@@ -3435,7 +3439,11 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
     // every streamed token would only be traffic.
     let announced = false;
     let asking = false;
-    const loopDetector = loopGuard ? createLoopDetector() : null;
+    // Loop detection is evidence only about a model running on this machine.
+    // A cloud model's pace or repeated explanation is never a loop strike. The
+    // stall clock, lease handling and cloud no-response policy are separate.
+    const localLoops = loopGuard === true && local === true;
+    const loopDetector = localLoops ? createLoopDetector() : null;
     // The other half of the thinking guard: one passage, repeated across turns. It is
     // kept per assistant message, not per poll, because the transcript is re-read every
     // few hundred milliseconds and the same turn must not count twice.
@@ -3609,7 +3617,7 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
       // The same explanation, turn after turn, with a different probe each time. A
       // command window cannot see this: the tool target is the whole command, and the
       // model changes the probe while restating the same paragraph (16 Nov).
-      if (loopGuard) {
+      if (localLoops) {
         for (const message of afterMark(messages, before)) {
           if (message?.type !== 'assistant' || !message.id || reasonSeen.has(message.id)) continue;
           const text = (message.parts || [])
@@ -3658,7 +3666,7 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
           if (!tool.id || toolSeen.has(tool.id)) continue;
           toolSeen.add(tool.id);
           onTool?.(tool);
-          if (!loopGuard || !tool.target) continue;
+          if (!localLoops || !tool.target) continue;
           toolWindow.push(toolSignature(tool));
           while (toolWindow.length > LOOP_WINDOW) toolWindow.shift();
           const strike = loopStrike(toolWindow);

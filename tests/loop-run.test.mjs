@@ -51,7 +51,7 @@ function project(name, ids = ['t1']) {
  *  `keepLooping` makes the nudge start another loop, so a run can reach the limit;
  *  otherwise the nudge finishes the turn. Roles outside `loopRoles` just finish, so
  *  one test can watch coder-2 take a task over after coder-1 was marked. */
-function makeEngine(dir, { loopRoles = ['coder-1'], keepLooping = false, toolLoop = false, emptyLoop = false } = {}) {
+function makeEngine(dir, { loopRoles = ['coder-1'], keepLooping = false, toolLoop = false, emptyLoop = false, toolTicks = 0 } = {}) {
   const sessions = new Map();
   const arch = [];
   const created = [];
@@ -98,6 +98,12 @@ function makeEngine(dir, { loopRoles = ['coder-1'], keepLooping = false, toolLoo
           },
         ],
       });
+      if (toolTicks && n >= toolTicks) {
+        clearInterval(s.timer);
+        s.timer = null;
+        s.messages.push({ id: `${id}-tools-done`, type: 'assistant', parts: [{ type: 'text', text: 'Done.' }], completed: Date.now() });
+        s.messages.push({ id: `${id}-tools-idle`, type: 'idle', parts: [] });
+      }
     }, 400);
   };
   // The 4 Nov false positive: tool calls whose input never arrived (`{}`), so every
@@ -205,9 +211,9 @@ function readRuns(dir) {
   return fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
 }
 
-async function startCase(name, variant, { ladder = ['coder-1'], ids = ['t1'], loopLimit = 3, keepLooping = false, toolLoop = false, emptyLoop = false } = {}) {
+async function startCase(name, variant, { ladder = ['coder-1'], ids = ['t1'], loopLimit = 3, keepLooping = false, toolLoop = false, emptyLoop = false, toolTicks = 0, cloud = false } = {}) {
   const dir = project(name, ids);
-  const stub = makeEngine(dir, { keepLooping, toolLoop, emptyLoop });
+  const stub = makeEngine(dir, { keepLooping, toolLoop, emptyLoop, toolTicks });
   const events = [];
   const marks = [];
   // A cache the runner can read back: a mark written by noteIssue has to be
@@ -229,6 +235,16 @@ async function startCase(name, variant, { ladder = ['coder-1'], ids = ['t1'], lo
         'qc': { ref: 'opencode/three' },
       },
       worker: { ladder, stallSec: 30, resumeMax: 0, retryBaseSec: 1, retryCapSec: 2, loopGuard: true, loopLimit },
+      engine: {
+        opencode: {
+          providers: cloud
+            ? [{ id: 'polystrata', name: 'Cloud provider', type: 'openai', baseURL: 'https://api.example.invalid/v1' }]
+            : [
+                { id: 'polystrata', name: 'Local runtime', type: 'local', baseURL: 'http://127.0.0.1:1234/v1' },
+                { id: 'opencode', name: 'Cloud provider', type: 'openai', baseURL: 'https://api.example.invalid/v1' },
+              ],
+        },
+      },
       cleanup: { onFinish: false },
     }),
     modelCache: {
@@ -326,6 +342,19 @@ test('a tool loop — the same call four times — is caught without any thinkin
   assert.match(marks[0].issue.message, /bash/, 'the mark names what it kept running');
   const report = told(stub);
   assert.match(report, /node proof\.js/, 'the report quotes the repeated call');
+});
+
+test('a cloud worker that repeats one tool finishes without a loop strike, mark or note', async () => {
+  const { events, result, marks } = await startCase('loop-cloud-tool', 'medium', {
+    toolLoop: true,
+    toolTicks: 8,
+    cloud: true,
+  });
+  assert.ok(result, 'the cloud run finished on its own');
+  assert.equal(result.outcome, 'completed', 'the cloud turn was treated as ordinary work');
+  assert.equal(result.loops, 0, 'a cloud model incurred a loop count');
+  assert.equal(marks.length, 0, 'a cloud model was marked');
+  assert.equal(events.some((e) => e.type === 'run.note' && e.kind === 'loop'), false, 'a cloud loop note was emitted');
 });
 
 // The task carries on down the ladder in the same delegation, and the report names

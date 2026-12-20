@@ -92,6 +92,9 @@ export function createTurnGuard({
   clearInterval: clearTimer = clearInterval,
   // Is the model behind a server on this machine? A local load gets the short
   // window; a cloud provider gets the long one, counted from its last event.
+  // Locality is also the gate for every loop detector: cloud models think
+  // verbosely and decode fast without being stuck, so these findings are only
+  // evidence about a model running on this machine.
   local = false,
   // The newest engine event for this session, in ms. The engine scheduling a retry
   // or starting a step is work even when the transcript has nothing yet.
@@ -119,10 +122,17 @@ export function createTurnGuard({
   let toldLong = false;
   // Ticks spent waiting for the `idle` that closes a turn the engine says is over.
   let closingTicks = 0;
+  // Locality is a hard gate, not another switch: a cloud model is never measured
+  // by any loop rule, whatever the operator's local-model switches say.
+  const loopsLocal = local === true && loops;
+  const paceLocal = loopsLocal && rateGuard;
   // The reasoning loop: its buffer, whether it has already stopped this turn, and how many
   // times it has had to. Its switch is its own (`worker.reasoningGuard`): the shapes the
-  // other half watches are a judgement call, and this one is not.
-  const reasoning = reasoningLoop ? createReasoningLoop(reasoningLoop === true ? {} : reasoningLoop) : null;
+  // other half watches are a judgement call, and this one is not. A cloud provider never
+  // gets the detector at all, so no reasoning delta is buffered for it.
+  const reasoning = local === true && reasoningLoop
+    ? createReasoningLoop(reasoningLoop === true ? {} : reasoningLoop)
+    : null;
   let looped = false;
   let loopStops = 0;
   // When this guard started watching, and whether the silence has already been reported.
@@ -300,12 +310,15 @@ export function createTurnGuard({
         }
       }
 
-      if (!loops) return;
+      // Everything below this line is loop detection: the pace and tool-call
+      // shapes are judged only for a model on this machine. Silence, shell
+      // mirroring and long-command notes above stay active for cloud turns.
+      if (!loopsLocal) return;
 
       // The pace half, when the operator has switched it on: a model that repeats itself
       // decodes faster, but a model that is merely fast is not a loop, so the line is
       // theirs to set and off until they do (8 Dec).
-      if (rateGuard) {
+      if (paceLocal) {
         for (const message of messages) {
           if (message?.type !== 'assistant' || !message.id || rateSeen.has(message.id)) continue;
           if (!message.raw?.time?.streamed) continue;

@@ -87,7 +87,7 @@ test('every tool call is reported, whether or not the loop guard is on', () => {
   assert.doesNotMatch(src, /if \(loopGuard\) for \(const message of afterMark/, 'no longer gated');
   assert.match(
     src,
-    /toolSeen\.add\(tool\.id\);\r?\n\s+onTool\?\.\(tool\);\r?\n\s+if \(!loopGuard \|\| !tool\.target\) continue;/,
+    /toolSeen\.add\(tool\.id\);\r?\n\s+onTool\?\.\(tool\);\r?\n\s+if \(!localLoops \|\| !tool\.target\) continue;/,
     'onTool fires before the guard checks the target',
   );
 });
