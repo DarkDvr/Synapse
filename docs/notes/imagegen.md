@@ -83,6 +83,11 @@ dynamic size branches and `Power Lora Loader (rgthree)` are replaced by the Krea
 machinery: fixed size Int nodes and the four-slot stack the image tool can fill. No Dirty
 Moss render has been run yet.
 
+`imagegen_create` takes an optional `model` argument, and omitting it or passing `krea2`
+always selects Krea2 (21 Dec). `krea2` is currently the only accepted name; another name is
+refused before a permission card or render rather than quietly rendering Krea2. The edit
+tool has no `model` argument and keeps its own workflow.
+
 **Nothing has to be a placeholder.** The API has no field called "prompt": the prompt is the
 string inside the conditioning node wired to the sampler's `positive` input, the seed is the
 `seed` inside the node wired to `noise_seed`, and the size is the `width`/`height` of the node

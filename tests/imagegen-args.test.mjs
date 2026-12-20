@@ -9,6 +9,8 @@ import {
   booleanArgSchema,
   normalizeBooleanArguments,
   readBoolean,
+  normalizeCreateModel,
+  DEFAULT_CREATE_MODEL,
 } from '../src/imagegen/args.js';
 
 const ROOT = process.cwd();
@@ -118,6 +120,12 @@ test('the image tool advertises both forms for transparent and a list for loras'
     assert.match(loras.description, /NS\\Krea2\\my-lora\.safetensors:0\.8/);
     assert.match(create.description, /limit: 4/);
     assert.match(create.description, /NS\\Krea2\\my-lora\.safetensors:0\.8/);
+    assert.equal(DEFAULT_CREATE_MODEL, 'krea2');
+    assert.equal(create.inputSchema.properties.model.type, 'string');
+    assert.equal(create.inputSchema.properties.model.default, 'krea2');
+    assert.match(create.inputSchema.properties.model.description, /Defaults to `krea2`/);
+    assert.equal(create.inputSchema.required.includes('model'), false, 'model is optional');
+    assert.equal(edit.inputSchema.properties.model, undefined, 'only imagegen_create has the model argument');
     assert.doesNotMatch(
       JSON.stringify(edit),
       /negative/i,
@@ -127,4 +135,19 @@ test('the image tool advertises both forms for transparent and a list for loras'
     child.stdin.end();
     child.kill();
   }
+});
+
+test('the create model defaults to krea2 when omitted, blank, or passed as Krea2', () => {
+  for (const value of [undefined, null, '', '   ', 'krea2', 'Krea2', ' krea2 ']) {
+    const picked = normalizeCreateModel(value);
+    assert.equal(picked.error, undefined, JSON.stringify(value));
+    assert.equal(picked.model, 'krea2', JSON.stringify(value));
+  }
+});
+
+test('a create model this harness does not offer is refused rather than rendered as Krea2', () => {
+  const picked = normalizeCreateModel('dirty_moss');
+  assert.match(picked.error, /does not have image model "dirty_moss"/);
+  assert.match(picked.error, /Available: krea2/);
+  assert.equal(picked.model, undefined);
 });

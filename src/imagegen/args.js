@@ -52,3 +52,27 @@ export function normalizeBooleanArguments(args, names = ['transparent']) {
   }
   return { args: out };
 }
+
+/** The image models `imagegen_create` can select. */
+export const CREATE_MODELS = ['krea2'];
+export const DEFAULT_CREATE_MODEL = 'krea2';
+
+/**
+ * Normalize `imagegen_create`'s optional `model` argument.
+ *
+ * Omitted, null or blank always means Krea2. A supplied name is matched without
+ * regard to case or surrounding spaces; a name this harness does not offer is an
+ * error rather than a silent fallback to a different model.
+ */
+export function normalizeCreateModel(value) {
+  const text = value === undefined || value === null ? '' : String(value).trim().toLowerCase();
+  if (!text) return { model: DEFAULT_CREATE_MODEL };
+  if (!CREATE_MODELS.includes(text)) {
+    return {
+      error:
+        `This harness does not have image model "${String(value).trim()}". ` +
+        `Available: ${CREATE_MODELS.join(', ')}.`,
+    };
+  }
+  return { model: text };
+}

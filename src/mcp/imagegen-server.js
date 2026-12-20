@@ -33,7 +33,12 @@ import {
   releaseHost,
   restoreHost,
 } from '../imagegen/engine-release.js';
-import { booleanArgSchema, normalizeBooleanArguments } from '../imagegen/args.js';
+import {
+  booleanArgSchema,
+  normalizeBooleanArguments,
+  normalizeCreateModel,
+  DEFAULT_CREATE_MODEL,
+} from '../imagegen/args.js';
 import { HEAVY_RESOURCES } from '../resource-arbiter.js';
 import { postLongJson, postError } from '../imagegen/control-post.js';
 
@@ -126,6 +131,13 @@ const TOOL = {
         description:
           'The seed this attempt ran with. Leave it out for a fresh one, or pass the seed you were ' +
           'given to reproduce that exact picture.',
+      },
+      model: {
+        type: 'string',
+        default: DEFAULT_CREATE_MODEL,
+        description:
+          'The image model to render with. Defaults to `krea2`; `krea2` is the only model currently ' +
+          'available.',
       },
     },
     required: ['prompt'],
@@ -571,6 +583,11 @@ async function handle(msg) {
       const normalized = normalizeBooleanArguments(params?.arguments || {});
       if (normalized.error) return toolText(id, normalized.error, true);
       const args = normalized.args;
+      if (name === TOOL.name) {
+        const picked = normalizeCreateModel(args.model);
+        if (picked.error) return toolText(id, picked.error, true);
+        args.model = picked.model;
+      }
 
       const cfg = readConfig();
       if (!cfg || cfg.enabled !== true) {
