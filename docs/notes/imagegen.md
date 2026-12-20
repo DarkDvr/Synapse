@@ -69,6 +69,19 @@ subgraph definitions, `SetNode`/`GetNode` pairs and group bypassers. Pressing
 `Workflow > Export (API)` is the whole conversion, and the tool refuses the editor file by
 name rather than sending something that will fail obscurely.
 
+**Dirty Moss V3 (21 Dec).** The operator supplied an API export for Dirty Moss V3, and the
+live create workflow is now a copy of the Krea2 Synapse graph at
+`data\comfy\synapse_dirty_moss_v3_api.json`; the Krea2 file stays in place. The copy keeps
+Synapse's four-slot `Lora Loader Stack (rgthree)`, size Int nodes, project `SaveImageKJ`,
+style-selector prompt path, and the bypassed SeedVR2 nodes. Only the model path and its
+settings come from the Dirty Moss export: `Dirty-MossV3.safetensors`,
+`qwen3.5_9b_int8_convrot.safetensors` through the `moss_image` CLIP loader,
+`flux2-vae.safetensors`, AuraFlow shift 5, and 25 steps / CFG 3 / euler / beta. The
+default `SaveImageKJ` prefix is renamed to `DirtyMoss_v3_`. The export's dynamic size
+branches and `Power Lora Loader (rgthree)` are replaced by the Krea2 Synapse machinery:
+fixed size Int nodes and the four-slot stack the image tool can fill.
+No Dirty Moss render has been run yet.
+
 **Nothing has to be a placeholder.** The API has no field called "prompt": the prompt is the
 string inside the conditioning node wired to the sampler's `positive` input, the seed is the
 `seed` inside the node wired to `noise_seed`, and the size is the `width`/`height` of the node
