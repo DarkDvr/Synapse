@@ -28,7 +28,7 @@ node "<the shot.mjs path from your brief>" <file|url> --widths 1280,390 [options
   --out DIR             where the PNGs go (default .project/shots)
   --do "steps"          drive the page before the capture, per width:
                           click:#start   wait:600   key:s   eval:<js>
-  --audit               print the layout findings; exit 1 if there are any
+  --audit               print layout and runtime findings; exit 1 if there are any
   --diff MOCK.png       compare the render with a saved mock, at the mock's size;
                           write a picture of where they differ
   --diff-threshold N    per-pixel difference that counts as a change (default 16)
@@ -58,7 +58,8 @@ One JSON line per width, then one line for the contact sheet:
  "report":{"status":200,"viewport":{"w":390,"h":900},"doc":{"scrollW":390,"scrollH":900},
    "painted":{"elements":36,"textChars":133,"images":0},
    "overflow":[],"small":[{"el":"button#sw-start","w":93,"h":37}],
-   "contrast":[{"el":"kbd","text":"S","ratio":2.47,"need":4.5}],"focusables":6}}
+    "contrast":[{"el":"kbd","text":"S","ratio":2.47,"need":4.5}],"focusables":6},
+  "runtime":{"exceptions":[],"consoleErrors":[],"failedRequests":[],"httpErrors":[]}}
 {"target":"…","sheet":"…/index-sheet.png","bytes":91996}
 ```
 
@@ -75,6 +76,10 @@ One JSON line per width, then one line for the contact sheet:
   could give you, because it looks like success.
 - **`layout`** — the alignment audit, below. Non-empty findings are defects, not
   opinions.
+- **`runtime`** — uncaught exceptions, `console.error` calls, failed requests and
+  HTTP 4xx/5xx responses seen during this render. Each says what failed and where.
+  These are evidence, not a verdict: a deliberately refused connection can be a
+  test. `runtime.interaction` reports `{requested, completed}` actions for `--do`.
 
 ## The layout audit: four things a picture cannot prove
 
@@ -164,6 +169,11 @@ Steps are `click:<selector>`, `wait:<ms>`, `key:<key>`, `eval:<js>`, separated b
 `;`. Keys are synthetic events on `document` — what a page's own shortcut handler
 listens for, not a real keyboard. A `click:` that matches nothing is an error, not
 a silent no-op.
+
+**A clean picture is not proof the click worked.** Read `runtime` in the JSON, or
+use `--audit` to print runtime findings and exit 1 when any are present. Check the
+expected resulting state with `--eval` as well; a handler can paint the next screen
+while throwing, or appear to work while an update request failed.
 
 ## Measure it, do not guess from the picture
 

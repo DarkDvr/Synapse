@@ -1207,6 +1207,16 @@ run — so they get `Allow Screen` / `Allow Sign-In` and **no Always Allow**.
   declared under `body.dark` and the font comes from `web/vendor/summit.css`, so a page
   linking only `synapse.css` renders in Times with transparent pills and every measurement
   from it is wrong. Link both and set `class="dark"`, or measure in the app.
+- **A clean picture is not proof the click worked (20 Dec).** `shot.mjs` now listens while
+  it drives the page: `runtime` reports uncaught exceptions, `console.error`, failed
+  network requests and HTTP 4xx/5xx responses, plus `interaction: {requested, completed}`
+  for `--do` steps. `--audit` prints these findings and exits 1 along with layout defects;
+  ordinary runs keep the picture and include the evidence in JSON. Edge's automatic
+  `/favicon.ico` probe is ignored when it 404s, or every clean `--audit` failed on browser
+  housekeeping. A fixture that updates visible state to "running", calls `console.error`,
+  fetches a missing file and an unreachable port, then throws, is now checked for all four
+  findings and for `--eval` observing the post-click state. A picture alone cannot show a
+  handler throwing or a save request failing.
 - **Chromium enforces a minimum window size** — `--window-size=16,16` silently yields a
   cropped shot; the canvas does the scaling for an icon, not the window.
 - **A `file://` image taints the canvas** and `toDataURL` throws, unless

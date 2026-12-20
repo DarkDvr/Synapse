@@ -861,6 +861,17 @@ browser's error page. So `describeSkills()` names the absolute path for any role
 to work, the harness describes where things are.** The operator's own folders are extra paths on top
 (`engine.opencode.skillPaths`), and nothing is downloaded at runtime.
 
+**Metadata is permanent context; the body is on demand (20 Dec).** After reviewing
+`anthropics/skills`, we added no skill and no font bundle. Instead we trimmed the two outlier descriptions:
+`frontend-syntax-css-grid-subgrid` had a 336-word keyword dump and `aesthetic-foundations` a 98-word list
+of masters and theories. They are now 42 and 33 words, keeping the task triggers and moving the inventory
+to the body already loaded after the skill fires. `tests/skills.test.mjs` caps every shipped description
+at 80 words and the CSS Grid description at 55 so keyword stuffing does not return. Names did not change:
+Multi role allowlists and `mustLoad` still name the same skills, and a worker is still told to load only
+its required and optional list. Single still receives the full catalogue, so it gets the same savings with
+no loss of capability. The upstream `frontend-design` was already byte-identical to ours; its evaluation
+ideas are a maintenance discipline, not another shipped skill.
+
 **Eyes are a skill, not a tool.** `visual-review` (`skills\visual-review`, `bin\shot.mjs`) renders a file or
 URL with the machine's Edge (`--headless=new`, a throwaway `--user-data-dir`, ~1.2s) and writes the PNG into
 the project; the model then **reads the PNG**, which works on deepseek and not just on a vision model

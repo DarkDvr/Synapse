@@ -186,6 +186,72 @@ test('a page that is aligned reports nothing and exits 0', () => {
   }
 });
 
+// A screenshot and layout numbers cannot show a handler throwing, a failed fetch
+// or an error response. The same render reports those as runtime evidence, with
+// the count of requested interactions that completed.
+const RUNTIME_FIXTURE = `<!doctype html><meta charset="utf-8"><style>
+  body { margin:0; width:400px; height:200px; font:400 14px/20px sans-serif; background:#fff; color:#111; }
+  button { display:block; height:32px; padding:0 12px; font:400 14px/1 sans-serif; }
+</style>
+<button id="bad">Run action</button><div id="state">idle</div>
+<script>
+  document.querySelector('#bad').addEventListener('click', () => {
+    document.querySelector('#state').textContent = 'running';
+    console.error('action failed: synthetic runtime probe');
+    fetch('/missing-for-runtime-test.json').catch(() => {});
+    fetch('http://127.0.0.1:1/unreachable').catch(() => {});
+    setTimeout(() => { throw new Error('boom after action'); }, 0);
+  });
+</script>`;
+
+test('runtime captures uncaught errors, console errors, failed requests and completed actions', () => {
+  const dir = tmpdir('synapse-runtime-');
+  try {
+    const page = path.join(dir, 'runtime.html');
+    fs.writeFileSync(page, RUNTIME_FIXTURE, 'utf8');
+    const r = run(page, '--widths', '400', '--height', '200', '--no-sheet', '--audit', '--out', dir,
+      '--do', 'click:#bad; wait:700');
+    assert.equal(r.status, 1, r.stderr || r.stdout);
+    const line = r.stdout.split('\n').find((l) => l.includes('"runtime"'));
+    assert.ok(line, `no runtime report in stdout: ${r.stdout}`);
+    const shot = JSON.parse(line);
+    const runtime = shot.runtime;
+    assert.deepEqual(runtime.interaction, { requested: 2, completed: 2 });
+    assert.ok(runtime.exceptions.some((e) => /boom after action/.test(e.message)), 'uncaught exception was not reported');
+    assert.ok(runtime.consoleErrors.some((e) => /synthetic runtime probe/.test(e.message)), 'console.error was not reported');
+    assert.ok(runtime.failedRequests.some((e) => /127\.0\.0\.1:1\/unreachable/.test(e.url)), 'failed network request was not reported');
+    assert.ok(runtime.httpErrors.some((e) => e.status === 404 && /missing-for-runtime-test/.test(e.url)), 'HTTP 404 was not reported');
+    assert.match(r.stderr, /runtime: \d+ finding\(s\) at 400px/);
+    assert.match(r.stderr, /uncaught: Error: boom after action/);
+    assert.match(r.stderr, /console\.error: action failed: synthetic runtime probe/);
+    assert.match(r.stderr, /request failed: GET http:\/\/127\.0\.0\.1:1\/unreachable/);
+    assert.match(r.stderr, /HTTP 404: GET .*missing-for-runtime-test/);
+    assert.equal(fs.statSync(shot.path).size > 0, true, 'runtime findings must not discard the picture');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('--eval returns runtime alongside the post-click DOM state', () => {
+  const dir = tmpdir('synapse-runtime-eval-');
+  try {
+    const page = path.join(dir, 'runtime.html');
+    fs.writeFileSync(page, RUNTIME_FIXTURE, 'utf8');
+    const r = run(page, '--widths', '400', '--height', '200', '--out', dir,
+      '--do', 'click:#bad; wait:700', '--eval', "document.querySelector('#state').textContent");
+    assert.equal(r.status, 0, r.stderr || r.stdout);
+    const answer = JSON.parse(r.stdout.trim());
+    assert.equal(answer.value, 'running', 'expected post-click state was not observed');
+    assert.equal(answer.error, null);
+    assert.deepEqual(answer.runtime.interaction, { requested: 2, completed: 2 });
+    assert.ok(answer.runtime.exceptions.some((e) => /boom after action/.test(e.message)));
+    assert.ok(answer.runtime.httpErrors.some((e) => e.status === 404));
+    assert.match(r.stderr, /runtime: \d+ finding\(s\)/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // A dialog covers the page, so what is behind it is not on screen: a control there
 // and one inside the dialog can share a y without being a row. Synapse's own Settings
 // hit exactly this once the General pane made the dialog taller — its footer button
@@ -368,4 +434,3 @@ test('the specimen harness loads the app four stylesheets, and they exist', () =
   assert.match(skill, /Shoot a specimen with `--file`/);
   assert.match(skill, /never hand-write `@font-face`/);
 });
-

@@ -72,8 +72,8 @@ const USAGE = `Usage: shot.mjs <file|url> [options]
   --do "steps"          before the capture, per width:
                           click:#start   wait:600   key:s   eval:<js>
   --expect "sel|regex"   fail unless that element's RENDERED text matches
-  --audit               print the layout findings and exit 1 if there are any
-                          (every run reports them in "layout" either way)
+  --audit               print layout and runtime findings; exit 1 if there are any
+                          (every run reports them in "layout" and "runtime")
   --diff MOCK.png       compare the render against a saved mock, at the mock's own
                           size; reports the percentage and the regions that differ
   --diff-threshold N    per-pixel difference that counts as a change (default 16)
@@ -782,6 +782,17 @@ function withPage(width, job, url = target) {
       let id = 0;
       const pending = new Map();
       let loadResolve = null;
+      // What the picture and layout numbers cannot say: uncaught page errors,
+      // console.error calls, failed requests and HTTP error responses. This is
+      // evidence from the same real render, not a substitute browser or a second
+      // browser tool. Lists stay bounded so one broken loop cannot flood a report.
+      const runtime = { exceptions: [], consoleErrors: [], failedRequests: [], httpErrors: [] };
+      const omitted = {};
+      const requests = new Map();
+      const record = (bucket, item) => {
+        if (runtime[bucket].length < 20) runtime[bucket].push(item);
+        else omitted[bucket] = (omitted[bucket] || 0) + 1;
+      };
       const send = (method, params = {}) =>
         new Promise((res, rej) => {
           const n = (id += 1);
@@ -798,6 +809,58 @@ function withPage(width, job, url = target) {
           else res(msg.result);
         }
         if (msg.method === 'Page.loadEventFired') loadResolve?.();
+        if (msg.method === 'Runtime.exceptionThrown') {
+          const at = msg.params?.exceptionDetails || {};
+          const message = short(String(at.exception?.description || at.text || 'uncaught exception').split(/\r?\n/)[0]);
+          record('exceptions', {
+            message,
+            url: String(at.url || ''),
+            line: Number.isInteger(at.lineNumber) ? at.lineNumber + 1 : null,
+            column: Number.isInteger(at.columnNumber) ? at.columnNumber + 1 : null,
+          });
+        }
+        if (msg.method === 'Runtime.consoleAPICalled' && msg.params?.type === 'error') {
+          const frame = msg.params.stackTrace?.callFrames?.[0];
+          record('consoleErrors', {
+            message: short((msg.params.args || []).map(consoleArgument).join(' ')),
+            url: String(frame?.url || ''),
+            line: Number.isInteger(frame?.lineNumber) ? frame.lineNumber + 1 : null,
+          });
+        }
+        if (msg.method === 'Network.requestWillBeSent') {
+          const at = msg.params || {};
+          requests.set(at.requestId, { url: String(at.request?.url || ''), method: String(at.request?.method || 'GET') });
+        }
+        if (msg.method === 'Network.responseReceived') {
+          const at = msg.params || {};
+          const status = Number(at.response?.status) || 0;
+          const url = String(at.response?.url || '');
+          // Edge asks every page for /favicon.ico on its own. A missing icon is
+          // browser housekeeping, not an application request the page made.
+          const automaticFavicon = at.type === 'Other' && /\/favicon\.ico(?:[?#]|$)/i.test(url);
+          if (status >= 400 && !automaticFavicon) {
+            const known = requests.get(at.requestId) || {};
+            record('httpErrors', {
+              url: String(url || known.url || ''),
+              status,
+              type: String(at.type || ''),
+              method: String(known.method || 'GET'),
+            });
+          }
+        }
+        if (msg.method === 'Network.loadingFailed') {
+          const at = msg.params || {};
+          // A navigation or deliberate fetch abort is not a failed dependency.
+          if (at.errorText !== 'net::ERR_ABORTED') {
+            const known = requests.get(at.requestId) || {};
+            record('failedRequests', {
+              url: String(known.url || ''),
+              method: String(known.method || 'GET'),
+              type: String(at.type || ''),
+              error: short(at.errorText || at.blockedReason || 'request failed', 180),
+            });
+          }
+        }
       });
       await new Promise((res, rej) => {
         ws.addEventListener('open', res, { once: true });
@@ -806,6 +869,7 @@ function withPage(width, job, url = target) {
 
       await send('Page.enable');
       await send('Runtime.enable');
+      await send('Network.enable');
       // The whole point: the layout viewport is what we asked for, so a 390px
       // review is a review of a 390px page.
       await send('Emulation.setDeviceMetricsOverride', {
@@ -828,7 +892,8 @@ function withPage(width, job, url = target) {
       // more turn of the loop before it is the page a person would see.
       await sleep(250);
 
-      const out = await job(send, ws);
+      const out = await job(send, ws, runtime);
+      if (Object.keys(omitted).length) runtime.omitted = omitted;
       try { ws.close(); } catch { /* closing */ }
       finish(resolve, out);
     })().catch((err) => {
@@ -838,6 +903,15 @@ function withPage(width, job, url = target) {
 }
 
 const jsonLit = (v) => JSON.stringify(String(v));
+
+const short = (value, max = 500) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+
+function consoleArgument(arg) {
+  if (!arg || typeof arg !== 'object') return String(arg ?? '');
+  if ('value' in arg) return typeof arg.value === 'string' ? arg.value : JSON.stringify(arg.value);
+  if (arg.unserializableValue !== undefined) return String(arg.unserializableValue);
+  return String(arg.description ?? arg.type ?? '');
+}
 
 /** Answer one expression inside the page. */
 async function evalIn(send, expression) {
@@ -885,8 +959,9 @@ async function shoot(width) {
   // `<base>-<width>.png`, which is exactly what a mock shot by this tool is called.
   const out = path.join(args.outDir, mock ? `${base}-${width}-build.png` : `${base}-${width}.png`);
   try { fs.rmSync(out, { force: true }); } catch { /* nothing to remove */ }
-  const result = await withPage(width, async (send) => {
+  const result = await withPage(width, async (send, _ws, runtime) => {
     await runSteps(send, args.steps);
+    if (args.steps.length) runtime.interaction = { requested: args.steps.length, completed: args.steps.length };
     // The check first: a page that painted nothing is the one answer that must not
     // come back as a picture.
     let report = null;
@@ -920,7 +995,7 @@ async function shoot(width) {
       captureBeyondViewport: true,
       clip: { x: 0, y: 0, width, height, scale: 1 },
     });
-    return { png: Buffer.from(shot.data, 'base64'), report };
+    return { png: Buffer.from(shot.data, 'base64'), report, runtime };
   });
   fs.writeFileSync(out, result.png);
   const size = fs.statSync(out).size;
@@ -941,6 +1016,7 @@ async function shoot(width) {
     path: out.replace(/\\/g, '/'),
     bytes: size,
     report: result.report,
+    runtime: result.runtime,
   };
 }
 
@@ -962,6 +1038,39 @@ function printAudit(shot) {
     process.stderr.write(`  ${String(f.check).padEnd(13)} ${f.el}${vs}: ${f.detail}\n`);
   }
   return list.length;
+}
+
+/** Runtime findings for people and roles; returns the number of defects. */
+function printRuntime(shot, always = false) {
+  const at = shot.runtime || {};
+  const exceptions = at.exceptions || [];
+  const consoleErrors = at.consoleErrors || [];
+  const failedRequests = at.failedRequests || [];
+  const httpErrors = at.httpErrors || [];
+  const total = exceptions.length + consoleErrors.length + failedRequests.length + httpErrors.length;
+  const actions = at.interaction ? `actions ${at.interaction.completed}/${at.interaction.requested} completed` : '';
+  if (!total && !always) return 0;
+  if (!total) {
+    process.stderr.write(`runtime: no exceptions, console errors, failed requests or HTTP errors at ${shot.width}px${actions ? `; ${actions}` : ''}\n`);
+    return 0;
+  }
+  process.stderr.write(
+    `runtime: ${total} finding(s) at ${shot.width}px (${exceptions.length} uncaught exception(s), ` +
+      `${consoleErrors.length} console error(s), ${failedRequests.length} failed request(s), ${httpErrors.length} HTTP error(s))` +
+      `${actions ? `; ${actions}` : ''}\n`,
+  );
+  for (const e of exceptions) {
+    const where = e.url ? ` at ${e.url}${e.line ? `:${e.line}` : ''}` : '';
+    process.stderr.write(`  uncaught: ${e.message}${where}\n`);
+  }
+  for (const e of consoleErrors) process.stderr.write(`  console.error: ${e.message}\n`);
+  for (const e of failedRequests) {
+    process.stderr.write(`  request failed: ${e.method} ${e.url} (${e.type || 'request'}) — ${e.error}\n`);
+  }
+  for (const e of httpErrors) {
+    process.stderr.write(`  HTTP ${e.status}: ${e.method} ${e.url} (${e.type || 'resource'})\n`);
+  }
+  return total;
 }
 
 /**
@@ -1166,12 +1275,13 @@ canvas{display:block}
 
 /** Load the page at `width` and answer `expr` from inside it. */
 async function evaluate(width, expr) {
-  return withPage(width, async (send) => {
+  return withPage(width, async (send, _ws, runtime) => {
     await runSteps(send, args.steps);
+    if (args.steps.length) runtime.interaction = { requested: args.steps.length, completed: args.steps.length };
     try {
-      return { value: await evalIn(send, expr), error: null };
+      return { value: await evalIn(send, expr), error: null, runtime };
     } catch (err) {
-      return { value: null, error: err.message };
+      return { value: null, error: err.message, runtime };
     }
   });
 }
@@ -1196,8 +1306,9 @@ try {
     for (const width of args.widths) {
       const answer = await evaluate(width, args.evalExpr);
       process.stdout.write(
-        `${JSON.stringify({ target, width, height: args.height, value: answer.value, error: answer.error })}\n`,
+        `${JSON.stringify({ target, width, height: args.height, value: answer.value, error: answer.error, runtime: answer.runtime })}\n`,
       );
+      printRuntime({ width, runtime: answer.runtime });
     }
   } else {
     const shots = [];
@@ -1205,7 +1316,8 @@ try {
       const shot = await shoot(width);
       shots.push(shot);
       process.stdout.write(`${JSON.stringify(shot)}\n`);
-      if (args.audit && printAudit(shot)) process.exitCode = 1;
+      const runtimeFindings = printRuntime(shot, args.audit);
+      if (args.audit && (printAudit(shot) || runtimeFindings)) process.exitCode = 1;
     }
     if (mock) {
       for (const shot of shots) {

@@ -1,6 +1,6 @@
 ---
 name: aesthetic-foundations
-description: Inject aesthetic principles from painting, photography, graphic design, and Eastern visual tradition into any visual/design decision. Use when reviewing UI/UX, making typography/color/layout/spacing choices, evaluating a screenshot, or when user asks "does this look good" / "how to improve this design" / "审美". Loads composition theory (rule of thirds, visual weight, leading lines), color theory (Munsell, Albers, Itten 7 contrasts), grid systems (Müller-Brockmann, 8pt), Gestalt hierarchy, ma/negative-space, and references masters (Vermeer, Mondrian, Rothko, Hopper, Sargent, Bresson, Avedon, Saul Leiter, 杉本博司, Rams, Vignelli, Tschichold, Saul Bass, 原研哉, 八大山人, 倪瓒). Not a web/CSS framework checklist — complements rather than replaces frontend-design.
+description: Use when judging or shaping visual design: UI, typography, colour, composition, spacing, or a screenshot critique. Activates concrete principles from painting, photography, graphic design and Eastern visual tradition instead of default web styling.
 license: MIT (see LICENSE)
 ---
 
@@ -62,4 +62,3 @@ license: MIT (see LICENSE)
 - **不要逃进 hex** — "把 ink3 改成 ink2" 是 token 操作, 不是设计判断. 判断是: "这里需要更弱的灰让标题更突出".
 - **数量级而非数值** — "留白翻倍" 比 "padding 24→48" 更靠近设计语言. 像素是结果, 不是输入.
 - **不与 frontend-design 抢活** — 那个 skill 管"web UI 是否符合工程规范". 这个 skill 管"为什么这样组合好看".
-
