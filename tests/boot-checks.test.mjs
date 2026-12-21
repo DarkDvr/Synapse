@@ -34,6 +34,20 @@ check('the new binary replaces the old one', fs.readFileSync(vendored, 'utf8') =
 check('the old one is kept as .bak', fs.readFileSync(`${vendored}.bak`, 'utf8') === 'old binary');
 check('the copy reports that it happened', copied === true);
 
+const pkgRoot = path.join(dir, 'pkg');
+fs.mkdirSync(path.join(pkgRoot, 'bin'), { recursive: true });
+fs.writeFileSync(path.join(pkgRoot, 'package.json'), JSON.stringify({ name: '@opencode/cli', version: '2.4.5' }));
+fs.writeFileSync(path.join(pkgRoot, 'LICENSE'), 'MIT License\n\nCopyright (c) 2025 opencode\n');
+const freshWithNotice = path.join(pkgRoot, 'bin', 'opencode.exe');
+const vendoredWithNotice = path.join(dir, 'notice-opencode.exe');
+fs.writeFileSync(freshWithNotice, 'new binary with notice', 'utf8');
+fs.writeFileSync(vendoredWithNotice, 'old binary', 'utf8');
+copyRuntimeOver(freshWithNotice, vendoredWithNotice);
+check(
+  'the package licence travels with the copied binary',
+  fs.readFileSync(path.join(dir, 'LICENSE'), 'utf8').includes('Copyright (c) 2025 opencode'),
+);
+
 const same = copyRuntimeOver(vendored, vendored);
 check('copying a file onto itself is a no-op', same === false);
 

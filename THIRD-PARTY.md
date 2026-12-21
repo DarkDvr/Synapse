@@ -5,7 +5,7 @@ These components travel with it and keep their own licences.
 
 | Component | Licence | Where |
 |---|---|---|
-| OpenCode 2.1.2 | MIT, Copyright (c) 2025 opencode | `bin\opencode\LICENSE` |
+| OpenCode 2.4.5 | MIT, Copyright (c) 2025 opencode | `bin\opencode\LICENSE` |
 | agent-browser 0.43.0 | Apache-2.0, Copyright Vercel Labs and contributors | `bin\agent-browser\LICENSE` |
 | Node.js 24.21.0 | MIT, with its bundled third-party notices | `bin\node\LICENSE` |
 | Microsoft Edge WebView2 (SDK + Evergreen Runtime) | Microsoft Software License Terms; the runtime is installed with Windows/Edge and is not bundled | the app's own window (`shell/Synapse.csproj`) and SynaBrowse's `shell/SynaBrowseHost`; runtime on the machine |

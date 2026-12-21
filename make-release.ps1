@@ -32,6 +32,14 @@ foreach ($rel in $required) {
     if (-not (Test-Path -LiteralPath (Join-Path $root $rel))) { throw "missing $rel - build it first (.\shell\build.ps1)" }
 }
 
+# The full zip also feeds the boot repair for an install that took a program-only
+# update. Refuse to build one whose engine does not match the runtime version this
+# Synapse is built for, or whose licence / third-party notice is absent or stale.
+$runtimeCheck = Join-Path $root 'scripts\check-release-runtime.mjs'
+if (-not (Test-Path -LiteralPath $runtimeCheck)) { throw 'missing scripts\check-release-runtime.mjs' }
+& (Join-Path $root 'bin\node\node.exe') $runtimeCheck
+if ($LASTEXITCODE -ne 0) { throw 'release runtime check failed - no zip was built' }
+
 $name = "Synapse-$version-win-x64"
 # The update asset keeps the version in its name so every updater finds it. The full
 # install asset deliberately does NOT contain the version: old updaters pick the first
@@ -179,4 +187,3 @@ Write-Host ("sizes:        full {0:N1} MB, update {1:N1} MB" -f `
     ((Get-Item -LiteralPath $fullZip).Length / 1MB), ((Get-Item -LiteralPath $updateZip).Length / 1MB))
 Write-Host ''
 Write-Host "Attach both zips and the checksum to the GitHub release for v$version."
-

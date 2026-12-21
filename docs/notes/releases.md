@@ -39,7 +39,11 @@ message said nothing about it.
    run can begin between two checks (8 Nov: a t5 started four minutes after one and
    died at the next restart).
 4. `.\shell\build.ps1` then `.\make-release.ps1`; `dist\` gets **two zips** and
-   `SHA256SUMS`.
+   `SHA256SUMS`. The release script first runs `scripts\check-release-runtime.mjs`
+   and refuses to build if `bin\opencode\opencode.exe` does not report the
+   `runtime.engine` version in `package.json`, is incomplete, or lacks the MIT
+   licence and matching OpenCode row in `THIRD-PARTY.md`. When the bundled engine
+   changes, update `runtime.engine` and that row before making the release.
 5. Commit, tag `vX.Y.Z`, push `main` and the tag. The push is the delivery and does
    not wait.
 6. **A GitHub release is the operator's call.** When they ask: write
@@ -56,7 +60,9 @@ release therefore publishes two assets:
   self-updater replaces: `Synapse.exe`, `src\`, `web\`, `skills\` and the small
   metadata files. About 5–8 MB, which fits inside every old updater's window.
 - `Synapse-full-win-x64.zip` — the **new install** asset. It has the same contents
-  plus `bin\` (Node, the engine, the browser host) and is about 265 MB.
+  plus `bin\` (Node, the engine, the browser host) and is about 265 MB. It is also
+  the source the newer boot repair downloads when a program-only update leaves an
+  older engine installed, so it must carry the engine `package.json` names.
 
 The full install's name deliberately has **no version in it**. Old updaters pick the
 first zip whose name contains the release tag; only the small update carries the tag,

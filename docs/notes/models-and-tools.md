@@ -402,6 +402,11 @@ when nothing is.
   in-process, so the UI stays up and the tab survives (measured 9.4 s, sessions and
   transcripts intact). A failed install still restarts the engine, because being down is
   worse than being old.
+- **The release owns its tested engine.** `package.json`'s `runtime.engine` must name
+  the version `make-release.ps1` actually bundles; the release preflight refuses a
+  mismatch. A program-only update leaves an older engine for the boot repair to replace
+  from the full asset, while an engine newer than the named version stays the operator's
+  deliberate choice.
 - **It refuses while work is in flight** — a live delegation, or any session
   `/api/session/active` reports, which includes one blocked on a question — and it
   refuses an engine Synapse did not install with npm (`packageRoot()`), rather than

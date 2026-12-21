@@ -169,7 +169,8 @@ async function runNpmInstall(log) {
 }
 
 /** Copy a freshly installed runtime over the vendored copy, keeping the old one
- *  as `<name>.bak`. Exported so the copy itself can be tested without npm. */
+ *  as `<name>.bak`, and bring its MIT notice along when the package supplies one.
+ *  Exported so the copy itself can be tested without npm. */
 export function copyRuntimeOver(from, to, log = () => {}) {
   const source = path.resolve(String(from || ''));
   const target = path.resolve(String(to || ''));
@@ -177,6 +178,14 @@ export function copyRuntimeOver(from, to, log = () => {}) {
   if (!fs.existsSync(source)) throw new Error(`nothing to copy at ${source}`);
   try { fs.copyFileSync(target, `${target}.bak`); } catch { /* no previous copy */ }
   fs.copyFileSync(source, target);
+  try {
+    const pkg = packageRoot(source);
+    const licence = pkg && path.join(pkg.root, 'LICENSE');
+    if (licence && fs.existsSync(licence)) {
+      fs.copyFileSync(licence, path.join(path.dirname(target), 'LICENSE'));
+      log(`engine update: copied the licence from ${pkg.root}`);
+    }
+  } catch { /* the bundled licence stays if the package has none */ }
   log(`engine update: copied ${source} over ${target}`);
   return true;
 }

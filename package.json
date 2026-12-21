@@ -1,9 +1,9 @@
 {
   "name": "synapse",
-  "version": "2.8.1",
+  "version": "2.8.2",
   "private": true,
   "runtime": {
-    "engine": "2.2.6"
+    "engine": "2.4.5"
   },
   "author": "DarkDvr",
   "license": "AGPL-3.0-only",
