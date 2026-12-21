@@ -48,7 +48,7 @@ the machine, one pointer and one focus. A screen grant owns both names.
 
 | consumer | request | when acquired | when released | integration |
 |---|---|---|---|---|
-| local model project | `ram + vram` | **at send time**, so it takes its machine-wide FIFO place immediately even while its per-server local-model slot is still busy; after grant and slot it becomes active and may prompt start — no ComfyUI memory probe or request | project done (error, terminal plan, Keep Building off with Architect done), operator stop/cancel, launch failure, or hold expiry | `createLocalLease({ resourceArbiter, projectScoped: true })`; the per-server turn detaches between turns while the project's grant stays parked |
+| local model project | `ram + vram` | **at send time**, so it takes its machine-wide FIFO place immediately even while its per-server local-model slot is still busy; after grant and slot it becomes active, and if imagegen is enabled with ComfyUI running and idle it politely asks ComfyUI to unload its image models before the prompt starts | project done (error, terminal plan, Keep Building off with Architect done), operator stop/cancel, launch failure, or hold expiry | `createLocalLease({ resourceArbiter, beforePrompt, projectScoped: true })`; the hook never gates the turn or inspects GPU counters; the per-server turn detaches between turns while the project's grant stays parked |
 | imagegen batch | `ram + vram` | after the operator allows the render card, before Glia is unloaded or ComfyUI is started/touched | after every job, renderer recovery/free, and any host restore in `finally`; a cancelled HTTP wait leaves the queue | imagegen MCP process POSTs `/api/resources/request`, renews every minute, stops its timer, and releases `/api/resources/release`; when the batch is done and Keep Warm is off, `/free` asks ComfyUI to unload its image models before Glia returns |
 | desk/screen tool | `screen + input` | after its existing operator permission/timed ask, when the desk takes the screen; a request whose resources are held waits in the arbiter queue | Take Back, call finished, run end, timed expiry, or desk release | `createDesk({ resourceArbiter })` queues timed asks and shell permission grants; the engine reply waits for the grant |
 
@@ -115,21 +115,27 @@ the paused local turn continues. `grants` carry `nested:true` only for this case
 
 ## Memory belongs to Glia; killing belongs to the operator or a stuck renderer
 
-**Synapse does not reclaim ComfyUI's memory for a local turn (21 Dec).** A local model
+**Synapse never kills ComfyUI to reclaim memory for a local turn (21 Dec).** A local model
 holding most or all of VRAM is normal, and Glia dynamically allocates memory for its own
-model. Before a local turn Synapse takes its own arbiter grant, then starts the prompt; it
-does not read ComfyUI's GPU counters, POST `/free`, or stop ComfyUI to make room. The old
-`releaseComfyMemory`, `comfyMemoryReleased` and `comfyMemory` check, the local-lease
-pre-start hook and `imagegen.releaseSec` are gone. High VRAM use — even a full buffer — is
-not evidence that the renderer needs killing.
+model. Synapse does not read ComfyUI's GPU counters, wait for memory to drop, or stop the
+renderer to make room. The old `releaseComfyMemory`, `comfyMemoryReleased` and
+`comfyMemory` check and `imagegen.releaseSec` are gone. High VRAM use — even a full buffer
+— is not evidence that the renderer needs killing.
 
+- **Before a local turn starts:** once the turn holds its arbiter grant and local slot,
+  `beforePrompt` calls `freeIdleComfyModels` when imagegen is enabled. It asks ComfyUI's
+  `/queue`; only a valid answer with both running and pending empty makes it POST `/free`
+  (`unload_models` and `free_memory`) to ask ComfyUI to drop its models and cache. A
+  renderer that is down, busy, unreadable, or refuses the request is left alone. The hook
+  only logs a failed request; it never blocks the local prompt, waits for VRAM to change,
+  or stops ComfyUI.
 - **After imagegen work ends:** once the last job in a batch finishes (including a failed
   last render or a nested call), the tool asks ComfyUI to unload its image models with one
   `/free` request unless Keep Warm is on. That request happens before Glia's model is loaded
-  back; it is the only automatic unload request Synapse makes. A workflow's own cleanup
-  nodes can unload the models before that request arrives; `/free` is harmless then. Keep
-  Warm is the operator's explicit choice to leave ComfyUI's image model resident between
-  batches; Synapse still does not stop ComfyUI for a later local turn.
+  back. A workflow's own cleanup nodes can unload the models before that request arrives;
+  `/free` is harmless then. Keep Warm is the operator's explicit choice to leave ComfyUI's
+  image model resident between batches; the next local turn may still ask an idle ComfyUI
+  to unload it, but never stops it.
 - **Stopping ComfyUI has two allowed callers:** the operator's **Stop** chip in Status
   (`imagegenStop`) and `restartComfy` when a render has clearly exceeded its hard deadline
   and refuses to cancel (a stuck renderer). Both use the install-folder-scoped selector in

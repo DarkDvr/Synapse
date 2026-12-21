@@ -1,9 +1,10 @@
-// Memory is no longer a reason for Synapse to stop ComfyUI.
+// Memory is never a reason for Synapse to stop ComfyUI.
 //
-// A local model's resident VRAM is normal, Glia owns loading and allocation, and the
-// image tool asks ComfyUI to unload its image models only when an imagegen batch ends.
-// The renderer may be stopped only by the operator's Status Stop chip or by stuck-render
-// recovery; these tests pin the absence of the old pre-turn reclamation path.
+// A local model's resident VRAM is normal and Glia owns loading and allocation. When a
+// local turn starts, a running and idle ComfyUI may be asked to free its image models
+// without waiting for memory or stopping anything; an imagegen batch also asks when it
+// ends. These tests pin that polite request, and the absence of the old VRAM probe,
+// memory wait and memory-driven kill path.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -17,15 +18,18 @@ import { createResourceArbiter } from '../src/resource-arbiter.js';
 const ROOT = process.cwd();
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
-test('the pre-turn renderer memory probe, unload request and kill path are gone', () => {
+test('the VRAM probe, memory wait and memory-driven kill are gone; the idle unload hook is wired', () => {
   assert.equal('releaseComfyMemory' in launch, false);
   assert.equal('comfyMemoryReleased' in launch, false);
   const launchSource = read('src/imagegen/launch.js');
   assert.doesNotMatch(launchSource, /releaseComfyMemory|comfyMemoryReleased|terminating it for the resource lease/);
   const index = read('src/index.js');
-  assert.doesNotMatch(index, /imagegen\/launch|releaseComfyMemory|beforeStart\s*:/);
+  assert.doesNotMatch(index, /releaseComfyMemory|beforeStart\s*:/);
+  assert.match(index, /freeIdleComfyModels/);
+  assert.match(index, /beforePrompt:\s*async/);
   const lease = read('src/local-lease.js');
   assert.doesNotMatch(lease, /\bbeforeStart\b|memory handover/i, 'the local lease still has a pre-start memory gate');
+  assert.match(lease, /\bbeforePrompt\b/, 'the local lease has no pre-prompt idle-unload hook');
   assert.equal('releaseSec' in normalize({ imagegen: { releaseSec: 15 } }).imagegen, false);
   assert.doesNotMatch(read('web/settings-panes.js'), /imagegen\.releaseSec|Renderer release wait/);
 });
@@ -52,6 +56,69 @@ test('a local turn starts from its own resource grant and ignores any old pre-st
   assert.equal(resources.snapshot().leases.length, 1, 'the local turn did not keep its own resource grant');
   lease.release(handle);
   assert.equal(resources.snapshot().leases.length, 0);
+});
+
+test('a granted local turn runs the advisory beforePrompt hook once after its grant and continues on failure', async () => {
+  const resources = createResourceArbiter({ defaultHoldMs: 5000 });
+  let called = 0;
+  let sawGrant = false;
+  const warnings = [];
+  const lease = createLocalLease({
+    resourceArbiter: resources,
+    log: { info() {}, warn(line) { warnings.push(line); } },
+    beforePrompt: async () => {
+      called += 1;
+      sawGrant = resources.snapshot().leases.length === 1;
+      throw new Error('the free request timed out');
+    },
+  });
+  const handle = await lease.acquire({
+    serverKey: 'http://local-model',
+    label: 'Local model',
+    sessionId: 'ses_local',
+    holder: 'Alpha',
+  });
+  assert.ok(handle);
+  assert.equal(handle.started, true);
+  assert.equal(called, 1);
+  assert.equal(sawGrant, true, 'the hook ran before the local turn held its resource grant');
+  assert.match(warnings.join('\n'), /pre-prompt request failed: the free request timed out/);
+  lease.release(handle);
+  assert.equal(resources.snapshot().leases.length, 0);
+});
+
+test('only a running, idle ComfyUI is asked to free its models; busy or absent is left alone', async () => {
+  const freed = [];
+  const free = async (...args) => {
+    freed.push(args);
+    return { ok: true };
+  };
+  const idle = await launch.freeIdleComfyModels('http://renderer:8188', {
+    queue: async () => ({ ok: true, running: 0, pending: 0 }),
+    free,
+  });
+  assert.deepEqual(idle, { ok: true, requested: true });
+  assert.equal(freed.length, 1);
+  assert.equal(freed[0][0], 'http://renderer:8188');
+
+  const before = freed.length;
+  for (const queue of [
+    async () => ({ ok: true, running: 1, pending: 0 }),
+    async () => ({ ok: true, running: 0, pending: 1 }),
+    async () => ({ ok: false, running: 0, pending: 0 }),
+    async () => { throw new Error('connection refused'); },
+  ]) {
+    const out = await launch.freeIdleComfyModels('http://renderer:8188', { queue, free });
+    assert.equal(out.ok, true);
+    assert.equal(freed.length, before, 'a busy or absent renderer received /free');
+  }
+  const invalid = await launch.freeIdleComfyModels('not-a-url', { queue: async () => { throw new Error('must not ask'); }, free });
+  assert.deepEqual(invalid, { ok: true, skipped: 'no-renderer' });
+  const refused = await launch.freeIdleComfyModels('http://renderer:8188', {
+    queue: async () => ({ ok: true, running: 0, pending: 0 }),
+    free: async () => ({ ok: false, why: 'HTTP 503' }),
+  });
+  assert.deepEqual(refused, { ok: false, skipped: 'request-failed', why: 'HTTP 503' });
 });
 
 test('ComfyUI can only be stopped by the operator Stop or stuck-render recovery', () => {

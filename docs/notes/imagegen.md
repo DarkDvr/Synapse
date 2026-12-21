@@ -13,9 +13,11 @@ tool asks Glia for the model it has loaded, force-stops Glia's engine, and only 
 ComfyUI run. When the batch ends — the pictures, an error, or a ComfyUI that never came up
 — it asks ComfyUI to unload its image models unless Keep Warm is on, then force-restarts the
 same Glia profile and waits until it answers. The replies carry the cost: the model, the
-time out, the time back, and the total added to the batch. Synapse does not inspect or
-reclaim ComfyUI memory when a later local turn starts; Glia and its dynamic allocation own
-that, including when Keep Warm left an image model resident.
+time out, the time back, and the total added to the batch. When a later local turn starts,
+Synapse never inspects GPU counters or stops ComfyUI for it; if ComfyUI is running and
+idle, it sends `/free` to ask it to unload its image models. Glia and its dynamic
+allocation own the local model's memory, including when Keep Warm left an image model
+resident.
 
 ## The round trip
 
@@ -777,8 +779,9 @@ permission had found it running — the operator or a failure may have stopped i
 queued), and waits up to `imagegen.readySec` for the renderer to answer; then it renders
 the batch, sending each call's answer as its picture lands. After the last job, with Keep
 Warm off, it asks ComfyUI to unload its image models through `/free` before it reloads the
-local model once and returns the final call's answer with the batch's handoff. A local
-model turn never asks ComfyUI to free memory or stops it; Glia manages that memory.
+local model once and returns the final call's answer with the batch's handoff. When a
+local turn starts, it also asks ComfyUI `/free` if the renderer is running and idle; it
+never waits for memory to fall or stops ComfyUI to make room.
 
 ## Telling the model how to prompt
 

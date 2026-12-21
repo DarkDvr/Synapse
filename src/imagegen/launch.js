@@ -33,11 +33,11 @@ export async function comfyUp(url, timeoutMs = 2500) {
 }
 
 /**
- * Ask ComfyUI to drop its loaded image models and cache when an imagegen batch ends.
+ * Ask ComfyUI to drop its loaded image models and cache.
  *
- * This is the only memory request Synapse sends outside the workflow's own cleanup
- * nodes. It never stops the renderer: the next local model turn does not inspect or
- * reclaim ComfyUI's memory; Glia manages its own allocation.
+ * Synapse sends this when an imagegen batch ends and, if the renderer is both running
+ * and idle, before a local model turn starts. It is only a request: it never waits for
+ * a memory drop and never stops the renderer. Glia manages the model's allocation.
  */
 export async function freeComfy(url, timeoutMs = 5000) {
   const base = String(url || '').replace(/\/+$/, '');
@@ -365,15 +365,17 @@ export async function stopComfy({ home, launcher = '', log = null, timeoutMs = 1
  */
 export async function comfyQueue(url, timeoutMs = 2500) {
   const base = String(url || '').replace(/\/+$/, '');
-  if (!base || !/^https?:\/\//i.test(base)) return { running: 0, pending: 0, graph: null };
+  if (!base || !/^https?:\/\//i.test(base)) return { ok: false, running: 0, pending: 0, graph: null };
   try {
     const res = await fetch(`${base}/queue`, { signal: AbortSignal.timeout(timeoutMs) });
-    if (!res.ok) return { running: 0, pending: 0, graph: null };
+    if (!res.ok) return { ok: false, running: 0, pending: 0, graph: null };
     const body = await res.json();
     const runningList = Array.isArray(body?.queue_running) ? body.queue_running : [];
+    const pendingList = Array.isArray(body?.queue_pending) ? body.queue_pending : [];
     return {
+      ok: Array.isArray(body?.queue_running) && Array.isArray(body?.queue_pending),
       running: runningList.length,
-      pending: Array.isArray(body?.queue_pending) ? body.queue_pending.length : 0,
+      pending: pendingList.length,
       // The graph of the render that is running, so a progress event's node id can be named
       // for what it is ("this is the cleanup pass, not the sampler") — 10 Dec.
       graph: runningList[0]?.[2] && typeof runningList[0][2] === 'object' ? runningList[0][2] : null,
@@ -381,8 +383,40 @@ export async function comfyQueue(url, timeoutMs = 2500) {
   } catch {
     // Nothing answering, or a body that is not the queue: both are "not drawing", which
     // is what the row says when the renderer is not up at all.
-    return { running: 0, pending: 0, graph: null };
+    return { ok: false, running: 0, pending: 0, graph: null };
   }
+}
+
+/**
+ * Politely ask a running, idle ComfyUI to free all its image models for a local turn.
+ *
+ * Only `/queue`'s own valid answer proves both running and idle. Busy (running or
+ * pending), absent, unreadable, or disabled renderers are left alone. A failed request
+ * is reported to the caller but never waits for memory to fall or stops the renderer.
+ */
+export async function freeIdleComfyModels(
+  url,
+  { queueTimeoutMs = 2500, requestTimeoutMs = 5000, queue = comfyQueue, free = freeComfy } = {},
+) {
+  const base = String(url || '').trim().replace(/\/+$/, '');
+  if (!/^https?:\/\//i.test(base)) return { ok: true, skipped: 'no-renderer' };
+  let state;
+  try {
+    state = await queue(base, queueTimeoutMs);
+  } catch (err) {
+    return { ok: true, skipped: 'not-running', why: err.message };
+  }
+  if (!state?.ok) return { ok: true, skipped: 'not-running' };
+  if (Number(state.running) > 0 || Number(state.pending) > 0) return { ok: true, skipped: 'busy' };
+  let asked;
+  try {
+    asked = await free(base, requestTimeoutMs);
+  } catch (err) {
+    asked = { ok: false, why: err.message };
+  }
+  return asked?.ok
+    ? { ok: true, requested: true }
+    : { ok: false, skipped: 'request-failed', why: asked?.why || 'ComfyUI refused to free its models' };
 }
 
 /** Is the renderer drawing? The node's own queue is the only honest answer. */

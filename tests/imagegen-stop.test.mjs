@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { comfyStopScript, comfyHiddenVbs, stopComfy } from '../src/imagegen/launch.js';
-import { comfyBusy } from '../src/imagegen/launch.js';
+import { comfyBusy, comfyQueue } from '../src/imagegen/launch.js';
 
 const FOLDER = 'F:\\AI\\ComfyUI\\portable';
 const SELF = 'F:\\AI\\ComfyUI\\portable\\';
@@ -59,10 +59,12 @@ test('the renderer’s own queue is what makes the row say generating', async ()
   try {
     globalThis.fetch = async () => busy({ queue_running: [[1, 'p', {}, {}, []]], queue_pending: [] });
     assert.equal(await comfyBusy('http://127.0.0.1:8188'), true, 'a running prompt is not a busy renderer');
+    assert.equal((await comfyQueue('http://127.0.0.1:8188')).ok, true, 'a valid queue answer was not recognised');
     globalThis.fetch = async () => busy({ queue_running: [], queue_pending: [[2, 'p']] });
     assert.equal(await comfyBusy('http://127.0.0.1:8188'), false, 'a queued prompt is a render in flight');
     globalThis.fetch = async () => busy({}, false);
     assert.equal(await comfyBusy('http://127.0.0.1:8188'), false, 'an error answer is a busy renderer');
+    assert.equal((await comfyQueue('http://127.0.0.1:8188')).ok, false);
     globalThis.fetch = async () => {
       throw new Error('down');
     };

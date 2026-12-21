@@ -361,14 +361,15 @@ function settingsImagegen(c) {
         'imagegen.keepWarm',
         'Leave the renderer\'s image model in memory after each batch. Within a batch the earlier pictures ' +
           'keep it warm regardless; off asks ComfyUI to unload it once the last picture is done and reloads ' +
-          'the chat model. On leaves the chat model unloaded while ComfyUI stays warm; Synapse will not stop ' +
-          'ComfyUI for a later local turn.',
+          'the chat model. On leaves the chat model unloaded while ComfyUI stays warm; the next local turn ' +
+          'asks an idle ComfyUI to unload its image models, and Synapse never stops ComfyUI to make room.',
         readPath(c, 'imagegen.keepWarm') === true,
       ) +
       `<p class="set-note">The tool appears in a session after Synapse restarts. Any model chosen for the ` +
       `Architect or Designer role may use it; a coder is never told the tool exists. Up to three calls ` +
       `in one step are queued into one batch; each batch unloads Glia's current model once and, unless ` +
-      `Keep Warm is on, loads it back after ComfyUI is asked to unload its image models at the batch end.</p>`,
+      `Keep Warm is on, loads it back after ComfyUI is asked to unload its image models at the batch end. ` +
+      `When a local turn starts, a running and idle ComfyUI is also asked to unload its image models.</p>`,
     undefined,
     'A model writes a prompt, your ComfyUI draws it, and the picture lands in the project where the model ' +
       'can open it. Nothing leaves this machine, and nothing is drawn without you allowing it first.',

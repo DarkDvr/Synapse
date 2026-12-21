@@ -18,6 +18,7 @@ import { createRunner } from './runs.js';
 import { createLocalLease, localServer } from './local-lease.js';
 import { createResourceArbiter, HEAVY_RESOURCES } from './resource-arbiter.js';
 import { projectReleaseReason } from './project-ownership.js';
+import { freeIdleComfyModels } from './imagegen/launch.js';
 import { createTimers } from './timers.js';
 import { commitLabel, commitVcs, ensureVcs, hasCommits } from './project-vcs.js';
 import { createEngineUpdate } from './engine-update.js';
@@ -581,9 +582,22 @@ async function main() {
   const localLease = createLocalLease({
     log: app,
     notify: (ev) => http?.broadcast({ ...ev, ts: Date.now() }),
-  resourceArbiter,
-  resourceClaim: HEAVY_RESOURCES,
-  projectScoped: true,
+    resourceArbiter,
+    resourceClaim: HEAVY_RESOURCES,
+    projectScoped: true,
+    // When a local turn gets its slot, politely ask a running, idle ComfyUI to unload
+    // its models. The helper skips a busy/absent renderer and never waits on memory or
+    // stops anything; a failed request is only logged and the local prompt goes ahead.
+    beforePrompt: async () => {
+      const box = getConfig()?.imagegen || {};
+      if (box.enabled !== true || !box.url) return;
+      const out = await freeIdleComfyModels(box.url);
+      if (out.requested) {
+        app.info('image tool: asked the idle renderer to free its models for the local turn');
+      } else if (!out.ok) {
+        app.warn(`image tool: could not ask the idle renderer to free its models: ${out.why}`);
+      }
+    },
   });
 
   const projectArchitect = new Map();

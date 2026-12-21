@@ -33,7 +33,7 @@ export function localServer(config, ref) {
 }
 
 /**
- * @param {{log?: object, notify?: Function, maxHoldMs?: number, resourceArbiter?: object, resourceClaim?: string[], resourceHoldMs?: number, projectScoped?: boolean}} [options]
+ * @param {{log?: object, notify?: Function, maxHoldMs?: number, resourceArbiter?: object, resourceClaim?: string[], resourceHoldMs?: number, beforePrompt?: Function, projectScoped?: boolean}} [options]
  */
 export function createLocalLease({
   log = null,
@@ -42,6 +42,7 @@ export function createLocalLease({
   resourceArbiter = null,
   resourceClaim = HEAVY_RESOURCES,
   resourceHoldMs = maxHoldMs,
+  beforePrompt = null,
   projectScoped = false,
 } = {}) {
   const queue = []; // waiters, in arrival order
@@ -144,8 +145,9 @@ export function createLocalLease({
       return;
     }
     // The lease came from this waiter's reservation, made at send time. Once the
-    // local-model slot is ours, hand back the active handle. Synapse does not
-    // inspect or reclaim another process's memory here: Glia owns its allocation.
+    // local-model slot is ours, give the optional beforePrompt hook a chance to ask
+    // an idle ComfyUI to unload its image models. The hook is advisory: a failure is
+    // only logged and never stops the local turn or waits for a memory reading.
     if (handle.waitMs > 0) {
       handle.resourceWaitTimer = setTimeout(() => {
         if (!handle.started && held.get(handle.key) === handle) release(handle);
@@ -153,10 +155,18 @@ export function createLocalLease({
       handle.resourceWaitTimer.unref?.();
     }
     Promise.resolve()
-      .then(() => {
+      .then(async () => {
         if (held.get(handle.key) !== handle || !handle.resourceLease) {
           handle.resolve(null);
           return;
+        }
+        if (beforePrompt) {
+          try {
+            await beforePrompt(handle);
+          } catch (err) {
+            log?.warn(`local server ${handle.label}: pre-prompt request failed: ${err.message}`);
+          }
+          if (held.get(handle.key) !== handle || !handle.resourceLease) return;
         }
         begin();
       })
