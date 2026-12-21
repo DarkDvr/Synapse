@@ -36,8 +36,13 @@ export function loadQueued(file = QUEUED_SENDS_FILE) {
  */
 export function queuedMessageView(entry) {
   if (!entry || typeof entry.text !== 'string') return null;
+  const preview = Array.isArray(entry.preview) ? entry.preview : [];
   const files = (Array.isArray(entry.files) ? entry.files : [])
-    .map((f) => ({ name: String(f?.name || 'attachment'), mime: String(f?.mime || '') }))
+    .map((f, index) => ({
+      name: String(f?.name || 'attachment'),
+      mime: String(f?.mime || ''),
+      ...(preview[index]?.path ? { path: String(preview[index].path) } : {}),
+    }))
     .filter((f) => f.name);
   const text = entry.text;
   if (!text && !files.length) return null;

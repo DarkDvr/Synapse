@@ -32,6 +32,7 @@ import { compactionView, compactionVisible, compactionLifecycleSig, pendingCompa
 import { renderRemoveChip, removeButtonHtml } from './remove-exchange.js';
 import { nodeWindow, moreNodes, loadNodesHtml, settleWindow, LEAVE_HOLD_MS, LEAVE_FADE_MS } from './node-window.js';
 import { explainProviderError } from './provider-error.js';
+import { isTextAttachment } from './text-preview.js';
 
 /**
  * The model the open chat is running, and the server behind it.
@@ -1233,11 +1234,17 @@ export function renderMessage(m, tail = '', remove = false, runs = null, notes =
     // file cannot be read later.
     const files = Array.isArray(m.files) ? m.files : [];
     // One chip, drawn by the one function that draws chips (web/format.js), so a
-    // message, a model's answer and a steer cannot drift apart. A picture is a chip
-    // only when the bytes are still on the message: `attachmentImage` is the test.
+    // message, a model's answer and a steer cannot drift apart. A previewable chip
+    // is drawn only when the bytes are still on the message: `attachmentImage` or
+    // `attachmentText` is the test. A saved text file in a trace uses `src` instead.
     const chips = files.length
       ? `<span class="msg-files">${files
-          .map((f, index) => fileChip(f, { msgId: attachmentImage(m, index) ? m.id : '', index }))
+          .map((f, index) =>
+            fileChip(f, {
+              msgId: attachmentImage(m, index) || attachmentText(m, index) ? m.id : '',
+              index,
+            }),
+          )
           .join('')}</span>`
       : '';
     // A sent message can become a new one: this puts its words and attachments
@@ -1957,7 +1964,7 @@ export function compactPostHtml(post) {
  * and a message echoed before the reload keeps them on `_files`. Nothing is
  * copied into the DOM until the operator hovers.
  */
-export function attachmentImage(message, index) {
+function attachmentRecord(message, index) {
   const files = Array.isArray(message?.raw?.files)
     ? message.raw.files
     : Array.isArray(message?._files)
@@ -1978,8 +1985,35 @@ export function attachmentImage(message, index) {
   // name still says what it is.
   if (!mime) {
     const ext = String(file.name || '').toLowerCase().split('.').pop();
-    mime = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' }[ext] || '';
+    mime =
+      {
+        png: 'image/png',
+        jpg: 'image/jpeg',
+        jpeg: 'image/jpeg',
+        webp: 'image/webp',
+        gif: 'image/gif',
+        txt: 'text/plain',
+      }[ext] || '';
   }
+  return { name: String(file.name || ''), mime, data };
+}
+
+export function attachmentImage(message, index) {
+  const file = attachmentRecord(message, index);
+  if (!file) return null;
+  const { mime, data } = file;
   if (!data || !/^image\//i.test(mime)) return null;
   return { mime, data };
+}
+
+/**
+ * The bytes of a pasted text attachment still carried by the message.
+ *
+ * Shaped like `attachmentImage` so the hover code can make the same data URL or
+ * base64 decode. The text is only decoded when a chip is actually hovered.
+ */
+export function attachmentText(message, index) {
+  const file = attachmentRecord(message, index);
+  if (!file || !file.data || !isTextAttachment(file)) return null;
+  return { name: file.name, mime: file.mime || 'text/plain', data: file.data };
 }

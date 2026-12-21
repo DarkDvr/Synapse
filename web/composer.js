@@ -8,7 +8,8 @@
 // Four things come from app.js and are wired at boot: reload the messages, refresh the
 // cards that are waiting, redraw the compact chip and the project rail.
 import { state } from './state.js';
-import { esc, fmtBytes, shortName, cleanImageSrc, projectImageUrl } from './format.js';
+import { esc, fmtBytes, shortName, cleanImageSrc, projectImageUrl, projectTextUrl } from './format.js';
+import { clipPreviewText, isTextAttachment, previewTextFromBase64 } from './text-preview.js';
 import { $ } from './dom.js';
 import { namePasted } from './attach-names.js';
 import { api } from './api.js';
@@ -16,7 +17,7 @@ import { toast } from './toast.js';
 import { addChatError } from './chat-notes.js';
 import { chatScroller, animateScroll } from './chat-scroll.js';
 import { currentProject, currentRun, roleLabel, currentForm, selectionFor, modelByRef, permissionsHere, inChat } from './run-view.js';
-import { renderTranscript, attachmentImage } from './transcript.js';
+import { renderTranscript, attachmentImage, attachmentText } from './transcript.js';
 import { traceOf, steerLine } from './traces.js';
 import { steerStore } from './steer.js';
 import { clearModeNote } from './mode-note.js';
@@ -819,9 +820,13 @@ export function renderAttachments() {
     .map(
       (f) => {
         const image = /^image\//i.test(f.mime);
-        // A picture says more than its name, so the chip carries the bytes for a
-        // preview; anything else keeps the tooltip that already showed its name.
-        return `<span class="attach-chip" data-attach="${esc(f.id)}"${image ? ' data-image="1"' : ''} title="${image ? '' : `${esc(f.name)} · ${fmtBytes(f.size)}`}">
+        const text = !image && isTextAttachment(f);
+        // A picture or pasted text says more than its name, so the chip carries the
+        // bytes for a preview; anything else keeps the tooltip that already showed
+        // its name. No native title on previewable chips: it would cover the preview.
+        const preview = image ? ' data-image="1"' : text ? ' data-text-preview="1"' : '';
+        const tip = image || text ? '' : ` title="${esc(f.name)} · ${fmtBytes(f.size)}"`;
+        return `<span class="attach-chip" data-attach="${esc(f.id)}"${preview}${tip}>
         <span class="attach-name">${esc(shortName(f.name))}</span>
         <button type="button" class="attach-x" data-detach="${esc(f.id)}" title="Remove ${esc(f.name)}" aria-label="Remove ${esc(f.name)}">✕</button>
       </span>`;
@@ -838,11 +843,12 @@ export function renderAttachments() {
 }
 
 /**
- * The picture behind an image chip, on hover.
+ * The content behind an attachment chip, on hover.
  *
- * One preview for both places a picture chip appears — the composer's attachments and
- * the pictures in the conversation — because the operator reads them the same way and
- * asked for one size: *"they should open up to current chat panel's width or height"*.
+ * One box for both pictures and pasted text, in the composer's attachments, the
+ * conversation and a steer. The picture uses the panel's room (the operator asked
+ * for previews that open up to the chat panel's width or height); text is a readable
+ * pane capped in both dimensions, wrapping words and scrolling when it is longer.
  *
  * The frame is the **chat panel**, not the window and not the chip. A thumbnail beside
  * a chip was too small to read a screenshot in, and one anchored to a chip is anchored
@@ -854,6 +860,10 @@ export function renderAttachments() {
 export function showAttachPreview(id) {
   const f = (state.attachments || []).find((a) => a.id === id);
   if (!f) return;
+  if (isTextAttachment(f)) {
+    showInlineTextPreview({ kind: 'attach', id }, `attach:${id}`, f.data, f.name);
+    return;
+  }
   previewFor({ kind: 'attach', id }, `data:${f.mime};base64,${f.data}`, f.name);
 }
 
@@ -873,6 +883,14 @@ let previewLoading = false;
 let previewRequest = 0;
 let previewCheckedAt = 0;
 const PREVIEW_RECHECK_MS = 1000;
+let previewKind = '';
+let previewTextKey = '';
+let previewTextValue = null;
+let previewTextSrc = '';
+let previewTextLoading = false;
+let previewTextHovered = false;
+let previewTextLeaveTimer = 0;
+const TEXT_PREVIEW_LEAVE_MS = 800;
 
 /** The chat panel's own room, with a small inset so the preview never touches an edge. */
 function previewFrame() {
@@ -892,12 +910,165 @@ function previewFrame() {
   return { left: r.left + pad, top: r.top + pad, width: r.width - pad * 2, height: r.height - pad * 2 };
 }
 
+/**
+ * Turn the one preview box into a bounded reading pane for pasted text.
+ *
+ * Width follows the chat panel up to a comfortable reading measure; height is capped
+ * inside the panel, and the <pre> scrolls both on its own when the paste is longer.
+ * The box becomes interactive for text (so its scrollbar and scroll wheel work) and
+ * goes back to click-through for a picture.
+ */
+function prepareTextBox(anchor, name) {
+  const box = $('attachPreview');
+  const img = $('attachPreviewImg');
+  const text = $('attachPreviewText');
+  const label = $('attachPreviewName');
+  if (!box || !img || !text || !label) return null;
+  clearTimeout(previewTextLeaveTimer);
+  previewTextLeaveTimer = 0;
+  if (previewLoading) previewSrc = '';
+  previewLoading = false;
+  previewKind = 'text';
+  previewAnchor = anchor;
+  img.onload = null;
+  img.onerror = null;
+  img.style.maxWidth = '';
+  img.style.maxHeight = '';
+  img.hidden = true;
+  box.classList.add('is-text');
+  text.hidden = false;
+  const frame = previewFrame();
+  const vw = Math.max(320, window.innerWidth);
+  const vh = Math.max(240, window.innerHeight);
+  const width = Math.max(180, Math.min(frame.width - 16, Math.floor(vw * 0.92) - 20, 720));
+  const maxHeight = Math.max(120, Math.min(frame.height - 72, Math.floor(vh * 0.7), 560));
+  box.style.width = `${width}px`;
+  text.style.maxHeight = `${maxHeight}px`;
+  label.textContent = name || '';
+  return { box, text, label };
+}
+
+/** Paint one decoded (or failed) text pane. Short text needs no scrollbar. */
+function showTextValue(anchor, value, name) {
+  const parts = prepareTextBox(anchor, name);
+  if (!parts) return;
+  const { box, text, label } = parts;
+  previewTextLoading = false;
+  text.textContent = value.text || '(empty text)';
+  text.scrollTop = 0;
+  text.scrollLeft = 0;
+  label.textContent = value.truncated
+    ? `${name || 'pasted text'} — showing the first ${value.text.length} of ${value.chars} characters`
+    : name || '';
+  box.hidden = false;
+  placePreviewBox();
+}
+
+/**
+ * Open a pasted text attachment whose bytes are still on the composer or message.
+ *
+ * The same chip is re-hovered on every transcript redraw while a turn streams. If
+ * its preview is already open, keep it (and the operator's scroll position) rather
+ * than rebuilding the pane. The one-slot cache also makes reopening cheap.
+ */
+function showInlineTextPreview(anchor, key, data, name) {
+  const box = $('attachPreview');
+  clearTimeout(previewTextLeaveTimer);
+  previewTextLeaveTimer = 0;
+  if (box && !box.hidden && previewKind === 'text' && previewTextKey === key && previewTextValue) {
+    previewAnchor = anchor;
+    placePreviewBox();
+    return;
+  }
+  previewRequest += 1;
+  const cached = previewTextKey === key ? previewTextValue : null;
+  const value = cached || previewTextFromBase64(data);
+  previewTextKey = value ? key : '';
+  previewTextValue = value;
+  previewTextSrc = '';
+  previewTextLoading = false;
+  if (!value) {
+    showTextValue(
+      anchor,
+      { text: 'This pasted text could not be read.', chars: 0, truncated: false },
+      name,
+    );
+    return;
+  }
+  showTextValue(anchor, value, name);
+}
+
+/** Open a saved text attachment through `/api/text`, safely and only when asked. */
+function showUrlTextPreview(anchor, url, name) {
+  const box = $('attachPreview');
+  if (!box || !url) return;
+  clearTimeout(previewTextLeaveTimer);
+  previewTextLeaveTimer = 0;
+  if (previewKind === 'text' && previewTextSrc === url) {
+    if (previewTextLoading || !box.hidden) {
+      previewAnchor = anchor;
+      if (!box.hidden) placePreviewBox();
+      return;
+    }
+  }
+  previewRequest += 1;
+  const request = previewRequest;
+  previewTextKey = '';
+  previewTextValue = null;
+  previewTextSrc = url;
+  previewTextLoading = true;
+  const parts = prepareTextBox(anchor, name);
+  if (!parts) return;
+  box.hidden = true;
+  const failure = (status) => {
+    if (status === 404) return 'the file is not there any more';
+    if (status === 403) return 'the harness will not show that file';
+    return 'could not be loaded';
+  };
+  fetch(url, { cache: 'no-store' })
+    .then(async (res) => {
+      if (request !== previewRequest) return null;
+      return res.ok ? { value: clipPreviewText(await res.text()) } : { why: failure(res.status) };
+    })
+    .then((result) => {
+      if (!result || request !== previewRequest) return;
+      previewTextLoading = false;
+      showTextValue(
+        anchor,
+        result.value || { text: result.why, chars: 0, truncated: false },
+        name,
+      );
+    })
+    .catch(() => {
+      if (request !== previewRequest) return;
+      previewTextLoading = false;
+      showTextValue(anchor, { text: failure(0), chars: 0, truncated: false }, name);
+    });
+}
+
 /** Show one picture, as large as the conversation allows. */
 function previewFor(anchor, src, name) {
   const box = $('attachPreview');
   const img = $('attachPreviewImg');
+  const text = $('attachPreviewText');
   const label = $('attachPreviewName');
   if (!box || !img || !label || !src) return;
+  clearTimeout(previewTextLeaveTimer);
+  previewTextLeaveTimer = 0;
+  if (previewKind === 'text') previewRequest += 1;
+  previewKind = 'image';
+  previewTextKey = '';
+  previewTextValue = null;
+  previewTextSrc = '';
+  previewTextLoading = false;
+  box.classList.remove('is-text');
+  box.style.width = '';
+  if (text) {
+    text.hidden = true;
+    text.textContent = '';
+    text.style.maxHeight = '';
+  }
+  img.hidden = false;
   previewAnchor = anchor;
   const frame = previewFrame();
   // The name line takes its own row under the picture, so the picture gets the rest.
@@ -981,13 +1152,31 @@ export function hideAttachPreview() {
   box.hidden = true;
   previewAnchor = null;
   previewRequest += 1;
+  clearTimeout(previewTextLeaveTimer);
+  previewTextLeaveTimer = 0;
+  previewTextHovered = false;
+  previewKind = '';
+  previewTextSrc = '';
+  previewTextLoading = false;
+  box.classList.remove('is-text');
+  box.style.width = '';
   if (previewLoading) previewSrc = '';
   previewLoading = false;
   const img = $('attachPreviewImg');
   if (img) {
     img.onload = null;
+    img.onerror = null;
     img.style.maxWidth = '';
     img.style.maxHeight = '';
+    img.hidden = false;
+  }
+  const text = $('attachPreviewText');
+  if (text) {
+    text.hidden = true;
+    text.textContent = '';
+    text.style.maxHeight = '';
+    text.scrollTop = 0;
+    text.scrollLeft = 0;
   }
 }
 
@@ -1000,7 +1189,21 @@ const PREVIEW_MOVE_GRACE_MS = 400;
 /** The preview is still owed a reason to close: the chat moved, not the pointer. */
 export function previewDeparture() {
   const box = $('attachPreview');
-  if (!box || box.hidden) return;
+  if (!box || (box.hidden && !(previewKind === 'text' && previewTextLoading))) return;
+  if (previewKind === 'text') {
+    // A text preview owns a scrollbar and selectable words. Give the pointer time to
+    // travel from the chip into the pane; entering the pane cancels this timer.
+    clearTimeout(previewTextLeaveTimer);
+    previewTextLeaveTimer = setTimeout(() => {
+      previewTextLeaveTimer = 0;
+      const open = $('attachPreview');
+      if (!open || previewTextHovered) return;
+      if (open.hidden && !(previewKind === 'text' && previewTextLoading)) return;
+      hideAttachPreview();
+    }, TEXT_PREVIEW_LEAVE_MS);
+    previewTextLeaveTimer.unref?.();
+    return;
+  }
   if (Date.now() - lastPreviewMove < PREVIEW_MOVE_GRACE_MS) {
     // The chat moved under a still pointer. Keep the picture, keep it centred.
     placePreviewBox();
@@ -1035,9 +1238,28 @@ export function installPreviewDismiss() {
   window.addEventListener('wheel', moved, { passive: true });
   // A resize or a layout change moves the chip without a scroll event at all.
   window.addEventListener('resize', moved, { passive: true });
-  // Escape closes it, and so does a click anywhere: the picture is a look, not a pane.
+  // Escape closes it. A click elsewhere closes a picture or text preview as before;
+  // a click inside a text preview is for selecting words or dragging its scrollbar.
   window.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideAttachPreview(); });
-  document.addEventListener('pointerdown', () => hideAttachPreview(), true);
+  document.addEventListener('pointerdown', (e) => {
+    const box = $('attachPreview');
+    if (previewKind === 'text' && box && box.contains?.(e.target)) return;
+    hideAttachPreview();
+  }, true);
+  const box = $('attachPreview');
+  if (box) {
+    box.addEventListener('mouseenter', () => {
+      if (previewKind !== 'text') return;
+      previewTextHovered = true;
+      clearTimeout(previewTextLeaveTimer);
+      previewTextLeaveTimer = 0;
+    });
+    box.addEventListener('mouseleave', () => {
+      if (previewKind !== 'text') return;
+      previewTextHovered = false;
+      previewDeparture();
+    });
+  }
 }
 
 /** Where the route reads a chat chip's picture from: inside the open project,
@@ -1058,8 +1280,26 @@ function chatImageUrl(chip) {
   return projectImageUrl(dir, rel);
 }
 
-/** The picture behind a chat chip: the panel-sized preview, anchored to the panel. */
+/** The content behind a chat chip: a picture or a pasted text, in the shared preview. */
 export function showChatImagePreview(chip) {
+  if (chip?.dataset?.textPreview) {
+    const name = chip?.dataset?.alt || '';
+    const msgId = String(chip?.dataset?.msg || '');
+    const index = Number(chip?.dataset?.file || 0);
+    if (msgId) {
+      const message = state.messages.find((m) => m.id === msgId);
+      const text = attachmentText(message, index);
+      if (!text) return;
+      showInlineTextPreview({ kind: 'msg', msgId, index }, `msg:${msgId}:${index}`, text.data, name || text.name);
+      return;
+    }
+    const project = currentProject();
+    const rel = cleanImageSrc(chip?.dataset?.src).replace(/^[\\/]+/, '');
+    const url = projectTextUrl(project?.directory, rel);
+    if (!url) return;
+    showUrlTextPreview({ kind: 'src', src: rel }, url, name || rel.split('/').pop() || '');
+    return;
+  }
   const src = chatImageUrl(chip);
   if (!src) return;
   const msgId = String(chip?.dataset?.msg || '');

@@ -365,10 +365,11 @@
   </main>
 </div>
 
-<!-- one image preview, for the attachment chips: fixed-position so the composer
-     cannot clip it, and only ever shown for a picture -->
+<!-- one attachment preview: a picture, or a scrollable pane for pasted text.
+     Fixed-position so the composer cannot clip it. -->
 <div class="attach-preview" id="attachPreview" hidden>
   <img id="attachPreviewImg" alt="" />
+  <pre class="attach-preview-text" id="attachPreviewText" tabindex="0" hidden aria-label="Pasted text preview"></pre>
   <span class="attach-preview-name" id="attachPreviewName"></span>
 </div>
 

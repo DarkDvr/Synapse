@@ -8,6 +8,8 @@
 // Nothing here may read `state` or touch the document — that is what keeps it
 // importable from anywhere without a cycle.
 
+import { isTextAttachment } from './text-preview.js';
+
 /** HTML-escape. Everything drawn into a template string goes through this. */
 export const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -233,6 +235,14 @@ export function projectImageUrl(dir, rel) {
   return `/api/image?dir=${encodeURIComponent(base)}&path=${encodeURIComponent(file)}`;
 }
 
+/** Where the server reads a saved text attachment for a hover preview. */
+export function projectTextUrl(dir, rel) {
+  const base = String(dir || '');
+  const file = cleanImageSrc(rel).replace(/^[\\/]+/, '');
+  if (!base || !file) return '';
+  return `/api/text?dir=${encodeURIComponent(base)}&path=${encodeURIComponent(file)}`;
+}
+
 export function shortName(name) {
   const s = String(name || '');
   return s.length <= 14 ? s : `${s.slice(0, 13)}…`;
@@ -284,6 +294,9 @@ export function fileChip(file, { src = '', msgId = '', index = 0 } = {}) {
     `<span class="chat-image-tag" aria-hidden="true">${esc(tag)}</span>` +
     `<span class="chat-image-name">${name}</span>`;
   const image = /^image\//i.test(f.mime || '') || /\.(png|jpe?g|webp|gif)$/i.test(f.name || '');
+  const text = !image && isTextAttachment(f);
+  // Pasted text has a hover preview wherever its bytes are available: on the
+  // message record (`msgId`) or in the project copy a worker steer saved (`src`).
   if (image && msgId) {
     // The bytes are on the message's own record: the chip carries the message and
     // the file's index, not a second copy of the base64.
@@ -293,6 +306,12 @@ export function fileChip(file, { src = '', msgId = '', index = 0 } = {}) {
     // The bytes are a file in the project — a kept attachment, a steer's picture —
     // and `/api/image` reads it. Same chip, different place to look.
     return `<span class="chat-image" data-src="${esc(src)}" data-alt="${alt}">${inner}</span>`;
+  }
+  if (text && msgId) {
+    return `<span class="chat-image is-file is-text-preview" data-msg="${esc(msgId)}" data-file="${Number(index) || 0}" data-alt="${alt}" data-text-preview="1">${inner}</span>`;
+  }
+  if (text && src) {
+    return `<span class="chat-image is-file is-text-preview" data-src="${esc(src)}" data-alt="${alt}" data-text-preview="1">${inner}</span>`;
   }
   return `<span class="chat-image is-file" title="${tip}">${inner}</span>`;
 }

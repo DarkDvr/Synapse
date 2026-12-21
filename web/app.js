@@ -2691,7 +2691,7 @@ setInterval(() => { pollLiveRate().catch(() => {}); }, 1000);
     renderAttachments();
   });
   $('attachStrip').addEventListener('mouseover', (e) => {
-    const chip = e.target.closest('.attach-chip[data-image]');
+    const chip = e.target.closest('.attach-chip[data-image], .attach-chip[data-text-preview]');
     if (chip) showAttachPreview(chip.dataset.attach);
   });
   $('attachStrip').addEventListener('mouseout', (e) => {

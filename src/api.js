@@ -4105,7 +4105,20 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
           // On disk before this request returns: a restart must not erase a message the
           // operator has been told is queued, and the next boot sends it (21 Nov).
           // acquire() immediately takes this turn's machine-wide resource place too.
-          putQueued({ sessionId, dir: directory, text, files: attachments, ref: architectRef, label: holder, at: Date.now() });
+          putQueued({
+            sessionId,
+            dir: directory,
+            text,
+            files: attachments,
+            // The saved copy is what lets a queued text attachment preview while
+            // its inline bytes stay out of every /api/pending poll.
+            ...(saved.length === attachments.length && saved.length
+              ? { preview: saved.map((f) => ({ name: f.name, path: f.path, mime: f.mime })) }
+              : {}),
+            ref: architectRef,
+            label: holder,
+            at: Date.now(),
+          });
           localLease
             .acquire({
               serverKey: architectServer.key,

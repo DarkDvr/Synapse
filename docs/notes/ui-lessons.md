@@ -1322,7 +1322,19 @@ run — so they get `Allow Screen` / `Allow Sign-In` and **no Always Allow**.
   picture flash out before it could be read, because a streaming turn scrolls by
   itself. The rule now is the pointer, not the scroll: a scroll re-places the preview
   and records the moment, and a `mouseleave` inside a 400 ms grace is the floor moving
-  under a still pointer rather than the operator leaving. Escape and any click close it.
+  under a still pointer rather than the operator leaving. Escape and any click outside
+  a text pane close it.
+- **Pasted text is the same chip, with a bounded reading pane.** A `.txt` attachment
+  carries `data-text-preview` on the composer chip and `is-text-preview` on the shared
+  chat chip, whether it is a sent message, a steer or a queued (or saved) attachment.
+  Message bytes decode to the pane; a saved worker-steer copy (and the queued message's
+  path-only preview) is read through `/api/text` inside the project. The pane wraps with
+  `white-space: pre-wrap` and `overflow-wrap: anywhere`, stops at the chat frame and
+  scrolls itself. Unlike a click-through picture it accepts the pointer, so its
+  scrollbar and text selection work: leaving a chip waits 800 ms for the pointer to
+  reach it, entering cancels the hide, and a click inside does not dismiss it. A huge
+  paste shows its first 200,000 characters and the name line reports the total; the
+  text is rendered with `textContent`, never as markup.
 - **A steer's chip is a chip like any other.** The line painted when Steer is pressed
   keeps the bytes on `_files` (the message has no `raw` until the engine echoes it), and
   `attachmentImage` already reads that shape — so a steer can preview its picture the

@@ -21,12 +21,18 @@ function queuedMessageHtml(queued) {
   if (!queued || typeof queued !== 'object') return '';
   const text = typeof queued.text === 'string' ? queued.text : '';
   const files = (Array.isArray(queued.files) ? queued.files : [])
-    .map((f) => ({ name: String(f?.name || 'attachment'), mime: String(f?.mime || '') }))
+    .map((f) => ({
+      name: String(f?.name || 'attachment'),
+      mime: String(f?.mime || ''),
+      ...(f?.path ? { path: String(f.path) } : {}),
+    }))
     .filter((f) => f.name);
   if (!text && !files.length) return '';
   const at = Number(queued.at) || 0;
   const stamp = at ? `<span class="msg-time">${esc(hhmm(at))}</span>` : '';
-  const chips = files.length ? `<span class="msg-files">${files.map((f) => fileChip(f)).join('')}</span>` : '';
+  const chips = files.length
+    ? `<span class="msg-files">${files.map((f) => fileChip(f, { src: f.path || '' })).join('')}</span>`
+    : '';
   return `<div class="msg user is-queued" data-msg="user" data-queued-post="1"><div class="msg-body">
       <div class="msg-head"><span class="msg-role">You</span><span class="msg-head-right"><span class="msg-queue-state" title="Saved and queued. It will be sent when this chat's turn can start.">queued</span>${stamp}</span></div>
       ${text ? `<div class="msg-text">${esc(text)}</div>` : ''}${chips}

@@ -3018,11 +3018,11 @@ details:not([open]) > [data-fold-body] { display: none; }
 .rail-modal #probeTable td.probe-status,
 .rail-modal #probeTable td.probe-err { text-align: center; }
 
-/* A picture behind an image chip, on hover: fixed, so the dock cannot clip it. It is
-   sized and placed to the chat panel by `previewFor` (composer.js) — the operator
-   asked for previews that open to the conversation's own width or height, not
-   thumbnails beside a chip. The numbers here are the fallback for the first frame,
-   before the panel has been measured. */
+/* A picture or pasted text behind an attachment chip, on hover: fixed, so the dock
+   cannot clip it. It is sized and placed to the chat panel by `previewFor` and
+   `prepareTextBox` (composer.js) — pictures open to the conversation's own width or
+   height, not thumbnails beside a chip; text is a scrollable reading pane. The
+   numbers here are the fallback for the first frame, before the panel is measured. */
 .attach-preview {
   position: fixed; z-index: 60;
   max-width: min(92vw, 1200px); max-height: 92vh;
@@ -3035,6 +3035,33 @@ details:not([open]) > [data-fold-body] { display: none; }
 .attach-preview img {
   display: block; max-width: min(92vw, 1184px); max-height: 88vh;
   border-radius: 8px; object-fit: contain; background: #0f1114;
+}
+/* Text needs a pointer: its own scrollbar and selectable words are the point. */
+.attach-preview.is-text {
+  box-sizing: border-box; pointer-events: auto;
+  padding: 10px; max-width: min(92vw, 760px);
+}
+.attach-preview-text {
+  box-sizing: border-box; display: block;
+  width: 100%; margin: 0; padding: 11px 13px;
+  overflow-x: hidden; overflow-y: auto; text-align: left;
+  white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word;
+  tab-size: 2; overscroll-behavior: contain;
+  color: #e7e9ee; background: #0f1114;
+  border: 1px solid #2a2d33; border-radius: 7px;
+  font: 12px/1.55 var(--mono);
+  scrollbar-color: #5b6270 #191b20; scrollbar-width: thin;
+}
+.attach-preview-text[hidden] { display: none; }
+.attach-preview-text:focus-visible { outline: 2px solid var(--violet); outline-offset: 2px; }
+.attach-preview-text::-webkit-scrollbar { width: 11px; height: 11px; }
+.attach-preview-text::-webkit-scrollbar-track { background: #191b20; border-radius: 6px; }
+.attach-preview-text::-webkit-scrollbar-thumb {
+  background: #5b6270; border: 2px solid #191b20; border-radius: 6px;
+}
+.attach-preview-text::-webkit-scrollbar-thumb:hover { background: #788193; }
+.attach-preview.is-text .attach-preview-name {
+  font-family: var(--sans); font-size: 11px; color: #c3c6cc;
 }
 .attach-preview-name {
   display: block; margin-top: 5px;
@@ -3060,6 +3087,8 @@ details:not([open]) > [data-fold-body] { display: none; }
 .chat-image:hover { border-color: var(--violet); }
 /* A file that is not a picture has no preview to promise. */
 .chat-image.is-file:hover { border-color: var(--violet-line); }
+/* Text chips do have a preview, so they get the same border response as a picture. */
+.chat-image.is-file.is-text-preview:hover { border-color: var(--violet); }
 .chat-image-tag { font-size: 0.85em; letter-spacing: 0.08em; color: #9aa0a8; }
 .chat-image-name { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
