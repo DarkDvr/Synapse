@@ -142,13 +142,19 @@ test('the download call says Downloading, then Downloaded', () => {
         name: 'synapse-browser_download',
         status: 'completed',
         input: { url: 'https://example.com/big.zip' },
-        output: 'Downloaded big.zip (12 MB) to .project/downloads/big.zip.',
+        output: 'Downloaded big.zip (12 MB) to .project/downloads/big.zip in 11.0s.',
       },
     ],
   });
-  // 10 Dec: a finished call wears the same green chip every other call does.
-  assert.match(done, /state-pill ok">Downloaded</, 'a saved download has no green chip');
-  assert.match(done, /big\.zip/, 'the link is gone from a saved download');
+  // 21 Dec: the finished row puts the result after the bold call name: the word
+  // Downloaded, the total and time, then the file it saved instead of the URL.
+  assert.match(
+    done,
+    /<span class="tool-name">SynaBrowse · Download<\/span>\s*<span class="tool-live is-done" data-live="download"[^>]*>Downloaded \(12MB, 11s\)<\/span>\s*<span class="tool-target"[^>]*>big\.zip<\/span>/,
+    'the completed row does not read Downloaded (size, time) filename after the name',
+  );
+  assert.doesNotMatch(done, /state-pill/, 'a saved download repeats its state in a pill');
+  assert.doesNotMatch(done, /tool-took/, 'the saved download has a second duration');
   // The size and the path are in the answer behind the card, not in a second row.
   assert.doesNotMatch(done, /download-bar|download-body|data-download-card/, 'the old card is back');
 });

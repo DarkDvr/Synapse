@@ -31,11 +31,16 @@ browser chrome: no downloads panel, no first-run or crash bubbles, no Edge taskb
 - **Downloads are the host's**: `DownloadStarting` sets the project path; the host appends
   `starting`/`progress`/`completed` to `data\browser\webview2-downloads.jsonl`, which the
   provider reads. The **call that fetched the file** is what the chat shows: it stays open
-  until the bytes are saved and its pill says **Downloading**, then **Downloaded** - there
-  is no separate download card (30 Nov). While it runs the row also says the sizes,
-  percentage and speed it has (`Downloading [###-------] 4.5 GB / 13.2 GB · 34% · 5.0 MB/s`);
-  a field the host did not send is left out, and the speed is measured from recent byte
-  samples because the host carries no speed field (15 Dec). Do **not** call
+  until the bytes are saved, and its live state says **Downloading**; there is no separate
+  download card (30 Nov). When the file lands, that same slot after the bold
+  **SynaBrowse · Download** name becomes `Downloaded (25.1MB, 11s)`, followed by the saved
+  filename instead of the request URL, with no second green pill (21 Dec). While it runs the
+  row also says the sizes, percentage and speed it has
+  (`Downloading [###-------] 4.5 GB / 13.2 GB · 34% · 5.0 MB/s`); a field the host did not
+  send is left out, and the speed is measured from recent byte samples because the host
+  carries no speed field (15 Dec). The finished total and duration are read from the tool's
+  answer (`Downloaded <name> (<size>) ... in <seconds>s.`), so a reload shows the same facts.
+  Do **not** call
   `Browser.setDownloadBehavior`: on WebView2 it is accepted and then cancels the host's
   download (measured 22 Nov).
 - **A host progress line keeps what the starting line knew.** Progress lines name only the

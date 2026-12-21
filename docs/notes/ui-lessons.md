@@ -448,8 +448,9 @@ clock and picker joined into one row.
   cancelled, the lease expired, the download finished — it is history like the rest, but it
   **holds for a second and then fades** (`LEAVE_HOLD_MS` / `LEAVE_FADE_MS` in
   `web/node-window.js`): the operator sees the pill say "cancelled", or the card say
-  Downloaded, instead of a row blinking out as if the page glitched. The hold is page state,
-  not an animation delay, so a poll in between does not restart it.
+  Downloaded with its total and time, instead of a row blinking out as if the page
+  glitched. The hold is page state, not an animation delay, so a poll in between does not
+  restart it.
 - **A line that arrives animates.** The conversation is one rebuilt HTML string, so the page
   has to know what is new: every row that can arrive carries its name (`data-line="msg:<id>"`,
   `part:<message>:<index>`, `data-tool-card`, `data-trace`, a trace line's moment plus a
@@ -1362,6 +1363,15 @@ run — so they get `Allow Screen` / `Allow Sign-In` and **no Always Allow**.
   the speed is measured from a three-second window of the browser's byte reports (no
   speed field exists), and missing total/speed fields are omitted rather than shown as
   zero. The target URL gives way first so the numbers stay readable (15 Dec).
+- **A finished download says what it fetched and what it cost (21 Dec).** The same slot
+  after the bold `SynaBrowse · Download` name goes green and reads
+  `Downloaded (25.1MB, 11s) example-model.safetensors`: the total and elapsed whole
+  seconds are in the parentheses, then the saved filename takes the target's place
+  instead of the request URL. There is no second green `downloaded` pill and no separate
+  `(N sec)` count. `finishedDownloadInfo` reads the name, size and time from the browser
+  tool's own answer, so a reload shows the same finish. The unit is compact (no space),
+  the time rounds to whole seconds with a nonzero minimum, and an old answer without a
+  duration still shows the name and size.
 - **If a card does remain, it may never be appended after the conversation.** A card in
   that position can never scroll away - the page keeps it at the bottom for its whole
   life. A per-post window is the only place it can belong.

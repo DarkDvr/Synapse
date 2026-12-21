@@ -94,3 +94,28 @@ export function downloadLiveKey(record) {
     record.speed ?? '',
   ].join(':');
 }
+
+/**
+ * The finished sentence a browser download leaves in its tool output.
+ *
+ * `downloadAnswer` writes "Downloaded <name> (<size>) to <path> in <seconds>s."
+ * when the file lands. The page reads that sentence after a reload too, so the
+ * finished row can carry the total size and elapsed time beside the file name.
+ */
+export function finishedDownloadInfo(output) {
+  const text = typeof output === 'string' ? output : '';
+  const found = /\bDownloaded\s+(.+?)\s+\(([^()]+)\)\s+to\s+/i.exec(text);
+  if (!found) return null;
+  const name = found[1].trim();
+  const size = found[2].trim().replace(/\s+(B|KB|MB|GB|TB)$/i, '$1');
+  if (!name || !size) return null;
+  const after = text.slice(found.index + found[0].length);
+  const took = /\s+in\s+(\d+(?:\.\d+)?)s\.(?:\s|$)/i.exec(after);
+  const seconds = took && Number(took[1]) > 0 ? Math.max(1, Math.round(Number(took[1]))) : null;
+  return {
+    name,
+    size,
+    seconds,
+    detail: `(${size}${seconds !== null ? `, ${seconds}s` : ''})`,
+  };
+}

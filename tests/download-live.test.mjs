@@ -1,7 +1,13 @@
 // The download row's live numbers: bytes, total, percentage, speed and the redraw key.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { nextDownloadLive, downloadDetail, downloadLiveKey, DOWNLOAD_SPEED_WINDOW_MS } from '../web/download-live.js';
+import {
+  nextDownloadLive,
+  downloadDetail,
+  downloadLiveKey,
+  finishedDownloadInfo,
+  DOWNLOAD_SPEED_WINDOW_MS,
+} from '../web/download-live.js';
 import { fmtBytes } from '../web/format.js';
 
 test('the UI formats gigabytes as well as megabytes', () => {
@@ -69,4 +75,24 @@ test('the redraw key moves when any visible download number moves', () => {
     'a state change would not redraw the row',
   );
   assert.equal(downloadLiveKey(null), '');
+});
+
+test('a finished download sentence gives the file name, compact total size and whole seconds', () => {
+  assert.deepEqual(
+    finishedDownloadInfo('Downloaded big.zip (12 MB) to .project/downloads/big.zip in 11.0s. In the chat, cite it.'),
+    { name: 'big.zip', size: '12MB', seconds: 11, detail: '(12MB, 11s)' },
+  );
+  assert.deepEqual(
+    finishedDownloadInfo('Downloaded game (v2).safetensors (25.1 MB) to .project/downloads/game (v2).safetensors in 4.2s.'),
+    { name: 'game (v2).safetensors', size: '25.1MB', seconds: 4, detail: '(25.1MB, 4s)' },
+  );
+  assert.deepEqual(
+    finishedDownloadInfo('Nothing was in flight, but a file landed in the last two minutes: Downloaded f.zip (512 B) to .project/downloads/f.zip in 0.2s.'),
+    { name: 'f.zip', size: '512B', seconds: 1, detail: '(512B, 1s)' },
+  );
+  assert.deepEqual(
+    finishedDownloadInfo('Downloaded old.zip (2.0 MB) to .project/downloads/old.zip.'),
+    { name: 'old.zip', size: '2.0MB', seconds: null, detail: '(2.0MB)' },
+  );
+  assert.equal(finishedDownloadInfo('Downloading f.zip (2.0 MB)'), null);
 });

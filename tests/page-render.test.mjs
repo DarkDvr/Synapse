@@ -1006,9 +1006,9 @@ test('a finished render says how long it took, in whole seconds', () => {
   assert.doesNotMatch(page.innerHTML, /tool-took/, 'a running render claims a duration');
 });
 
-// 10 Dec: the download card carries the same timer a render does, read from the tool's own
-// sentence — "Downloaded f.zip (2 MB) to .project/downloads/f.zip in 4.2s."
-test('a finished download says how long it took, in whole seconds', () => {
+// 21 Dec: the finished download puts its own totals in the live state slot after the bold
+// call name — "Downloaded (2.0MB, 4s)" — then the file name, instead of the URL and a pill.
+test('a finished download says its total size and duration before the file name', () => {
   const page = reset([
     {
       id: 'a1',
@@ -1019,7 +1019,7 @@ test('a finished download says how long it took, in whole seconds', () => {
         {
           type: 'tool',
           id: 't1',
-          name: 'synabrowse_download',
+          name: 'synapse-browser_download',
           status: 'completed',
           input: { url: 'https://example.com/f.zip' },
           output: 'Downloaded f.zip (2.0 MB) to .project/downloads/f.zip in 4.2s. In the chat, cite it as [f.zip](x).',
@@ -1029,8 +1029,17 @@ test('a finished download says how long it took, in whole seconds', () => {
   ]);
   state.busy = false;
   renderTranscript();
-  assert.match(page.innerHTML, /\(4 sec\)/, 'the download has no duration on it');
-  assert.ok(page.innerHTML.indexOf('(4 sec)') < page.innerHTML.indexOf('https://example.com/f.zip'), 'the time is not beside the name');
+  assert.match(
+    page.innerHTML,
+    /<span class="tool-name">SynaBrowse · Download<\/span>\s*<span class="tool-live is-done" data-live="download"[^>]*>Downloaded \(2\.0MB, 4s\)<\/span>\s*<span class="tool-target"[^>]*>f\.zip<\/span>/,
+    'the finished download does not read Downloaded (size, time) filename after its name',
+  );
+  assert.doesNotMatch(page.innerHTML, /state-pill|tool-took/, 'the finish repeats its state or time');
+  assert.doesNotMatch(
+    page.innerHTML,
+    /class="tool-target"[^>]*>https:\/\/example\.com\/f\.zip/,
+    'the finished row still leads its target with the request URL',
+  );
 });
 test('a worker’s image call opens like the chat card, and shows the prompt it edits', async () => {
   const { renderTrace } = await import('../web/traces.js');

@@ -4417,6 +4417,7 @@ body { overflow-anchor: none; }
   flex: none; font-size: inherit; font-weight: 600;
   color: var(--yellow); white-space: nowrap;
 }
+.tool-live.is-done { color: var(--green); }
 /* A download's extra numbers are part of its one live element, and may give way on a
    narrow chat instead of pushing the row out of its card. The full reading stays in the
    title. */

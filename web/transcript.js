@@ -13,7 +13,7 @@ import { state } from './state.js';
 import { turnLive } from './turn-live.js';
 import { $ } from './dom.js';
 import { esc, hhmm, hhmmss, toolTarget, toolFile, toolGeneratedImage, toolNameLabel, fileChip, shortName, reasoningGist, stepBar } from './format.js';
-import { downloadDetail, downloadLiveKey } from './download-live.js';
+import { downloadDetail, downloadLiveKey, finishedDownloadInfo } from './download-live.js';
 import { renderMarkdown } from './md.js';
 import { waitPostHtml } from './wait-post.js';
 import { projectResourceWait } from './resource-wait.js';
@@ -1737,12 +1737,20 @@ export function renderTool(part) {  const status = String(part.status || 'unknow
   // of a streaming dot that never ends (22 Nov).
   const stale = running && !state.busy;
   const cls = stale ? '' : running || warning ? 'warn' : failed ? 'err' : 'ok';
+  const downloading = /(^|[_:])download$/i.test(String(part.name || ''));
+  const finishedDownload =
+    downloading && !running && !failed && !warning && /complet|ok|success/i.test(status)
+      ? finishedDownloadInfo(part.output)
+      : null;
 
   // A stable key so an open card survives a re-render; toolSeq is only the
   // fallback for a part with no message identity.
   const id = part._k || `tool-${toolSeq++}`;
   const open = state.open.has(id);
-  const target = String(part.name) === 'question' ? questionSummary(part) : toolTarget(part);
+  const target =
+    String(part.name) === 'question'
+      ? questionSummary(part)
+      : finishedDownload?.name || toolTarget(part);
   // The file this call names, if it names one: the card's right-click menu opens
   // it, or reveals it in Explorer. A path in the input is the only thing trusted
   // here; the one-line target may be a command or a pattern. An imagegen call names
@@ -1761,7 +1769,6 @@ export function renderTool(part) {  const status = String(part.status || 'unknow
   // progress: "Downloading" while it is open, "Downloaded" when the bytes landed. It
   // used to borrow the generic "completed", with a second card under it carrying a bar
   // and a percentage for the same file (30 Nov).
-  const downloading = /(^|[_:])download$/i.test(String(part.name || ''));
   const downloadLabel = running ? 'Downloading' : /complet|ok|success/i.test(status) ? 'Downloaded' : '';
   // Both image tools draw in ComfyUI — the creation tool and the edit — and the renderer's
   // own socket reports the sampler's step. The card says it while the call is open, the way
@@ -1790,6 +1797,10 @@ export function renderTool(part) {  const status = String(part.status || 'unknow
         : 'Downloading';
     // The bar is only the shape; the row also says the sizes, percentage and speed it has.
     live = { word, ratio: bytes, detail: downloadDetail(record) };
+  } else if (finishedDownload) {
+    // A finished download keeps its numbers in the same state slot as a running one:
+    // "Downloaded (25.1MB, 11s)" between the bold call name and the file it saved.
+    live = { word: 'Downloaded', ratio: null, detail: finishedDownload.detail, done: true };
   } else if (drawingCall && running) {
     // A model often sends several renders at once; the renderer runs one. The first card
     // takes the renderer's number, and every card behind it says Queued — sharing one bar
@@ -1834,14 +1845,14 @@ export function renderTool(part) {  const status = String(part.status || 'unknow
   const liveText = live
     ? `${esc(live.word)}${live.ratio !== null ? ` ${esc(stepBar(live.ratio))}` : ''}${live.detail ? ` ${esc(live.detail)}` : ''}`
     : '';
-  const liveHtml = running && !failed && live
-    ? `<span class="tool-live" data-live="${downloading ? 'download' : drawingCall && live.word !== 'Queued' ? 'imagegen' : ''}"${liveTitle ? ` title="${esc(liveTitle)}"` : ''}>${liveText}</span>`
+  const liveHtml = (running || finishedDownload) && !failed && live
+    ? `<span class="tool-live${finishedDownload ? ' is-done' : ''}" data-live="${downloading ? 'download' : drawingCall && live.word !== 'Queued' ? 'imagegen' : ''}"${liveTitle ? ` title="${esc(liveTitle)}"` : ''}>${liveText}</span>`
     : '';
   // How long the render took, from end to end (the cleanup pass included): the tool's own
   // sentence carries it, and a finished card says it in one yellow word at the end of the
   // row (10 Dec).
   const took = (() => {
-    if (running || !(drawingCall || downloading)) return 0;
+    if (running || finishedDownload || !(drawingCall || downloading)) return 0;
     const said = String(output || '');
     // A render says "Rendered in 77.6s", an edit "Edited in 194.2s", a download
     // "Downloaded f.zip (2 MB) to x in 4.2s".
