@@ -48,7 +48,7 @@ the machine, one pointer and one focus. A screen grant owns both names.
 
 | consumer | request | when acquired | when released | integration |
 |---|---|---|---|---|
-| local model project | `ram + vram` | **at send time**, so it takes its machine-wide FIFO place immediately even while its per-server local-model slot is still busy; after grant and slot it becomes active, and if imagegen is enabled with ComfyUI running and idle it politely asks ComfyUI to unload its image models before the prompt starts | project done (error, terminal plan, Keep Building off with Architect done), operator stop/cancel, launch failure, or hold expiry | `createLocalLease({ resourceArbiter, beforePrompt, projectScoped: true })`; the hook never gates the turn or inspects GPU counters; the per-server turn detaches between turns while the project's grant stays parked |
+| local model project | `ram + vram` | **at send time**, so it takes its machine-wide FIFO place immediately even while its per-server local-model slot is still busy; after grant and slot it becomes active, and if ComfyUI is running and idle at the configured imagegen address it politely asks ComfyUI to unload its image models before the prompt starts | project done (error, terminal plan, Keep Building off with Architect done), operator stop/cancel, launch failure, or hold expiry | `createLocalLease({ resourceArbiter, beforePrompt, projectScoped: true })`; the hook never gates the turn or inspects GPU counters; the per-server turn detaches between turns while the project's grant stays parked |
 | imagegen batch | `ram + vram` | after the operator allows the render card, before Glia is unloaded or ComfyUI is started/touched | after every job, renderer recovery/free, and any host restore in `finally`; a cancelled HTTP wait leaves the queue | imagegen MCP process POSTs `/api/resources/request`, renews every minute, stops its timer, and releases `/api/resources/release`; when the batch is done and Keep Warm is off, `/free` asks ComfyUI to unload its image models before Glia returns |
 | desk/screen tool | `screen + input` | after its existing operator permission/timed ask, when the desk takes the screen; a request whose resources are held waits in the arbiter queue | Take Back, call finished, run end, timed expiry, or desk release | `createDesk({ resourceArbiter })` queues timed asks and shell permission grants; the engine reply waits for the grant |
 
@@ -123,7 +123,7 @@ renderer to make room. The old `releaseComfyMemory`, `comfyMemoryReleased` and
 — is not evidence that the renderer needs killing.
 
 - **Before a local turn starts:** once the turn holds its arbiter grant and local slot,
-  `beforePrompt` calls `freeIdleComfyModels` when imagegen is enabled. It asks ComfyUI's
+  `beforePrompt` calls `freeIdleComfyModels` at the configured imagegen address. It asks ComfyUI's
   `/queue`; only a valid answer with both running and pending empty makes it POST `/free`
   (`unload_models` and `free_memory`) to ask ComfyUI to drop its models and cache. A
   renderer that is down, busy, unreadable, or refuses the request is left alone. The hook

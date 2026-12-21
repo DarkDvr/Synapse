@@ -590,7 +590,7 @@ async function main() {
     // stops anything; a failed request is only logged and the local prompt goes ahead.
     beforePrompt: async () => {
       const box = getConfig()?.imagegen || {};
-      if (box.enabled !== true || !box.url) return;
+      if (!box.url) return;
       const out = await freeIdleComfyModels(box.url);
       if (out.requested) {
         app.info('image tool: asked the idle renderer to free its models for the local turn');
