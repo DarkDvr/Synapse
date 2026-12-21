@@ -185,6 +185,23 @@ export const SIZES = [
   [2160, 1440],
 ];
 
+/** Moss V3's custom-output ceiling: no side may pass 2024 pixels. */
+export const MOSS_MAX_SIDE = 2024;
+/** The size Moss draws at when a request names none, with the mirror available on request. */
+export const MOSS_DEFAULT_SIZE = { width: 1152, height: 1440 };
+export function fitMossSize(width, height) {
+  const w = Number(width);
+  const h = Number(height);
+  if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return null;
+  const side = Math.max(w, h);
+  if (side <= MOSS_MAX_SIDE) return { width: Math.max(1, Math.floor(w)), height: Math.max(1, Math.floor(h)) };
+  const scale = MOSS_MAX_SIDE / side;
+  return {
+    width: Math.max(1, Math.floor(w * scale)),
+    height: Math.max(1, Math.floor(h * scale)),
+  };
+}
+
 /** The list, as a sentence, for the tool and the note a model reads. */
 export const SIZE_LABEL = '1440×1440, 1440×1800, 1216×2160, 1440×2160 and their mirrors';
 
@@ -196,10 +213,11 @@ export const SIZE_LABEL = '1440×1440, 1440×1800, 1216×2160, 1440×2160 and th
  * shape supported. Requests within two percent of square are treated as square, because a
  * 1024×1024 request and a 1020×1026 one are the same intention.
  */
-export function fitSize(width, height) {
+export function fitSize(width, height, model = 'krea2') {
   const asked = Number(width);
   const askedHeight = Number(height);
   if (!Number.isFinite(asked) || !Number.isFinite(askedHeight) || asked <= 0 || askedHeight <= 0) return null;
+  if (String(model || '').toLowerCase() === 'moss') return fitMossSize(asked, askedHeight);
   const want = Math.log(asked / askedHeight);
   const square = Math.abs(want) < 0.02;
   let best = null;
@@ -219,12 +237,18 @@ export function fitSize(width, height) {
  * A picture at a different size than the one asked for, with no explanation, reads as a bug
  * — or worse, as the model's own mistake — so the note names both numbers and the list.
  */
-export function sizeNote(askedWidth, askedHeight, fitted) {
+export function sizeNote(askedWidth, askedHeight, fitted, model = 'krea2') {
   if (!fitted) return '';
   const w = Number(askedWidth);
   const h = Number(askedHeight);
   if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return '';
   if (fitted.width === w && fitted.height === h) return '';
+  if (String(model || '').toLowerCase() === 'moss') {
+    return (
+      `Size ${fitted.width}×${fitted.height}: you asked for ${w}×${h}, and this renderer allows at most ` +
+      `${MOSS_MAX_SIDE} pixels on either side. The request was scaled down keeping its shape.`
+    );
+  }
   return (
     `Size ${fitted.width}×${fitted.height}: you asked for ${w}×${h}, and this renderer draws only ` +
     `${SIZE_LABEL}. The nearest shape was used.`
@@ -522,6 +546,7 @@ export function buildGraph(template, opts = {}) {
     transparent = false,
     loras = [],
     key,
+    model = 'krea2',
   } = opts;
   const graph = clone(template);
   const taken = Number.isFinite(seed) ? seed : Math.floor(Math.random() * 2 ** 48);
@@ -565,8 +590,10 @@ export function buildGraph(template, opts = {}) {
     // export's 720×1080 is 1080 tall, which is not a multiple of 16.
     const source = latentSource(patched, sampler.inputs?.latent_image);
     const size =
-      fitSize(width, height) ??
-      (source ? fitSize(sideValue(patched, source.inputs, 'width'), sideValue(patched, source.inputs, 'height')) : null);
+      fitSize(width, height, model) ??
+      (source
+        ? fitSize(sideValue(patched, source.inputs, 'width'), sideValue(patched, source.inputs, 'height'), model)
+        : null);
     if (size) writeSize(patched, sampler, size);
   } else {
     // More than one sampler: which one is "the" prompt is the template's question, not ours.
@@ -1328,6 +1355,7 @@ export async function renderImage(cfg, call, options = {}) {
   // output resolution or leaves the workflow on the input picture's own resolution;
   // rejecting an oversized request here happens before any upload or render.
   let size = null;
+  const createModel = String(call.model || '').trim().toLowerCase() === 'moss' ? 'moss' : 'krea2';
   if (edit) {
     try {
       size = parseEditResolution(call.width, call.height);
@@ -1335,7 +1363,7 @@ export async function renderImage(cfg, call, options = {}) {
       return { ok: false, why: err.message };
     }
   } else {
-    size = fitSize(call.width, call.height);
+    size = fitSize(call.width, call.height, createModel);
   }
   const job = jobName(projectDir);
   // Where the picture will be written. A save node that takes a folder is pointed at the
@@ -1427,6 +1455,7 @@ export async function renderImage(cfg, call, options = {}) {
             upscale: call.upscale === true,
             loras: call.loras,
             key: call.key,
+            model: createModel,
           });
     } catch (err) {
       // The graph was refused before anything was rendered: the sentence is the model's,
@@ -1521,7 +1550,7 @@ export async function renderImage(cfg, call, options = {}) {
     // else's upscaler. Read after the move: the project holds the only copy now.
     const actual = pngSize(dest);
 
-    notes.push(sizeNote(call.width, call.height, size));
+    notes.push(sizeNote(call.width, call.height, size, createModel));
     if (call.upscale === true) {
       notes.push(actual ? `The upscaler doubled it to ${actual.width}×${actual.height}.` : 'The upscaler ran.');
     }

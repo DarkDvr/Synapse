@@ -84,11 +84,14 @@ argument selects Moss. The copy keeps Synapse's four-slot
 path, and the bypassed SeedVR2 nodes. Only the model path and its settings come from the
 export: `Dirty-MossV3.safetensors` (the loader's own filename, kept as supplied),
 `qwen3.5_9b_int8_convrot.safetensors` through
-the `moss_image` CLIP loader, `flux2-vae.safetensors`, AuraFlow shift 5, and 25 steps / CFG 3
-/ euler / beta. The default `SaveImageKJ` prefix is renamed to `Moss_v3_`. The export's
+the `moss_image` CLIP loader, `flux2-vae.safetensors`, AuraFlow shift 5, and 25 steps / CFG 2.5
+/ `er_sde` / beta. The default `SaveImageKJ` prefix is renamed to `Moss_v3_`. The export's
 dynamic size branches and `Power Lora Loader (rgthree)` are replaced by the Krea2 Synapse
-machinery: fixed size Int nodes and the four-slot stack the image tool can fill. No Moss
-render has been run yet.
+machinery: fixed size Int nodes and the four-slot stack the image tool can fill. The template
+defaults to 1152×1440 (with 1440×1152 available on request). Moss has its own sizing rule in
+`src/imagegen.js`: any explicit request over 2024 pixels on either side is scaled down keeping
+its shape, so 2024×2024 is the largest possible output, and the reply says it was scaled.
+Krea2's own list is unchanged. No Moss render has been run yet.
 
 `imagegen_create` takes an optional `model` argument (21 Dec). Omitting it, leaving it blank
 or passing `krea2` uses the configured Krea2 workflow; passing `moss` in any case uses

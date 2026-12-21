@@ -13,6 +13,9 @@ import path from 'node:path';
 
 import {
   fitSize,
+  fitMossSize,
+  MOSS_MAX_SIDE,
+  MOSS_DEFAULT_SIZE,
   buildGraph,
   parseLoras,
   jobPrefix,
@@ -144,6 +147,43 @@ test('a size is snapped to one the cleanup model accepts', () => {
   assert.match(sizeNote(1400, 1900, fitSize(1400, 1900)), /1440×1440, 1440×1800/);
   assert.equal(sizeNote(1440, 1800, fitSize(1440, 1800)), '', 'a size that was already right says nothing');
   assert.ok(SIZE_LABEL.includes('1216×2160'));
+});
+
+test('Moss keeps its default 1152×1440 or mirror and caps every side at 2024', () => {
+  assert.deepEqual(MOSS_DEFAULT_SIZE, { width: 1152, height: 1440 });
+  assert.equal(MOSS_MAX_SIDE, 2024);
+  assert.deepEqual(fitSize(1152, 1440, 'moss'), { width: 1152, height: 1440 });
+  assert.deepEqual(fitSize(1440, 1152, 'moss'), { width: 1440, height: 1152 }, 'the mirror is allowed');
+  assert.deepEqual(fitSize(2024, 2024, 'moss'), { width: 2024, height: 2024 }, '2024×2024 is the maximum');
+  assert.deepEqual(fitSize(2560, 1600, 'moss'), { width: 2024, height: 1265 }, 'oversized is scaled to the cap');
+  assert.deepEqual(fitSize(1440, 2160, 'moss'), { width: 1349, height: 2024 });
+  assert.deepEqual(fitMossSize(1152, 1440), { width: 1152, height: 1440 });
+  for (const [w, h] of [[3000, 1000], [1000, 3000], [2048, 2048], [2160, 1216]]) {
+    const fitted = fitSize(w, h, 'moss');
+    assert.ok(fitted.width <= 2024 && fitted.height <= 2024, `${w}×${h} -> ${fitted.width}×${fitted.height} exceeds 2024`);
+    assert.ok(fitted.width === w || fitted.height === h || Math.max(fitted.width, fitted.height) === 2024);
+  }
+  assert.deepEqual(fitSize(1152, 1440), { width: 1440, height: 1800 }, 'Krea2 sizing is unchanged');
+});
+
+test('a Moss graph gets the model default or the capped size, with a note when scaled', () => {
+  const t = liveTemplate();
+  t['1152'].inputs.Number = '1152';
+  t['1151'].inputs.Number = '1440';
+  const plain = buildGraph(t, { prompt: 'x', model: 'moss' });
+  assert.equal(plain['1152'].inputs.Number, '1152', 'Moss keeps the template default width');
+  assert.equal(plain['1151'].inputs.Number, '1440', 'and the template default height');
+  const mirror = buildGraph(t, { prompt: 'x', model: 'moss', width: 1440, height: 1152 });
+  assert.equal(mirror['1152'].inputs.Number, '1440');
+  assert.equal(mirror['1151'].inputs.Number, '1152');
+  const capped = buildGraph(t, { prompt: 'x', model: 'moss', width: 2560, height: 1600 });
+  assert.equal(capped['1152'].inputs.Number, '2024');
+  assert.equal(capped['1151'].inputs.Number, '1265');
+  const note = sizeNote(2560, 1600, fitSize(2560, 1600, 'moss'), 'moss');
+  assert.match(note, /2560×1600/);
+  assert.match(note, /2024×1265/);
+  assert.match(note, /at most 2024 pixels on either side/);
+  assert.match(note, /scaled down keeping its shape/);
 });
 
 test('the placeholders still fill, for a template that uses them', () => {
