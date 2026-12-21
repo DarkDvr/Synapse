@@ -75,7 +75,9 @@ name rather than sending something that will fail obscurely.
 
 **Moss V3 (21 Dec).** The operator supplied an API export for Moss V3. A copy of
 the Krea2 Synapse graph, changed over to that model, sits at
-`data\comfy\synapse_moss_v3_api.json`. Krea2 remains the configured create workflow:
+`data\comfy\synapse_moss_v3_api.json`. That workflow is private to this PC: it has its
+own `.gitignore` rule, is not tracked, and has never been in repository history.
+Krea2 remains the configured create workflow:
 `imagegen.workflow` points at `synapse_krea2_turbo_api.json`, and only an explicit model
 argument selects Moss. The copy keeps Synapse's four-slot
 `Lora Loader Stack (rgthree)`, size Int nodes, project `SaveImageKJ`, style-selector prompt

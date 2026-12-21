@@ -2,6 +2,9 @@
 data/
 logs/
 .project/
+# The Moss V3 image workflow is private to this PC. `data/` already keeps runtime
+# state out of git; this explicit entry keeps the workflow ignored even if that changes.
+/data/comfy/synapse_moss_v3_api.json
 # (the projects root is a sibling of this folder, so it needs no entry here)
 
 # The operator's own config is tracked now (21 Nov): it is this machine's answers,
