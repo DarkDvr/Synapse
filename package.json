@@ -1,6 +1,6 @@
 {
   "name": "synapse",
-  "version": "2.9.2",
+  "version": "2.9.3",
   "private": true,
   "runtime": {
     "engine": "2.4.5"

@@ -161,6 +161,8 @@ The armed set is `data/timers.json`, so an overnight wait survives a restart.
 The countdown rides the tool call itself: `timerClock` in `web/chat-notes.js` renders a
 `data-timer-at` timestamp from the call's own `minutes`, and the page's one-second
 ticker (`web/clocks.js`) rewrites it as **wake in 00:09:58**, then **due**.
+It is plain yellow status text in the live word's slot, not a bordered chip: it is
+read-only, and only Cancel and Add Note should look clickable.
 
 A card has three ends, and they are not the same thing: it is **counting** (armed, or
 set in a turn that has not finished yet), it **woke** the session, or the operator

@@ -2553,13 +2553,12 @@ details:not([open]) > [data-fold-body] { display: none; }
 }
 .tool-card.open .tool-chev { transform: rotate(90deg); }
 /* A lease's countdown, riding the tool call that asked for it: the card says "completed", the
-   clock says how long the worker still has the operator's screen. Tabular figures so the
-   number does not shiver as it counts. */
+   clock says how long the worker still has the operator's screen. Plain status text in the
+   live word's yellow slot, never a bordered chip: it is read-only, and a box there reads as a
+   button beside Cancel and Add Note. Tabular figures so the number does not shiver. */
 .tool-lease-clock {
-  font-family: var(--mono); font-size: calc(var(--chat-fs) * 0.8);
-  font-variant-numeric: tabular-nums; color: var(--yellow);
-  padding: 0 5px; border: 1px solid rgba(237, 194, 90, 0.4); border-radius: 5px;
-  flex: none;
+  flex: none; font-size: inherit; font-weight: 600;
+  font-variant-numeric: tabular-nums; color: var(--yellow); white-space: nowrap;
 }
 /* The two things the operator can do to a timer while it waits: cancel it, or write
    the note that is delivered with the wake. They sit in the tool card's head beside

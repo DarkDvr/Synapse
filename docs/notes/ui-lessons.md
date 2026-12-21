@@ -1309,6 +1309,10 @@ run — so they get `Allow Screen` / `Allow Sign-In` and **no Always Allow**.
   from the call in the transcript, so the server answers a stale one with "that timer is
   gone" and the page redraws. A chip that silently did nothing would have been the
   worse answer.
+- **A countdown is not a control.** The timer and lease clocks are plain status text in
+  the row's own size and weight — yellow while running, amber when ended — with no
+  border, fill or padding. The old chip box read as a button beside Cancel and Add Note;
+  only controls wear that chrome.
 
 ## The picture preview is part of the chat, not part of the chip
 

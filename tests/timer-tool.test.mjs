@@ -365,6 +365,16 @@ test('the card for the call counts down instead of saying completed', () => {
   assert.equal(timerClock({ type: 'tool', name: 'synapse-lease_lease', input: { minutes: 10 }, _at: Date.now() }), '');
 });
 
+test('the countdown is plain yellow status text, not a button-like chip', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'web', 'synapse.css'), 'utf8');
+  const rule = /\.tool-lease-clock\s*\{([^}]*)\}/.exec(css);
+  assert.ok(rule, 'the countdown has no style rule');
+  assert.match(rule[1], /font-size:\s*inherit/, 'the countdown does not share the live word size');
+  assert.match(rule[1], /font-weight:\s*600/, 'the countdown does not share the live word weight');
+  assert.match(rule[1], /color:\s*var\(--yellow\)/, 'the countdown is not yellow');
+  assert.doesNotMatch(rule[1], /border|background|padding/, 'the countdown is styled like a button');
+});
+
 test('a LAN view cannot cancel or note a timer it is not shown', async () => {
   const { createApi } = await import('../src/api.js');
   const { setPrivateDirs } = await import('../src/privacy.js');
