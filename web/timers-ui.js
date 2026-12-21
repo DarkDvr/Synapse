@@ -112,6 +112,8 @@ const cancelChip = (sessionId, callId) =>
  * both chips, because the server had armed the same call once more).
  */
 export function timerChips(part) {
+  // A lease also carries `minutes`; only a timer's own call gets Cancel and Add Note.
+  if (!/(^|[_:])timer$/i.test(String(part?.name || '').trim())) return '';
   if (timerGone(part)) return '';
   const timer = timerFor(part);
   const sessionId = String(timer?.sessionId || state.sessionId || '');

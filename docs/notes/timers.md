@@ -185,7 +185,8 @@ chat draws from page state belongs in that signature.
 A timer's call carries **Cancel**, and **Add Note** once it is armed (`timerChips` in
 `web/timers-ui.js`). They are drawn from the server's list (`GET /api/timers`), not from
 the transcript: the call cannot say whether it was cancelled, and a timer that woke
-leaves its call behind.
+leaves its call behind. Only a `timer` call wears them: a lease also passes `minutes`,
+but it must not offer to cancel a wake it never set.
 
 - **Cancel** (red) drops it. The wake does not happen, the app log records who did it,
   and the chip goes with the list. It is offered **while the wait is still going to

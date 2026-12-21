@@ -215,6 +215,43 @@ test('the operator’s chips are on the call while the wake can still be stopped
   assert.equal(timersIn('F:/none').length, 0);
 });
 
+test('Cancel and Add Note belong only to a timer call, never a lease', async () => {
+  const { state } = await import('../web/state.js');
+  const { timerChips } = await import('../web/timers-ui.js');
+  const now = Date.now();
+  state.sessionId = 'ses_1';
+  state.timers = [];
+  state.timerRecent = [];
+  const lease = {
+    type: 'tool',
+    id: 'call-lease',
+    name: 'synapse-lease_lease',
+    status: 'completed',
+    input: { minutes: 30, reason: 'building the NSIS setup' },
+    _at: now,
+  };
+  // The lease is completed but its own minutes have not passed; it is not a timer.
+  assert.equal(timerChips(lease), '', 'a lease card offers timer Cancel');
+  assert.equal(timerChips({ ...lease, name: 'shell' }), '', 'a non-timer call with minutes offers timer Cancel');
+  assert.equal(timerChips({ ...lease, name: 'synapse-imagegen_imagegen_create' }), '', 'an image call with minutes offers timer Cancel');
+  // Even an armed timer sharing the call id cannot put its chips on another tool.
+  state.timers = [{ sessionId: 'ses_1', dir: 'F:/one', callId: 'call-lease', comment: 'wake', due: now + 600_000 }];
+  assert.equal(timerChips(lease), '', 'a non-timer call wears another call id timer chips');
+  // The timer itself still gets both chips.
+  const timer = {
+    type: 'tool',
+    id: 'call-timer',
+    name: 'synapse-timer_timer',
+    status: 'completed',
+    input: { minutes: 10, comment: 'wake me' },
+    _at: now,
+  };
+  state.timers = [{ sessionId: 'ses_1', dir: 'F:/one', callId: 'call-timer', comment: 'wake me', due: now + 600_000, note: '' }];
+  const html = timerChips(timer);
+  assert.match(html, /data-timer-cancel="ses_1"/, 'the timer lost Cancel');
+  assert.match(html, /Add Note/, 'the timer lost Add Note');
+});
+
 test('a timer is armed however the turn ended', () => {
   // A model that asked to be woken and was then stopped still meant it. Arming only on
   // a clean turn is how the 13 Dec loop lost its last timer: the operator pressed Stop,

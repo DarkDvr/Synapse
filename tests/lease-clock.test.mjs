@@ -14,6 +14,7 @@ const { state } = await import('../web/state.js');
 const { chatNotesWiring, leaseFor, leaseClock, renderLease, noteLease, callLeaseClock, leaseOfMessages } = await import('../web/chat-notes.js');
 const { tracesWiring, renderTrace, noteLeaseLine } = await import('../web/traces.js');
 const { parseToolInput, toolNameLabel, toolTarget } = await import('../web/format.js');
+const { renderTool } = await import('../web/transcript.js');
 
 chatNotesWiring({
   currentProject: () => ({ directory: 'F:/scenario' }),
@@ -167,4 +168,26 @@ test('an MCP query string is still a lease', () => {
   const fromTitle = leaseOfMessages([{ created: Date.now() - 60_000, parts: [titled] }]);
   assert.equal(fromTitle.minutes, 3, 'a query in the title did not become a lease');
   assert.equal(fromTitle.reason, 'the install');
+});
+
+test('a completed lease card in the chat carries its clock, not the timer Cancel chip', () => {
+  const at = Date.now() - 60_000;
+  const part = {
+    type: 'tool',
+    id: 'call-lease',
+    name: 'synapse-lease_lease',
+    status: 'completed',
+    input: { minutes: 30, reason: 'building the NSIS setup with both Basalt engines' },
+    created: at,
+    _at: at,
+    _k: 'part:call-lease',
+  };
+  state.messages = [{ created: at, parts: [part] }];
+  state.leases = new Map();
+  state.timers = [];
+  state.timerRecent = [];
+  const html = renderTool(part);
+  assert.match(html, /tool-lease-clock/, 'the lease card lost its countdown');
+  assert.match(html, /completed/, 'the completed call lost its status');
+  assert.doesNotMatch(html, /timer-chip|data-timer-cancel|data-timer-note/, 'the lease card offers timer chips');
 });
