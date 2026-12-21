@@ -42,7 +42,6 @@ export function createLocalLease({
   resourceArbiter = null,
   resourceClaim = HEAVY_RESOURCES,
   resourceHoldMs = maxHoldMs,
-  beforeStart = null,
   projectScoped = false,
 } = {}) {
   const queue = []; // waiters, in arrival order
@@ -144,9 +143,9 @@ export function createLocalLease({
       begin();
       return;
     }
-    // The lease came from this waiter's reservation, made at send time. Now that
-    // the local-model slot is ours, release any warm renderer memory before the
-    // prompt can start, then hand back the active handle.
+    // The lease came from this waiter's reservation, made at send time. Once the
+    // local-model slot is ours, hand back the active handle. Synapse does not
+    // inspect or reclaim another process's memory here: Glia owns its allocation.
     if (handle.waitMs > 0) {
       handle.resourceWaitTimer = setTimeout(() => {
         if (!handle.started && held.get(handle.key) === handle) release(handle);
@@ -154,26 +153,10 @@ export function createLocalLease({
       handle.resourceWaitTimer.unref?.();
     }
     Promise.resolve()
-      .then(async () => {
+      .then(() => {
         if (held.get(handle.key) !== handle || !handle.resourceLease) {
           handle.resolve(null);
           return;
-        }
-        if (beforeStart) {
-          let ready = true;
-          try {
-            const out = await beforeStart(handle);
-            ready = out !== false && out?.ok !== false;
-          } catch (err) {
-            log?.warn(`local server ${handle.label}: memory handover failed: ${err.message}`);
-            ready = false;
-          }
-          if (held.get(handle.key) !== handle || !handle.resourceLease) return;
-          if (!ready) {
-            log?.warn(`local server ${handle.label}: RAM/VRAM could not be released for ${say(handle)}; turn not started`);
-            release(handle);
-            return;
-          }
         }
         begin();
       })

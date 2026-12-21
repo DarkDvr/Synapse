@@ -18,7 +18,6 @@ import { createRunner } from './runs.js';
 import { createLocalLease, localServer } from './local-lease.js';
 import { createResourceArbiter, HEAVY_RESOURCES } from './resource-arbiter.js';
 import { projectReleaseReason } from './project-ownership.js';
-import { releaseComfyMemory } from './imagegen/launch.js';
 import { createTimers } from './timers.js';
 import { commitLabel, commitVcs, ensureVcs, hasCommits } from './project-vcs.js';
 import { createEngineUpdate } from './engine-update.js';
@@ -585,19 +584,6 @@ async function main() {
   resourceArbiter,
   resourceClaim: HEAVY_RESOURCES,
   projectScoped: true,
-    // The renderer can stay warm between image batches, but it cannot keep RAM/VRAM
-    // while a local model turn starts. The heavy lease is already ours here, so no
-    // render is active. Ask ComfyUI to free; if its memory does not drop in N seconds,
-    // terminate the configured renderer. It starts again when an image needs it.
-    beforeStart: async (handle) => {
-      const box = getConfig()?.imagegen || {};
-      if (box.enabled !== true || !box.url) return true;
-      const out = await releaseComfyMemory(box, { log: app, signal: handle.resourceAbort?.signal });
-      if (!out.ok && !out.cancelled) {
-        app.warn(`RAM/VRAM handover failed before local turn in ${handle.dir || handle.label}: ${out.why || 'the renderer did not release its memory'}`);
-      }
-      return out;
-    },
   });
 
   const projectArchitect = new Map();

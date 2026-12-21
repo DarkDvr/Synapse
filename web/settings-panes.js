@@ -316,8 +316,9 @@ function settingsImagegen(c) {
       'Let models make pictures',
       'imagegen.enabled',
       'Offer the Architect and Designer roles a tool that turns a written prompt into a picture on your own ' +
-        'ComfyUI, saved into the project so the model can open it and look. The chat model is unloaded once ' +
-        'per batch and loaded back afterwards, so the renderer gets the whole card. Every batch asks you first. ' +
+        'ComfyUI, saved into the project so the model can open it and look. The chat model is unloaded for each ' +
+        'batch; unless Keep Warm is on, it is loaded back after ComfyUI is asked to unload its image models. ' +
+        'Every batch asks you first. ' +
         'Takes effect after Synapse restarts, because the engine is told which tools exist when it starts.',
     ) +
       setField(c, 'ComfyUI address', 'imagegen.url', {
@@ -359,20 +360,15 @@ function settingsImagegen(c) {
         'Keep the image model loaded between batches',
         'imagegen.keepWarm',
         'Leave the renderer\'s image model in memory after each batch. Within a batch the earlier pictures ' +
-          'keep it warm regardless; off frees it after the last picture and reloads the chat model. On leaves ' +
-          'the chat model unloaded while ComfyUI stays warm; the next local turn asks ComfyUI to release ' +
-          'RAM/VRAM first and terminates it if that does not happen within the release wait.',
+          'keep it warm regardless; off asks ComfyUI to unload it once the last picture is done and reloads ' +
+          'the chat model. On leaves the chat model unloaded while ComfyUI stays warm; Synapse will not stop ' +
+          'ComfyUI for a later local turn.',
         readPath(c, 'imagegen.keepWarm') === true,
       ) +
-      setField(c, 'Renderer release wait (seconds)', 'imagegen.releaseSec', {
-        hint:
-          'How long a warm ComfyUI has to release RAM/VRAM after Synapse asks, before the Resource Arbiter ' +
-          'terminates it for a local turn. A stuck renderer is restarted by the image tool when next needed.',
-      }) +
       `<p class="set-note">The tool appears in a session after Synapse restarts. Any model chosen for the ` +
       `Architect or Designer role may use it; a coder is never told the tool exists. Up to three calls ` +
-      `in one step are queued into one batch; each batch unloads Glia's current model once and loads ` +
-      `it back when the batch ends.</p>`,
+      `in one step are queued into one batch; each batch unloads Glia's current model once and, unless ` +
+      `Keep Warm is on, loads it back after ComfyUI is asked to unload its image models at the batch end.</p>`,
     undefined,
     'A model writes a prompt, your ComfyUI draws it, and the picture lands in the project where the model ' +
       'can open it. Nothing leaves this machine, and nothing is drawn without you allowing it first.',

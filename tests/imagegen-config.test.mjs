@@ -18,13 +18,11 @@ test('the image tool config has no marker, remote, or experiment switch', () => 
   assert.equal('remote' in cfg.imagegen, false);
   assert.equal('unloadEngine' in cfg.imagegen, false);
   assert.equal(cfg.imagegen.keepWarm, false, 'a renderer hands the card back unless told otherwise');
-  assert.equal(cfg.imagegen.releaseSec, 15, 'a warm renderer gets fifteen seconds to give RAM/VRAM back');
+  assert.equal('releaseSec' in cfg.imagegen, false, 'there is no pre-turn renderer memory deadline');
 });
 
-test('a config that asks for a warm renderer keeps that choice', () => {
+test('a config that asks for a warm renderer keeps that choice and drops the retired release wait', () => {
   assert.equal(normalize({ imagegen: { keepWarm: true } }).imagegen.keepWarm, true);
   assert.equal(normalize({ imagegen: { keepWarm: 'yes' } }).imagegen.keepWarm, false);
-  assert.equal(normalize({ imagegen: { releaseSec: 30 } }).imagegen.releaseSec, 30);
-  assert.equal(normalize({ imagegen: { releaseSec: 0 } }).imagegen.releaseSec, 1, 'the release grace is at least one second');
-  assert.equal(normalize({ imagegen: { releaseSec: 999 } }).imagegen.releaseSec, 120, 'and at most two minutes');
+  assert.equal('releaseSec' in normalize({ imagegen: { releaseSec: 30 } }).imagegen, false);
 });

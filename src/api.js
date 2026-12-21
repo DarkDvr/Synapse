@@ -1006,8 +1006,8 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
     const quietly = new Set((active || []).filter((id) => quietlyCompacting(id)));
     const live = (active || []).filter((id) => !quietly.has(id));
     // A local turn owns the model and resources from the moment its reservation
-    // is granted, while its renderer-memory handover and prompt handoff run
-    // before the engine can report it active. Count it as working for this chat.
+    // is granted, while its prompt handoff runs before the engine can report it
+    // active. Count it as working for this chat.
     for (const own of localLease?.owned?.() || []) {
       if (own.sessionId && normDir(own.dir) === normDir(directory) && !live.includes(own.sessionId)) live.push(own.sessionId);
     }
@@ -4578,8 +4578,8 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       // Permission to render is not permission to open the renderer before the
       // machine's RAM/VRAM queue reaches this turn. The tool starts it through
       // /api/imagegen/start only after its resource claim is granted, and then
-      // waits for ComfyUI; starting here launched a renderer that a local turn's
-      // memory handover then terminated while this request was still queued.
+      // waits for ComfyUI; starting here opened a renderer while this request was
+      // still waiting in the machine-wide queue.
       return { ok: true, allowed: true, started: true, deferred: true };
     },
     permission: async (sessionId, body, actor = null) => {

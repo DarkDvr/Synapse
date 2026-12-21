@@ -33,11 +33,11 @@ export async function comfyUp(url, timeoutMs = 2500) {
 }
 
 /**
- * Drop the renderer's loaded models and cache after a batch.
+ * Ask ComfyUI to drop its loaded image models and cache when an imagegen batch ends.
  *
- * `/free` sets flags for the queue worker; it is the safety path for a batch whose last
- * job failed before running its own cleanup nodes. A normal batch ends with the last
- * graph's cleanup and does not need this.
+ * This is the only memory request Synapse sends outside the workflow's own cleanup
+ * nodes. It never stops the renderer: the next local model turn does not inspect or
+ * reclaim ComfyUI's memory; Glia manages its own allocation.
  */
 export async function freeComfy(url, timeoutMs = 5000) {
   const base = String(url || '').replace(/\/+$/, '');
@@ -53,100 +53,6 @@ export async function freeComfy(url, timeoutMs = 5000) {
   } catch (err) {
     return { ok: false, why: err.message };
   }
-}
-
-/** ComfyUI's own report of device memory. A refused connection is an absent renderer;
- *  a timeout or malformed answer is unknown and must not be mistaken for "free". */
-export async function comfyMemory(url, timeoutMs = 1500) {
-  const base = String(url || '').replace(/\/+$/, '');
-  if (!base || !/^https?:\/\//i.test(base)) return { ok: false, absent: true, why: 'no renderer address' };
-  try {
-    const res = await fetch(`${base}/system_stats`, { signal: AbortSignal.timeout(timeoutMs) });
-    if (!res.ok) return { ok: false, why: `HTTP ${res.status}` };
-    const body = await res.json();
-    const devices = (Array.isArray(body?.devices) ? body.devices : []).map((d) => {
-      const total = Number(d?.vram_total);
-      const free = Number(d?.vram_free);
-      return Number.isFinite(total) && Number.isFinite(free) && total > 0 && free >= 0
-        ? { total, free, used: Math.max(0, total - free) }
-        : null;
-    }).filter(Boolean);
-    return devices.length ? { ok: true, devices } : { ok: false, why: 'the renderer reported no device memory' };
-  } catch (err) {
-    const code = err?.cause?.code || err?.code || '';
-    return { ok: false, absent: code === 'ECONNREFUSED' || code === 'ENOTFOUND', why: err.message };
-  }
-}
-
-const MiB = 1024 * 1024;
-const lowMemory = (device) => device.used <= Math.max(256 * MiB, device.total * 0.05);
-
-/** Did this renderer actually give memory back? Low already counts; otherwise a
- *  material drop counts. Unreadable counters never prove release. */
-export function comfyMemoryReleased(before, after) {
-  if (!before?.ok || !after?.ok || before.devices.length !== after.devices.length) return false;
-  if (before.devices.every(lowMemory)) return true;
-  return before.devices.every((was, i) => {
-    if (lowMemory(was)) return true;
-    const now = after.devices[i];
-    return lowMemory(now) || was.used - now.used >= Math.max(128 * MiB, was.used * 0.2);
-  });
-}
-
-/**
- * Make ComfyUI hand RAM/VRAM back before a local turn. Ask it to free, watch its
- * own memory counters for up to N seconds, then terminate the configured renderer
- * if it did not comply. Killing it is safe here: the caller already owns the
- * heavy lease and no imagegen batch is active. The next render starts it again.
- */
-export async function releaseComfyMemory(box = {}, {
-  waitSec = Number(box.releaseSec) || 15,
-  pollMs = 250,
-  log = null,
-  read = comfyMemory,
-  ask = freeComfy,
-  stop = stopComfy,
-  up = comfyUp,
-  sleepFn = sleep,
-  signal = null,
-} = {}) {
-  const url = String(box.url || '').trim();
-  if (!/^https?:\/\//i.test(url)) return { ok: true, absent: true };
-  const before = await read(url);
-  if (before.absent) return { ok: true, absent: true };
-  if (before.ok && before.devices.every(lowMemory)) return { ok: true, alreadyFree: true, waitedMs: 0 };
-  const started = Date.now();
-  const deadline = started + Math.max(0.05, Number(waitSec) || 15) * 1000;
-  try {
-    // Do not let a hung /free extend N: the ask gets at most the remaining budget.
-    Promise.resolve(ask(url, Math.min(3000, Math.max(1, deadline - Date.now())))).catch(() => {});
-  } catch { /* the memory counter and the decisive timeout decide what happened */ }
-  let last = before;
-  for (;;) {
-    if (signal?.aborted) return { ok: false, cancelled: true, why: 'the local turn was cancelled' };
-    last = await read(url);
-    if (last.absent) return { ok: true, gone: true, waitedMs: Date.now() - started };
-    if (last.ok && before.ok && comfyMemoryReleased(before, last)) {
-      return { ok: true, released: true, waitedMs: Date.now() - started };
-    }
-    if (last.ok && !before.ok && last.devices.every(lowMemory)) {
-      return { ok: true, released: true, waitedMs: Date.now() - started };
-    }
-    if (Date.now() >= deadline) break;
-    await sleepFn(Math.min(Math.max(10, Number(pollMs) || 250), Math.max(0, deadline - Date.now())));
-  }
-  if (signal?.aborted) return { ok: false, cancelled: true, why: 'the local turn was cancelled' };
-  log?.warn?.(`image tool: renderer did not release RAM/VRAM within ${waitSec}s — terminating it for the resource lease`);
-  const stopped = await stop({ home: box.home || '', launcher: box.launch || COMFY_LAUNCH_FILE, log });
-  if (!stopped?.ok) return { ok: false, why: stopped?.why || 'the renderer could not be stopped' };
-  let answering = await up(url, 600);
-  for (let i = 0; i < 12 && answering; i += 1) {
-    await sleepFn(200);
-    answering = await up(url, 600);
-  }
-  if (answering) return { ok: false, why: 'the renderer is still answering after it was terminated' };
-  log?.info?.(`image tool: renderer terminated (${Number(stopped.killed) || 0} process(es)); RAM/VRAM released for the local turn`);
-  return { ok: true, killed: true, killedCount: Number(stopped.killed) || 0, waitedMs: Date.now() - started };
 }
 
 /**

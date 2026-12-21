@@ -7,10 +7,11 @@
 // the order and the failures can be tested without a GPU.
 //
 // The first job keeps the image renderer warm for the jobs after it; the last job is
-// allowed to run its cleanup nodes. If the last job cannot finish, the caller's
-// freeRenderer is used as a safety net. Every finished job but the last is reported at
-// once through ops.emit, so its card carries its own status while the batch continues; the
-// last answer waits for the shared handoff.
+// allowed to run its cleanup nodes. Once every job has finished, the caller asks ComfyUI
+// to unload its image models unless the operator chose keep-warm. Nothing here reclaims
+// memory for a local turn: it is the imagegen tool's own end-of-batch cleanup.
+// Every finished job but the last is reported at once through ops.emit, so its card
+// carries its own status while the batch continues; the last answer waits for the shared handoff.
 const seconds = (ms) => `${(Number(ms || 0) / 1000).toFixed(1)}s`;
 
 /**
@@ -28,7 +29,7 @@ const seconds = (ms) => `${(Number(ms || 0) / 1000).toFixed(1)}s`;
  *   render(job, {warm}) -> Promise<out>
  *   recoverRenderer(cfg) -> Promise<{ok, why?}> optional; called after a stuck render
  *   restoreHost(engine, model) -> Promise<restore>
- *   freeRenderer(url) -> Promise<void>
+ *   freeRenderer(url) -> Promise<void>; called once after the last job, unless keepWarm
  *   emit(index, {out, warm}) -> void   optional; called as each non-final render finishes
  *   log(line) -> void
  * @returns {Promise<{
@@ -79,7 +80,6 @@ export async function runImageBatch(jobs, ops = {}) {
   let failure = null;
   let released = null;
   let restore = null;
-  let lastOut = null;
   let attempted = false;
   let shouldFree = false;
   let rendererDown = '';
@@ -128,8 +128,8 @@ export async function runImageBatch(jobs, ops = {}) {
       }
       // `allowed.started` means permission-time inspection found it down. The
       // real tool also supplies startRenderer even when it was up then, because
-      // a local turn's memory handover may have stopped the renderer while this
-      // batch waited for its resources. Start is idempotent: up answers up.
+      // the operator or a crash may have stopped the renderer while this batch
+      // waited for its resources. Start is idempotent: up answers up.
       const ensureRenderer = Boolean(allowed.started || ops.startRenderer);
       if (ensureRenderer && !failure) {
         let launched = { ok: true };
@@ -189,7 +189,6 @@ export async function runImageBatch(jobs, ops = {}) {
             }
           }
           outcomes[i] = { out, warm };
-          lastOut = out;
           if (i < jobs.length - 1) {
             try {
               ops.emit?.(i, outcomes[i]);
@@ -198,7 +197,10 @@ export async function runImageBatch(jobs, ops = {}) {
             }
           }
         }
-        if (cfg.keepWarm !== true && attempted && !lastOut?.ok) shouldFree = true;
+        // The imagegen work is finished now: ask ComfyUI to unload its image models
+        // once, before the chat model is loaded back. Keep Warm is the operator's
+        // explicit choice to skip this request. A local turn never triggers it.
+        if (cfg.keepWarm !== true && attempted) shouldFree = true;
       }
     }
   } finally {
@@ -211,9 +213,9 @@ export async function runImageBatch(jobs, ops = {}) {
     }
     const rendererKeptWarm = cfg.keepWarm === true && attempted && !rendererDown;
     if (released?.released && rendererKeptWarm) {
-      // The image model still owns the memory. Loading the chat model back now
-      // would put both resident at once; the next local turn asks ComfyUI to
-      // release RAM/VRAM (and terminates it if it will not) before loading Glia.
+      // Keep Warm leaves the chat model unloaded beside the image model. Glia
+      // allocates memory for the next local turn itself; Synapse does not stop
+      // ComfyUI or reclaim its memory for that turn.
       restore = { ok: false, deferred: true, why: 'the image model was kept warm', loadMs: 0 };
       ops.log?.('imagegen: kept the renderer warm; left the local model unloaded until the next local turn\n');
     } else if (released?.released) {

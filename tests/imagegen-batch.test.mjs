@@ -60,7 +60,7 @@ function makeOps(overrides = {}) {
   return { ops, calls, state };
 }
 
-test('one batch asks once, takes the local model once, and keeps the renderer warm until the last call', async () => {
+test('one batch asks once, takes the local model once, and asks ComfyUI to unload only after the last call', async () => {
   const { ops, calls } = makeOps();
   const jobs = [1, 2, 3].map((n) => job(n));
   const batch = await runImageBatch(jobs, ops);
@@ -77,7 +77,11 @@ test('one batch asks once, takes the local model once, and keeps the renderer wa
   );
   assert.equal(calls.filter((call) => call[0] === 'release').length, 1);
   assert.equal(calls.filter((call) => call[0] === 'restore').length, 1);
-  assert.equal(calls.some((call) => call[0] === 'free'), false);
+  assert.deepEqual(
+    calls.filter((call) => ['render', 'free', 'restore'].includes(call[0])).map((call) => call[0]),
+    ['render', 'render', 'render', 'free', 'restore'],
+    'the unload request must come after the imagegen work and before the chat model returns',
+  );
   assert.deepEqual(batch.released.models, ['local-model']);
   assert.equal(batch.restore.ok, true);
 });

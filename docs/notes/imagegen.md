@@ -8,12 +8,14 @@ queue gathers calls that arrive together into one batch under one local-model ha
 Each card finishes as its own picture lands, and the model gets all the step's results
 together. The local-server lease for the turn that asked is untouched.
 
-**The image model and the chat model are never resident together.** The renderer needs the
-whole card. Before an image batch the tool asks Glia for the model it has loaded, force-stops
-Glia's engine, and only then lets ComfyUI run. When the batch ends — the pictures, an error,
-or a ComfyUI that never came up — it force-restarts the same profile and waits until it
-answers. The replies carry the cost: the model, the time out, the time back, and the total
-added to the batch.
+**An imagegen batch moves the current local chat model out of the way.** Before a batch the
+tool asks Glia for the model it has loaded, force-stops Glia's engine, and only then lets
+ComfyUI run. When the batch ends — the pictures, an error, or a ComfyUI that never came up
+— it asks ComfyUI to unload its image models unless Keep Warm is on, then force-restarts the
+same Glia profile and waits until it answers. The replies carry the cost: the model, the
+time out, the time back, and the total added to the batch. Synapse does not inspect or
+reclaim ComfyUI memory when a later local turn starts; Glia and its dynamic allocation own
+that, including when Keep Warm left an image model resident.
 
 ## The round trip
 
@@ -635,8 +637,9 @@ the reply says so, because the word is the evidence and the cheapest place to ca
 
 **The card is an ordinary permission card** - Allow, Always Allow, Reject, Reject With
 Reason, Stop Run - with scope `imagegen`, drawn in the chat that asked. There is no memory
-check before it: the chat model and the image model are never resident together, so a
-render asks for the operator's GPU and a window, not for room.
+check before it: Glia allocates the local model's memory, and Synapse does not inspect or
+reclaim ComfyUI's usage to decide whether a render may proceed. The render asks for the
+operator's GPU and a window, not for room.
 
 **A batch is asked for** unless the project already holds its Always Allow grant; a batch
 of more than one names its count on the card:
@@ -770,10 +773,12 @@ the response may stay open for hours, so this long POST and the permission POST 
 `http.request` without an inactivity timeout (built-in fetch's hidden five-minute header
 timeout aborted a queued render with `fetch failed`). After the grant the tool unloads the
 local model once, asks the harness to ensure the renderer is up (idempotent even if
-permission had found it running — a local handover may have stopped it while queued), and
-waits up to `imagegen.readySec` for the renderer to answer; then it renders the batch, sending each
-call's answer as its picture lands; after the last render it reloads the local model once
-and returns the final call's answer with the batch's handoff.
+permission had found it running — the operator or a failure may have stopped it while
+queued), and waits up to `imagegen.readySec` for the renderer to answer; then it renders
+the batch, sending each call's answer as its picture lands. After the last job, with Keep
+Warm off, it asks ComfyUI to unload its image models through `/free` before it reloads the
+local model once and returns the final call's answer with the batch's handoff. A local
+model turn never asks ComfyUI to free memory or stops it; Glia manages that memory.
 
 ## Telling the model how to prompt
 

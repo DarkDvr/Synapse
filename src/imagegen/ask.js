@@ -10,8 +10,8 @@
 // and an operator who is watching can still take it back with Reject.
 //
 // "Always Allow" is the project's and lives in its `.project` folder, so it survives a
-// restart and leaves with the folder. There is no memory check: the chat model and the
-// image model are never resident together, so a render is an ordinary permission.
+// restart and leaves with the folder. There is no memory check here: Glia allocates its
+// model's memory, so a render is an ordinary permission and not a memory judgement.
 //
 // A registry, not a promise on the request: the card is drawn from `list()` on the next
 // poll, the answer arrives on a different request, and the asking call is holding the

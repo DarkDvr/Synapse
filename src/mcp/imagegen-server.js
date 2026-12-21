@@ -4,9 +4,10 @@
 // This server is deliberately thin. The graph work is in src/imagegen.js; here we
 // only answer JSON-RPC, note what the card holds, and phrase the result for a model to read.
 //
-// The renderer and the chat model are never resident on the card together. Before a
-// render Glia is force-stopped if it has a model loaded, and the same profile is loaded
-// back afterwards. No state of Glia refuses a render; the imagegen call owns the card.
+// Before a batch Glia is force-stopped if it has a local model loaded, then its same
+// profile is loaded back after the batch unless Keep Warm defers it. No state of Glia
+// refuses a render, and Synapse never stops ComfyUI for a later local turn: Glia handles
+// its own memory allocation.
 // Any model may use the tool; the Architect and Designer roles are the only ones told it
 // exists (src/plans.js).
 //
@@ -401,6 +402,7 @@ const batchOps = {
 
   restoreHost: (engine, model) => restoreHost(engine, model),
 
+  // Runs once after the imagegen jobs finish, never when a local turn starts.
   freeRenderer: async (url) => {
     const done = await freeComfy(url);
     if (!done?.ok) throw new Error(done?.why || 'The renderer could not be freed.');
@@ -434,7 +436,7 @@ function batchHandoff({ released, restore }, count) {
   if (restore?.deferred) {
     return (
       `\nThe local model ${released.models[0]} was unloaded for the batch and left unloaded because the image model ` +
-      'was kept warm. The next local turn asks ComfyUI to release RAM/VRAM first; the chat loads its model then.'
+      'was kept warm. Synapse will not stop ComfyUI to make room; Glia allocates memory for the next local turn.'
     );
   }
   const model = released.models[0];

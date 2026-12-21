@@ -182,14 +182,9 @@ export const DEFAULTS = {
     launch: '',
     // How long to wait for it to answer once started — a big model on a cold disk.
     readySec: 120,
-    // Leave the renderer's models in memory between batches. Off by default: the model
-    // host's model is loaded back after a batch, so the renderer must hand the card back.
+    // Leave the renderer's image model in memory between batches. Off by default: after
+    // the imagegen batch ends, ComfyUI is asked to unload it and Glia's model is loaded back.
     keepWarm: false,
-    // When a local turn needs RAM/VRAM that a warm renderer still holds, ask ComfyUI to
-    // free them; if its own memory counters have not dropped within this many seconds,
-    // terminate the configured renderer. Restarting it is cheap and leaving a stuck
-    // process holding the GPU is not.
-    releaseSec: 15,
   },
   automation: {
     // The four switches in Settings → Automation, in seconds (and minutes for the
@@ -457,6 +452,7 @@ export function normalize(raw) {
   delete cfg.imagegen.remote;
   delete cfg.imagegen.unloadEngine;
   delete cfg.imagegen.minFreeGb;
+  delete cfg.imagegen.releaseSec;
   cfg.imagegen.enabled = cfg.imagegen.enabled === true;
   cfg.imagegen.url = String(cfg.imagegen.url || DEFAULTS.imagegen.url).trim();
   // A hand-typed address usually arrives without a scheme, and "127.0.0.1:8188" is not a
@@ -477,7 +473,6 @@ export function normalize(raw) {
   cfg.imagegen.args = String(cfg.imagegen.args || DEFAULTS.imagegen.args).replace(/[\r\n]/g, ' ').trim();
   cfg.imagegen.readySec = clampInt(cfg.imagegen.readySec, 10, 600, DEFAULTS.imagegen.readySec);
   cfg.imagegen.keepWarm = cfg.imagegen.keepWarm === true;
-  cfg.imagegen.releaseSec = clampInt(cfg.imagegen.releaseSec, 1, 120, DEFAULTS.imagegen.releaseSec);
   // Full auto's wait. 0 is accepted and means "answer at once, no card"; a
   // negative or unreadable value falls back to the 20-second default.
   cfg.fullAuto = isPlainObject(cfg.fullAuto) ? cfg.fullAuto : {};
