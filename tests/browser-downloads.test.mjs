@@ -146,14 +146,14 @@ test('the download call says Downloading, then Downloaded', () => {
       },
     ],
   });
-  // 21 Dec: the finished row puts the result after the bold call name: the word
-  // Downloaded, the total and time, then the file it saved instead of the URL.
+  // 21 Dec: the finished row puts plain white totals after the bold call name, then
+  // the saved filename, and brings back the green chip on the right as bold "Done".
   assert.match(
     done,
-    /<span class="tool-name">SynaBrowse · Download<\/span>\s*<span class="tool-live is-done" data-live="download"[^>]*>Downloaded \(12MB, 11s\)<\/span>\s*<span class="tool-target"[^>]*>big\.zip<\/span>/,
-    'the completed row does not read Downloaded (size, time) filename after the name',
+    /<span class="tool-name">SynaBrowse · Download<\/span>\s*<span class="tool-live download-summary" data-live="download"[^>]*>\(12MB, 11s\)<\/span>\s*<span class="tool-target"[^>]*>big\.zip<\/span>\s*<span class="tool-state state-pill ok tool-download-done">Done<\/span>/,
+    'the completed row does not read Download, then (size, time), filename and the Done chip',
   );
-  assert.doesNotMatch(done, /state-pill/, 'a saved download repeats its state in a pill');
+  assert.doesNotMatch(done, />Downloaded</, 'the old Downloaded label is still drawn');
   assert.doesNotMatch(done, /tool-took/, 'the saved download has a second duration');
   // The size and the path are in the answer behind the card, not in a second row.
   assert.doesNotMatch(done, /download-bar|download-body|data-download-card/, 'the old card is back');

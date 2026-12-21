@@ -1769,7 +1769,7 @@ export function renderTool(part) {  const status = String(part.status || 'unknow
   // progress: "Downloading" while it is open, "Downloaded" when the bytes landed. It
   // used to borrow the generic "completed", with a second card under it carrying a bar
   // and a percentage for the same file (30 Nov).
-  const downloadLabel = running ? 'Downloading' : /complet|ok|success/i.test(status) ? 'Downloaded' : '';
+  const downloadLabel = running ? 'Downloading' : /complet|ok|success/i.test(status) ? 'Done' : '';
   // Both image tools draw in ComfyUI — the creation tool and the edit — and the renderer's
   // own socket reports the sampler's step. The card says it while the call is open, the way
   // a download says "Downloading"; with no step yet it says "Drawing" rather than a number
@@ -1798,9 +1798,9 @@ export function renderTool(part) {  const status = String(part.status || 'unknow
     // The bar is only the shape; the row also says the sizes, percentage and speed it has.
     live = { word, ratio: bytes, detail: downloadDetail(record) };
   } else if (finishedDownload) {
-    // A finished download keeps its numbers in the same state slot as a running one:
-    // "Downloaded (25.1MB, 11s)" between the bold call name and the file it saved.
-    live = { word: 'Downloaded', ratio: null, detail: finishedDownload.detail, done: true };
+    // A finished download keeps its numbers in the same state slot as a running one,
+    // after the bold call name: "(25.1MB, 11s)". The green Done chip sits on the right.
+    live = { word: 'Downloaded', ratio: null, detail: finishedDownload.detail };
   } else if (drawingCall && running) {
     // A model often sends several renders at once; the renderer runs one. The first card
     // takes the renderer's number, and every card behind it says Queued — sharing one bar
@@ -1843,10 +1843,12 @@ export function renderTool(part) {  const status = String(part.status || 'unknow
         : ''
     : '';
   const liveText = live
-    ? `${esc(live.word)}${live.ratio !== null ? ` ${esc(stepBar(live.ratio))}` : ''}${live.detail ? ` ${esc(live.detail)}` : ''}`
+    ? [finishedDownload ? '' : esc(live.word), live.ratio !== null ? esc(stepBar(live.ratio)) : '', live.detail ? esc(live.detail) : '']
+        .filter(Boolean)
+        .join(' ')
     : '';
   const liveHtml = (running || finishedDownload) && !failed && live
-    ? `<span class="tool-live${finishedDownload ? ' is-done' : ''}" data-live="${downloading ? 'download' : drawingCall && live.word !== 'Queued' ? 'imagegen' : ''}"${liveTitle ? ` title="${esc(liveTitle)}"` : ''}>${liveText}</span>`
+    ? `<span class="tool-live${finishedDownload ? ' download-summary' : ''}" data-live="${downloading ? 'download' : drawingCall && live.word !== 'Queued' ? 'imagegen' : ''}"${liveTitle ? ` title="${esc(liveTitle)}"` : ''}>${liveText}</span>`
     : '';
   // How long the render took, from end to end (the cleanup pass included): the tool's own
   // sentence carries it, and a finished card says it in one yellow word at the end of the
@@ -1864,7 +1866,7 @@ export function renderTool(part) {  const status = String(part.status || 'unknow
   // A running call carries its word (and a render its time) in the yellow slot, so the pill
   // would say the same thing twice; a finished call wears the ordinary green chip, like
   // every other call (10 Dec).
-  const quietPill = Boolean(liveHtml);
+  const quietPill = Boolean(liveHtml) && !finishedDownload;
   const label = stale
     ? 'Stopped'
     : warning
@@ -1911,7 +1913,7 @@ export function renderTool(part) {  const status = String(part.status || 'unknow
       ${liveHtml}${tookHtml}
       ${stopChip}${openChip}${getChip}<span class="tool-target" title="${esc(target)}">${esc(target)}</span>
       ${permChip}
-      ${quietPill ? '' : `<span class="tool-state state-pill ${cls}"${warningNote || failNote ? ` title="${esc((warningNote || failNote).slice(0, 240))}"` : ''}>${esc(label)}</span>`}
+      ${quietPill ? '' : `<span class="tool-state state-pill ${cls}${finishedDownload ? ' tool-download-done' : ''}"${warningNote || failNote ? ` title="${esc((warningNote || failNote).slice(0, 240))}"` : ''}>${esc(label)}</span>`}
       <span class="tool-chev" aria-hidden="true">›</span>
     </div>
     <div class="tool-detail" id="${esc(id)}-detail"${open ? '' : ' hidden'}>

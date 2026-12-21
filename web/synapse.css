@@ -2582,17 +2582,16 @@ details:not([open]) > [data-fold-body] { display: none; }
    whether or not the pointer is over it. */
 .tool-head .tool-stop,
 .tool-group-row .tool-stop {
-  font: inherit; font-size: calc(var(--chat-fs) * 0.78); line-height: 1.55;
-  padding: 0 7px; border-radius: 5px; cursor: pointer; white-space: nowrap;
+  display: inline-flex; align-items: center; flex: none;
+  font-family: inherit; font-weight: 400; font-size: calc(var(--chat-fs) * 0.72);
+  line-height: inherit; padding: 0 5px; border-radius: 5px; cursor: pointer; white-space: nowrap;
   background: #23262b; color: #ff8f7f; border: 1px solid rgba(226, 96, 76, 0.45);
 }
-.tool-head .tool-stop { flex: none; align-self: stretch; margin: -2px 0; }
+.tool-head .tool-stop { align-self: center; margin: 0; }
 .tool-head .tool-stop:hover,
 .tool-group-row .tool-stop:hover { background: rgba(226, 96, 76, 0.14); color: #ffb4a6; }
 .tool-head .tool-stop:focus-visible,
 .tool-group-row .tool-stop:focus-visible { outline: 2px solid rgba(124, 108, 255, 0.8); outline-offset: 1px; }
-.tool-group-row .tool-stop { font: inherit; font-size: calc(var(--chat-fs) * 0.76); line-height: 1.5; }
-
 .tool-detail { border-top: 1px solid #2a2d33; }
 .tool-body { padding: 7px 9px; }
 .tool-body + .tool-body { border-top: 1px solid #23262b; }
@@ -2626,6 +2625,7 @@ details:not([open]) > [data-fold-body] { display: none; }
 .state-pill.ok    { color: var(--green); border-color: #26543f; background: var(--green-soft); }
 .state-pill.warn  { color: var(--amber); border-color: #5a4725; background: var(--amber-soft); }
 .state-pill.err   { color: var(--red);   border-color: #5d2f27; background: var(--red-soft); }
+.tool-head .tool-state.tool-download-done { font-weight: 700; text-transform: none; }
 
 /* The green Open and Get chips on a finished imagegen card: buttons in the card's head,
    handled before the fold toggle like the timer chips. */
@@ -4417,7 +4417,7 @@ body { overflow-anchor: none; }
   flex: none; font-size: inherit; font-weight: 600;
   color: var(--yellow); white-space: nowrap;
 }
-.tool-live.is-done { color: var(--green); }
+.tool-live.download-summary { color: #fff; font-weight: 400; }
 /* A download's extra numbers are part of its one live element, and may give way on a
    narrow chat instead of pushing the row out of its card. The full reading stays in the
    title. */

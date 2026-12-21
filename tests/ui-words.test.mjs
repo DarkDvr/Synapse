@@ -638,10 +638,19 @@ contract('the Architect’s live reasoning is drawn inside its own post', () => 
     'the tail lands inside the post, after any steer that must sit above the pane',
   );
   // A download has no card of its own any more: the browser call that fetched the file
-  // stays open until it is saved, so the call says Downloading, then Downloaded (30 Nov).
+  // stays open until it is saved, so the call says Downloading, then Done (30 Nov; 21 Dec).
   assert.doesNotMatch(js, /downloadCard|downloadsInWindow|data-download-card/, 'a download card is back');
   assert.match(js, /const downloading = \/\(\^\|\[_:\]\)download\$\/i\.test/, 'the download call is recognised');
-  assert.match(js, /\? 'Downloading' : \/complet\|ok\|success\/i\.test\(status\) \? 'Downloaded' : ''/, 'the call does not say Downloaded');
+  assert.match(js, /\? 'Downloading' : \/complet\|ok\|success\/i\.test\(status\) \? 'Done' : ''/, 'the call does not say Done');
+  const downloadCss = read('web/synapse.css');
+  assert.match(downloadCss, /\.tool-live\.download-summary \{ color: #fff; font-weight: 400; \}/, 'the finished totals are not plain white');
+  assert.match(
+    downloadCss,
+    /\.tool-head \.tool-state\.tool-download-done \{ font-weight: 700; text-transform: none; \}/,
+    'the Done chip is not green, bold and title case',
+  );
+  assert.match(downloadCss, /\.tool-head \.tool-stop \{ align-self: center; margin: 0; \}/, 'the Stop chip is not sized with the others');
+  assert.doesNotMatch(downloadCss, /\.tool-head \.tool-stop \{[^}]*align-self: stretch/, 'the Stop chip is stretched taller than a state pill');
   assert.match(js, /const liveTail = renderSessionStream\(\);/, 'the live step is computed once');
   // 16 Dec: waiting and just-echoed steers go immediately before the pane tail inside the
   // live post, never below the pane - and kept apart from `tail` so a prefill status shows.

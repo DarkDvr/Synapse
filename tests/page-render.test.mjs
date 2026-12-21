@@ -1006,8 +1006,8 @@ test('a finished render says how long it took, in whole seconds', () => {
   assert.doesNotMatch(page.innerHTML, /tool-took/, 'a running render claims a duration');
 });
 
-// 21 Dec: the finished download puts its own totals in the live state slot after the bold
-// call name — "Downloaded (2.0MB, 4s)" — then the file name, instead of the URL and a pill.
+// 21 Dec: the finished download puts plain white totals after the bold call name —
+// "(2.0MB, 4s)" — then the file name, with the green Done chip on the right.
 test('a finished download says its total size and duration before the file name', () => {
   const page = reset([
     {
@@ -1031,10 +1031,10 @@ test('a finished download says its total size and duration before the file name'
   renderTranscript();
   assert.match(
     page.innerHTML,
-    /<span class="tool-name">SynaBrowse · Download<\/span>\s*<span class="tool-live is-done" data-live="download"[^>]*>Downloaded \(2\.0MB, 4s\)<\/span>\s*<span class="tool-target"[^>]*>f\.zip<\/span>/,
-    'the finished download does not read Downloaded (size, time) filename after its name',
+    /<span class="tool-name">SynaBrowse · Download<\/span>\s*<span class="tool-live download-summary" data-live="download"[^>]*>\(2\.0MB, 4s\)<\/span>\s*<span class="tool-target"[^>]*>f\.zip<\/span>\s*<span class="tool-state state-pill ok tool-download-done">Done<\/span>/,
+    'the finished download does not read Download, (size, time), filename and Done after its name',
   );
-  assert.doesNotMatch(page.innerHTML, /state-pill|tool-took/, 'the finish repeats its state or time');
+  assert.doesNotMatch(page.innerHTML, />Downloaded<|tool-took/, 'the old label or a second duration is still drawn');
   assert.doesNotMatch(
     page.innerHTML,
     /class="tool-target"[^>]*>https:\/\/example\.com\/f\.zip/,
