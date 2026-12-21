@@ -1,7 +1,8 @@
 // The edit graph: a picture goes in, a changed one comes out.
 //
-// The shapes here are the operator's export — a multiline prompt node, a switch that picks
-// between our size and the reference's, and one reference wired into the text encoder.
+// The shape here is the operator's Qwen Image Edit 2.1 export (21 Dec): a plain
+// SaveImage, one reference wired through the resize chain, a four-slot LoRA stack,
+// and a switch between the input picture's own latent and a custom output latent.
 // Node ids are kept, because a bug that depends on an id is a bug worth seeing.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,125 +11,173 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 
-import { buildEditGraph, renderImage, resolveReferences, imageSize, snapToGrid, MAX_IMAGES } from '../src/imagegen.js';
+import {
+  buildEditGraph,
+  renderImage,
+  resolveReferences,
+  imageSize,
+  parseEditResolution,
+  EDIT_MAX_SIDE,
+  EDIT_MAX_PIXELS,
+  MAX_IMAGES,
+} from '../src/imagegen.js';
 
 const editTemplate = (extra = {}) => ({
-  '470': { class_type: 'LoadImage', inputs: { image: 'baseline.png' } },
+  '470': { class_type: 'LoadImage', inputs: { image: 'qwen_image_edit_00003_.png' } },
   '1123': {
     class_type: 'ImageResizeKJv2',
-    inputs: { image: ['470', 0], width: 1200, height: 1200, keep_proportion: 'resize' },
+    inputs: { image: ['470', 0], width: 1200, height: 1200, upscale_method: 'nearest-exact', keep_proportion: 'resize' },
   },
-  '1128': {
-    class_type: 'SaveImageKJ',
-    inputs: { filename_prefix: 'Synapse/imagegen_edit', output_folder: '', images: ['1160:21', 0] },
-  },
-  '1152': { class_type: 'PrimitiveStringMultiline', inputs: { value: 'an old prompt' } },
-  '1161': { class_type: 'Int', inputs: { Number: '1440' } },
-  '1162': { class_type: 'Int', inputs: { Number: '2160' } },
-  '1163:1159': {
-    class_type: 'Basic data handling: IfElse',
-    inputs: { condition: ['1163:1154', 0], if_true: ['1161', 0], if_false: ['1162', 0] },
-  },
-  '1163:1154': { class_type: 'easy compare', inputs: { comparison: 'a < b', a: ['1161', 0], b: ['1162', 0] } },
-  '459:474': {
-    class_type: 'TextEncodeQwenImage21',
+  '1187': { class_type: 'Seed (rgthree)', inputs: { seed: 652170265097008 } },
+  '1191': { class_type: 'UNETLoader', inputs: { unet_name: 'i2i\\qwen_image_2.1_int8_convrot.safetensors' } },
+  '1192': { class_type: 'CLIPLoader', inputs: { clip_name: 'qwen3vl_8b_int8_convrot.safetensors', type: 'qwen_image' } },
+  '1193': { class_type: 'VAELoader', inputs: { vae_name: 'qwen_image_2.1_vae_bf16.safetensors' } },
+  '1214': {
+    class_type: 'Lora Loader Stack (rgthree)',
     inputs: {
-      prompt: ['1152', 0],
-      negative_prompt: '',
-      resolution: 0,
-      clip: ['459:1158', 0],
-      'images.image_1': ['1123', 0],
-      vae: ['459:454', 0],
+      lora_01: 'saved-in-template.safetensors',
+      strength_01: 0.8,
+      lora_02: 'None',
+      strength_02: 1,
+      lora_03: 'None',
+      strength_03: 1,
+      lora_04: 'None',
+      strength_04: 1,
+      model: ['1191', 0],
+      clip: ['1192', 0],
     },
   },
-  '459:468': {
-    class_type: 'ComfySwitchNode',
-    inputs: { switch: true, on_true: ['459:456', 0], on_false: ['459:474', 2] },
-  },
-  '459:456': { class_type: 'EmptyLatentImage', inputs: { width: ['1161', 0], height: ['1162', 0], batch_size: 1 } },
+  '1220': { class_type: 'SaveImage', inputs: { filename_prefix: 'imageedit', images: ['459:457', 0] } },
+  '1188:1181': { class_type: 'Int', inputs: { Number: '1440' } },
+  '1188:1180': { class_type: 'Int', inputs: { Number: '2160' } },
+  '459:457': { class_type: 'VAEDecode', inputs: { samples: ['459:458', 0], vae: ['1193', 0] } },
   '459:458': {
     class_type: 'KSampler',
     inputs: {
-      seed: 1,
+      seed: ['1187', 0],
       steps: 25,
       cfg: 1,
       sampler_name: 'euler',
       scheduler: 'simple',
-      model: ['459:469', 0],
+      denoise: 1,
+      model: ['1214', 0],
       positive: ['459:474', 0],
       negative: ['459:474', 1],
-      latent_image: ['459:468', 0],
+      latent_image: ['459:1197', 0],
     },
   },
-  '459:457': { class_type: 'VAEDecode', inputs: { samples: ['459:458', 0], vae: ['459:454', 0] } },
-  '459:1158': { class_type: 'CLIPLoader', inputs: { clip_name: 'clip', type: 'qwen_image', device: 'default' } },
-  '459:454': { class_type: 'VAELoader', inputs: { vae_name: 'vae' } },
-  '1165:1164': {
+  '459:474': {
+    class_type: 'TextEncodeQwenImage21',
+    inputs: {
+      prompt: '',
+      negative_prompt: ['459:1199', 0],
+      resolution: ['459:1190', 1],
+      clip: ['1214', 1],
+      'images.image_1': ['1123', 0],
+      vae: ['1193', 0],
+    },
+  },
+  '459:1190': { class_type: 'Get resolution [Crystools]', inputs: { image: ['1123', 0] } },
+  '459:1197': {
+    class_type: 'ComfySwitchNode',
+    inputs: { switch: false, on_false: ['459:474', 2], on_true: ['459:1198', 0] },
+  },
+  '459:1198': {
+    class_type: 'EmptyLatentImage',
+    inputs: { width: ['1188:1181', 0], height: ['1188:1180', 0], batch_size: 1 },
+  },
+  '459:1199': { class_type: 'String', inputs: { String: '' } },
+  '1223:1164': {
     class_type: 'VRAM_Debug',
     inputs: { empty_cache: true, gc_collect: true, unload_all_models: true, any_input: ['459:457', 0] },
   },
-  '1165:1148': {
+  '1223:1148': {
     class_type: 'VRAMCleanup',
-    inputs: { offload_model: true, offload_cache: true, anything: ['1165:1164', 0] },
-  },
-  '1160:21': {
-    class_type: 'SeedVR2VideoUpscaler',
-    inputs: { seed: 5, resolution: ['1163:1159', 0], max_resolution: 2160, image: ['1165:1148', 0] },
+    inputs: { offload_model: true, offload_cache: true, anything: ['1223:1164', 0] },
   },
   ...extra,
 });
 
-test('the prompt is written on the text node the encoder reads, not over the link', () => {
+test('the prompt is written on the encoder', () => {
   const g = buildEditGraph(editTemplate(), { prompt: 'make it widescreen', references: ['a.png'] });
-  assert.equal(g['1152'].inputs.value, 'make it widescreen');
-  assert.deepEqual(g['459:474'].inputs.prompt, ['1152', 0], 'the encoder still takes its prompt from the node');
+  assert.equal(g['459:474'].inputs.prompt, 'make it widescreen');
 });
 
-test('the seed lands on a KSampler field, and no noise_seed is invented', () => {
+test('the seed lands on the linked Seed node, and no noise_seed is invented', () => {
   const g = buildEditGraph(editTemplate(), { prompt: 'x', seed: 4242, references: ['a.png'] });
-  assert.equal(g['459:458'].inputs.seed, 4242);
+  assert.equal(g['1187'].inputs.seed, 4242);
+  assert.deepEqual(g['459:458'].inputs.seed, ['1187', 0], 'the sampler keeps its wire to the Seed node');
   assert.equal('noise_seed' in g['459:458'].inputs, false);
 });
 
-test('a render leaves the template\'s own sampler settings alone', () => {
-  const g = buildEditGraph(editTemplate(), { prompt: 'x', references: ['a.png'], seed: 42, width: 2160, height: 1216 });
+test('an edit leaves the template\'s own sampler settings alone', () => {
+  const g = buildEditGraph(editTemplate(), { prompt: 'x', references: ['a.png'], seed: 42 });
   assert.equal(g['459:458'].inputs.steps, 25, 'the full base model needs its full step count');
   assert.equal(g['459:458'].inputs.cfg, 1, 'the official base path keeps CFG at 1');
   assert.equal(g['459:458'].inputs.sampler_name, 'euler');
   assert.equal(g['459:458'].inputs.scheduler, 'simple');
 });
 
-test('a template with a decoded-output scale samples natively and scales to the requested size', () => {
-  const t = editTemplate();
-  t['459:output_scale'] = {
-    class_type: 'ImageScale',
-    inputs: { image: ['459:457', 0], upscale_method: 'lanczos', width: 1200, height: 672, crop: 'disabled' },
-  };
-  t['1128'].inputs.images = ['459:output_scale', 0];
-  const g = buildEditGraph(t, { prompt: 'x', references: ['a.png'], width: 2160, height: 1216 });
-  assert.deepEqual([g['459:output_scale'].inputs.width, g['459:output_scale'].inputs.height], [2160, 1216]);
-  assert.equal(g['1128'].inputs.images[0], '459:output_scale', 'the save reads the resized output');
-  assert.equal(g['synapse_latent'], undefined, 'the model keeps its own reference-driven latent shape');
-  assert.deepEqual(g['459:458'].inputs.latent_image, ['459:468', 0], 'the original latent path is left intact');
-});
-
-test('the size is written on the Int nodes, and the cleanup pass keeps reading them', () => {
-  const g = buildEditGraph(editTemplate(), {
-    prompt: 'x',
-    references: ['a.png'],
-    width: 1440,
-    height: 1800,
-  });
-  assert.equal(g['1161'].inputs.Number, '1440');
-  assert.equal(g['1162'].inputs.Number, '1800');
-  assert.deepEqual(g['459:456'].inputs.width, ['1161', 0], 'the latent keeps its link, not a number');
-  assert.deepEqual(g['1163:1159'].inputs.if_true, ['1161', 0], 'the upscaler reads the same Ints');
-});
-
-test('a size the model did not ask for keeps the template\'s own, on the grid', () => {
+test('without a custom resolution the switch and template Ints are left alone', () => {
   const g = buildEditGraph(editTemplate(), { prompt: 'x', references: ['a.png'] });
-  assert.equal(g['1161'].inputs.Number, '1440');
-  assert.equal(g['1162'].inputs.Number, '2160');
+  assert.equal(g['459:1197'].inputs.switch, false, 'input image resolution remains selected');
+  assert.deepEqual(g['459:1197'].inputs.on_false, ['459:474', 2]);
+  assert.equal(g['1188:1181'].inputs.Number, '1440', 'Output Width was not overwritten');
+  assert.equal(g['1188:1180'].inputs.Number, '2160', 'Output Height was not overwritten');
+  assert.deepEqual(g['459:458'].inputs.latent_image, ['459:1197', 0], 'the original switch still feeds the sampler');
+  assert.equal(g.synapse_latent, undefined, 'no latent was injected');
+});
+
+test('without a custom resolution the switch flag is not written at all', () => {
+  const t = editTemplate();
+  t['459:1197'].inputs.switch = true;
+  const g = buildEditGraph(t, { prompt: 'x', references: ['a.png'] });
+  assert.equal(g['459:1197'].inputs.switch, true, 'unchanged from the template when no custom size was requested');
+});
+
+test('a reasonable custom resolution is written as given and flips only the size switch', () => {
+  const g = buildEditGraph(editTemplate(), { prompt: 'x', references: ['a.png'], width: 1600, height: 900 });
+  assert.equal(g['459:1197'].inputs.switch, true, 'custom output resolution is selected');
+  assert.equal(g['1188:1181'].inputs.Number, '1600', 'a non-preset width is used as given');
+  assert.equal(g['1188:1180'].inputs.Number, '900', 'a non-preset height is used as given');
+  assert.deepEqual(g['459:1198'].inputs.width, ['1188:1181', 0], 'the custom latent keeps its links');
+  assert.deepEqual(g['459:1198'].inputs.height, ['1188:1180', 0]);
+  assert.deepEqual(g['459:458'].inputs.latent_image, ['459:1197', 0]);
+  assert.equal(g.synapse_latent, undefined, 'no second latent was added');
+});
+
+test('custom edit resolution accepts only bounded positive whole width and height together', () => {
+  assert.equal(parseEditResolution(undefined, undefined), null);
+  assert.equal(parseEditResolution('', null), null);
+  assert.deepEqual(parseEditResolution(1600, 900), { width: 1600, height: 900 });
+  const tallest = Math.floor(EDIT_MAX_PIXELS / EDIT_MAX_SIDE);
+  assert.deepEqual(parseEditResolution(EDIT_MAX_SIDE, tallest), { width: EDIT_MAX_SIDE, height: tallest });
+  assert.throws(() => parseEditResolution(1600, undefined), /needs both width and height/);
+  assert.throws(() => parseEditResolution(undefined, 1600), /needs both width and height/);
+  assert.throws(() => parseEditResolution(0, 100), /positive whole pixels/);
+  assert.throws(() => parseEditResolution(800.5, 600), /positive whole pixels/);
+  assert.throws(() => parseEditResolution(EDIT_MAX_SIDE + 1, 100), /too large/);
+  assert.throws(() => parseEditResolution(EDIT_MAX_SIDE, Math.ceil((EDIT_MAX_PIXELS + 1) / EDIT_MAX_SIDE)), /too large/);
+  const error = (() => {
+    try { parseEditResolution(6000, 4000); return ''; } catch (err) { return err.message; }
+  })();
+  assert.match(error, /6000×4000 is too large/);
+  assert.match(error, /smaller width and height/);
+  assert.match(error, /input image's own resolution/);
+  assert.throws(
+    () => buildEditGraph(editTemplate(), { prompt: 'x', references: ['a.png'], width: 6000, height: 4000 }),
+    /too large/,
+    'the graph builder refuses an oversized custom edit as well',
+  );
+});
+
+test('a custom resolution without the template switch is refused by what is missing', () => {
+  const t = editTemplate();
+  delete t['459:1197'];
+  assert.throws(
+    () => buildEditGraph(t, { prompt: 'x', references: ['a.png'], width: 1600, height: 900 }),
+    /no custom output-resolution switch/,
+  );
 });
 
 test('the first reference is the baseline and every other one gets its own copy of the chain', () => {
@@ -145,6 +194,7 @@ test('the first reference is the baseline and every other one gets its own copy 
     const resize = g[feed[0]];
     assert.equal(resize.class_type, 'ImageResizeKJv2');
     assert.equal(resize.inputs.width, 1200, 'the same resize the operator put on the baseline');
+    assert.equal(resize.inputs.height, 1200);
     const loader = g[resize.inputs.image[0]];
     assert.equal(loader.class_type, 'LoadImage');
     assert.equal(loader.inputs.image, name);
@@ -182,32 +232,65 @@ test('an edit with no image is refused before a graph is built', () => {
 
 test('the save prefix belongs to the attempt, not to the template', () => {
   const g = buildEditGraph(editTemplate(), { prompt: 'x', references: ['a.png'], prefix: 'Synapse/test_18-27-41' });
-  assert.equal(g['1128'].inputs.filename_prefix, 'Synapse/test_18-27-41');
+  assert.equal(g['1220'].inputs.filename_prefix, 'Synapse/test_18-27-41');
 });
 
-test('warm never disables the VRAM handover before an active upscaler', () => {
-  const cold = buildEditGraph(editTemplate(), { prompt: 'x', references: ['a.png'] });
-  assert.equal(cold['1165:1164'].inputs.unload_all_models, true);
-  const warm = buildEditGraph(editTemplate(), { prompt: 'x', references: ['a.png'], keepWarm: true });
-  assert.equal(warm['1165:1164'].inputs.unload_all_models, true, 'SeedVR2 still needs the Qwen models unloaded first');
-  assert.equal(warm['1165:1148'].inputs.offload_model, true);
-});
+test('every edit clears saved LoRAs and applies only the explicit list', () => {
+  const saved = editTemplate();
+  const cleared = buildEditGraph(saved, { prompt: 'x', references: ['a.png'] });
+  for (const slot of ['01', '02', '03', '04']) {
+    assert.equal(cleared['1214'].inputs[`lora_${slot}`], 'None', `slot ${slot} is empty`);
+    assert.equal(cleared['1214'].inputs[`strength_${slot}`], 1, `slot ${slot} strength is 1`);
+  }
+  assert.equal(saved['1214'].inputs.lora_01, 'saved-in-template.safetensors', 'the template itself is untouched');
+  assert.equal(saved['1214'].inputs.strength_01, 0.8);
 
-test('a bypassed upscaler makes the edit cleanup final, so warm can keep the model', () => {
-  const t = editTemplate();
-  // The live edit export points its save at the pictures before the upscaler; its
-  // preview follows, and ComfyUI never runs SeedVR2 on that branch.
-  t['1128'].inputs.images = ['1165:1148', 0];
-  const warm = buildEditGraph(t, { prompt: 'x', references: ['a.png'], keepWarm: true });
-  assert.equal(warm['1165:1164'].inputs.unload_all_models, false);
-  assert.equal(warm['1165:1148'].inputs.offload_model, false);
-  assert.equal(warm['1165:1148'].inputs.offload_cache, false);
+  const g = buildEditGraph(saved, {
+    prompt: 'x',
+    references: ['a.png'],
+    loras: [
+      'NS\\Qwen\\a.safetensors:0.8',
+      'b.safetensors',
+      'c.safetensors:0.5',
+      'd.safetensors:1.2',
+      'e.safetensors:0.2',
+    ],
+  });
+  const input = g['1214'].inputs;
+  assert.equal(input.lora_01, 'NS\\Qwen\\a.safetensors');
+  assert.equal(input.strength_01, 0.8);
+  assert.equal(input.lora_02, 'b.safetensors');
+  assert.equal(input.strength_02, 1, 'a missing strength is 1');
+  assert.equal(input.lora_03, 'c.safetensors');
+  assert.equal(input.strength_03, 0.5);
+  assert.equal(input.lora_04, 'd.safetensors');
+  assert.equal(input.strength_04, 1.2);
+  assert.equal(Object.keys(input).filter((key) => /^lora_0\d$/.test(key)).length, 4, 'more than four slots were written');
+  assert.deepEqual(input.model, ['1191', 0], 'the model wire stays');
+  assert.deepEqual(input.clip, ['1192', 0], 'the clip wire stays');
+
+  assert.throws(() => buildEditGraph(saved, { prompt: 'x', references: ['a.png'], loras: ['bad:abc'] }), /numeric strength/);
+  assert.throws(() => buildEditGraph(saved, { prompt: 'x', references: ['a.png'], loras: true }), /list of/);
+  const noStack = editTemplate();
+  delete noStack['1214'];
+  assert.throws(
+    () => buildEditGraph(noStack, { prompt: 'x', references: ['a.png'], loras: ['a.safetensors:1'] }),
+    /no Lora Loader Stack/,
+  );
+  assert.ok(buildEditGraph(noStack, { prompt: 'x', references: ['a.png'] }), 'no LoRAs and no stack is fine');
 });
 
 test('the template itself is never edited', () => {
   const t = editTemplate();
   const before = JSON.stringify(t);
-  buildEditGraph(t, { prompt: 'changed', seed: 7, width: 1440, height: 1800, references: ['a.png'] });
+  buildEditGraph(t, {
+    prompt: 'changed',
+    seed: 7,
+    width: 1600,
+    height: 900,
+    references: ['a.png'],
+    loras: ['a.safetensors:0.5'],
+  });
   assert.equal(JSON.stringify(t), before);
 });
 
@@ -251,12 +334,12 @@ const fakePng = () => {
   return head;
 };
 
-test('an edit uploads its references, copies the picture in, and leaves nothing behind', async () => {
+test('an edit uploads its references, applies a custom size, and moves the picture into the project', async () => {
   const project = fs.mkdtempSync(path.join(os.tmpdir(), 'synapse-edit-project-'));
   const comfy = fs.mkdtempSync(path.join(os.tmpdir(), 'synapse-edit-comfy-'));
   const output = path.join(comfy, 'output');
   const input = path.join(comfy, 'input');
-  fs.mkdirSync(path.join(output, 'Synapse'), { recursive: true });
+  fs.mkdirSync(output, { recursive: true });
   fs.mkdirSync(input, { recursive: true });
   fs.writeFileSync(path.join(project, 'one.png'), fakePng());
   fs.writeFileSync(path.join(project, 'two.png'), fakePng());
@@ -285,12 +368,10 @@ test('an edit uploads its references, copies the picture in, and leaves nothing 
       req.on('data', (c) => (body += c));
       req.on('end', () => {
         seen.graph = JSON.parse(body).prompt;
-        // Write the file the save node would have written: in the folder it was told, under
-        // the prefix it was given, with ComfyUI's counter.
+        // Write the file the plain SaveImage node would have written under output.
         const saver = Object.values(seen.graph).find((n) => /SaveImage/.test(n.class_type));
         const prefix = saver.inputs.filename_prefix;
-        const folder = saver.inputs.output_folder || output;
-        const file = path.join(folder, `${prefix}_00001_.png`);
+        const file = path.join(output, `${prefix}_00001_.png`);
         fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.writeFileSync(file, fakePng());
         seen.saver = saver;
@@ -318,18 +399,19 @@ test('an edit uploads its references, copies the picture in, and leaves nothing 
         mode: 'edit',
         prompt: 'image 1 in widescreen, add the snail from image 2',
         images: [path.join(project, 'one.png'), path.join(project, 'two.png')],
+        width: 1600,
+        height: 900,
       },
       { projectDir: project, templateFile },
     );
 
     assert.equal(out.ok, true, out.why);
-    assert.equal(out.size.width, 1440, 'the size came from the file');
-    // No size was asked for, so the edit followed the baseline (1440x1800) and floored it to
-    // the pipeline's 16-pixel grid -- the trap that made a landscape prompt come back portrait.
-    assert.equal(seen.graph['1161'].inputs.Number, '1440');
-    assert.equal(seen.graph['1162'].inputs.Number, '1792');
-    assert.match(out.note, /follows the baseline/);
-    assert.match(out.note, /16-pixel blocks/);
+    assert.equal(out.size.width, 1440, 'the reply reads the file that actually came out');
+    assert.equal(out.size.height, 1800);
+    assert.doesNotMatch(out.note, /follows the baseline|16-pixel blocks/);
+    assert.equal(seen.graph['459:1197'].inputs.switch, true, 'the custom size switch was turned on');
+    assert.equal(seen.graph['1188:1181'].inputs.Number, '1600');
+    assert.equal(seen.graph['1188:1180'].inputs.Number, '900');
     assert.equal(seen.uploads.length, 2);
     assert.equal(seen.uploads[0].name, '1-one.png');
     assert.equal(seen.uploads[1].subfolder, seen.uploads[0].subfolder);
@@ -341,13 +423,43 @@ test('an edit uploads its references, copies the picture in, and leaves nothing 
 
     assert.ok(fs.existsSync(out.file), 'the picture is in the project');
     assert.doesNotMatch(path.basename(out.file), /_00001_/, 'the project copy has the clean name');
-    assert.equal(seen.saver.inputs.output_folder, path.join(project, '.project', 'art'), 'the save node was told the project');
-    assert.equal(fs.existsSync(seen.saved), false, 'the counter-named file is gone');
+    assert.equal(seen.saver.class_type, 'SaveImage');
+    assert.equal('output_folder' in seen.saver.inputs, false, 'the plain SaveImage had no folder input');
+    assert.equal(fs.existsSync(seen.saved), false, 'the counter-named file was moved out of output');
     assert.equal(fs.existsSync(path.join(input, seen.uploads[0].subfolder)), false, 'the upload folder is gone');
     const left = path.join(output, 'Synapse');
     assert.equal(fs.existsSync(left) ? fs.readdirSync(left).length : 0, 0, 'nothing of ours stays in the renderer folder');
   } finally {
     server.close();
+    fs.rmSync(project, { recursive: true, force: true });
+    fs.rmSync(comfy, { recursive: true, force: true });
+  }
+});
+
+test('an oversized edit fails before uploading or contacting a renderer', async () => {
+  const project = fs.mkdtempSync(path.join(os.tmpdir(), 'synapse-edit-big-'));
+  const comfy = fs.mkdtempSync(path.join(os.tmpdir(), 'synapse-edit-big-template-'));
+  try {
+    const image = path.join(project, 'one.png');
+    fs.writeFileSync(image, fakePng());
+    const templateFile = path.join(comfy, 'edit.json');
+    fs.writeFileSync(templateFile, JSON.stringify(editTemplate()));
+    const out = await renderImage(
+      { url: 'http://127.0.0.1:1', output: path.join(comfy, 'output') },
+      { mode: 'edit', prompt: 'x', images: [image], width: 6000, height: 4000 },
+      { projectDir: project, templateFile },
+    );
+    assert.equal(out.ok, false);
+    assert.match(out.why, /6000×4000 is too large/);
+    assert.match(out.why, /Pass a smaller width and height/);
+    const partial = await renderImage(
+      { url: 'http://127.0.0.1:1', output: path.join(comfy, 'output') },
+      { mode: 'edit', prompt: 'x', images: [image], width: 1600 },
+      { projectDir: project, templateFile },
+    );
+    assert.equal(partial.ok, false);
+    assert.match(partial.why, /needs both width and height/);
+  } finally {
     fs.rmSync(project, { recursive: true, force: true });
     fs.rmSync(comfy, { recursive: true, force: true });
   }
@@ -391,11 +503,4 @@ test('a picture size is read from the PNG, JPEG or WebP header', () => {
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
-});
-
-test('an edit request is put on the 16-pixel grid the pipeline floors to', () => {
-  assert.deepEqual(snapToGrid({ width: 1440, height: 1800 }), { width: 1440, height: 1792 });
-  assert.deepEqual(snapToGrid({ width: 1800, height: 1440 }), { width: 1792, height: 1440 });
-  const exact = { width: 1440, height: 2160 };
-  assert.equal(snapToGrid(exact), exact, 'a size already on the grid is left alone');
 });

@@ -467,6 +467,36 @@ export function parseLoras(value) {
 }
 
 /**
+ * Start every Lora Loader Stack empty, then write this render's own list into the
+ * first one. A saved row is never a default; no list means no LoRAs.
+ */
+function applyLoras(graph, loras) {
+  const loraRows = parseLoras(loras);
+  const stacks = Object.values(graph).filter(
+    (node) => node?.class_type === 'Lora Loader Stack (rgthree)' && node.inputs,
+  );
+  for (const stack of stacks) {
+    for (let slot = 1; slot <= 4; slot += 1) {
+      const key = String(slot).padStart(2, '0');
+      stack.inputs[`lora_${key}`] = 'None';
+      stack.inputs[`strength_${key}`] = 1;
+    }
+  }
+  if (stacks.length) {
+    loraRows.forEach((row, index) => {
+      const key = String(index + 1).padStart(2, '0');
+      stacks[0].inputs[`lora_${key}`] = row.name;
+      stacks[0].inputs[`strength_${key}`] = row.strength;
+    });
+  } else if (loraRows.length) {
+    throw new Error(
+      'This workflow has no Lora Loader Stack (rgthree) node, so the requested loras cannot be ' +
+        'applied. Use a workflow whose Lora Loader Stack is wired into the model and clip path.',
+    );
+  }
+}
+
+/**
  * Turn the template into the graph for one attempt.
  *
  * The copy is what Synapse owns; the template is never edited in place. Four things happen
@@ -552,32 +582,7 @@ export function buildGraph(template, opts = {}) {
 
   if (prefix) applySave(patched, { prefix, folder });
 
-  // No LORA is the default on every render: clear the stack's four slots first, then write
-  // the render's own list. A value left in the template is never inherited. The first stack
-  // is the one this render fills; any other stack is still cleared so no saved row leaks in.
-  const loraRows = parseLoras(loras);
-  const stacks = Object.values(patched).filter(
-    (node) => node?.class_type === 'Lora Loader Stack (rgthree)' && node.inputs,
-  );
-  for (const stack of stacks) {
-    for (let slot = 1; slot <= 4; slot += 1) {
-      const key = String(slot).padStart(2, '0');
-      stack.inputs[`lora_${key}`] = 'None';
-      stack.inputs[`strength_${key}`] = 1;
-    }
-  }
-  if (stacks.length) {
-    loraRows.forEach((row, index) => {
-      const key = String(index + 1).padStart(2, '0');
-      stacks[0].inputs[`lora_${key}`] = row.name;
-      stacks[0].inputs[`strength_${key}`] = row.strength;
-    });
-  } else if (loraRows.length) {
-    throw new Error(
-      'This workflow has no Lora Loader Stack (rgthree) node, so the requested loras cannot be ' +
-        'applied. Use a workflow whose Lora Loader Stack is wired into the model and clip path.',
-    );
-  }
+  applyLoras(patched, loras);
 
   // The picture's path: base -> [upscale] -> [key] -> the nodes that consume it. Rewiring
   // rather than removing is deliberate — a stage nobody is pointed at is never executed.
@@ -747,6 +752,53 @@ export const MAX_IMAGES = 5;
 export const MAX_REFERENCES = MAX_IMAGES - 1;
 
 /**
+ * The ceiling for a custom edit output. Qwen Image Edit 2.1 runs at the input
+ * picture's own resolution unless asked otherwise; a larger latent costs memory
+ * and time sharply, so a custom canvas is capped at 2560 on an edge and the same
+ * 4.2 Mpx envelope as a new render.
+ */
+export const EDIT_MAX_SIDE = 2560;
+export const EDIT_MAX_PIXELS = 2048 * 2048;
+
+/**
+ * Read a custom output resolution for an edit.
+ *
+ * Both sides together are one request: omitting both is not a resolution (the
+ * editor keeps the input image's own size), while giving only one or an
+ * oversized request is refused with a sentence the model can act on. There is no
+ * preset list to snap to here: a reasonable number is written as given.
+ */
+export function parseEditResolution(width, height) {
+  const present = (value) => value !== undefined && value !== null && value !== '';
+  const hasWidth = present(width);
+  const hasHeight = present(height);
+  if (!hasWidth && !hasHeight) return null;
+  if (!hasWidth || !hasHeight) {
+    throw new Error(
+      'A custom edit output resolution needs both width and height. Pass both, or leave both out ' +
+        "to keep the input image's own resolution.",
+    );
+  }
+  const w = Number(width);
+  const h = Number(height);
+  if (!Number.isInteger(w) || !Number.isInteger(h) || w <= 0 || h <= 0) {
+    throw new Error(
+      `A custom edit output resolution must be positive whole pixels (got ${String(width)}×${String(height)}). ` +
+        'Pass a smaller width and height, or leave both out to keep the input image\'s own resolution.',
+    );
+  }
+  if (w > EDIT_MAX_SIDE || h > EDIT_MAX_SIDE || w * h > EDIT_MAX_PIXELS) {
+    throw new Error(
+      `The custom edit output resolution ${w}×${h} is too large. Use at most ${EDIT_MAX_SIDE} ` +
+        `pixels on either side and ${EDIT_MAX_PIXELS.toLocaleString('en-US')} pixels in total ` +
+        '(for example 2048×2048). Pass a smaller width and height, or leave both out to keep ' +
+        "the input image's own resolution.",
+    );
+  }
+  return { width: w, height: h };
+}
+
+/**
  * The chain from a reference image to the input the text encoder reads.
  *
  * An export drops a bypassed group, so the template carries one reference wired and the
@@ -773,6 +825,19 @@ function referenceChain(graph, ref) {
 }
 
 /**
+ * The edit template's switch between the input picture's own latent and the
+ * custom output latent. It is found by what it feeds, not by a node id: the
+ * sampler's latent has to be a switch whose true branch reaches EmptyLatentImage.
+ */
+function customResolutionSwitch(graph, sampler) {
+  const sw = linked(graph, sampler.inputs?.latent_image);
+  if (sw?.class_type !== 'ComfySwitchNode' || typeof sw.inputs?.switch !== 'boolean') return null;
+  if (!('on_true' in sw.inputs) || !('on_false' in sw.inputs)) return null;
+  const latent = latentSource(graph, sw.inputs.on_true);
+  return latent ? { node: sw, latent } : null;
+}
+
+/**
  * Turn the edit template into the graph for one attempt.
  *
  * The copy is Synapse's; the template is never edited in place. What happens here, and
@@ -782,19 +847,29 @@ function referenceChain(graph, ref) {
  *    sampler's `positive` — a `PrimitiveStringMultiline` in this workflow, so the wire
  *    stays a wire;
  *  * the seed goes on the sampler's own field, `seed` for a `KSampler`;
- *  * the size is written through the template's switch onto the Int nodes the latent and
- *    the cleanup pass both read, so the picture is drawn and cleaned at one size — unless
- *    the template already carries an `ImageScale` on its decoded output, in which case
- *    that node takes the requested final size and the model samples at its own canvas;
+ *  * with no custom size the template's resolution switch is left as saved, so
+ *    the editor uses the input picture's own size; with a reasonable custom size
+ *    the switch is set true and its width/height Int nodes are written as given;
  *  * the first reference is the baseline and the rest are modifiers: image 1 takes the
  *    template's own chain, every other image gets a copy of it;
- *  * a reference input nobody gave is deleted rather than left wired to a stale picture.
+ *  * a reference input nobody gave is deleted rather than left wired to a stale picture;
+ *  * the Lora Loader Stack is cleared, then filled only with this call's `loras`.
  *
  * `references` are the names ComfyUI already knows (uploaded before this runs), in the
  * order the model gave them: first is the baseline.
  */
 export function buildEditGraph(template, opts = {}) {
-  const { prompt = '', seed, width, height, prefix, folder = '', references = [], keepWarm = false } = opts;
+  const {
+    prompt = '',
+    seed,
+    width,
+    height,
+    prefix,
+    folder = '',
+    references = [],
+    keepWarm = false,
+    loras = [],
+  } = opts;
   const graph = clone(template);
   const taken = Number.isFinite(seed) ? seed : Math.floor(Math.random() * 2 ** 48);
 
@@ -855,31 +930,22 @@ export function buildEditGraph(template, opts = {}) {
     if (m && Number(m[1]) > references.length) delete encoder.inputs[input];
   }
 
-  // The size the caller decided, written as given: it has already been fitted to the list and
-  // snapped to the pipeline's 16-pixel grid, and re-fitting it here would undo that — 1440×1792
-  // snaps straight back to 1440×1800, which is the size that cannot come out whole (11 Dec).
-  const askedWidth = Number(width);
-  const askedHeight = Number(height);
-  const asked = askedWidth > 0 && askedHeight > 0 ? { width: askedWidth, height: askedHeight } : null;
-  const own = latentSource(graph, sampler.inputs.latent_image);
-  const size =
-    asked ??
-    (own ? fitSize(sideValue(graph, own.inputs, 'width'), sideValue(graph, own.inputs, 'height')) : null);
-  // A template may keep the model's own native edit canvas and resize the decoded
-  // picture to the size this call asked for. An ImageScale between the decode and
-  // the save is that hand-off: writing the final size onto the model's latent would
-  // make it paint at the enlarged size instead (2160 wide sampled by the native
-  // 1200-wide reference is slower and noticeably paler — 17 Dec).
-  const outputScale = Object.values(graph).filter(
-    (node) => node?.class_type === 'ImageScale' && Array.isArray(node.inputs?.image),
-  );
-  if (size && outputScale.length === 1) {
-    outputScale[0].inputs.width = size.width;
-    outputScale[0].inputs.height = size.height;
-  } else if (size) {
-    writeSize(graph, sampler, size);
+  const resolution = parseEditResolution(width, height);
+  if (resolution) {
+    const custom = customResolutionSwitch(graph, sampler);
+    if (!custom) {
+      throw new Error(
+        "The edit workflow has no custom output-resolution switch wired into the sampler's latent, " +
+          'so Synapse cannot apply the requested width and height. Leave both out to use the ' +
+          "input image's own resolution, or use an edit export that carries that switch.",
+      );
+    }
+    custom.node.inputs.switch = true;
+    writeSide(graph, custom.latent.inputs, 'width', resolution.width);
+    writeSide(graph, custom.latent.inputs, 'height', resolution.height);
   }
 
+  applyLoras(graph, loras);
   applySave(graph, { prefix, folder });
   applyWarm(graph, keepWarm);
   return graph;
@@ -1157,8 +1223,7 @@ function dropIfEmpty(dir, stopAt) {
  *
  * PNG is in the first 24 bytes; JPEG keeps an SOF marker with the two dimensions, behind
  * whatever metadata the camera wrote; WebP has three flavours. Nothing is decoded and no
- * library is used — this only ever answers "how big is the picture I was handed", which is
- * what an edit needs to keep the baseline's shape when no size was asked for (11 Dec).
+ * library is used — it only ever answers "how big is the picture I was handed".
  */
 export function imageSize(file) {
   let fd;
@@ -1226,22 +1291,6 @@ function webpSize(buf) {
   return null;
 }
 
-/**
- * The size the pixel grid of the edit model allows.
- *
- * Measured on 10–11 Dec: every edit whose longest edge was 1800 came back 1792, in both
- * directions, while 1440×2160 came back exact — the edit pipeline floors an edge to a
- * multiple of 16. Rather than draw 8 pixels that are then thrown away, the request is put on
- * that grid first, and the reply says what moved.
- */
-export function snapToGrid(size, block = 16) {
-  if (!size) return null;
-  const floor = (value) => Math.max(block, Math.floor(Number(value) / block) * block);
-  const width = floor(size.width);
-  const height = floor(size.height);
-  return width === size.width && height === size.height ? size : { width, height };
-}
-
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /**
@@ -1274,28 +1323,19 @@ export async function renderImage(cfg, call, options = {}) {
   // An edit is a different graph and a different question, and the same renderer, queue and
   // copy into the project behind it.
   const edit = call.mode === 'edit' || (Array.isArray(call.images) && call.images.length > 0);
-  // The shape, and where it comes from. A creation asks for one of the list; an edit that
-  // asks for none follows the baseline's own picture — a model that described a wide scene
-  // and passed no size used to get the template's portrait default and then complain the
-  // result was the wrong way round (11 Dec). And the edit pipeline floors an edge to a
-  // multiple of 16, so the request goes onto that grid first instead of losing 8 pixels
-  // after the cleanup pass (measured 1800 → 1792 in both directions).
-  let size = fitSize(call.width, call.height);
   const notes = [];
-  if (edit && !size && Array.isArray(call.images) && call.images.length) {
-    const own = imageSize(String(call.images[0]));
-    const fitted = own ? fitSize(own.width, own.height) : null;
-    if (fitted) {
-      size = fitted;
-      notes.push(`Size ${fitted.width}×${fitted.height}: no size was asked for, so it follows the baseline (${own.width}×${own.height}).`);
+  // A creation picks from its fixed list. An edit either carries a bounded custom
+  // output resolution or leaves the workflow on the input picture's own resolution;
+  // rejecting an oversized request here happens before any upload or render.
+  let size = null;
+  if (edit) {
+    try {
+      size = parseEditResolution(call.width, call.height);
+    } catch (err) {
+      return { ok: false, why: err.message };
     }
-  }
-  if (edit && size) {
-    const snapped = snapToGrid(size);
-    if (snapped !== size) {
-      notes.push(`Size ${snapped.width}×${snapped.height}: the edit pipeline works in 16-pixel blocks, so ${size.width}×${size.height} is drawn on the nearest grid.`);
-      size = snapped;
-    }
+  } else {
+    size = fitSize(call.width, call.height);
   }
   const job = jobName(projectDir);
   // Where the picture will be written. A save node that takes a folder is pointed at the
@@ -1372,6 +1412,7 @@ export async function renderImage(cfg, call, options = {}) {
             folder,
             references,
             keepWarm: cfg.keepWarm === true,
+            loras: call.loras,
           })
         : buildGraph(template, {
             prompt: call.prompt,

@@ -122,6 +122,16 @@ test('the image tool advertises both forms for transparent and a list for loras'
     assert.match(loras.description, /NS\\Krea2\\my-lora\.safetensors:0\.8/);
     assert.match(create.description, /limit: 4/);
     assert.match(create.description, /NS\\Krea2\\my-lora\.safetensors:0\.8/);
+    const editLoras = edit.inputSchema.properties.loras;
+    assert.deepEqual(editLoras, loras, 'imagegen_edit takes the same optional LoRAs list as imagegen_create');
+    assert.equal(edit.inputSchema.required.includes('loras'), false, 'loras is never required');
+    assert.match(edit.description, /same optional list/);
+    assert.doesNotMatch(edit.description, /must (load|pass) .*lora/i, 'the tool does not tell the model it has to use one');
+    assert.match(edit.inputSchema.properties.width.description, /no preset list/i);
+    assert.match(edit.inputSchema.properties.width.description, /2560 pixels on either side/);
+    assert.match(edit.inputSchema.properties.width.description, /4,194,304 pixels in total/);
+    assert.match(edit.inputSchema.properties.height.description, /Pass with width/);
+    assert.match(edit.description, /keep the input image's own resolution/);
     assert.equal(DEFAULT_CREATE_MODEL, 'krea2');
     assert.equal(create.inputSchema.properties.model.type, 'string');
     assert.equal(create.inputSchema.properties.model.default, 'krea2');

@@ -25,6 +25,9 @@ import {
   askedForKey,
   KEY_COLOUR_NOTE,
   parseLoras,
+  parseEditResolution,
+  EDIT_MAX_SIDE,
+  EDIT_MAX_PIXELS,
 } from '../imagegen.js';
 import { freeComfy, waitForComfy, restartComfy } from '../imagegen/launch.js';
 import { createBatchQueue } from '../imagegen/queue.js';
@@ -53,6 +56,19 @@ const RESOURCE_RENEW_MS = 60 * 1000;
 const PROTOCOL_VERSION = '2024-11-05';
 const PROJECT_ROOT = path.resolve(process.cwd());
 const IN_PROJECT = PROJECT_ROOT.toLowerCase().startsWith(`${path.resolve(PROJECTS_ROOT).toLowerCase()}${path.sep}`);
+
+const LORAS_SCHEMA = {
+  type: 'array',
+  items: { type: 'string' },
+  description:
+    'LoRAs for this render, each as "name:strength" — for example ' +
+    '"NS\\Krea2\\my-lora.safetensors:0.8". The name must be the exact full relative entry ' +
+    'the renderer lists, folder and file extension included; never shorten it to the stem. ' +
+    'limit: 4 — the first four are used and any after that are ignored. Every render starts ' +
+    'with no LoRAs, so list the ones this picture needs on each call. Strength is a number ' +
+    'from -10 to 10. The name is not checked here. Use only when the operator asked for ' +
+    'specific LoRAs.',
+};
 
 const TOOL = {
   name: 'imagegen_create',
@@ -101,18 +117,7 @@ const TOOL = {
           'digits like #101010. Only useful if the prompt actually asks for that solid background — ' +
           'the key removes pixels, not intentions.',
       },
-      loras: {
-        type: 'array',
-        items: { type: 'string' },
-        description:
-          'LoRAs for this render, each as "name:strength" — for example ' +
-          '"NS\\Krea2\\my-lora.safetensors:0.8". The name must be the exact full relative entry ' +
-          'the renderer lists, folder and file extension included; never shorten it to the stem. ' +
-          'limit: 4 — the first four are used and any after that are ignored. Every render starts ' +
-          'with no LoRAs, so list the ones this picture needs on each call. Strength is a number ' +
-          'from -10 to 10. The name is not checked here. Use only when the operator asked for ' +
-          'specific LoRAs.',
-      },
+      loras: LORAS_SCHEMA,
       width: {
         type: 'integer',
         description:
@@ -167,9 +172,12 @@ const EDIT_TOOL = {
     'is style and light — an object brought in from another picture arrives with its own, and an edit that ' +
     'does not say otherwise lands it under the baseline\'s shadow looking pasted in. So say it: "the pendant ' +
     'from <image2>, lit by <image1>\'s light and in its palette" is the sentence that makes one picture out ' +
-    'of two. That is also why an edit beats a fresh render for "same picture, one thing different". Choose ' +
-    'a size close to the baseline\'s own shape — a large change of shape shifts the composition — and with ' +
-    'no size the edit follows the baseline\'s shape itself. One call is one attempt: open the file ' +
+    'of two. That is also why an edit beats a fresh render for "same picture, one thing different". ' +
+    'Leave width and height out to keep the input image\'s own resolution; pass both together only when ' +
+    'a custom output resolution is needed. A custom output is capped at 2560 pixels on either side and ' +
+    'about 4.2 megapixels. `loras` takes the same optional list as `imagegen_create`: up to four ' +
+    'name:strength entries, cleared at the start of every edit, and used only when the operator asked ' +
+    'for specific LoRAs. One call is one attempt: open the file ' +
     'it returns and look at the picture before deciding anything, and change the prompt rather than the ' +
     'seed when it is wrong. A render takes a few minutes — more with several references. Up to three ' +
     'image calls in one step are queued into one batch, render one after another, and their results ' +
@@ -199,14 +207,17 @@ const EDIT_TOOL = {
       width: {
         type: 'integer',
         description:
-          'The output width, from the same list a render uses — 1440×1440, 1440×1800, 1216×2160, ' +
-          '1440×2160 — or its mirror. Choose the shape nearest the baseline\'s own; a big change of shape ' +
-          'shifts the composition. Leave it out and the edit follows the baseline\'s own shape. A size you ' +
-          'invent is snapped to the nearest one, and the reply says which.',
+          'The custom output width in pixels. Pass width and height together only when a custom output ' +
+          "resolution is needed; leave both out to keep the input image's own resolution. Up to " +
+          `${EDIT_MAX_SIDE} pixels on either side and ${EDIT_MAX_PIXELS.toLocaleString('en-US')} pixels ` +
+          'in total (for example 2048×2048). There is no preset list: a reasonable value is used as given.',
       },
       height: {
         type: 'integer',
-        description: 'The output height for the width you picked. Portrait stays portrait.',
+        description:
+          'The custom output height in pixels. Pass with width when a custom output resolution is needed; ' +
+          "leave both out to keep the input image's own resolution. Same limit: " +
+          `${EDIT_MAX_SIDE} pixels per side and ${EDIT_MAX_PIXELS.toLocaleString('en-US')} in total.`,
       },
       seed: {
         type: 'integer',
@@ -214,6 +225,7 @@ const EDIT_TOOL = {
           'The seed this attempt ran with. Leave it out for a fresh one, or pass the seed you were given ' +
           'to reproduce that exact edit.',
       },
+      loras: LORAS_SCHEMA,
     },
     required: ['images', 'prompt'],
     additionalProperties: false,
@@ -626,6 +638,11 @@ async function handle(msg) {
       // is not there is the model's own mistake to fix, and it costs nothing to say so now.
       let images = [];
       if (name === EDIT_TOOL.name) {
+        try {
+          parseEditResolution(args.width, args.height);
+        } catch (err) {
+          return toolText(id, err.message, true);
+        }
         const refs = resolveReferences(PROJECT_ROOT, args.images);
         if (refs.error) return toolText(id, refs.error, true);
         images = refs.files;

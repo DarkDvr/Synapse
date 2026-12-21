@@ -1214,7 +1214,7 @@ export function briefSession({ dir, role = 'architect', auto = false, single = f
         `the operator sees it. Five attempts is the ceiling for one picture — keep the best and ` +
         `say which; when two fail the same way the fault is in the prompt, so change the words that ` +
         `caused it, not the seed. Look before remaking: hands and lettering first, then placement, ` +
-        `gaze, duplicates and straight lines. Pick the size from the list — 1440×1440, 1440×1800, ` +
+        `gaze, duplicates and straight lines. For \`imagegen_create\`, pick the size from the list — 1440×1440, 1440×1800, ` +
         `1216×2160, 1440×2160 or their mirrors — rather than inventing one it will snap. \`transparent: true\` cuts out a plain background: white unless ` +
         `\`key\` names another colour, which the prompt must ask for, and never the subject's own ` +
         `colour. LORAs stay off unless the operator asks. To change a picture instead of drawing one, ` +
@@ -1223,7 +1223,9 @@ export function briefSession({ dir, role = 'architect', auto = false, single = f
         `baseline, \`<image2>\` the next file — because those tokens are what the renderer reads. Say what ` +
         `changes and nothing else: anything unnamed is kept as it is, and listing the things that stay ` +
         `costs words for nothing. The exception is style and light — name them, so that whatever comes ` +
-        `from another picture is lit by the baseline and not pasted in. It saves the changed picture the ` +
+        `from another picture is lit by the baseline and not pasted in. Omit width and height on an edit to keep the ` +
+        `input image's own resolution; pass both together only for a custom output, up to 2560 pixels per side and ` +
+        `about 4.2 megapixels. It saves the changed picture the ` +
         `same way. Read the ` +
         `\`image-prompting\` skill before your first prompt: this ` +
         `renderer explores whatever you leave open, so a bare subject comes back as whatever it felt ` +

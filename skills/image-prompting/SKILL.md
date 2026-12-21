@@ -69,11 +69,16 @@ whether the change or the dice did it.
 **Don't put the size in the prompt.** Width and height are arguments to the tool; the prompt
 describes the picture, not the canvas.
 
-**Pick a resolution, don't invent one.** `width` and `height` take one of 1440×1440, 1440×1800,
-1216×2160, 1440×2160 — or its mirror when the picture is portrait. The cleanup pass after
-the render accepts no other shape, so anything else is snapped to the nearest and the reply
-says which. Choosing from the list is the difference between getting the shape you wanted and
-being told what you got.
+**For a new image, pick a resolution; don't invent one.** `imagegen_create` takes `width` and
+`height` from 1440×1440, 1440×1800, 1216×2160, 1440×2160 — or its mirror when the picture is
+portrait. Anything else is snapped to the nearest and the reply says which. Choosing from the
+list is the difference between getting the shape you wanted and being told what you got.
+
+**For an edit, keep the input's resolution unless you need a custom one.** Leaving `width` and
+`height` off `imagegen_edit` keeps the input image's size. Passing both requests a custom output:
+up to 2560 pixels on either side and about 4.2 megapixels in total. There is no preset list for
+an edit — a reasonable size is used as given, and an oversized one is refused so you can pass a
+smaller size.
 
 **Transparent backgrounds.** `transparent: true` keys out near-white by colour, so the
 prompt must ask for `plain, even, pure white background` **and** the subject must not be

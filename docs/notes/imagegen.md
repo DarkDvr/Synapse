@@ -63,9 +63,9 @@ VAE `cache_model` on, CPU offload, shorter-side resolution, max_resolution 2160)
 `910:908`), so ComfyUI prunes it. The operator judged SeedVR2's output worse in this setup.
 The nodes and settings stay in the file for an easy re-enable; the SeedVR2-on copy is
 `synapse_krea2_turbo_api.before-seedvr2-off.json`. The old API graph remains as a fallback.
-The imagegen edit workflow's SeedVR2 stage was bypassed on 17 Dec too; its nodes stay in the
-file, with the SeedVR2-on copy at `synapse_image_edit_api.before-seedvr2-off.json`. The editor
-file itself was not edited; re-exporting it would drop the SeedVR2 nodes again.
+The imagegen edit workflow's SeedVR2 stage was bypassed on 17 Dec; on 21 Dec the operator
+supplied a new Qwen Image Edit 2.1 export with the upscaler gone entirely. The old live file
+was kept as `synapse_image_edit_api.before-qwen21-new.json`.
 
 It must be **API format**. ComfyUI's `POST /prompt` accepts only that, and the workflow a
 person saves from the editor is a different shape entirely — it has `nodes`, `links`,
@@ -196,12 +196,38 @@ the empty scene instead of what to leave out.
   15 Dec a model sent three bare stems (`kera2_Unlocked_V4`, no folder or extension) and
   ComfyUI refused the graph with `Value not in list` for each. Its error names the received
   value and the list length, not the available names.
+  Since 21 Dec the edit workflow carries the same `Lora Loader Stack (rgthree)` (node `1214`),
+  and `imagegen_edit` accepts the same optional `loras` list. Both tools clear all four slots on
+  every call and write only what the model explicitly passed.
 
 ## Editing a picture
 
 An edit is a second workflow (`imagegen.editWorkflow`, default
 `data\comfy\synapse_image_edit_api.json`) and a second tool, `imagegen_edit`. The graph is
 the operator's, in the same API format; the reference images are the interface.
+
+**The current export (21 Dec).** `data\comfy\synapse_image_edit_api.json` is the operator's
+new `Qwen Image Edit 2.1 Synapse` export. It has no SeedVR2 nodes and ends in a plain
+`SaveImage`, so the tool moves the file from ComfyUI's `output\Synapse\<job>...` into the
+project. The `Lora Loader Stack (rgthree)` node `1214` is cleared before every edit, then the
+model's optional `loras` entries fill its four slots exactly as on `imagegen_create`.
+
+The expanded `ComfySwitchNode` `459:1197` ("Custom Image Resolution") is the
+`Use Custom Image Resolution` switch from the editor's `Image Edit (Qwen Image 2.1)` node:
+
+- `switch: false` (the template's default) takes `on_false` from the text encoder's output 2,
+  so the edit uses the input image's own resolution. With no `width` and `height` arguments,
+  Synapse does not write the switch or the Output Width/Height Int nodes.
+- Passing both `width` and `height` sets `switch: true` and writes the two Int nodes
+  (`1188:1181`, `1188:1180`) as given — there is no preset list and no snapping. The custom
+  output is bounded at **2560 pixels on either side and 4,194,304 pixels (about 4.2 Mpx) in
+  total**, chosen for Qwen Image Edit 2.1 on the 16 GB card. A larger request fails the tool
+  call before upload, permission or rendering, says what the cap is, and asks for a smaller
+  resolution. Giving only one of width/height is refused too.
+
+Every reference still copies the template's `ImageResizeKJv2` chain, so all input pictures go
+through the operator's own automatic 1200×1200 resize. The old reference-canvas and
+output-scale notes below describe the 17 Dec export and are superseded by this one.
 
 **Say what changes, not what stays (11 Dec, from the operator's own test).** A model listed the
 chair, the table and the walls — everything it wanted kept — and the render was no better for
@@ -231,7 +257,7 @@ of it — and copies that chain per extra reference, so image 3 is treated exact
 arriving at full size. A reference input nobody gave is deleted rather than left pointing at
 a stale picture.
 
-**The size leaves the graph twice here too, and both must agree.** The latent hangs off a
+**The size left the graph twice on the 17 Dec export (superseded 21 Dec).** The latent hung off a
 `ComfySwitchNode` (`switch: true` is "use the size we were given"), and SeedVR2's
 `resolution` reads the same two `Int` nodes through an `IfElse` that picks the shorter
 side — the operator's own logic, and correct. So the size is written on those Ints rather
@@ -248,7 +274,7 @@ edit model's VAE). Since the pixels are thrown away either way, `snapToGrid` put
 on the 16-pixel grid *before* the graph is built and the reply says what moved, so the request
 and the file agree.
 
-**With no size, an edit follows the baseline's own shape (11 Dec).** A model that described a
+**With no size, the 17 Dec edit followed the baseline's own shape (superseded 21 Dec).** A model that described a
 wide landscape and passed no width or height got the template's portrait default — 1440×2160 —
 and then complained the picture was the wrong way round. `imageSize` reads the first file's
 PNG, JPEG or WebP header and the edit is fitted to the baseline's own aspect, then snapped to
