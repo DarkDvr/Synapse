@@ -1416,12 +1416,18 @@ export function renderMessage(m, tail = '', remove = false, runs = null, notes =
     if (settle.leaving.size) scheduleLeavingDraw([...settle.leaving.values()]);
     const hiddenAt = new Set(nodeAt.filter((i) => !settle.visible.has(parts[i]._k)));
     body.push(loadNodesHtml(nodeKey, hiddenAt.size));
+    // A text after the header is its own post and needs the time it was written. The
+    // first thing directly under the role already has the header's timestamp beside it.
+    let seenPostContent = hiddenAt.size > 0;
     // A PROHIBITED refusal or a chat error that happened during this turn is a row in it,
     // at the step it happened at — not a post boundary and not something that sinks to the
     // bottom of the turn as the turn grows (1 Dec).
     const pendingNotes = [...(notes || [])].sort((a, b) => a.at - b.at);
     const flushNotes = (until) => {
-      while (pendingNotes.length && pendingNotes[0].at <= until) body.push(pendingNotes.shift().html);
+      while (pendingNotes.length && pendingNotes[0].at <= until) {
+        body.push(pendingNotes.shift().html);
+        seenPostContent = true;
+      }
     };
     // Which browser calls start a group, over the whole post: a hidden prefix must not
     // leave the visible half of a group drawing itself as its own first call.
@@ -1452,9 +1458,17 @@ export function renderMessage(m, tail = '', remove = false, runs = null, notes =
           body.splice(0, body.length, `<div class="msg-work">${body.join('')}</div>`);
         }
         const name = part._k ? ` data-line="part:${esc(part._k)}"` : '';
+        const at = Number(part._at) || Number(m.created) || 0;
+        const ownTime =
+          seenPostContent && at
+            ? `<span class="msg-answer-time">${esc(hhmm(at))}</span>`
+            : '';
+        const own = ownTime ? ' has-time' : '';
         body.push(
-          `<div class="msg-answer${answer}${closing ? ' is-closing' : ''}${leaving}"${name}>${renderMarkdown(part.text)}</div>`,
+          `<div class="msg-answer${answer}${closing ? ' is-closing' : ''}${own}${leaving}"${name}>` +
+            `${ownTime}${renderMarkdown(part.text)}</div>`,
         );
+        seenPostContent = true;
       }
       else if (part.type === 'reasoning') {
         // Every visible reasoning block is its own fold: the chip above decides how
@@ -1465,6 +1479,7 @@ export function renderMessage(m, tail = '', remove = false, runs = null, notes =
             `<summary>${esc(reasoningGist(part.text))}</summary>` +
             `<div class="fold-wrap" data-fold-body><pre>${esc(part.text)}</pre></div></details>`,
         );
+        seenPostContent = true;
       }
       else if (part.type === 'tool') {
         if (isBrowserTool(part)) {
@@ -1474,6 +1489,7 @@ export function renderMessage(m, tail = '', remove = false, runs = null, notes =
           for (let j = i; j < parts.length && parts[j].type === 'tool' && isBrowserTool(parts[j]); j += 1) group.push(parts[j]);
           body.push(withLeaving(group.length > 1 ? renderBrowserGroup(group, group[0]._k) : renderTool(part), leaving));
         } else body.push(withLeaving(renderTool(part), leaving));
+        seenPostContent = true;
       }
       // The step's own error, at the step: the compaction row in red for one the engine
       // aborted (a Stop, a refused call), and the red block only for a step that failed.
@@ -1486,6 +1502,7 @@ export function renderMessage(m, tail = '', remove = false, runs = null, notes =
           const note = errorNote(part.text || '', shownHints);
           if (note) body.push(note);
         }
+        seenPostContent = true;
       }
     }
     // A row that arrived after the last step of the turn belongs at the end of it.

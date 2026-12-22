@@ -2296,8 +2296,18 @@ body[data-mode="single"] #runAuto { display: none; }
    same kind of thing (prose handed to a reader) and share typography, with no
    fill and no border of their own — the speaker's rule and colour do that. */
 .msg-answer {
+  position: relative;
   margin: 5px 0 0;
   font-size: var(--chat-fs); line-height: 1.55; color: #d3d6db;
+}
+/* A post's own clock takes the empty line above its prose, at the right, so the text
+   never flows around it. Mid-turn statements leave that gap (20px), and the closing
+   statement leaves one chat-size line on each side of its rule. */
+.msg-answer-time {
+  position: absolute; right: 0;
+  bottom: calc(100% + max(2px, calc(10px - var(--chat-fs) * 0.4)));
+  font-family: var(--mono); font-size: calc(var(--chat-fs) * 0.8); line-height: 1;
+  color: #6d717a; white-space: nowrap; user-select: none; pointer-events: none;
 }
 /* The last words of a finished turn break the rule (5 Dec). The house rule is that a
    break means "a different post" — so there is exactly one, where the turn really ends:
@@ -2306,28 +2316,32 @@ body[data-mode="single"] #runAuto { display: none; }
    works. */
 .msg.assistant .msg-body:has(> .msg-work) { border-left: 0; padding-left: 0; }
 .msg.assistant .msg-work { border-left: 2px solid var(--speaker); padding-left: 10px; }
+.msg.assistant .msg-answer.has-time { margin-top: 20px; }
 /* The work ends where the closing statement begins: the break in the speaker's vertical
    line is capped by a thin grey rule at the answer's first line, so the reply reads as its
    own block even at a glance (6 Dec). Grey, not the speaker colour — the rule is a
-   boundary, not more of the answer. The gap is 30% wider than the old 20px, and the text
-   sits below the line. */
+   boundary, not more of the answer. Two chat-size lines hold the rule between the work and
+   the closing post, with the post's own time in the lower half above the text. */
 .msg.assistant .msg-answer.is-closing {
   border-left: 2px solid var(--speaker); padding-left: 10px; padding-top: 0;
-  margin-top: 30px; position: relative;
+  margin-top: calc(var(--chat-fs) * 2); position: relative;
 }
-.msg.assistant .msg-answer.is-closing.is-answer { margin-top: 30px; }
-/* The rule sits in the gap the work leaves, not on the answer's first line: 15px above
-   it, 15px below it, so the speaker's line breaks around the rule exactly as it does
+.msg.assistant .msg-answer.is-closing.is-answer { margin-top: calc(var(--chat-fs) * 2); }
+/* The rule sits in the gap the work leaves, not on the answer's first line: one chat line
+   above it and one below it, so the speaker's line breaks around the rule exactly as it does
    between two posts (13 Dec — the operator read this one as the wrong design). */
 .msg.assistant .msg-answer.is-closing::before {
   content: '';
   position: absolute;
-  top: -15px; left: -2px; right: 0;
+  top: calc(var(--chat-fs) * -1); left: -2px; right: 0;
   /* The same rule the post divider draws (`.msg + .msg`): one grey, one thickness, so
      the break inside a turn reads as the same kind of break as the one between posts
      rather than as a second, brighter style (12 Dec). */
   border-top: 1px solid #2b2e35;
   pointer-events: none;
+}
+.msg.assistant .msg-answer.is-closing > .msg-answer-time {
+  bottom: calc(100% + max(1px, calc(var(--chat-fs) * 0.08)));
 }
 /* The answer, not the work: a wider gap separates the reply from the reasoning and tool
    cards above it. The speaker's rule is NOT broken for it — a break in the rule reads as
@@ -2344,7 +2358,8 @@ body[data-mode="single"] #runAuto { display: none; }
 .msg.assistant .msg-body > .msg-answer + :is(.reasoning, .tool-card) {
   position: relative; margin-top: 20px;
 }
-.msg-answer > :first-child { margin-top: 0; }
+.msg-answer > :first-child,
+.msg-answer > .msg-answer-time + * { margin-top: 0; }
 .msg-answer > :last-child { margin-bottom: 0; }
 /* A GFM table has to wrap. The baseline sets `white-space: nowrap` on every
    table - right for a rail of numbers, wrong for prose with nine columns, where
