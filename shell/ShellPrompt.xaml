@@ -1,0 +1,82 @@
+<Window x:Class="Synapse.ShellPrompt"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Synapse"
+        Width="460"
+        SizeToContent="Height"
+        WindowStyle="None"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        Background="#1D1F23"
+        Foreground="#ECEEF1"
+        FontFamily="Segoe UI"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Display"
+        TextOptions.TextRenderingMode="ClearType"
+        RenderOptions.ClearTypeHint="Enabled">
+  <Window.Resources>
+    <Style x:Key="DialogButton" TargetType="Button">
+      <Setter Property="MinWidth" Value="96" />
+      <Setter Property="Height" Value="32" />
+      <Setter Property="Padding" Value="14,0" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="FontFamily" Value="Segoe UI" />
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Bd"
+                    Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="7"
+                    SnapsToDevicePixels="True">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="Opacity" Value="0.85" />
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="Bd" Property="Opacity" Value="0.68" />
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="Bd" Property="BorderBrush" Value="#ECEEF1" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </Window.Resources>
+  <Border BorderBrush="#3A3D44" BorderThickness="1" Background="#1D1F23">
+    <StackPanel Margin="22,19,22,19">
+      <TextBlock x:Name="Heading" FontSize="14.5" FontWeight="SemiBold" Foreground="#ECEEF1" />
+      <TextBlock x:Name="BodyText"
+                 Margin="0,10,0,0"
+                 FontSize="13"
+                 LineHeight="20"
+                 TextWrapping="Wrap"
+                 Foreground="#D3D6DB" />
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0">
+        <Button x:Name="CancelButton"
+                Style="{StaticResource DialogButton}"
+                Margin="0,0,8,0"
+                Background="#2B2E34"
+                BorderBrush="#4A4F57"
+                Foreground="#ECEEF1"
+                Click="OnCancel" />
+        <Button x:Name="AcceptButton"
+                Style="{StaticResource DialogButton}"
+                Background="#625BF6"
+                BorderBrush="#7D76FF"
+                Foreground="#FFFFFF"
+                Click="OnAccept" />
+      </StackPanel>
+    </StackPanel>
+  </Border>
+</Window>

@@ -8,12 +8,31 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { DATA_DIR, COMFY_LAUNCH_FILE, COMFY_LAUNCH_TEMPLATE } from '../paths.js';
+import { DATA_DIR, COMFY_LAUNCH_FILE, COMFY_LAUNCH_TEMPLATE, COMFY_SPAWN_FILE } from '../paths.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** A path `start` will read as one command: no spaces, no quotes, no shell syntax. */
 const SAFE_SCRIPT = /^[A-Za-z]:\\[^"&|<>^%\s]+\\[^"&|<>^%\s]+\.(bat|cmd)$/i;
+
+/** Remember the wrapper Synapse launched, so Exit can stop only its own renderer. */
+function noteComfySpawn(pid, file) {
+  if (!Number.isFinite(Number(pid)) || Number(pid) <= 0) return;
+  try {
+    fs.mkdirSync(path.dirname(COMFY_SPAWN_FILE), { recursive: true });
+    fs.writeFileSync(
+      COMFY_SPAWN_FILE,
+      JSON.stringify({ pid: Number(pid), at: Date.now(), launcher: file }),
+      'utf8',
+    );
+  } catch {
+    // Tracking is best effort; the renderer itself is already running.
+  }
+}
+
+function clearComfySpawn() {
+  try { fs.rmSync(COMFY_SPAWN_FILE, { force: true }); } catch { /* already gone */ }
+}
 
 /** Is ComfyUI answering? Its own API is the authority, not a port being open. */
 export async function comfyUp(url, timeoutMs = 2500) {
@@ -109,7 +128,7 @@ export async function cancelComfyJob(url, promptId, { graceMs = 5000, intervalMs
  * from the same config clears the old queue before the next call is posted. The caller's
  * chat model stays unloaded: the batch owns the card until its restore step.
  */
-export async function restartComfy(box = {}, { log = null } = {}) {
+export async function restartComfy(box = {}, { log = null, claim = null } = {}) {
   const url = String(box.url || '').trim();
   const home = String(box.home || '').trim();
   const script = String(box.launch || '').trim();
@@ -121,8 +140,12 @@ export async function restartComfy(box = {}, { log = null } = {}) {
   log?.info?.('image tool: a render got stuck — terminating and restarting the renderer');
   const stopped = await stopComfy({ home, launcher: file, log });
   if (!stopped.ok) return { ok: false, why: stopped.why || 'the renderer could not be stopped' };
+  if (claim?.revoked) {
+    return { ok: false, cancelled: true, why: 'The image batch was stopped while the renderer was being recovered.' };
+  }
   let answering = true;
   for (let i = 0; i < 20 && answering; i += 1) {
+    if (claim?.revoked) return { ok: false, cancelled: true, why: 'The image batch was stopped while the renderer was being recovered.' };
     answering = await comfyUp(url, 600);
     if (answering) await sleep(150);
   }
@@ -136,12 +159,14 @@ export async function restartComfy(box = {}, { log = null } = {}) {
     });
     if (!made.ok) return { ok: false, why: made.why || 'the launcher could not be written' };
   }
+  if (claim?.revoked) return { ok: false, cancelled: true, why: 'The image batch was stopped while the renderer was being recovered.' };
   const launched = launchComfy(file, { log });
   if (!launched.ok) return { ok: false, why: launched.why || 'the renderer could not be started' };
-  const ready = await waitForComfy(url, Number(box.readySec) || 120);
+  const ready = await waitForComfy(url, Number(box.readySec) || 120, { claim });
   if (!ready.ok) {
     return {
       ok: false,
+      ...(ready.cancelled ? { cancelled: true } : {}),
       why: `the restarted renderer did not answer within ${Math.round(Number(box.readySec) || 120)}s`,
     };
   }
@@ -156,7 +181,7 @@ export async function restartComfy(box = {}, { log = null } = {}) {
  * dialog on the operator's screen once (9 Dec), so it is built in one place and tested.
  */
 export function comfyHiddenVbs(file) {
-  return `Set sh = CreateObject("WScript.Shell")\r\nsh.Run """${file}""", 0, False\r\n`;
+  return `Set sh = CreateObject("WScript.Shell")\r\nsh.Run """${file}""", 0, True\r\n`;
 }
 
 /**
@@ -213,21 +238,30 @@ export function launchComfy(script, { log = null } = {}) {
       windowsHide: true,
     });
     child.unref();
+    noteComfySpawn(child.pid, file);
     log?.info?.(`image tool: started the renderer — ${file}`);
-    return { ok: true, file };
+    return { ok: true, file, pid: child.pid };
   } catch (err) {
     return { ok: false, why: err.message };
   }
 }
 
 /** Wait for the renderer to answer, or give up saying how long it waited. */
-export async function waitForComfy(url, seconds = 120) {
+export async function waitForComfy(url, seconds = 120, { claim = null } = {}) {
   const limit = Math.max(10, Number(seconds) || 120) * 1000;
   const started = Date.now();
+  const stopped = () => ({
+    ok: false,
+    cancelled: true,
+    waitedMs: Date.now() - started,
+    why: 'The image batch was stopped and its RAM and VRAM reservation was released.',
+  });
   while (Date.now() - started < limit) {
+    if (claim?.revoked) return stopped();
     if (await comfyUp(url)) return { ok: true, waitedMs: Date.now() - started };
     await sleep(1500);
   }
+  if (claim?.revoked) return stopped();
   return { ok: false, waitedMs: Date.now() - started };
 }
 
@@ -350,6 +384,9 @@ export async function stopComfy({ home, launcher = '', log = null, timeoutMs = 1
     child.on('close', () => {
       const killed = out.split(/\r?\n/).map((s) => s.trim()).filter((s) => /^\d+$/.test(s));
       log?.info?.(`image tool: stopped the renderer — ${killed.length} process(es)`);
+      // A stale marker only points at a dead pid; keep it when the selector found
+      // nothing, so Exit can still stop a live tracked wrapper if one remains.
+      if (killed.length) clearComfySpawn();
       finish({ ok: true, killed: killed.length, pids: killed.map(Number) });
     });
   });

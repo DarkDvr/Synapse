@@ -425,7 +425,7 @@ public partial class MainWindow : Window
 
     void Fatal(string message)
     {
-        System.Windows.MessageBox.Show(this, message, "Synapse", MessageBoxButton.OK, MessageBoxImage.Warning);
+        ShellPrompt.Tell(this, "Synapse", message);
         Application.Current.Shutdown();
     }
 

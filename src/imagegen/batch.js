@@ -21,13 +21,13 @@ const seconds = (ms) => `${(Number(ms || 0) / 1000).toFixed(1)}s`;
  *   ask({jobs, freeing}) -> Promise<allowed>
  *   acquireResources(cfg, jobs) -> Promise<{ok, token?, why?}> optional; taken after
  *     permission and before any host model is unloaded or the renderer is touched
- *   startRenderer(cfg) -> Promise<{ok, why?}> optional; when permission planned
+ *   startRenderer(cfg, {claim}) -> Promise<{ok, why?}> optional; when permission planned
  *     to start the renderer, called only after the resource grant and host unload
  *   releaseResources(claim) -> Promise optional; always called after the batch handoff
  *   releaseHost(engine) -> Promise<done>
- *   waitForComfy(url, seconds) -> Promise<ready>
- *   render(job, {warm}) -> Promise<out>
- *   recoverRenderer(cfg) -> Promise<{ok, why?}> optional; called after a stuck render
+ *   waitForComfy(url, seconds, {claim}) -> Promise<ready>
+ *   render(job, {warm, claim}) -> Promise<out>
+ *   recoverRenderer(cfg, {claim}) -> Promise<{ok, why?}> optional; called after a stuck render
  *   restoreHost(engine, model) -> Promise<restore>
  *   freeRenderer(url) -> Promise<void>; called once after the last job, unless keepWarm
  *   emit(index, {out, warm}) -> void   optional; called as each non-final render finishes
@@ -135,44 +135,57 @@ export async function runImageBatch(jobs, ops = {}) {
         let launched = { ok: true };
         if (ops.startRenderer) {
           try {
-            launched = await ops.startRenderer(cfg);
+            launched = await ops.startRenderer(cfg, { claim: resources });
           } catch (err) {
             launched = { ok: false, why: err.message || String(err) };
           }
         }
         if (!launched?.ok) {
-          failure = { stage: 'start', waitedMs: 0, why: launched?.why || 'ComfyUI could not be started.' };
+          failure = launched?.cancelled
+            ? { stage: 'stopped', why: launched.why || 'The image batch was stopped.' }
+            : { stage: 'start', waitedMs: 0, why: launched?.why || 'ComfyUI could not be started.' };
         }
       }
       if (ensureRenderer && !failure) {
         let ready;
         try {
-          ready = await ops.waitForComfy(cfg.url, cfg.readySec);
+          ready = await ops.waitForComfy(cfg.url, cfg.readySec, { claim: resources });
         } catch (err) {
           ready = { ok: false, waitedMs: 0, why: err.message || String(err) };
         }
-        if (!ready?.ok) failure = { stage: 'start', waitedMs: ready?.waitedMs || 0, why: ready?.why };
+        if (!ready?.ok) {
+          failure = ready?.cancelled
+            ? { stage: 'stopped', why: ready.why || 'The image batch was stopped.' }
+            : { stage: 'start', waitedMs: ready?.waitedMs || 0, why: ready?.why };
+        }
       }
       if (!failure) {
         for (let i = 0; i < jobs.length; i += 1) {
           const warm = cfg.keepWarm === true || i !== jobs.length - 1;
           let out;
+          if (resources?.revoked && !rendererDown) {
+            rendererDown = 'The image batch was stopped and its RAM and VRAM reservation was released.';
+          }
           if (rendererDown) {
-            out = { ok: false, why: rendererDown };
+            out = { ok: false, rendererDown: true, why: rendererDown };
           } else {
             attempted = true;
             try {
-              out = await ops.render(jobs[i], { warm });
+              out = await ops.render(jobs[i], { warm, claim: resources });
             } catch (err) {
               out = { ok: false, why: err.message || String(err) };
             }
           }
           if (!out || typeof out !== 'object') out = { ok: false, why: 'The render returned no answer.' };
-          if (out.stuck && out.needsRestart) {
+          if (!out.ok && resources?.revoked) {
+            out.rendererDown = true;
+            if (!out.why) out.why = 'The image batch was stopped and its RAM and VRAM reservation was released.';
+          }
+          if (!out.rendererDown && out.stuck && out.needsRestart) {
             let recovered;
             try {
               recovered = ops.recoverRenderer
-                ? await ops.recoverRenderer(cfg)
+                ? await ops.recoverRenderer(cfg, { claim: resources })
                 : { ok: false, why: 'this caller cannot restart the renderer' };
             } catch (err) {
               recovered = { ok: false, why: err.message || String(err) };
@@ -188,6 +201,7 @@ export async function runImageBatch(jobs, ops = {}) {
               rendererDown = `The previous render got stuck and the renderer could not be restarted: ${why}`;
             }
           }
+          if (!out.ok && out.rendererDown) rendererDown = out.why || 'The renderer stopped during the batch.';
           outcomes[i] = { out, warm };
           if (i < jobs.length - 1) {
             try {
@@ -200,7 +214,7 @@ export async function runImageBatch(jobs, ops = {}) {
         // The imagegen work is finished now: ask ComfyUI to unload its image models
         // once, before the chat model is loaded back. Keep Warm is the operator's
         // explicit choice to skip this request. A local turn never triggers it.
-        if (cfg.keepWarm !== true && attempted) shouldFree = true;
+        if (cfg.keepWarm !== true && attempted && !rendererDown) shouldFree = true;
       }
     }
   } finally {

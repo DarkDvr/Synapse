@@ -6,6 +6,7 @@
 // queue's own count, which is what makes "generating" a fact rather than a guess.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { comfyStopScript, comfyHiddenVbs, stopComfy } from '../src/imagegen/launch.js';
 import { comfyBusy, comfyQueue } from '../src/imagegen/launch.js';
 
@@ -83,5 +84,13 @@ test('the hidden launcher is VBScript with an escaped, quoted path', () => {
   assert.equal(lines[0], 'Set sh = CreateObject("WScript.Shell")');
   // """<path>""" is an escaped quote, the path, another escaped quote: without it wscript
   // answered "Expected end of statement" in a dialog on the operator's screen.
-  assert.equal(lines[1], `sh.Run """${file}""", 0, False`);
+  assert.equal(lines[1], `sh.Run """${file}""", 0, True`, 'the hidden wrapper must stay alive so Exit can stop its process tree');
+});
+
+test('launching records the wrapper pid for Exit and a Stop clears it', () => {
+  const source = fs.readFileSync('src/imagegen/launch.js', 'utf8');
+  assert.match(source, /noteComfySpawn\(child\.pid, file\)/, 'the launched wrapper pid was not recorded');
+  assert.match(source, /pid: child\.pid/, 'launchComfy did not return the wrapper pid');
+  assert.match(source, /COMFY_SPAWN_FILE[\s\S]*JSON\.stringify\(\{ pid: Number\(pid\), at: Date\.now\(\), launcher: file \}\)/);
+  assert.match(source, /clearComfySpawn\(\);[\s\S]*finish\(\{ ok: true, killed:/, 'a successful Stop did not clear the launch marker');
 });

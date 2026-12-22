@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { renderImage } from '../src/imagegen.js';
-import { cancelComfyJob, restartComfy } from '../src/imagegen/launch.js';
+import { cancelComfyJob, restartComfy, waitForComfy } from '../src/imagegen/launch.js';
 
 const editTemplate = () => ({
   '470': { class_type: 'LoadImage', inputs: { image: 'baseline.png' } },
@@ -48,8 +48,8 @@ const fakePng = () => {
 };
 
 /** A ComfyUI facade that accepts one prompt and never finishes it. */
-async function fakeRenderer({ release = true } = {}) {
-  const state = { running: [], pending: [], calls: [], printed: null };
+async function fakeRenderer({ release = true, dieAfterPrompt = false } = {}) {
+  const state = { running: [], pending: [], calls: [], printed: null, closed: false };
   const server = http.createServer((req, res) => {
     let body = '';
     req.on('data', (chunk) => (body += chunk));
@@ -88,6 +88,13 @@ async function fakeRenderer({ release = true } = {}) {
       if (url.pathname === '/prompt') {
         state.printed = json();
         state.running = [[1, 'p1', state.printed.prompt, {}, []]];
+        if (dieAfterPrompt) {
+          setTimeout(() => {
+            state.closed = true;
+            server.closeAllConnections?.();
+            server.close();
+          }, 30);
+        }
         return reply(200, { prompt_id: 'p1', number: 1, node_errors: {} });
       }
       if (url.pathname === '/history/p1') return reply(200, {});
@@ -98,7 +105,10 @@ async function fakeRenderer({ release = true } = {}) {
   return {
     state,
     url: `http://127.0.0.1:${server.address().port}`,
-    close: () => new Promise((resolve) => server.close(resolve)),
+    close: () => new Promise((resolve) => {
+      if (state.closed || !server.listening) return resolve();
+      server.close(() => { state.closed = true; resolve(); });
+    }),
   };
 }
 
@@ -175,8 +185,38 @@ test('cancelComfyJob reports a still-running prompt instead of claiming it stopp
   }
 });
 
+test('a renderer that stops mid-render fails fast as down, never as stuck or needing restart', async () => {
+  const comfy = await fakeRenderer({ dieAfterPrompt: true });
+  try {
+    await withProject(async ({ project, templateFile }) => {
+      const out = await renderImage(
+        { url: comfy.url, output: path.join(project, 'output'), timeoutSec: 300 },
+        { mode: 'edit', prompt: 'x', images: [path.join(project, 'one.png')] },
+        { projectDir: project, templateFile, timeoutMs: 5000, pollMs: 40, cancelGraceMs: 100, cancelPollMs: 10 },
+      );
+      assert.equal(out.ok, false);
+      assert.equal(out.rendererDown, true);
+      assert.equal(out.stuck, undefined, 'a stopped renderer is not a stuck render');
+      assert.equal(out.needsRestart, undefined, 'Synapse must not restart a renderer the operator stopped');
+      assert.match(out.why, /stopped answering while this render was running/);
+      assert.ok(out.elapsedMs < 1500, `the dead renderer held the batch for ${out.elapsedMs}ms`);
+    });
+  } finally {
+    await comfy.close();
+  }
+});
+
 test('restartComfy refuses rather than guessing when no launcher is configured', async () => {
   const out = await restartComfy({ url: 'http://127.0.0.1:1', home: '', launch: '' });
   assert.equal(out.ok, false);
   assert.match(out.why, /No ComfyUI folder or launcher/);
+});
+
+test('waiting for a starting renderer ends immediately once the batch claim is revoked', async () => {
+  const before = Date.now();
+  const out = await waitForComfy('http://127.0.0.1:1', 30, { claim: { revoked: true } });
+  assert.equal(out.ok, false);
+  assert.equal(out.cancelled, true);
+  assert.match(out.why, /stopped and its RAM and VRAM reservation was released/);
+  assert.ok(Date.now() - before < 500, 'a revoked batch kept waiting for the renderer timeout');
 });

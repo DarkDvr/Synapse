@@ -716,7 +716,7 @@ gate), so it counts down and answers itself when the switch is on for the projec
 card is still never armed: the mouse is not the GPU.
 
 `imagegen.launch` is the script it starts. It is started **with no window at all**, through a
-generated `.vbs` in `data\comfy` — `wscript //B` runs `sh.Run """<bat>""", 0, False`, which is
+generated `.vbs` in `data\comfy` — `wscript //B` runs `sh.Run """<bat>""", 0, True`, which is
 SW_HIDE on a process that has no console of its own to show. Three other ways were measured
 on 9 Dec and each failed differently: `cmd /c start` opened a window; `cmd /c` under
 `detached` still opened one (a detached child gets its own console, whatever `windowsHide`
@@ -724,7 +724,10 @@ says); and `powershell -Command Start-Process` reported success and started noth
 has no `pause` — a hidden console with nothing to press would sit there for ever. A launcher
 the operator supplied may end in `pause`; the stop chip names that script as well as the folder,
 so its hidden cmd is stopped too. The `.vbs` wrapper lives in `data\comfy` whichever launcher is
-used, never in the operator's own ComfyUI folder.
+used, never in the operator's own ComfyUI folder. The wrapper waits on its launcher, and its
+pid and launch time are recorded in `data\comfy\spawned.json`; a successful Stop removes the
+marker. Exit can therefore stop a ComfyUI Synapse launched (its wrapper tree) without touching
+a renderer the operator started by hand, which has no marker.
 
 The row sits under Local LLM and mirrors it: grey is not running, green is running and
 idle, yellow is starting or a picture in flight. `GET /api/imagegen/health` answers with
@@ -735,7 +738,9 @@ image tool's queue lives in the MCP process, which is not the server's (9 Dec: t
 the selectors are the **folder** (`python.exe` whose executable path starts with
 `imagegen.home\`) and the configured launcher's own `cmd` (the generated one when `launch` is
 blank), never a bare process name. The machine is shared; `python.exe` alone would be somebody
-else's work.
+else's work. Stopping also revokes every live `imagegen` RAM+VRAM lease in the resource
+arbiter immediately: a paused nested local turn gets its own lease back, or the next queued
+project starts, instead of the pools staying held while a dead renderer times out.
 
 **The chip is the operator's hand in both directions (10 Dec).** While the renderer is down
 the same chip reads START, and `POST /api/imagegen/start` brings it up through the same
@@ -826,7 +831,11 @@ the batch, sending each call's answer as its picture lands. After the last job, 
 Warm off, it asks ComfyUI to unload its image models through `/free` before it reloads the
 local model once and returns the final call's answer with the batch's handoff. When a
 local turn starts, it also asks ComfyUI `/free` if the renderer is running and idle; it
-never waits for memory to fall or stops ComfyUI to make room.
+never waits for memory to fall or stops ComfyUI to make room. A renderer that stops answering
+while a render is running fails that render as `rendererDown` after two missed polls: the rest
+of the batch is cancelled, the local model is restored and RAM+VRAM are released. Only a
+renderer that still answers but refuses to finish its job is `stuck` and eligible for the
+recovery restart; the operator's STOP never causes an automatic restart.
 
 ## Telling the model how to prompt
 

@@ -135,6 +135,9 @@ export const IMAGE_EDIT_WORKFLOW_FILE = path.join(DATA_DIR, 'comfy', 'synapse_im
 // ComfyUI folder, which is theirs.
 export const COMFY_LAUNCH_TEMPLATE = path.join(ROOT, 'scripts', 'comfy-launch.bat');
 export const COMFY_LAUNCH_FILE = path.join(DATA_DIR, 'comfy', 'synapse-launch.bat');
+// The hidden wrapper Synapse started for ComfyUI. Written at launch and removed
+// by a Stop; Exit uses it to end only a renderer Synapse itself spawned.
+export const COMFY_SPAWN_FILE = path.join(DATA_DIR, 'comfy', 'spawned.json');
 
 // SynaBrowse: the tools that drive the harness's own browser. Registered only when the
 // operator has switched it on — a browser that can act as them is not a default.

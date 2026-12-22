@@ -71,7 +71,7 @@ public partial class App : Application
 
         Console = new ConsoleStore(Path.Combine(Root, "logs", "console.log"));
         Server = new ServerHost(Root, Console);
-        Server.QuitRequested += () => Dispatcher.InvokeAsync(ExitAsync);
+        Server.QuitRequested += () => Dispatcher.InvokeAsync(QuitForUpdate);
         // The page says the work ended; the taskbar button says so to the operator.
         Server.Attention += _ => Dispatcher.InvokeAsync(() => _window?.FlashTaskbar());
         BuildTray();
@@ -162,7 +162,7 @@ public partial class App : Application
         _menu.Items.Add(Item("Restart Server", () => _ = RestartServerAsync(), idle && running));
         _menu.Items.Add(new Forms.ToolStripSeparator());
         _menu.Items.Add(Item("Open Logs Folder", OpenLogs, true));
-        _menu.Items.Add(Item("Exit Synapse", () => _ = ExitAsync(), true));
+        _menu.Items.Add(Item("Exit Synapse", ExitAsync, true));
 
         _tray.Text = Server.State switch
         {
@@ -191,25 +191,22 @@ public partial class App : Application
     internal async Task StopServerAsync()
     {
         ShowWindow();
-        var answer = System.Windows.MessageBox.Show(
+        var confirmed = ShellPrompt.Ask(
             _window,
+            "Stop Server",
             "Stop the Synapse server?\n\n" +
             "If a turn, a run or a question is live, Synapse will refuse and tell you what is running. " +
             "An idle server stops cleanly and the engine goes with it. " +
             "The window stays open and Start Server brings it back.",
             "Stop Server",
-            MessageBoxButton.OKCancel,
-            MessageBoxImage.Warning,
-            MessageBoxResult.Cancel);
-        if (answer != MessageBoxResult.OK) return;
+            "Cancel");
+        if (!confirmed) return;
         if (!await Server.StopAsync())
         {
-            System.Windows.MessageBox.Show(
+            ShellPrompt.Tell(
                 _window,
-                Server.LastStopRefusal,
                 "Synapse Is Working",
-                MessageBoxButton.OK,
-                MessageBoxImage.Warning);
+                Server.LastStopRefusal);
         }
     }
 
@@ -222,12 +219,10 @@ public partial class App : Application
         ShowWindow();
         if (!await Server.RestartAsync())
         {
-            System.Windows.MessageBox.Show(
+            ShellPrompt.Tell(
                 _window,
-                Server.LastStopRefusal,
                 "Synapse Is Working",
-                MessageBoxButton.OK,
-                MessageBoxImage.Warning);
+                Server.LastStopRefusal);
         }
     }
 
@@ -241,62 +236,49 @@ public partial class App : Application
         }
         catch (Exception err)
         {
-            System.Windows.MessageBox.Show(_window, $"Could not open the logs folder: {err.Message}", "Synapse");
+            ShellPrompt.Tell(_window, "Synapse", $"Could not open the logs folder: {err.Message}");
         }
     }
 
     // ── quit ────────────────────────────────────────────────────────────
 
-    async Task ExitAsync()
+    void ExitAsync()
+    {
+        if (_exiting) return;
+        ShowWindow();
+        var confirmed = ShellPrompt.Ask(
+            _window,
+            "Exit Synapse",
+            "Exit Synapse?\n\n" +
+            "This stops the server, its engine, every running project process, and any ComfyUI Synapse started. " +
+            "Unfinished work will be lost.",
+            "Exit Synapse",
+            "Cancel");
+        if (!confirmed) return;
+        _exiting = true;
+        try { if (_tray != null) _tray.Visible = false; } catch { /* exiting */ }
+        // Exit means exit after this one confirmation: no server request that can refuse,
+        // no refusal popup, no wait. Everything Synapse started goes now.
+        try { Server.ForceStop(); } catch { /* exiting */ }
+        FinishExit();
+    }
+
+    /// <summary>The server asked to close for a staged update; the update helper is already waiting.</summary>
+    void QuitForUpdate()
     {
         if (_exiting) return;
         _exiting = true;
         try { if (_tray != null) _tray.Visible = false; } catch { /* exiting */ }
-        var stopped = true;
-        try { stopped = await Server.StopAsync(); } catch { /* exiting */ }
-        if (!stopped)
-        {
-            // Work is live. Exit is the emergency door, but it still asks: an idle
-            // Exit stops gracefully above; a busy one offers to end everything now.
-            _exiting = false;
-            try { if (_tray != null) _tray.Visible = true; } catch { /* exiting */ }
-            ShowWindow();
-            var why = Server.LastStopRefusal.Trim();
-            const string lead = "Synapse is working: ";
-            const string tail = ". Nothing was stopped.";
-            if (why.StartsWith(lead, StringComparison.Ordinal)) why = why[lead.Length..];
-            if (why.EndsWith(tail, StringComparison.Ordinal)) why = why[..^tail.Length];
-            if (string.IsNullOrWhiteSpace(why)) why = "Work is still running.";
-            var answer = System.Windows.MessageBox.Show(
-                _window,
-                "Synapse is still working.\n\n" +
-                why + "\n\n" +
-                "Stop all work and shut down Synapse?\n\n" +
-                "This is an emergency exit. Choosing Yes terminates the engine and every running project immediately. " +
-                "Work that has not finished will be lost.",
-                "Synapse Is Working",
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Warning,
-                MessageBoxResult.No);
-            if (answer != MessageBoxResult.Yes) return;
-            _exiting = true;
-            try { if (_tray != null) _tray.Visible = false; } catch { /* exiting */ }
-            // No HTTP request, no graceful shutdown, no wait: the server tree goes
-            // now, taking the engine and all running project processes with it.
-            Server.ForceStop();
-            FinishExit();
-            return;
-        }
         FinishExit();
     }
 
     void FinishExit()
     {
-        Server.Dispose();
-        Console.Dispose();
+        try { Server.Dispose(); } catch { /* exiting */ }
+        try { Console.Dispose(); } catch { /* exiting */ }
         try { _tray?.Dispose(); } catch { /* exiting */ }
         try { _instance?.ReleaseMutex(); } catch { /* exiting */ }
-        _instance?.Dispose();
+        try { _instance?.Dispose(); } catch { /* exiting */ }
         _instance = null;
         Shutdown();
     }

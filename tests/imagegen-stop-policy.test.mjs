@@ -136,6 +136,8 @@ test('ComfyUI can only be stopped by the operator Stop or stuck-render recovery'
   const stopRoute = /imagegenStop: async \(\) => \{[\s\S]*?\n    \},/.exec(api);
   assert.ok(stopRoute, 'the operator Status Stop operation is missing');
   assert.match(stopRoute[0], /stopComfy\(/, 'the Status Stop chip no longer stops the renderer');
+  assert.match(stopRoute[0], /revokeOwner\?\.\('imagegen'/, 'stopping the renderer leaves the batch holding RAM + VRAM');
+  assert.match(read('src/mcp/imagegen-server.js'), /status\?\.renewed !== true[\s\S]*answer\.revoked = true/, 'a revoked lease is never silently kept alive');
   for (const rel of [
     'src/index.js',
     'src/imagegen/batch.js',

@@ -39,6 +39,9 @@ the machine, one pointer and one focus. A screen grant owns both names.
   MCP process is alive; a dead or frozen process therefore recovers within five minutes).
   `POST /api/resources/renew` restarts a live lease's timer from now. Local turns and desk
   grants use a bounded multi-hour hold. Every hold is bounded to 24 hours per grant/renewal.
+  An operator's STOP of the image renderer is stronger and immediate:
+  `imagegenStop` calls `resourceArbiter.revokeOwner('imagegen', …)` in the same click, so
+  the image tool's leases end at once instead of waiting for the dead MCP's heartbeat.
 - **The queue survives views.** Requests, grants and waiting posts are server memory, not page
   state. A closed laptop cannot own a lease. A browser reload asks `/api/pending` again.
 - **The queue is bounded.** At most 256 requests (configurable `maxQueue` on the arbiter) wait
@@ -141,7 +144,10 @@ renderer to make room. The old `releaseComfyMemory`, `comfyMemoryReleased` and
   and refuses to cancel (a stuck renderer). Both use the install-folder-scoped selector in
   `stopComfy`, never a bare process name. A stopped renderer starts again only when the
   operator starts it or a granted imagegen batch needs it; there is no memory-driven kill
-  and no background restart.
+  and no background restart. The operator Stop also revokes every live `imagegen` lease:
+  a nested local parent resumes with its parked grant, otherwise the first queued project
+  takes the pools. A renderer that merely stops answering mid-render is reported as
+  `rendererDown`, never as a stuck render, so the MCP process cannot auto-restart it.
 
 ## API and UI
 

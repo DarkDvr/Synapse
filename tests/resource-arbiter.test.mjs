@@ -192,3 +192,58 @@ test('broadcast events expose who has resources but never the opaque release tok
   assert.equal(events.at(-1).type, 'resources.released');
   assert.equal(JSON.stringify(events).includes(got.token), false);
 });
+
+test('stopping imagegen revokes its lease and immediately lets the next project take the pools', async () => {
+  const ra = createResourceArbiter({ defaultHoldMs: 5000 });
+  const render = await ra.request({
+    resources: ['ram', 'vram'],
+    owner: owner('Alpha image tool', { kind: 'imagegen', dir: 'F:\\p\\alpha' }),
+  });
+  assert.equal(render.ok, true);
+  const waiting = ra.request({
+    resources: ['ram', 'vram'],
+    owner: owner('Beta turn', { kind: 'local-model', dir: 'F:\\p\\beta' }),
+    waitMs: 5000,
+  });
+  const out = ra.revokeOwner('imagegen', 'the operator stopped the renderer');
+  assert.equal(out.released, 1);
+  assert.deepEqual(out.ids, [render.id]);
+  const next = await waiting;
+  assert.equal(next.ok, true, 'the queued project was left waiting after the renderer stopped');
+  assert.equal(ra.snapshot().leases.length, 1);
+  assert.equal(ra.snapshot().leases[0].owner.kind, 'local-model');
+  assert.equal(ra.release(render.token).ok, false, 'the revoked token cannot release the new holder');
+  ra.release(next.token);
+});
+
+test('revoking a nested imagegen lease resumes its paused local turn and keeps other work queued', async () => {
+  const ra = createResourceArbiter({ defaultHoldMs: 5000 });
+  const parent = await ra.request({
+    resources: ['ram', 'vram'],
+    owner: owner('Alpha - your message', { kind: 'local-model', dir: 'F:\\p\\alpha', sessionId: 'ses_a' }),
+  });
+  const child = await ra.request({
+    resources: ['ram', 'vram'],
+    owner: owner('Alpha image tool', { kind: 'imagegen', dir: 'F:\\p\\alpha' }),
+  });
+  assert.equal(child.nested, true);
+  const waiting = ra.request({
+    resources: ['ram', 'vram'],
+    owner: owner('Beta - your message', { kind: 'local-model', dir: 'F:\\p\\beta' }),
+    waitMs: 5000,
+  });
+  let betaGranted = false;
+  waiting.then(() => { betaGranted = true; });
+
+  const out = ra.revokeOwner('imagegen', 'the operator stopped the renderer');
+  assert.equal(out.released, 1);
+  assert.equal(ra.renew(parent.token).ok, true, 'the paused local turn did not get its lease back');
+  await tick();
+  assert.equal(ra.snapshot().leases.length, 1);
+  assert.equal(ra.snapshot().leases[0].owner.kind, 'local-model');
+  assert.equal(betaGranted, false, 'unfinished local parent still owns the pools');
+  ra.release(parent.token);
+  const beta = await waiting;
+  assert.equal(beta.ok, true);
+  ra.release(beta.token);
+});

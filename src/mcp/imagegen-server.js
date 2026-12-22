@@ -275,12 +275,17 @@ const BATCH_MAX_WAIT_MS = 2000;
 // tool rows are already in the chat beside the card.
 const batchOps = {
   loadedModels: (engine) => loadedModels(engine),
-  recoverRenderer: (cfg) =>
-    restartComfy(cfg, {
+  recoverRenderer: (cfg, { claim } = {}) => {
+    if (claim?.revoked) {
+      return { ok: false, cancelled: true, why: 'the image batch was stopped and its RAM and VRAM reservation was released' };
+    }
+    return restartComfy(cfg, {
       log: {
         info: (line) => process.stderr.write(`${line}\n`),
       },
-    }),
+      claim,
+    });
+  },
 
   ask: async ({ jobs, freeing }) => {
     const first = jobs[0];
@@ -340,6 +345,7 @@ const batchOps = {
           why: answer?.reason || answer?.error || `The resource arbiter refused the request (HTTP ${res.status}).`,
         };
       }
+      answer.revoked = false;
       const heartbeat = setInterval(async () => {
         try {
           const renewed = await fetch(`${controlUrl()}/api/resources/renew`, {
@@ -348,7 +354,14 @@ const batchOps = {
             body: JSON.stringify({ token: answer.token, holdMs: RESOURCE_HOLD_MS }),
             signal: AbortSignal.timeout(10_000),
           });
-          if (!renewed.ok) process.stderr.write(`imagegen: could not renew RAM/VRAM lease (HTTP ${renewed.status})\n`);
+          const status = await renewed.json().catch(() => ({}));
+          if (!renewed.ok || status?.renewed !== true) {
+            // The arbiter refuses a token it revoked. The operator stopping the
+            // renderer ends this batch's claim; do not keep renewing or rendering.
+            answer.revoked = true;
+            clearInterval(heartbeat);
+            process.stderr.write(`imagegen: RAM/VRAM lease ended (${status?.reason || `HTTP ${renewed.status}`})\n`);
+          }
         } catch (err) {
           process.stderr.write(`imagegen: could not renew RAM/VRAM lease: ${err.message}\n`);
         }
@@ -372,7 +385,10 @@ const batchOps = {
   },
 
   releaseHost: (engine) => releaseHost(engine),
-  startRenderer: async () => {
+  startRenderer: async (_cfg, { claim } = {}) => {
+    if (claim?.revoked) {
+      return { ok: false, cancelled: true, why: 'The image batch was stopped and its RAM and VRAM reservation was released.' };
+    }
     try {
       const res = await fetch(`${controlUrl()}/api/imagegen/start`, {
         method: 'POST',
@@ -389,9 +405,9 @@ const batchOps = {
       return { ok: false, why: `The renderer could not be started: ${postError(err)}` };
     }
   },
-  waitForComfy: (url, sec) => waitForComfy(url, sec),
+  waitForComfy: (url, sec, { claim } = {}) => waitForComfy(url, sec, { claim }),
 
-  render: async (job, { warm }) => {
+  render: async (job, { warm, claim } = {}) => {
     const templateFile = String(
       job.editing
         ? job.cfg.editWorkflow || IMAGE_EDIT_WORKFLOW_FILE
@@ -408,7 +424,7 @@ const batchOps = {
     return renderImage(
       { ...job.cfg, keepWarm: warm },
       { ...job.args, prompt: job.prompt, mode: job.editing ? 'edit' : 'create' },
-      { projectDir: PROJECT_ROOT, templateFile },
+      { projectDir: PROJECT_ROOT, templateFile, claim },
     );
   },
 
@@ -428,6 +444,9 @@ function batchPermissionText(allowed) {
 }
 
 function batchFailureText(failure) {
+  if (failure?.stage === 'stopped') {
+    return failure.why || 'The image batch was stopped.';
+  }
   if (failure?.stage === 'unload') {
     return `${failure.why || 'The local model could not be unloaded.'} The render was not started.`;
   }

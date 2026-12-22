@@ -2373,11 +2373,20 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       // The operator's own launcher has its own cmd; the generated one is only used when
       // they did not name a script. Stopping by pids alone would leave a launcher that
       // ends in `pause` sitting hidden behind the dead renderer.
-      return stopComfy({
+      const stopping = stopComfy({
         home: box.home,
         launcher: String(box.launch || '').trim() || COMFY_LAUNCH_FILE,
         log: app,
       });
+      // The operator stopped the renderer while a batch owned RAM+VRAM. End that
+      // claim now instead of waiting for a dead renderer's timeout or lease expiry;
+      // a paused local parent resumes and queued work can take the pools immediately.
+      const revoked = resourceArbiter?.revokeOwner?.('imagegen', 'the operator stopped the renderer');
+      if (revoked?.released) {
+        app.info(`resources: released ${revoked.released} image tool lease(s) after the renderer was stopped`);
+      }
+      const stopped = await stopping;
+      return stopped.ok && revoked?.released ? { ...stopped, resourcesReleased: revoked.released } : stopped;
     },
     /**
      * What a local model server is doing right now.

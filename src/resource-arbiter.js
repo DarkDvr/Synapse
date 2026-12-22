@@ -374,6 +374,18 @@ export function createResourceArbiter({
     return { ok: true, renewed: true, id: lease.id, resources: [...lease.resources], expiresAt: lease.expiresAt, holdMs: ms };
   }
 
+  /** End every live lease of one owner kind, now. The operator stopping the
+   *  renderer ends that batch's claim even if its MCP process is still unwinding;
+   *  nested parent leases resume and queued work is pumped in the same call. */
+  function revokeOwner(kind, why = 'revoked') {
+    const wanted = String(kind || '').trim();
+    const leases = wanted
+      ? [...byToken.values()].filter((lease) => String(lease.owner?.kind || '') === wanted)
+      : [];
+    for (const lease of leases) release(lease.token, why);
+    return { ok: true, released: leases.length, ids: leases.map((lease) => lease.id) };
+  }
+
   /** Desk already serializes screen grants synchronously; this records its grant without queueing. */
   function claim({ resources, owner = {}, holdMs = defaultHoldMs } = {}) {
     const ids = normalizeResources(resources);
@@ -428,5 +440,5 @@ export function createResourceArbiter({
     };
   }
 
-  return { request, claim, release, renew, snapshot, forOwner, resourceLabel };
+  return { request, claim, release, renew, revokeOwner, snapshot, forOwner, resourceLabel };
 }

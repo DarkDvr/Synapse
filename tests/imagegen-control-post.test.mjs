@@ -67,7 +67,7 @@ test('permission defers renderer launch to the tool, which starts it only after 
   assert.doesNotMatch(use, /startRenderer\(/, 'imagegenUse must not launch while the render is still queued');
   assert.match(use, /deferred: true/);
   const mcp = fs.readFileSync('src/mcp/imagegen-server.js', 'utf8');
-  assert.match(mcp, /startRenderer: async \(\) =>[\s\S]{0,450}\/api\/imagegen\/start/);
+  assert.match(mcp, /startRenderer: async \([^)]*\) =>[\s\S]{0,600}\/api\/imagegen\/start/);
   const batch = fs.readFileSync('src/imagegen/batch.js', 'utf8');
   const acquireAt = batch.indexOf('await ops.acquireResources');
   const startAt = batch.indexOf('await ops.startRenderer');

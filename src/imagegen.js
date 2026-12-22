@@ -1362,9 +1362,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
  * an exception, because it is the model that has to decide what to do next.
  */
 export async function renderImage(cfg, call, options = {}) {
-  const { projectDir, templateFile, timeoutMs: timeoutOverride, cancelGraceMs, cancelPollMs, pollMs } = options;
+  const { projectDir, templateFile, timeoutMs: timeoutOverride, cancelGraceMs, cancelPollMs, pollMs, claim = null } = options;
   const base = String(cfg.url || '').replace(/\/+$/, '');
   if (!base) return { ok: false, why: 'No ComfyUI address is configured for the image tool.' };
+  const stopWhy =
+    'The image batch was stopped and its RAM and VRAM reservation was released.';
+  if (claim?.revoked) {
+    return { ok: false, rendererDown: true, elapsedMs: 0, why: stopWhy };
+  }
 
   let template;
   try {
@@ -1455,6 +1460,7 @@ export async function renderImage(cfg, call, options = {}) {
         return { ok: false, why: 'An edit needs at least one image to change.' };
       }
       for (const [n, file] of call.images.entries()) {
+        if (claim?.revoked) return { ok: false, rendererDown: true, why: stopWhy };
         const up = await uploadReference(base, {
           file,
           name: `${n + 1}-${path.basename(String(file))}`,
@@ -1502,15 +1508,28 @@ export async function renderImage(cfg, call, options = {}) {
       return { ok: false, why: err.message };
     }
 
-    const res = await fetch(`${base}/prompt`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ prompt: graph, client_id: 'synapse-imagegen' }),
-      // A renderer that accepts the connection and then says nothing must not hold the
-      // model's turn open until the engine gives up on it.
-      signal: AbortSignal.timeout(30_000),
-    }).catch((err) => ({ ok: false, status: 0, json: async () => ({ error: err.message }) }));
-
+    let res = null;
+    let transport = '';
+    try {
+      res = await fetch(`${base}/prompt`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ prompt: graph, client_id: 'synapse-imagegen' }),
+        // A renderer that accepts the connection and then says nothing must not hold the
+        // model's turn open until the engine gives up on it.
+        signal: AbortSignal.timeout(30_000),
+      });
+    } catch (err) {
+      transport = err?.cause?.code || err?.message || String(err);
+    }
+    if (!res) {
+      return {
+        ok: false,
+        rendererDown: true,
+        elapsedMs: Date.now() - started,
+        why: `ComfyUI stopped answering before it accepted the graph (${transport}); nothing was rendered.`,
+      };
+    }
     const body = await res.json().catch(() => ({}));
     if (!res.ok || (body.node_errors && Object.keys(body.node_errors).length)) {
       const detail = JSON.stringify(body.node_errors ?? body).slice(0, 600);
@@ -1519,15 +1538,37 @@ export async function renderImage(cfg, call, options = {}) {
     const id = body.prompt_id;
 
     let entry = null;
+    let lost = 0;
+    let lostWhy = '';
     while (Date.now() - started < timeoutMs) {
       await sleep(poll);
-      const history = await fetch(`${base}/history/${id}`, { signal: AbortSignal.timeout(15_000) })
-        .then((r) => r.json())
-        .catch(() => ({}));
-      if (history[id]) { entry = history[id]; break; }
+      if (claim?.revoked) {
+        return { ok: false, rendererDown: true, elapsedMs: Date.now() - started, why: stopWhy };
+      }
+      let history;
+      try {
+        const polled = await fetch(`${base}/history/${id}`, { signal: AbortSignal.timeout(15_000) });
+        if (!polled.ok) throw new Error(`HTTP ${polled.status}`);
+        history = await polled.json();
+        lost = 0;
+      } catch (err) {
+        lost += 1;
+        lostWhy = err?.cause?.code || err?.message || String(err);
+        if (lost >= 2) {
+          return {
+            ok: false,
+            rendererDown: true,
+            elapsedMs: Date.now() - started,
+            why: `ComfyUI stopped answering while this render was running (${lostWhy}); the render was cancelled.`,
+          };
+        }
+        continue;
+      }
+      if (history?.[id]) { entry = history[id]; break; }
     }
     const elapsedMs = Date.now() - started;
     if (!entry) {
+      if (claim?.revoked) return { ok: false, rendererDown: true, elapsedMs, why: stopWhy };
       // The wait is a hard limit. A prompt left behind would stay in ComfyUI's queue and
       // block every later task, as it did on 17 Dec; try to cancel it, and let the batch
       // terminate and restart the renderer when it does not let go.
@@ -1537,6 +1578,14 @@ export async function renderImage(cfg, call, options = {}) {
         timeoutMs: 3000,
       });
       const baseWhy = `ComfyUI produced no result in ${Math.round(elapsedMs / 1000)}s; declared the render stuck`;
+      if (!left.ok && left.reachable === false) {
+        return {
+          ok: false,
+          rendererDown: true,
+          elapsedMs,
+          why: `${baseWhy}, but the renderer had stopped answering (${left.why || 'unreachable'}); the render was cancelled.`,
+        };
+      }
       if (left.ok) return { ok: false, stuck: true, cancelled: true, elapsedMs, why: `${baseWhy} and cancelled the job.` };
       return {
         ok: false,

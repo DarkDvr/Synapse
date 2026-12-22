@@ -103,7 +103,7 @@ sideways, is selectable, and polls the tail every 750 ms. It carries Start, Rest
 and Stop beside Close, with one of them always disabled.
 
 **The app stops and starts; the window stays.** Stop Server from the tray warns first
-in a **native dialog**, because the page may already be down; consent `POST`s
+in Synapse's own WPF dialog, because the page may already be down; consent `POST`s
 `/api/shutdown` so the engine is stopped rather than orphaned. The server refuses that
 request — and `/api/restart` — while work is live, and the shell shows the refusal instead
 of falling through to its kill fallback. A deliberate stop or a crash does not swap the
@@ -112,16 +112,23 @@ the server comes back the shell reloads the page, because everything on it was f
 from a server that no longer exists. `web/offline.html` carries a Start Server button,
 shown only while the server is stopped or has failed.
 
-**Exit Synapse is the emergency door.** It first tries the same graceful shutdown; an
-idle app exits normally. If the server refuses because work is live, the shell no longer
-shows a dead-end error: it brings the window forward and asks one native Yes/No question
-(default No), listing what is running and warning that unfinished work will be lost.
-Choosing Yes calls `ServerHost.ForceStop()` and quits without any further HTTP request or
-timeout. That method kills the server's entire process tree — engine, MCP children and
-running project processes — and then uses Synapse's own pid files/path-scoped check to
-finish off any detached engine left from an earlier UI. It is deliberately not the
-fallback for Stop Server or Restart; those keep their guarded refusal. The shell sources
-must be rebuilt into `Synapse.exe` to change this behaviour (web-only reloads cannot).
+**Exit Synapse always confirms once and then exits.** The tray item is always enabled.
+Choosing it brings the window forward and asks `ShellPrompt.Ask` (default Cancel);
+choosing Exit does not ask the server, so there is no "Synapse Is Working" refusal and
+no timeout. `ServerHost.ForceStop()` kills the server's entire process tree — engine,
+MCP children and running project scripts — cleans up any detached server/engine pid
+further inside this folder, and stops the ComfyUI wrapper recorded in
+`data\comfy\spawned.json` (only a renderer Synapse launched; a hand-started one has no
+marker). `FinishExit` then disposes quietly and shuts down. The server's exit code 3 for
+a staged update stays a separate automatic `QuitForUpdate`, never asking the Exit
+confirmation. Stop Server and Restart keep their guarded refusal paths.
+
+**Every shell prompt is an opaque WPF window with ClearType.** `ShellPrompt.xaml` uses
+`TextOptions.TextFormattingMode="Display"`, `TextRenderingMode="ClearType"`,
+`RenderOptions.ClearTypeHint="Enabled"` and a solid dark background; the native
+`System.Windows.MessageBox` rendered its GDI text blurry beside the page and is no
+longer used in the shell. The emits stay in source until `Synapse.exe` is rebuilt; a
+web-only reload cannot change WPF code.
 
 ## 5. The window
 

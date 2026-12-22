@@ -366,3 +366,46 @@ test('a stuck render that ComfyUI itself cancels does not restart the renderer',
   assert.equal(calls.some((call) => call[0] === 'recover'), false);
   assert.deepEqual(calls.filter((call) => call[0] === 'render').map((call) => call[1]), [1, 2]);
 });
+
+test('a renderer stopped mid-batch ends the remaining jobs without restarting it and releases the lease', async () => {
+  const { ops, calls } = makeOps();
+  let resourcesReleased = 0;
+  ops.acquireResources = async () => ({ ok: true, token: 'batch-token', resources: ['ram', 'vram'] });
+  ops.releaseResources = async () => { resourcesReleased += 1; };
+  ops.render = async (item) => {
+    calls.push(['render', item.n]);
+    return { ok: false, rendererDown: true, why: 'ComfyUI stopped answering while this render was running; the render was cancelled.' };
+  };
+  ops.recoverRenderer = async () => {
+    calls.push(['recover']);
+    return { ok: true };
+  };
+  const batch = await runImageBatch([job(1), job(2), job(3)], ops);
+  assert.equal(batch.failure, null);
+  assert.deepEqual(batch.outcomes.map((entry) => entry.out.rendererDown), [true, true, true]);
+  assert.match(batch.outcomes[2].out.why, /ComfyUI stopped answering/);
+  assert.equal(calls.filter((call) => call[0] === 'render').length, 1, 'the dead renderer was not called again');
+  assert.equal(calls.some((call) => call[0] === 'recover'), false, 'the dead renderer must not be restarted');
+  assert.equal(calls.some((call) => call[0] === 'free'), false, 'no /free request was sent to the stopped renderer');
+  assert.equal(calls.filter((call) => call[0] === 'restore').length, 1, 'the local model was not loaded back');
+  assert.equal(resourcesReleased, 1, 'RAM + VRAM were not released');
+});
+
+test('a claim revoked while the batch is running is reported as stopped and still releases resources', async () => {
+  const { ops, calls } = makeOps();
+  const claim = { ok: true, token: 'batch-token', resources: ['ram', 'vram'], revoked: false };
+  let released = false;
+  ops.acquireResources = async () => claim;
+  ops.releaseResources = async () => { released = true; };
+  ops.render = async (item) => {
+    calls.push(['render', item.n]);
+    claim.revoked = true;
+    return { ok: true, file: 'out.png', bytes: 1, elapsedMs: 1, seed: 1 };
+  };
+  const batch = await runImageBatch([job(1), job(2)], ops);
+  assert.equal(batch.outcomes[0].out.ok, true, 'a picture already saved stays a success');
+  assert.equal(batch.outcomes[1].out.ok, false);
+  assert.equal(batch.outcomes[1].out.rendererDown, true);
+  assert.equal(calls.filter((call) => call[0] === 'render').length, 1, 'the second job did not touch the stopped batch');
+  assert.equal(released, true);
+});

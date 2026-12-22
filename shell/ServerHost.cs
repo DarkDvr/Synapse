@@ -394,11 +394,76 @@ public sealed class ServerHost : IDisposable
     }
 
     /// <summary>
-    /// Emergency exit: do not ask the server, wait for a turn boundary or give a
-    /// wedged child time to co-operate. Kill the server's whole process tree (the
-    /// engine and every project/tool process below it), then clean up any engine
-    /// pid it left, and return immediately for the app to quit.
+    /// Stop the ComfyUI wrapper Synapse itself launched, identified by the marker its
+    /// launch wrote. A renderer the operator started by hand has no marker and is left
+    /// alone. The hidden wrapper waits on its launcher, so killing its tree also ends
+    /// the cmd and python/ComfyUI processes below it.
     /// </summary>
+    void StopSpawnedComfy()
+    {
+        var marker = Path.Combine(_root, "data", "comfy", "spawned.json");
+        if (!File.Exists(marker)) return;
+        int pid = 0;
+        long at = 0;
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(marker));
+            if (doc.RootElement.ValueKind == JsonValueKind.Object)
+            {
+                if (doc.RootElement.TryGetProperty("pid", out var p) && p.TryGetInt32(out var n)) pid = n;
+                if (doc.RootElement.TryGetProperty("at", out var a) && a.TryGetInt64(out var ticks)) at = ticks;
+            }
+        }
+        catch { /* an unreadable marker identifies nothing to stop */ }
+
+        try
+        {
+            if (pid > 0)
+            {
+                Process? proc = null;
+                try { proc = Process.GetProcessById(pid); } catch { /* already gone */ }
+                if (proc != null)
+                {
+                    using (proc)
+                    {
+                        if (!SafeHasExited(proc))
+                        {
+                            string path = string.Empty;
+                            try { path = proc.MainModule?.FileName ?? string.Empty; } catch { /* not ours to inspect */ }
+                            var wrapper = string.Equals(Path.GetFileName(path), "wscript.exe", StringComparison.OrdinalIgnoreCase);
+                            var fresh = at > 0;
+                            if (fresh)
+                            {
+                                try
+                                {
+                                    var started = proc.StartTime.ToUniversalTime();
+                                    var recorded = DateTimeOffset.FromUnixTimeMilliseconds(at).UtcDateTime;
+                                    fresh = Math.Abs((started - recorded).TotalSeconds) < 60;
+                                }
+                                catch { fresh = false; }
+                            }
+                            if (wrapper && fresh)
+                            {
+                                _console.Append($"[app] stopping the ComfyUI Synapse started (pid {pid}){Environment.NewLine}");
+                                proc.Kill(entireProcessTree: true);
+                                proc.WaitForExit(2500);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        catch { /* Exit never shows an error for cleanup */ }
+        try { File.Delete(marker); } catch { /* stale marker is harmless */ }
+    }
+
+    /// <summary>
+     /// Emergency exit: do not ask the server, wait for a turn boundary or give a
+     /// wedged child time to co-operate. Kill the server's whole process tree (the
+     /// engine and every project/tool process below it), then clean up any engine
+     /// pid it left and any ComfyUI wrapper Synapse launched, and return immediately
+     /// for the app to quit.
+     /// </summary>
     public void ForceStop()
     {
         Process? child;
@@ -420,6 +485,7 @@ public sealed class ServerHost : IDisposable
         // A detached/orphaned engine from an earlier UI is still ours when its pid
         // names a binary inside this install folder. No process-name matching.
         StopLeftovers(0);
+        StopSpawnedComfy();
     }
 
     /// <summary>Did the server answer "not while work is live"?</summary>
