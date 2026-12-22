@@ -17,7 +17,11 @@ param([switch]$Portable)
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $root = Split-Path -Parent $here
-$dist = Join-Path $here 'dist'
+# Publish under data\, which stays Medium integrity even when the workspace
+# root is labelled Low. The exe is moved into the root afterwards: a plain
+# copy into a Low root inherits that label, and the next launch cannot write
+# its temp bundle or data\webview2 (the 1.2.3 and v2.9.9 failures).
+$dist = Join-Path $root 'data\shell-dist'
 
 # The packages a Windows app needs are vendored (vendor-nuget.ps1), so a build on
 # a machine with no network still works. Nothing is fetched to the user's profile.
@@ -49,8 +53,13 @@ try {
     throw "the publish produced more than one file, so the root would not hold one exe: $($built.Name -join ', ')"
   }
 
-  Copy-Item $built[0].FullName (Join-Path $root 'Synapse.exe') -Force
-  $size = (Get-Item (Join-Path $root 'Synapse.exe')).Length / 1MB
+  $live = Join-Path $root 'Synapse.exe'
+  try {
+    Move-Item -LiteralPath $built[0].FullName -Destination $live -Force -ErrorAction Stop
+  } catch {
+    throw "Could not replace Synapse.exe (close every Synapse window first): $($_.Exception.Message)"
+  }
+  $size = (Get-Item -LiteralPath $live).Length / 1MB
   Write-Host ''
   Write-Host ("{0}  {1:N1} MB" -f (Join-Path $root 'Synapse.exe'), $size)
 

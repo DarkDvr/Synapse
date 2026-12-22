@@ -93,6 +93,16 @@ while Synapse is running: close the window, build, then launch. A web-only chang
 no build at all — `web/` is served from disk, so a page reload is enough. The shell binary
 in the folder is the known-good one; replacing it is the operator's decision.
 
+**The exe must stay Medium integrity.** A workspace root can be labelled Low (22 Dec,
+originally 30 Oct). Copying a newly published exe straight into that root gives the exe
+the Low label too; when launched it cannot create its single-file bundle directory under
+`%TEMP%\.net\Synapse`, fails with `Error code: 5` before any window, and SmartScreen
+can flag it as an unknown Low binary. `shell\build.ps1` publishes to `data\shell-dist`
+(Medium) and moves `Synapse.exe` into the root, as `update-apply.mjs`'s `moveIntoPlace`
+already did after v1.2.3. If staging a build by hand, copy it under `data\` first and
+move it into place; never `Copy-Item` it directly into the root. Check with
+`icacls Synapse.exe` — it should say `Medium Mandatory Level`, not `Low`.
+
 **The console is in the window.** `logger` mirrors the `app` channel and every warning
 or error to stdout; the shell captures that into `logs\console.log` and a ring buffer
 and serves it to the page over the WebView2 channel. The page never reads a file and

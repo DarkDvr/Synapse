@@ -25,4 +25,9 @@ test('a build does not swap files under a running app', () => {
   assert.doesNotMatch(build, /Synapse was running; the old exe is/, 'the build still swaps under a running app');
   assert.doesNotMatch(build, /Move-Item \$target \$old/, 'a locked exe is moved aside again');
   assert.doesNotMatch(build, /\.old-/, 'the build never stages beside the live binary');
+  assert.doesNotMatch(build, /Copy-Item \$built\[0\]\.FullName \(Join-Path \$root 'Synapse\.exe'\)/,
+    'a direct copy into a Low-labelled root makes the exe Low and breaks its next launch');
+  assert.match(build, /Join-Path \$root 'data\\shell-dist'/, 'the build does not publish under Medium data\\');
+  assert.match(build, /Move-Item -LiteralPath \$built\[0\]\.FullName -Destination \$live -Force/,
+    'the build does not move the staged exe into place');
 });

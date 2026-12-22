@@ -1,31 +1,34 @@
 # Handover for the next chat
 
-Updated 22 Dec 2026, 22:45 (+03:00). This is the Synapse developer handover, not a
+Updated 22 Dec 2026, 23:40 (+03:00). This is the Synapse developer handover, not a
 project handover. Read `AGENTS.md` first — it is the authority.
 
 ## Where things stand
 
 - Repository: `F:\dev\Synapse`, branch `main`, in sync with `origin/main`.
-  Last code commit: `2e5a5eb` (`fix: open project files from the foreground shell`,
+  Last app code commit: `2e5a5eb` (`fix: open project files from the foreground shell`,
   tag **v2.9.9**, pushed). No GitHub release was created; that is the operator's call.
 - Working tree: only the operator-owned `config\synapse.config.json` is modified.
   Never revert, stage or edit it. Provider keys remain in `data\provider-keys.json`.
-- **Synapse is running the old image and was left untouched.** At handover time the
-  process is pid 25040 (started 20:12:10), title `Synapse`. The operator plans to
-  fully exit and relaunch later to apply the new build; do not restart, stop or kill
-  it yourself.
-- **v2.9.9 shell is staged at the root as `Synapse.exe`** (1,580,449 bytes, built
+- **Synapse v2.9.9 is running.** At handover time the shell is pid 21712 (started
+  23:32:51), title `Synapse`; it was launched after repairing the exe label below.
+  Do not restart, stop or kill it yourself.
+- **v2.9.9 shell at the root as `Synapse.exe`** (1,580,449 bytes, built
   22 Dec 22:38:15, version `2.9.9+2e5a5eb`, SHA-256
-  `F758EAEB77E04CB24F1CC98A60ECF4CF43AAAF90E8A029585774888DCE2010E0`). The old
-  running image was renamed `Synapse.exe.old-2.9.8` as a fallback. The running app
-  stays on the old image; a fresh launch of `Synapse.exe` loads v2.9.9 and its new
-  shell cleans up the `.old-*` file. **Restart Server alone does not reload the
-  shell**; a full app exit and relaunch is needed. After relaunch, the new shell
-  sets `SYNAPSE_SHELL_OPEN=1`, so the server's new open path is active too.
+  `F758EAEB77E04CB24F1CC98A60ECF4CF43AAAF90E8A029585774888DCE2010E0`). The first
+  staging copied it directly from `.project\shell-stage` into the Low-labelled
+  workspace root with `Copy-Item`; the resulting **Low Mandatory Level** exe failed
+  at launch with `.NET bundle Error code: 5` for `%TEMP%\.net\Synapse\<dir>`
+  (and SmartScreen flagged it). The fix was the historical v1.2.3 pattern:
+  copy bytes under `data\` (Medium), then move into the root. The root exe now
+  reports `Medium Mandatory Level` via `icacls`, no `.old-*` remains, and the app
+  started normally with `Synapse 2.9.9 starting` / `UI ready` in `logs\app.log`.
+  `shell\build.ps1` was fixed to publish under `data\shell-dist` and move into
+  place; never `Copy-Item` an exe directly into the root.
 - Full suite at v2.9.9: **1,960 tests, 1,959 pass, 1 skipped, 0 fail** via
   `bin\node\node.exe scripts\checks.mjs`. Shell compiled cleanly to an isolated
-  publish folder; the root binary was rebuilt and staged as above, not launched by
-  the agent.
+  publish folder; the root binary was repaired through `data\` and then launched
+  to confirm `UI ready` at v2.9.9.
 
 ## Recent completed work
 
@@ -121,9 +124,8 @@ No files were changed for this answer.
 3. No code task is in flight. Parked findings remain in `docs/notes/findings.md`;
    ideas in `docs/notes/backlog.md`. Ask the operator what comes next.
 
-TLDR: Repository is clean on `main` at v2.9.9 (`2e5a5eb`, pushed/tagged); the new
-v2.9.9 `Synapse.exe` is staged at the root while the running app stays on the old
-image until the operator fully exits and relaunches. Recent work fixed imagegen STOP
-cleanup, tray Exit, crisp native dialogs, and slow/background Open-chip launches.
-Read `AGENTS.md`, leave the operator config and live processes alone, and ask what
-to do next.
+TLDR: Repository is clean on `main` at v2.9.9 (`2e5a5eb`, pushed/tagged); Synapse
+v2.9.9 is now running from the root after moving the exe through Medium-integrity
+`data\` (never copy into the Low root). Recent work fixed imagegen STOP cleanup,
+tray Exit, crisp native dialogs, and slow/background Open-chip launches. Read
+`AGENTS.md`, leave the operator config and live processes alone, ask what next.
