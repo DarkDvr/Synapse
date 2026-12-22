@@ -215,3 +215,16 @@ operator comes back.
 It fires when: the work ends; the harness stopped a run; a permission card appears; a
 sign-in or the screen is asked for; a question is asked; the auto-shutdown countdown
 starts.
+
+## Opening a project file in front
+
+The Open chip and the context menu's Open File/Open Folder ask
+`POST /api/projects/{id}/open-path`. The server resolves the path inside the project and,
+when it is running under a shell that supports the channel (`SYNAPSE_SHELL_OPEN=1`), writes
+`[[open-path]]{"path":"…","select":false}` to stdout instead of launching anything itself.
+`ServerHost.OnLine` keeps that line out of the console, raises `OpenPath`, and the WPF
+window launches `explorer.exe` from its foreground process after
+`AllowSetForegroundWindow(ASFW_ANY)`. A viewer started by the hidden server or a PowerShell
+helper is a background process and Windows often refuses it the foreground; launching from
+the shell is the foreground handoff, not a timing guess. A standalone server, or a new
+server under an older shell, keeps the `open-file.ps1` fallback.

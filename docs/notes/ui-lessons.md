@@ -533,12 +533,18 @@ clock and picker joined into one row.
   (16 Dec). A green **get** chip follows it and downloads the picture to whichever computer
   is showing the page; a remote view's Open opens the picture in its own browser instead of
   the host's Explorer (16 Dec). Opening a plain file goes through
-  `src/desktop/open-file.ps1`, which brings
-  the opened window to the front: the server is a hidden child process, so launching it from
-  `explorer.exe` left it behind Synapse (15 Dec). The helper goes through `explorer.exe` to
-  start the file and its association: PowerShell's `Start-Process` on the file opened Photos
-  without the picture and left it spinning on a valid PNG (16 Dec). Spawn the helper attached
-  — a detached helper opened no visible window. Chips on a tool card use regular weight, and
+  `src/desktop/open-file.ps1` as the standalone-server fallback. The desktop shell is the
+  normal route: it is foreground when the operator clicks, so the server resolves the path
+  and prints a one-line `[[open-path]]` marker, and the shell launches Explorer from its
+  own process and hands the foreground right to the viewer. The old helper ran a fresh
+  PowerShell with `Add-Type` per click (seconds before anything appeared) and then tried to
+  foreground a window from a hidden background process: Windows' foreground lock often
+  refused it, and its 4.5 s poll could miss a slow viewer or match another window.
+  The shell's `SYNAPSE_SHELL_OPEN=1` override keeps an older shell on the helper rather
+  than feeding it a marker it would print to the console. The helper goes through
+  `explorer.exe` to start the file and its association: PowerShell's `Start-Process` on the
+  file opened Photos without the picture and left it spinning on a valid PNG (16 Dec).
+  Chips on a tool card use regular weight, and
   the state chips and Open label are lower case (16 Dec); only the node's own name is bold.
 - **The whole chat takes a dropped file.** Drag from Explorer onto the transcript or the
   composer and it lands in the same attachment strip as the paperclip and Ctrl+V, under the

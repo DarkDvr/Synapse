@@ -15,6 +15,17 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 /** `src/desktop/open-file.ps1` - starts a file and brings its window to the front. */
 export const OPEN_FILE_SCRIPT = path.join(HERE, 'desktop', 'open-file.ps1');
 
+/** The line the desktop shell reads to open a path from its foreground process. */
+export const SHELL_OPEN_MARKER = '[[open-path]]';
+
+/** The marker line for one resolved path, kept to one line even in odd file names. */
+export function shellOpenMessage(resolved, { select = false } = {}) {
+  return `${SHELL_OPEN_MARKER}${JSON.stringify({
+    path: resolved.path,
+    select: Boolean(select) && !resolved.isDir,
+  })}\n`;
+}
+
 /** Is `child` the same as, or under, `parent`? Case-insensitive on Windows. */
 export function inside(child, parent) {
   const c = process.platform === 'win32' ? String(child).toLowerCase() : String(child);
@@ -108,6 +119,13 @@ export function explorerArgs(resolved, { select = false } = {}) {
  */
 export function openInExplorer(resolved, { select = false } = {}) {
   const args = explorerArgs(resolved, { select });
+  // The desktop shell sets this once it knows the open marker. It is the foreground
+  // process when the operator clicks, so its launch is what actually raises the
+  // viewer; doing it from this hidden server leaves the window behind Synapse.
+  if (process.platform === 'win32' && process.env.SYNAPSE_SHELL_OPEN === '1') {
+    process.stdout.write(shellOpenMessage(resolved, { select }));
+    return args;
+  }
   // Opening a document through explorer.exe from this hidden server starts it without
   // the foreground right, so it lands behind the Synapse window. A plain file goes
   // through the helper that starts it through the shell association and then brings the

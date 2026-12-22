@@ -7,7 +7,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { resolveProjectPath, explorerArgs, inside, OPEN_FILE_SCRIPT } from '../src/open-path.js';
+import {
+  resolveProjectPath,
+  explorerArgs,
+  inside,
+  OPEN_FILE_SCRIPT,
+  SHELL_OPEN_MARKER,
+  shellOpenMessage,
+} from '../src/open-path.js';
 import { tmpdir } from './tmpdir.mjs';
 
 test('a file inside the project resolves, and says what it is', () => {
@@ -81,4 +88,35 @@ test('the file route is the host’s, and it goes through the project fence', ()
   const server = fs.readFileSync(path.join(process.cwd(), 'src/server.js'), 'utf8');
   assert.match(server, /seg\[2\] === 'open-path'/, 'no route for the menu to call');
   assert.match(server, /fromLan[\s\S]{0,120}host only/, 'a remote view must not open windows here');
+});
+
+test('the foreground desktop shell opens resolved paths through its own marker', () => {
+  const msg = shellOpenMessage(
+    { path: 'C:\\projects\\one\\art\\line\nbreak.png', isDir: false },
+    { select: false },
+  );
+  assert.ok(msg.startsWith(SHELL_OPEN_MARKER) && msg.endsWith('\n'));
+  assert.equal(msg.trimEnd().split('\n').length, 1, 'a file name cannot split the marker line');
+  assert.deepEqual(JSON.parse(msg.slice(SHELL_OPEN_MARKER.length)), {
+    path: 'C:\\projects\\one\\art\\line\nbreak.png',
+    select: false,
+  });
+  assert.deepEqual(
+    JSON.parse(shellOpenMessage({ path: 'C:\\p\\dir', isDir: true }, { select: true }).slice(SHELL_OPEN_MARKER.length)),
+    { path: 'C:\\p\\dir', select: false },
+    'selecting a folder is not a /select request',
+  );
+
+  const src = fs.readFileSync(path.join(process.cwd(), 'src/open-path.js'), 'utf8');
+  assert.match(src, /process\.env\.SYNAPSE_SHELL_OPEN === '1'[\s\S]{0,160}process\.stdout\.write\(shellOpenMessage/);
+  const host = fs.readFileSync(path.join(process.cwd(), 'shell/ServerHost.cs'), 'utf8');
+  assert.match(host, /psi\.Environment\["SYNAPSE_SHELL_OPEN"\] = "1"/);
+  assert.match(host, /const string opener = "\[\[open-path\]\]"/);
+  assert.match(host, /OpenPath\?\.Invoke\(path!, select\)/);
+  const app = fs.readFileSync(path.join(process.cwd(), 'shell/App.xaml.cs'), 'utf8');
+  assert.match(app, /Server\.OpenPath \+=/);
+  const launcher = fs.readFileSync(path.join(process.cwd(), 'shell/PathLauncher.cs'), 'utf8');
+  assert.match(launcher, /AllowSetForegroundWindow\(ASFW_ANY\)/);
+  assert.match(launcher, /explorer\.exe/);
+  assert.match(launcher, /UseShellExecute = false/);
 });

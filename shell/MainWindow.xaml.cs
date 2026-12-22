@@ -512,6 +512,12 @@ public partial class MainWindow : Window
     void OnMinimize(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
 
     /// <summary>
+    /// Open a project file the server resolved, from this foreground window.
+    /// Explorer and the association viewer take the foreground right from us.
+    /// </summary>
+    internal void OpenPath(string path, bool select) => PathLauncher.Open(path, select);
+
+    /// <summary>
     /// Maximise and restore share the button; only the glyph changes. The caption
     /// itself is WindowChrome's, so double-clicking the bar does this natively.
     /// </summary>

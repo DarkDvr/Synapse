@@ -702,7 +702,9 @@ Each finished `imagegen_create` or `imagegen_edit` card names the picture it sav
 its reply and wears a green **Open** chip with a **get** chip after it. Open opens the
 file in its associated app on the host (a remote view opens it in its own browser tab);
 get downloads it to the computer showing the page. A failed, denied or still-running
-call has no saved path and neither chip.
+call has no saved path and neither chip. In the desktop app the shell opens the file from
+its own foreground process (see `docs/notes/desktop-app.md`); the server's PowerShell
+helper is only the standalone fallback.
 
 `Always Allow` grants **that project from then on**, like any other permission card's
 Always Allow. The grant is a marker file, `.project\imagegen-allow`, inside the project

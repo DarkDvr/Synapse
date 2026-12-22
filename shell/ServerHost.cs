@@ -64,6 +64,12 @@ public sealed class ServerHost : IDisposable
     /// already reads.</summary>
     public event Action<string>? Attention;
 
+    /// <summary>The server resolved a project file and asks the shell to open it
+    /// (or reveal it in Explorer). The shell is foreground when the operator
+    /// clicks, so launching from here gives the viewer the foreground right the
+    /// hidden server and a background helper cannot.</summary>
+    public event Action<string, bool>? OpenPath;
+
     public ServerState State { get; private set; } = ServerState.Stopped;
 
     /// <summary>Why the server refused the last stop, in its own words. Empty when
@@ -300,6 +306,10 @@ public sealed class ServerHost : IDisposable
             StandardErrorEncoding = new UTF8Encoding(false),
         };
         psi.Environment["SYNAPSE_SUPERVISED"] = "1";
+        // Only a shell that knows the open-path marker opts in. A new server under
+        // an older shell must keep the fallback helper rather than print a line
+        // that shell would only show in the console.
+        psi.Environment["SYNAPSE_SHELL_OPEN"] = "1";
 
         var child = new Process { StartInfo = psi, EnableRaisingEvents = true };
         child.OutputDataReceived += (_, e) => { if (e.Data != null) OnLine(e.Data); };
@@ -521,6 +531,25 @@ public sealed class ServerHost : IDisposable
 
     void OnLine(string line)
     {
+        // The server resolved a path inside a project and asks the foreground shell
+        // to launch it. JSON keeps a path (which may contain anything) on one line;
+        // this is control, not console output.
+        const string opener = "[[open-path]]";
+        if (line.StartsWith(opener, StringComparison.Ordinal))
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(line[opener.Length..]);
+                var root = doc.RootElement;
+                var path = root.TryGetProperty("path", out var p) && p.ValueKind == JsonValueKind.String
+                    ? p.GetString() : null;
+                var select = root.TryGetProperty("select", out var s) && s.ValueKind == JsonValueKind.True;
+                if (!string.IsNullOrWhiteSpace(path)) OpenPath?.Invoke(path!, select);
+            }
+            catch { /* a malformed request is not console output */ }
+            return;
+        }
+
         // "[[attention]] <what>" is the page asking for the taskbar. It is not console
         // output, so it is not shown in the console store (12 Nov).
         const string marker = "[[attention]]";

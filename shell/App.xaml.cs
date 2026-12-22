@@ -74,6 +74,8 @@ public partial class App : Application
         Server.QuitRequested += () => Dispatcher.InvokeAsync(QuitForUpdate);
         // The page says the work ended; the taskbar button says so to the operator.
         Server.Attention += _ => Dispatcher.InvokeAsync(() => _window?.FlashTaskbar());
+        // The server resolved a project file; the foreground shell opens its window.
+        Server.OpenPath += (path, select) => Dispatcher.InvokeAsync(() => _window?.OpenPath(path, select));
         BuildTray();
 
         _window = new MainWindow(Root, Server, Console);
