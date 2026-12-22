@@ -157,8 +157,7 @@ body.dark .field textarea {
 /* Taking part right now. Yellow rather than amber on purpose: amber is the
    engine's "waiting" colour elsewhere, and this is the live path's colour — the
    same yellow as the arrow that says these two roles are talking. It breathes
-   like `.warn` does, and it is exempted from the animation when the operator has
-   asked for reduced motion. */
+   like `.warn` does. */
 .status-dot.live { background: var(--yellow); box-shadow: 0 0 0 4px rgba(237, 194, 90, 0.14);
                    animation: dot-breathe 1.4s ease-in-out infinite; }
 @keyframes dot-breathe { 50% { opacity: 0.4; } }
@@ -604,9 +603,6 @@ body.dark .sidebar .nav-link.active > span:first-child { color: #fff; }
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }
 }
-@media (prefers-reduced-motion: reduce) {
-  .tree-queue::before { animation: none; }
-}
 /* The ⋯ door to the project menu. Visible on every row (a hidden door is not a
    door); it brightens under the pointer and on the open row. */
 .tree-menu {
@@ -967,16 +963,6 @@ body.dark .sidebar-bottom,
   from { transform: translate3d(0, 0, 0); }
   to   { transform: translate3d(var(--work-period), 0, 0); }
 }
-/* A still tape is still a working mark: the pattern stays, the movement stops. */
-@media (prefers-reduced-motion: reduce) {
-  .tree-row.project.has-work::before,
-  .role-card.is-working::before { animation: none; }
-  /* The step and the arrow are positions, not decoration: they stay, and only the
-     slide goes. */
-  .tree-row.project, .tree-project::after { transition: none; }
-}
-
-
 /* The card's subtitle: the task this role is on, and what it is doing to it.
    The slot is always three lines tall, empty or not. A card that grows when a
    task appears pushes the chat down every time an agent starts, which read as
@@ -1139,9 +1125,6 @@ body.dark .sidebar-bottom,
 @keyframes model-saving {
   0%, 100% { opacity: 0.62; }
   50% { opacity: 1; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .model-search.is-saving { animation: none; opacity: 1; }
 }
 .model-search:focus-visible { outline: 2px solid var(--orange); outline-offset: 1px; }
 .model-search::placeholder { color: #6d717a; }
@@ -1431,11 +1414,6 @@ body.dark .sidebar-bottom,
   0%, 100% { box-shadow: 0 0 0 2px rgba(240, 86, 63, 0.22); transform: scale(1); }
   50% { box-shadow: 0 0 0 6px rgba(240, 86, 63, 0.28); transform: scale(1.25); }
 }
-@media (prefers-reduced-motion: reduce) {
-  .power-node .tool-card, .power-node .status-dot { animation: none; }
-  .is-leaving { animation-duration: 1ms; }
-}
-
 .chat-tools {
   position: absolute; top: 7px; right: 112px;
   display: flex; align-items: center; gap: 8px;
@@ -1820,18 +1798,6 @@ body[data-mode="single"] #runAuto { display: none; }
   0% { background-position: 190% 0; }
   100% { background-position: -190% 0; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .chat-loader-sheet, .chat-loader-glow, .chat-loader-card::after, .chat-loader-meter-fill {
-    animation: none !important;
-  }
-  .chat-loader-card::after { opacity: 0; }
-  .chat-loader-sheet.is-left { transform: translate(-4px, 3px) rotate(-7deg); opacity: 0.7; }
-  .chat-loader-sheet.is-mid { transform: translateY(0) scale(0.97); }
-  .chat-loader-sheet.is-right { transform: translate(4px, 3px) rotate(7deg); opacity: 0.7; }
-  .chat-loader-meter:not(.is-measured) .chat-loader-meter-fill { width: 42%; transform: none; opacity: 0.65; }
-  .chat-scroll, .chat-tools, .chat-loader { transition: none; }
-}
-
 .msg { --speaker: var(--muted); margin-bottom: 15px; }
 .msg:last-child { margin-bottom: 0; }
 
@@ -2052,9 +2018,6 @@ body[data-mode="single"] #runAuto { display: none; }
   animation: waiting-breathe 1.6s ease-in-out infinite;
   cursor: progress;
 }
-@media (prefers-reduced-motion: reduce) {
-  .trace-line.is-waiting { animation: none; opacity: 0.8; }
-}
 /* An alarm is a line in the chat, never a modal: something about the run the
    operator cannot act on — a model that wrote at the harness, a worker that went
    outside its folder. Amber like a compaction, for the same reason: news about the
@@ -2117,11 +2080,6 @@ body[data-mode="single"] #runAuto { display: none; }
 @keyframes steer-breathe {
   0%, 100% { opacity: 0.45; }
   50% { opacity: 1; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .is-steer.is-pending .steer-dot { animation: none; opacity: 1; box-shadow: none; }
-  .msg.user.is-steer.is-pending .msg-steer,
-  .trace-line.is-steer.is-pending .msg-steer { animation: none; opacity: 0.7; }
 }
 /* A worker's lease: the one chat line with a clock. Yellow, the same as Synapse's
    own messages — the line is the harness speaking, not the operator. It counts
@@ -3217,12 +3175,6 @@ body.is-stopping .chat-dock { animation: stop-glow 0.7s ease-in-out infinite; }
   0%, 100% { box-shadow: inset 0 0 0 2px rgba(240, 86, 63, 0.45), 0 0 18px rgba(240, 86, 63, 0.16); }
   50% { box-shadow: inset 0 0 0 2px rgba(240, 86, 63, 0.95), 0 0 28px rgba(240, 86, 63, 0.42); }
 }
-@media (prefers-reduced-motion: reduce) {
-  body.is-stopping .chat-dock, #stopBtn.is-stopping {
-    animation: none; box-shadow: inset 0 0 0 2px var(--red);
-  }
-}
-
 /* The first Stop is graceful; this is the sentence that says so, in the corner
    the operator is looking at, with a red edge that matches the glow. */
 .stop-notice {
@@ -3254,9 +3206,6 @@ body.is-paused .chat-dock { animation: pause-glow 1.6s ease-in-out infinite; }
 @keyframes pause-glow {
   0%, 100% { box-shadow: inset 0 0 0 2px rgba(237, 194, 90, 0.35), 0 0 16px rgba(237, 194, 90, 0.12); }
   50% { box-shadow: inset 0 0 0 2px rgba(237, 194, 90, 0.8), 0 0 26px rgba(237, 194, 90, 0.3); }
-}
-@media (prefers-reduced-motion: reduce) {
-  body.is-paused .chat-dock { animation: none; box-shadow: inset 0 0 0 2px var(--yellow); }
 }
 .pause-notice {
   /* Below the chat's own corner: the jump buttons own the top-right of the transcript, and a
@@ -4259,11 +4208,6 @@ body:has(.modal-backdrop:not([hidden])) { overflow: hidden; }
   line-height: 13px; padding: 0 5px; font-size: 9px;
 }
 
-/* ── 17. reduced motion ────────────────────────────────────────────────── */
-@media (prefers-reduced-motion: reduce) {
-  .status-dot.warn, .status-dot.live { animation: none; }
-}
-
 /* ── 18. scrollbars ────────────────────────────────────────────────────── */
 /* Slim, dark, no stepper arrows. Chromium stops drawing its native scrollbars as
    soon as ::-webkit-scrollbar is styled, which is what removes the Windows arrow
@@ -4584,9 +4528,6 @@ body { overflow-anchor: none; }
   0%, 100% { opacity: 1; text-shadow: 0 0 4px rgba(240, 86, 63, 0.95), 0 0 11px rgba(240, 86, 63, 0.6); }
   50% { opacity: 0.7; text-shadow: 0 0 2px rgba(240, 86, 63, 0.45); }
 }
-@media (prefers-reduced-motion: reduce) {
-  .status-version.is-offline { animation: none; text-shadow: 0 0 4px rgba(240, 86, 63, 0.9), 0 0 10px rgba(240, 86, 63, 0.5); }
-}
 /* The primary button is the one control that must stop looking pressable. A violet
    fill at 45% opacity still reads as the lit thing in the dock, so offline it turns
    into the same grey as a dead icon. */
@@ -4796,9 +4737,6 @@ body.is-offline .perm-actions .btn { cursor: not-allowed; }
 }
 @keyframes wait-sheen { from { background-position: 120% 0; } to { background-position: -120% 0; } }
 @keyframes wait-breathe { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) {
-  .msg-wait .msg-body::after { animation: none; opacity: 0.7; }
-}
 .msg-wait .msg-wait-note { display: block; color: var(--muted); line-height: 1.5; }
 /* A mode switch with a persona leaves one quiet harness note, not a modal. */
 .msg-mode-note .msg-body { display: flex; flex-direction: column; gap: 6px; }
@@ -4823,10 +4761,6 @@ body.is-offline .perm-actions .btn { cursor: not-allowed; }
   to { opacity: 1; transform: none; }
 }
 .is-arriving { animation: line-in 200ms cubic-bezier(0.22, 0.61, 0.36, 1) both; }
-@media (prefers-reduced-motion: reduce) {
-  .is-arriving { animation: none; }
-}
-
 /* A lease wears the tool card it is: the card is the shape the operator knows, and the clock
    in its head is the number they asked for. Yellow, like the live path, because this is the
    one card about time passing; the dot breathes while the lease is held. */

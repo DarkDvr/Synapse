@@ -917,7 +917,6 @@ export function drawActivePath() {
     // from the Architect, then across into the worker's edge.
     const path = `M ${x} ${y0} L ${x} ${y1} L ${x1} ${y1}`;
 
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     // Even pitch rather than a fixed count: a long path gets more ants, so the
     // beads read as one dotted line the whole way, and the speed stays constant
     // instead of the ants sprinting down a short path and crawling down a long one.
@@ -928,11 +927,9 @@ export function drawActivePath() {
     // the pitch still scales with it and a longer path keeps the same apparent
     // speed.
     const DUR = Math.max(2.2, len / 90);
-    const ants = reduce
-      ? ''
-      : Array.from({ length: COUNT }, (_, i) =>
-          `<circle r="2.8"><animateMotion dur="${DUR.toFixed(2)}s" begin="${(i * DUR / COUNT).toFixed(2)}s" repeatCount="indefinite" path="${path}"></animateMotion></circle>`,
-        ).join('');
+    const ants = Array.from({ length: COUNT }, (_, i) =>
+      `<circle r="2.8"><animateMotion dur="${DUR.toFixed(2)}s" begin="${(i * DUR / COUNT).toFixed(2)}s" repeatCount="indefinite" path="${path}"></animateMotion></circle>`,
+    ).join('');
 
     // No arrowhead: the moving beads already say which way the work is flowing,
     // and a second mark at the card's edge read as clutter against the border.

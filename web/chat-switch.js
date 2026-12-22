@@ -91,9 +91,6 @@ export function noteChatLoadStage(phase, { count = 0 } = {}) {
   paintLoaderNote();
 }
 
-const reducedMotion = () =>
-  Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
-
 function showLoader() {
   if (!active || loaderShownAt) return;
   loaderShownAt = Date.now();
@@ -134,11 +131,10 @@ export function beginChatSwitch() {
   }
   active = true;
   state.switching = true;
-  const calm = reducedMotion();
   const now = Date.now();
-  coveredAt = now + (calm ? 0 : CHAT_COVER_MS);
-  loaderAt = now + (calm ? 0 : CHAT_LOADER_AFTER_MS);
-  loaderMinMs = calm ? 0 : CHAT_LOADER_MIN_MS;
+  coveredAt = now + CHAT_COVER_MS;
+  loaderAt = now + CHAT_LOADER_AFTER_MS;
+  loaderMinMs = CHAT_LOADER_MIN_MS;
   loaderShownAt = 0;
   const dock = $('chatDock');
   dock?.classList.add('is-switching');

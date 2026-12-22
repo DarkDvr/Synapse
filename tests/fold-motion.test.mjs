@@ -1,4 +1,4 @@
-// A fold opens and closes over 500ms, and a page that asks for no motion still snaps.
+// A fold opens and closes over 250ms, regardless of the OS reduced-motion setting.
 //
 // This is the mechanism only — a height driven by hand, because `<details>` renders nothing
 // while it is closed. What it looks like is the operator's judgement; that it starts, lasts
@@ -45,14 +45,16 @@ test('closing keeps the fold open until the body has shrunk, then closes it', as
   assert.equal(body.style.height, '');
 });
 
-test('a page that asks for reduced motion snaps, and the module leaves it alone', async () => {
+test('a page that asks for reduced motion still gets the same 250ms fold', async () => {
   const { window } = installPage();
   window.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} });
-  const { animateFold } = await import('../web/folds.js');
+  const { animateFold, FOLD_MS } = await import('../web/folds.js');
   const { details, body } = fold();
-  assert.equal(animateFold(details, body), false);
-  assert.equal(details.open, false, 'the fold was opened by the animation');
-  assert.ok(!body.style.transition, 'the reduced-motion path touched the element');
+  assert.equal(animateFold(details, body), true);
+  assert.equal(details.open, true, 'the fold was not opened for its animation');
+  assert.match(String(body.style.transition), /height 250ms/, 'the OS preference skipped the fold animation');
+  await new Promise((r) => setTimeout(r, FOLD_MS + 140));
+  assert.equal(body.style.height, '', 'the reduced-motion setting left the height behind');
 });
 
 // The thinking pane is a different shape on each side of its toggle, so it moves as a box
@@ -72,13 +74,15 @@ test('the pane helper grows a box from nothing and reports when it is done', asy
   assert.equal(box.style.height, '');
 });
 
-test('the pane helper still calls back when motion is off, so the state still flips', async () => {
+test('the pane helper still animates and calls back when the OS asks for reduced motion', async () => {
   const { window } = installPage();
   window.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} });
-  const { animateHeight } = await import('../web/folds.js');
+  const { animateHeight, FOLD_MS } = await import('../web/folds.js');
   const box = new FakeElement('', 'div');
   let done = false;
-  assert.equal(animateHeight(box, 200, () => { done = true; }, 0), false);
-  assert.equal(done, true, 'a reduced-motion page would never finish the toggle');
-  assert.ok(!box.style.height, 'the reduced-motion path touched the element');
+  assert.equal(animateHeight(box, 200, () => { done = true; }, 0), true);
+  assert.equal(box.style.height, '200px', 'the OS preference skipped the pane animation');
+  await new Promise((r) => setTimeout(r, FOLD_MS + 140));
+  assert.equal(done, true, 'the pane animation never called back');
+  assert.equal(box.style.height, '', 'the pane animation left its height behind');
 });

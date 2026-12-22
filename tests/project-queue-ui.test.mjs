@@ -107,7 +107,7 @@ test('a queued project replaces its stalled dot with the queue number, and regai
   assert.match(row('b'), /class="tree-live on stalled"/, 'the stall mark is back when it is still the current state');
 });
 
-test('the ring spins around a stationary tabular number, and stops turning under reduced motion', () => {
+test('the ring spins around a stationary tabular number, whatever the OS motion setting', () => {
   const base = /\.tree-queue \{([\s\S]*?)\}/.exec(css);
   assert.ok(base, 'there is a queue ring rule');
   assert.match(base[1], /width: 18px; height: 18px/, 'a small circle in the old stall slot');
@@ -119,7 +119,7 @@ test('the ring spins around a stationary tabular number, and stops turning under
   assert.match(ring[1], /border-radius: 50%/);
   assert.match(ring[1], /animation: queue-turn 1\.15s linear infinite/);
   assert.match(css, /@keyframes queue-turn \{[\s\S]*?transform: rotate\(360deg\)/);
-  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\s*\.tree-queue::before \{ animation: none; \}/);
+  assert.doesNotMatch(css, /prefers-reduced-motion/, 'the OS motion setting must not stop the queue ring');
 });
 
 test('resource snapshots repaint the rail both live and from the periodic refresh', () => {

@@ -336,7 +336,7 @@ contract('a moved project slides, and the model picker is six characters wider',
   // 7 Nov: the move lives in the project menu's module.
   const js = read('web/project-menu.js');
   assert.match(js, /row\.animate\(\[\{ transform: `translateY\(\$\{dy\}px\)` \}/);
-  assert.match(js, /prefers-reduced-motion/);
+  assert.doesNotMatch(js, /prefers-reduced-motion/, 'the OS motion setting must not skip the row slide');
   const css = read('web/synapse.css');
   assert.match(css, /\.model-search \{[^}]*width: 30ch/);
 });

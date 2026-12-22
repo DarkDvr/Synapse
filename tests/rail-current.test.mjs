@@ -54,7 +54,7 @@ test('the open row steps out of the rail, marked by an arrow, in 150ms', () => {
   // Movement is a transform, so the rail does not reflow and the tape and ring travel
   // with the row.
   assert.doesNotMatch(rule[1], /margin-left/, 'not a margin: that would reflow');
-  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{[\s\S]*?\.tree-project::after \{ transition: none; \}/);
+  assert.doesNotMatch(css, /prefers-reduced-motion/, 'the OS motion setting must not skip the step or the arrow');
 
   // The arrow: a green triangle in the gutter the step left behind, on the wrapper
   // (a working row clips its own edges to keep its tape in).

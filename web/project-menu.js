@@ -150,9 +150,7 @@ export async function toggleProjectArchive(id) {
 /** Move a project up or down the rail. The order lives in the registry file. */
 export async function moveProject(id, delta) {
   // Where every row was, so the rows that swap slide into place instead of
-  // teleporting. Two lines of transforms, no dependency, and the motion is
-  // skipped for anyone who asked for less of it.
-  const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+  // teleporting. Two lines of transforms, no dependency.
   const before = new Map(
     [...document.querySelectorAll('[data-project-row]')].map((row) => [
       row.dataset.projectRow,
@@ -168,7 +166,6 @@ export async function moveProject(id, delta) {
     toast('Could Not Move The Project', err.message);
     return;
   }
-  if (calm) return;
   for (const row of document.querySelectorAll('[data-project-row]')) {
     const was = before.get(row.dataset.projectRow);
     if (was === undefined) continue;

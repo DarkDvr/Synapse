@@ -236,14 +236,12 @@ export function resetRemoveExchange() {
  * The height is measured first and written as a keyframe: CSS cannot animate to
  * `height: auto`, and a class that merely hid the posts would make the conversation
  * jump. The reduction of the scroll box is what makes what remains above slide down
- * to the composer. A reader with reduced motion gets the same removal without the
- * slide.
+ * to the composer.
  */
 function collapseExchange(nodes) {
   return new Promise((resolve) => {
     if (!nodes.length) return resolve();
-    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (reduced || typeof nodes[0]?.animate !== 'function') return resolve();
+    if (typeof nodes[0]?.animate !== 'function') return resolve();
     let left = nodes.length;
     const done = () => {
       left -= 1;

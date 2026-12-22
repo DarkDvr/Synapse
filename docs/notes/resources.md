@@ -203,7 +203,7 @@ queued request keeps its first request's position, and projects holding a lease 
 not waiting. `queuedProjectFor(snapshot, directory)` matches the row to its entry. A queued
 project paints `.has-work` so it wears the yellow working border and moving tape before its
 turn is granted. Its queue number is `.tree-queue`: a small yellow tabular digit in a ring
-that spins around the stationary number (stops under reduced motion). It sits in the old
+ that spins around the stationary number (always spins, ignoring reduced motion). It sits in the old
 stalled-dot slot and replaces that dot while the project is queued — never both. The queue
 number disappears when its request leaves the snapshot; a still-stalled project then shows
 its red dot again. Live resource events and the four-second read-only refresh both repaint

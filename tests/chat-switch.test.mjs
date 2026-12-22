@@ -76,12 +76,17 @@ test('a later target still gets the loader after the earlier target was ready', 
   curtain.finishChatSwitch();
 });
 
-test('reduced motion shows the static status without waiting on fade clocks', async () => {
+test('the OS reduced-motion setting does not skip the switch curtain or its loader', async () => {
   page.window.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} });
   const dock = page.el('chatDock');
   curtain.beginChatSwitch();
+  assert.equal(dock.classList.contains('is-waiting'), false, 'the loader appeared before its delay');
+  await sleep(170);
   assert.equal(dock.classList.contains('is-waiting'), true);
+  curtain.chatSwitchReady();
+  const started = Date.now();
   await curtain.waitForChatSwitch();
+  assert.ok(Date.now() - started >= 80, 'the loader vanished before its minimum stay');
   curtain.finishChatSwitch();
 });
 

@@ -195,7 +195,7 @@ without a word …"). Twice in a row, then a note to the operator and no more as
 | K3 | spacing is in line units (¼, ½, 1, 2), not ad-hoc pixels. P: the Compacting line's inset does not match a post's |
 | K4 | both layouts (wide, stacked), the zoom control and every font size are the same design, measured at 1280/1460/1600 |
 | K5 | no horizontal scrollbar ever; the scrollbar gutter is stable; long words wrap or scroll inside their own block |
-| K6 | motion: 120ms for a fold or a card, 200ms for a row that has just arrived; ease-out, opacity/transform/height only; a row's slide moves nothing around it; honour reduced motion |
+| K6 | motion: 120ms for a fold or a card, 200ms for a row that has just arrived; ease-out, opacity/transform/height only; a row's slide moves nothing around it; always animate, ignoring the OS reduced-motion setting |
 
 ### L. What survives, and time
 

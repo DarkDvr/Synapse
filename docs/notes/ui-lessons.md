@@ -36,14 +36,18 @@ the grid can make definite. `panel.css` owns the two-column stage now.
 - **The live path is one colour: yellow.** A 2.5px yellow stroke with yellow beads
   separated by their glow (`drop-shadow`), because the beads used to be orange and
   two hues on one thin line read as a colour bug. Delegation cards wear the same
-  yellow while in flight, and **red means blocked and nothing else**.
+  yellow while in flight, and **red means blocked and nothing else**. The beads always
+  travel; the OS reduced-motion setting is deliberately ignored (22 Dec).
+  The locked Summit baseline's global `prefers-reduced-motion` override uses
+  `!important`, so `web/motion-policy.js` removes that one rule from the live CSSOM at
+  boot; the vendor file stays untouched.
 - **The working mark is construction tape:** wide black and yellow bands at 50%,
   running left to right along the bottom edge, with a plain yellow border above it,
   at a brisk 1.7s per pattern period. It marks `.has-work` on a project row and
   `.is-working` on a card — the card only while its own turn runs, not while it
   waits. It replaced the amber wash and the 2px conic arc that lapped the
   perimeter (2 Dec, the operator's pick from five edge treatments: the tape alone,
-  no border animation). Reduced motion keeps the tape and stops it.
+  no border animation). It always runs; the OS reduced-motion setting is ignored (22 Dec).
   Two rules earned here: the layer is one whole pattern-period wider than the box
   and moves by **transform**, because `background-position` rounds to whole device
   pixels and hitched a pixel at every wrap; and a demonstration of a moving mark
@@ -140,8 +144,9 @@ columns and two rows at every window size:
   `Opening conversation` status waits 140ms and stays at least 150ms, so a fast load never
   flashes it. The reveal is 180ms. Only `opacity` transitions, and the load-bearing box
   stays put: `chat-view` wraps the transcript and loader, while the dock border, cards,
-  rail and composer keep their geometry. `prefers-reduced-motion` removes the waits and
-  the animations. Each `openSession` carries its own `sessionAsked` ticket and checks it after
+  rail and composer keep their geometry. The waits and animations always run, whatever
+  the OS reduced-motion setting says (22 Dec). Each `openSession` carries its own
+  `sessionAsked` ticket and checks it after
   every await; a stale open cannot paint, scroll or lift the curtain. `projects.js` gives
   each rail click an `openIntent`, shares one `creatingChats` promise per project, and
   only the newest intent opens the created session. Polls do not draw during a switch:

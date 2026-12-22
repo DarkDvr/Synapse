@@ -13,28 +13,17 @@
 // - the page holds its redraws for the length of the animation, because a redraw replaces the
 //   element being animated. Without that, a fold could not be closed at all while the thinking
 //   pane was writing: every delta drew it back open (19 Nov).
-//
-// A page that asks for reduced motion gets the browser's own snap: this module does nothing.
-
 /** How long a fold takes. The operator asked for twice as fast as the first 500ms. */
 export const FOLD_MS = 250;
-
-const motionOff = () => {
-  try {
-    return Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
-  } catch {
-    return false;
-  }
-};
 
 /**
  * Grow or shrink one fold's body, then put the element back the way it was.
  *
- * Returns false when the fold was not animated — reduced motion, or a body that is not there
- * — so the caller knows to let the browser do its own thing.
+ * Returns false when there is no body to animate, so the caller knows to let the browser
+ * do its own thing.
  */
 export function animateFold(details, body) {
-  if (!details || !body || motionOff()) return false;
+  if (!details || !body) return false;
   const opening = !details.open;
   const start = opening ? 0 : body.getBoundingClientRect().height;
   if (opening) details.open = true;
@@ -67,7 +56,7 @@ export function animateFold(details, body) {
  * the element is already at its full size and has to come in from nothing.
  */
 export function animateHeight(el, to, done, from = null) {
-  if (!el || motionOff()) {
+  if (!el) {
     if (done) done();
     return false;
   }

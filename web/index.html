@@ -17,6 +17,9 @@
        role cards' two rows. Kept apart from the theme so the layout is one file to
        read. -->
   <link rel="stylesheet" href="/panel.css" />
+  <!-- The locked Summit baseline has a global reduced-motion override with !important.
+       Drop that one rule before first paint: Synapse always uses its animations. -->
+  <script src="/motion-policy.js"></script>
 </head>
 <body class="dark" data-view="none" data-ground="nebula">
 <!-- The first Stop is graceful: the AI finishes the step, then ends. This says so

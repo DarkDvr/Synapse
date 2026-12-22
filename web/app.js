@@ -866,8 +866,8 @@ function settleBottomLine(scroller, anchor, interfered) {
   const onEnd = (event) => { if (event.propertyName === 'grid-template-columns') finish(); };
   const stage = $('stage');
   stage?.addEventListener('transitionend', onEnd);
-  // Fallback for reduced motion and for a switch with no transition running at
-  // all: the same settle, once, a little after the click.
+  // Fallback for a switch with no transition running at all: the same settle,
+  // once, a little after the click.
   const timer = setTimeout(finish, 400);
   raf = requestAnimationFrame(hold);
 }
