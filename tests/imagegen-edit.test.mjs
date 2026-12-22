@@ -118,7 +118,7 @@ test('an edit leaves the template\'s own sampler settings alone', () => {
   assert.equal(g['459:458'].inputs.scheduler, 'simple');
 });
 
-test('without a custom resolution the switch and template Ints are left alone', () => {
+test('without a custom resolution or a known baseline the template size is left alone', () => {
   const g = buildEditGraph(editTemplate(), { prompt: 'x', references: ['a.png'] });
   assert.equal(g['459:1197'].inputs.switch, false, 'input image resolution remains selected');
   assert.deepEqual(g['459:1197'].inputs.on_false, ['459:474', 2]);
@@ -126,6 +126,39 @@ test('without a custom resolution the switch and template Ints are left alone', 
   assert.equal(g['1188:1180'].inputs.Number, '2160', 'Output Height was not overwritten');
   assert.deepEqual(g['459:458'].inputs.latent_image, ['459:1197', 0], 'the original switch still feeds the sampler');
   assert.equal(g.synapse_latent, undefined, 'no latent was injected');
+});
+
+test('with no custom size a known baseline keeps its exact pixels instead of shrinking', () => {
+  const t = editTemplate();
+  const before = JSON.stringify(t);
+  const g = buildEditGraph(t, {
+    prompt: 'x',
+    references: ['a.png'],
+    baselineSize: { width: 2160, height: 1216 },
+  });
+  assert.equal(g['459:1197'].inputs.switch, true, 'the exact-size latent branch is selected');
+  assert.equal(g['1188:1181'].inputs.Number, '2160');
+  assert.equal(g['1188:1180'].inputs.Number, '1216');
+  assert.equal(g['1123'].inputs.width, 0, 'the reference resize keeps its own width');
+  assert.equal(g['1123'].inputs.height, 0, 'the reference resize keeps its own height');
+  assert.equal(g['459:474'].inputs.resolution, 0, 'the encoder keeps references at their own size');
+  assert.equal(JSON.stringify(t), before, 'the template itself is untouched');
+});
+
+test('native edit sizing is copied onto every extra reference as well', () => {
+  const g = buildEditGraph(editTemplate(), {
+    prompt: 'x',
+    references: ['one.png', 'two.png'],
+    baselineSize: { width: 2160, height: 1216 },
+  });
+  assert.equal(g['1123'].inputs.width, 0);
+  assert.equal(g['1123'].inputs.height, 0);
+  const feed = g['459:474'].inputs['images.image_2'];
+  assert.ok(Array.isArray(feed), 'second reference is wired');
+  assert.equal(g[feed[0]].class_type, 'ImageResizeKJv2');
+  assert.equal(g[feed[0]].inputs.width, 0);
+  assert.equal(g[feed[0]].inputs.height, 0);
+  assert.notEqual(feed[0], '1123');
 });
 
 test('without a custom resolution the switch flag is not written at all', () => {
@@ -136,7 +169,13 @@ test('without a custom resolution the switch flag is not written at all', () => 
 });
 
 test('a reasonable custom resolution is written as given and flips only the size switch', () => {
-  const g = buildEditGraph(editTemplate(), { prompt: 'x', references: ['a.png'], width: 1600, height: 900 });
+  const g = buildEditGraph(editTemplate(), {
+    prompt: 'x',
+    references: ['a.png'],
+    baselineSize: { width: 2160, height: 1216 },
+    width: 1600,
+    height: 900,
+  });
   assert.equal(g['459:1197'].inputs.switch, true, 'custom output resolution is selected');
   assert.equal(g['1188:1181'].inputs.Number, '1600', 'a non-preset width is used as given');
   assert.equal(g['1188:1180'].inputs.Number, '900', 'a non-preset height is used as given');
@@ -144,6 +183,9 @@ test('a reasonable custom resolution is written as given and flips only the size
   assert.deepEqual(g['459:1198'].inputs.height, ['1188:1180', 0]);
   assert.deepEqual(g['459:458'].inputs.latent_image, ['459:1197', 0]);
   assert.equal(g.synapse_latent, undefined, 'no second latent was added');
+  assert.equal(g['1123'].inputs.width, 1200, 'a custom size keeps the template reference cap');
+  assert.equal(g['1123'].inputs.height, 1200);
+  assert.deepEqual(g['459:474'].inputs.resolution, ['459:1190', 1], 'custom sizes keep the template budget');
 });
 
 test('custom edit resolution accepts only bounded positive whole width and height together', () => {
@@ -334,7 +376,7 @@ const fakePng = () => {
   return head;
 };
 
-test('an edit uploads its references, applies a custom size, and moves the picture into the project', async () => {
+test('an edit uploads its references, applies its size, and moves the picture into the project', async () => {
   const project = fs.mkdtempSync(path.join(os.tmpdir(), 'synapse-edit-project-'));
   const comfy = fs.mkdtempSync(path.join(os.tmpdir(), 'synapse-edit-comfy-'));
   const output = path.join(comfy, 'output');
@@ -429,6 +471,29 @@ test('an edit uploads its references, applies a custom size, and moves the pictu
     assert.equal(fs.existsSync(path.join(input, seen.uploads[0].subfolder)), false, 'the upload folder is gone');
     const left = path.join(output, 'Synapse');
     assert.equal(fs.existsSync(left) ? fs.readdirSync(left).length : 0, 0, 'nothing of ours stays in the renderer folder');
+
+    seen.graph = null;
+    seen.saver = null;
+    seen.saved = null;
+    seen.uploads.length = 0;
+    const native = await renderImage(
+      { url: base, output, keepWarm: true },
+      {
+        mode: 'edit',
+        prompt: 'keep the baseline size',
+        images: [path.join(project, 'one.png')],
+      },
+      { projectDir: project, templateFile },
+    );
+
+    assert.equal(native.ok, true, native.why);
+    assert.deepEqual(native.size, { width: 1440, height: 1800 }, 'the reply follows the baseline file');
+    assert.equal(seen.graph['459:1197'].inputs.switch, true, 'no custom size still selects the exact latent');
+    assert.equal(seen.graph['1188:1181'].inputs.Number, '1440');
+    assert.equal(seen.graph['1188:1180'].inputs.Number, '1800');
+    assert.equal(seen.graph['1123'].inputs.width, 0, 'the baseline is not capped at 1200');
+    assert.equal(seen.graph['1123'].inputs.height, 0);
+    assert.equal(seen.graph['459:474'].inputs.resolution, 0, 'the encoder keeps the baseline resolution');
   } finally {
     server.close();
     fs.rmSync(project, { recursive: true, force: true });

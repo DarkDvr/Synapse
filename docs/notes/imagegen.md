@@ -209,7 +209,7 @@ An edit is a second workflow (`imagegen.editWorkflow`, default
 `data\comfy\synapse_image_edit_api.json`) and a second tool, `imagegen_edit`. The graph is
 the operator's, in the same API format; the reference images are the interface.
 
-**The current export (21 Dec).** `data\comfy\synapse_image_edit_api.json` is the operator's
+**The current export (21 Dec; native-size fix 22 Dec).** `data\comfy\synapse_image_edit_api.json` is the operator's
 new `Qwen Image Edit 2.1 Synapse` export. It has no SeedVR2 nodes and ends in a plain
 `SaveImage`, so the tool moves the file from ComfyUI's `output\Synapse\<job>...` into the
 project. The `Lora Loader Stack (rgthree)` node `1214` is cleared before every edit, then the
@@ -218,19 +218,33 @@ model's optional `loras` entries fill its four slots exactly as on `imagegen_cre
 The expanded `ComfySwitchNode` `459:1197` ("Custom Image Resolution") is the
 `Use Custom Image Resolution` switch from the editor's `Image Edit (Qwen Image 2.1)` node:
 
-- `switch: false` (the template's default) takes `on_false` from the text encoder's output 2,
-  so the edit uses the input image's own resolution. With no `width` and `height` arguments,
-  Synapse does not write the switch or the Output Width/Height Int nodes.
-- Passing both `width` and `height` sets `switch: true` and writes the two Int nodes
+- `switch: false` (the template's default) takes `on_false` from the text encoder's output 2.
+  On its own that branch does **not** keep the input's own resolution: the export passes the
+  reference through an `ImageResizeKJv2` set to 1200×1200, then links the encoder's pixel
+  budget (`TextEncodeQwenImage21.resolution`, normally 0) to the resized picture's height
+  through Crystools' `Get resolution` output 1. On 22 Dec four Adamant blueprint edits came
+  in at 2160×1216 with no `width`/`height` and all four came back 896×512. The chain is
+  2160×1216 → 1200×676 at the fixed 1200×1200 fit, then the encoder treats height 676 as a
+  square pixel budget and computes 896×512, preserving shape in 32-pixel steps. That is the
+  latent the sampler draws at, not a preview scale.
+- With no `width`/`height`, Synapse now reads the baseline's header and, for this Qwen 2.1
+  workflow, preserves those exact pixels when building the copy: it resets every reference
+  chain's `ImageResizeKJv2` to `width: 0, height: 0` (keep its own size), sets the encoder's
+  `resolution` to `0` (its own-size mode), flips the switch to `true`, and writes the
+  baseline dimensions into the Output Width/Height Int nodes. Extra references copy that
+  same chain. The operator's template file is not edited.
+- Passing both `width` and `height` still sets `switch: true` and writes the two Int nodes
   (`1188:1181`, `1188:1180`) as given — there is no preset list and no snapping. The custom
   output is bounded at **2560 pixels on either side and 4,194,304 pixels (about 4.2 Mpx) in
   total**, chosen for Qwen Image Edit 2.1 on the 16 GB card. A larger request fails the tool
   call before upload, permission or rendering, says what the cap is, and asks for a smaller
-  resolution. Giving only one of width/height is refused too.
+  resolution. Giving only one of width/height is refused too. A custom-size call keeps the
+  template's 1200×1200 reference fit and its linked encoder budget.
 
-Every reference still copies the template's `ImageResizeKJv2` chain, so all input pictures go
-through the operator's own automatic 1200×1200 resize. The old reference-canvas and
-output-scale notes below describe the 17 Dec export and are superseded by this one.
+Every reference still copies the template's `ImageResizeKJv2` chain: custom-size calls keep
+its 1200×1200 cap, while an unspecified-size call resets it to `0×0` so every reference keeps
+its own pixels. The old reference-canvas and output-scale notes below describe the 17 Dec
+export and are superseded by this one.
 
 **Say what changes, not what stays (11 Dec, from the operator's own test).** A model listed the
 chair, the table and the walls — everything it wanted kept — and the render was no better for

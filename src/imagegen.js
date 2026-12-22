@@ -865,6 +865,35 @@ function customResolutionSwitch(graph, sampler) {
 }
 
 /**
+ * Keep an edit at the baseline's own pixels when the template itself would shrink it.
+ *
+ * Qwen Image Edit 2.1's text encoder takes a pixel budget named `resolution`; the 21 Dec
+ * export feeds it the height of an already 1200×1200-fitted reference. An input of
+ * 2160×1216 becomes 1200×676 there, then the encoder turns a budget of 676 into 896×512.
+ * When no output size was asked for, reset the reference resize to zero (keep its own
+ * pixels), set the encoder budget to zero (its own-size mode), and use the template's
+ * custom latent for the exact baseline dimensions. Extra references copy this same chain.
+ */
+function keepBaselineSize(graph, encoder, first, custom, baseline) {
+  if (encoder.class_type !== 'TextEncodeQwenImage21') return false;
+  const width = Number(baseline?.width);
+  const height = Number(baseline?.height);
+  if (!(width > 0) || !(height > 0)) return false;
+  for (const id of first.chain) {
+    const node = graph[id];
+    if (node?.class_type === 'ImageResizeKJv2' && node.inputs) {
+      node.inputs.width = 0;
+      node.inputs.height = 0;
+    }
+  }
+  if ('resolution' in encoder.inputs) encoder.inputs.resolution = 0;
+  custom.node.inputs.switch = true;
+  writeSide(graph, custom.latent.inputs, 'width', width);
+  writeSide(graph, custom.latent.inputs, 'height', height);
+  return true;
+}
+
+/**
  * Turn the edit template into the graph for one attempt.
  *
  * The copy is Synapse's; the template is never edited in place. What happens here, and
@@ -874,9 +903,9 @@ function customResolutionSwitch(graph, sampler) {
  *    sampler's `positive` — a `PrimitiveStringMultiline` in this workflow, so the wire
  *    stays a wire;
  *  * the seed goes on the sampler's own field, `seed` for a `KSampler`;
- *  * with no custom size the template's resolution switch is left as saved, so
- *    the editor uses the input picture's own size; with a reasonable custom size
- *    the switch is set true and its width/height Int nodes are written as given;
+ *  * with a custom size the switch is set true and its width/height Int nodes are
+ *    written as given; with no size and a known baseline, a Qwen 2.1 template is
+ *    kept at the baseline's exact pixels rather than its 1200-capped reference size;
  *  * the first reference is the baseline and the rest are modifiers: image 1 takes the
  *    template's own chain, every other image gets a copy of it;
  *  * a reference input nobody gave is deleted rather than left wired to a stale picture;
@@ -891,6 +920,7 @@ export function buildEditGraph(template, opts = {}) {
     seed,
     width,
     height,
+    baselineSize,
     prefix,
     folder = '',
     references = [],
@@ -929,6 +959,19 @@ export function buildEditGraph(template, opts = {}) {
   }
   if (!references.length) throw new Error('An edit needs at least one image.');
 
+  const resolution = parseEditResolution(width, height);
+  const custom = customResolutionSwitch(graph, sampler);
+  if (resolution && !custom) {
+    throw new Error(
+      "The edit workflow has no custom output-resolution switch wired into the sampler's latent, " +
+        'so Synapse cannot apply the requested width and height. Leave both out to use the ' +
+        "input image's own resolution, or use an edit export that carries that switch.",
+    );
+  }
+  if (!resolution && custom && baselineSize) {
+    keepBaselineSize(graph, encoder, first, custom, baselineSize);
+  }
+
   for (let n = 0; n < references.length; n += 1) {
     const name = String(references[n]);
     if (n === 0) {
@@ -957,16 +1000,7 @@ export function buildEditGraph(template, opts = {}) {
     if (m && Number(m[1]) > references.length) delete encoder.inputs[input];
   }
 
-  const resolution = parseEditResolution(width, height);
   if (resolution) {
-    const custom = customResolutionSwitch(graph, sampler);
-    if (!custom) {
-      throw new Error(
-        "The edit workflow has no custom output-resolution switch wired into the sampler's latent, " +
-          'so Synapse cannot apply the requested width and height. Leave both out to use the ' +
-          "input image's own resolution, or use an edit export that carries that switch.",
-      );
-    }
     custom.node.inputs.switch = true;
     writeSide(graph, custom.latent.inputs, 'width', resolution.width);
     writeSide(graph, custom.latent.inputs, 'height', resolution.height);
@@ -1365,6 +1399,10 @@ export async function renderImage(cfg, call, options = {}) {
   } else {
     size = fitSize(call.width, call.height, createModel);
   }
+  const baselineSize =
+    edit && !size && Array.isArray(call.images) && call.images.length
+      ? imageSize(String(call.images[0]))
+      : null;
   const job = jobName(projectDir);
   // Where the picture will be written. A save node that takes a folder is pointed at the
   // project itself, so ComfyUI writes the picture where the model reads it and there is
@@ -1436,6 +1474,7 @@ export async function renderImage(cfg, call, options = {}) {
             seed,
             width: size?.width,
             height: size?.height,
+            baselineSize,
             prefix,
             folder,
             references,
