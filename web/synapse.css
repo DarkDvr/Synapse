@@ -2300,9 +2300,9 @@ body[data-mode="single"] #runAuto { display: none; }
   margin: 5px 0 0;
   font-size: var(--chat-fs); line-height: 1.55; color: #d3d6db;
 }
-/* A post's own clock takes the empty line above its prose, at the right, so the text
-   never flows around it. Mid-turn statements leave that gap (20px), and the closing
-   statement leaves one chat-size line on each side of its rule. */
+/* A mid-turn statement's clock takes the empty line above its prose, at the right,
+   so the text never flows around it. The closing statement's clock instead rides the
+   first line of its prose; its rule keeps the around-the-post gap below. */
 .msg-answer-time {
   position: absolute; right: 0;
   bottom: calc(100% + max(2px, calc(10px - var(--chat-fs) * 0.4)));
@@ -2320,20 +2320,20 @@ body[data-mode="single"] #runAuto { display: none; }
 /* The work ends where the closing statement begins: the break in the speaker's vertical
    line is capped by a thin grey rule at the answer's first line, so the reply reads as its
    own block even at a glance (6 Dec). Grey, not the speaker colour — the rule is a
-   boundary, not more of the answer. Two chat-size lines hold the rule between the work and
-   the closing post, with the post's own time in the lower half above the text. */
+   boundary, not more of the answer. The gap is 30% wider than the old 20px, and the text
+   sits below the line. */
 .msg.assistant .msg-answer.is-closing {
   border-left: 2px solid var(--speaker); padding-left: 10px; padding-top: 0;
-  margin-top: calc(var(--chat-fs) * 2); position: relative;
+  margin-top: 30px; position: relative;
 }
-.msg.assistant .msg-answer.is-closing.is-answer { margin-top: calc(var(--chat-fs) * 2); }
-/* The rule sits in the gap the work leaves, not on the answer's first line: one chat line
-   above it and one below it, so the speaker's line breaks around the rule exactly as it does
+.msg.assistant .msg-answer.is-closing.is-answer { margin-top: 30px; }
+/* The rule sits in the gap the work leaves, not on the answer's first line: 15px above
+   it, 15px below it, so the speaker's line breaks around the rule exactly as it does
    between two posts (13 Dec — the operator read this one as the wrong design). */
 .msg.assistant .msg-answer.is-closing::before {
   content: '';
   position: absolute;
-  top: calc(var(--chat-fs) * -1); left: -2px; right: 0;
+  top: -15px; left: -2px; right: 0;
   /* The same rule the post divider draws (`.msg + .msg`): one grey, one thickness, so
      the break inside a turn reads as the same kind of break as the one between posts
      rather than as a second, brighter style (12 Dec). */
@@ -2341,7 +2341,10 @@ body[data-mode="single"] #runAuto { display: none; }
   pointer-events: none;
 }
 .msg.assistant .msg-answer.is-closing > .msg-answer-time {
-  bottom: calc(100% + max(1px, calc(var(--chat-fs) * 0.08)));
+  /* On the first line, right-aligned and vertically centred in that line's box. The
+     float reserves its width and the left margin, so prose stops short of it. */
+  position: static; float: right; margin-left: 14px;
+  line-height: calc(var(--chat-fs) * 1.55);
 }
 /* The answer, not the work: a wider gap separates the reply from the reasoning and tool
    cards above it. The speaker's rule is NOT broken for it — a break in the rule reads as

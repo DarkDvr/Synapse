@@ -271,11 +271,13 @@ clock and picker joined into one row.
   header's timestamp is the turn's first step, which can sit screens above a long turn's
   final post. Each part keeps its originating step's `_at` through `groupTurns`; once any
   work (reasoning, a tool card, an error or a hidden-earlier chip) precedes a text part,
-  that part gets `.msg-answer-time` at the right of the empty line above it. It is absolutely
-  positioned out of flow, so the prose never wraps around it: the existing 20px prose gap
-  holds a mid-turn statement's clock, while the closing post's gap and rule scale to one
-  chat-size line on each side (`2 × --chat-fs`, rule at `-1 × --chat-fs`). A turn whose
-  first content is its only text keeps just the header stamp — no duplicate clock above it.
+  that part gets `.msg-answer-time`. A mid-turn statement's clock sits at the right of the
+  empty line above it: absolutely positioned out of flow inside the existing 20px prose
+  gap, so text never wraps around it. The closing post's clock instead floats right on its
+  first line with a 14px left margin and the prose line-height, so it centres vertically
+  with the first line and the text wraps clear of it instead of running underneath (22 Dec:
+  sitting alone in the closing gap left it cramped and unanchored). A turn whose first
+  content is its only text keeps just the header stamp — no duplicate clock above it.
 - **An alarm is a break in that merge.** `alarmBreaks()` marks the first Assistant message
   at or after the alarm's time and `groupTurns(…, { breakBefore })` stops merging there, so
   a refusal sits between the step that caused it and the step after it instead of sliding
@@ -1568,9 +1570,9 @@ The ceiling is `clamp(96px, calc(var(--chat-fs) * 11), 34vh)`: it stops growing 
   same glance as the conversation beside it.
 - The worker composer's hint is one word, "Steer". The old sentence wrapped to two lines and
   made the box taller than the row it sits in.
-- The rule that closes a turn is the *same* rule as the post divider: `#2b2e35`, one chat-size
-  line of air above and below (it holds the closing post's own clock under the rule). It was
-  `#4a4e57` with 26px above and 8px below, which read as a second, brighter kind of break.
+- The rule that closes a turn is the *same* rule as the post divider: `#2b2e35`, 15px of air
+  above and below. It was `#4a4e57` with 26px above and 8px below, which read as a second,
+  brighter kind of break.
 - The text box is now exactly one line plus two equal gaps (`2.2em`, padding `0.45em`), so
   nothing lands under the text. It was `2.85` with the min-height's leftover sitting below
   the words, which is why the box never looked centred on its own text.

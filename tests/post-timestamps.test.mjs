@@ -1,5 +1,6 @@
-// A model's later text is its own post inside a turn. It needs its own clock in the
-// empty line above the prose — the header's time belongs to the top of the turn.
+// A model's later text is its own post inside a turn. It needs its own clock: the
+// mid-turn statement uses the empty line above it; the closing statement anchors its
+// clock to the first line so text wraps clear of it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -95,7 +96,7 @@ test('mid-turn and closing posts carry their own step times, not the turn start'
   assert.match(html, /class="msg-time">09:15<\/span><span class="msg-role">Architect/, 'header still shows the turn start');
 });
 
-test('the timestamp owns its empty line instead of floating inside the prose', () => {
+test('mid-turn clocks own their empty line and the closing clock anchors to its first line', () => {
   const css = fs.readFileSync(new URL('../web/synapse.css', import.meta.url), 'utf8');
   assert.match(
     css,
@@ -109,13 +110,13 @@ test('the timestamp owns its empty line instead of floating inside the prose', (
   );
   assert.match(
     css,
-    /\.msg\.assistant \.msg-answer\.is-closing\s*\{[^}]*margin-top:\s*calc\(var\(--chat-fs\) \* 2\)[^}]*position:\s*relative/,
-    'the closing gap scales with chat text for the clock and rule',
+    /\.msg\.assistant \.msg-answer\.is-closing\s*\{[^}]*margin-top:\s*30px[^}]*position:\s*relative/,
+    'the closing rule keeps its original gap around the post',
   );
   assert.match(
     css,
-    /\.msg\.assistant \.msg-answer\.is-closing > \.msg-answer-time\s*\{[^}]*bottom:/,
-    'the closing clock sits inside the closing gap',
+    /\.msg\.assistant \.msg-answer\.is-closing > \.msg-answer-time\s*\{[^}]*float:\s*right[^}]*margin-left:\s*14px[^}]*line-height:\s*calc\(var\(--chat-fs\) \* 1\.55\)/,
+    'the closing clock floats on the first line and reserves its width plus breathing room',
   );
   assert.match(
     css,
