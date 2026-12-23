@@ -977,6 +977,25 @@ run — so they get `Allow Screen` / `Allow Sign-In` and **no Always Allow**.
   reset on a missing plan (4 Dec), and wall time including idle (18 Dec morning). Do
   not derive the footer from `now - bornAt`, and do not reset it from file birth
   timestamps.
+  **The recorded task work is a floor, not just a first-run seed (23 Dec).** The
+  first version saved an empty plan accumulator (`key: ''`, `bornAt`, `ms: 0`) when
+  the project was opened before the Architect had written its tasks. When the plan
+  arrived the "legacy adoption" treated that as the same record, skipped the seed,
+  and — because the operator was looking at other projects while the workers ran —
+  left the footer at `00:00:00` beside five finished rows (`glimmer-instrument`,
+  23 Dec; 5 tasks, 23:28 of recorded work). Now every tick compares the clock with
+  the server's `spent` for the open plan's tasks: if more work is on record than
+  the page has banked (plus its current running stretch), `ms` is raised so the
+  footer shows at least that floor at once. Observed Architect work stays on top,
+  so the number still ticks above the floor while someone is active. A record with
+  the right `t1` key and zero time self-heals the same way; no browser storage
+  migration is needed. On a `t1` title change the recorded total at that moment is
+  stored as `spentBase`, and only later recorded growth counts above it, so the
+  reset rule survives the floor. `planClockText` applies the same floor on render,
+  so the first paint after opening a finished plan is correct before the next tick.
+  Still do not derive the footer from `now - bornAt`; wall time including idle was
+  wrong (18 Dec morning), and a plan that is not loaded yet or belongs to another
+  chat (`loadPlan` tags `sessionId`) remains unknown and must not reset the record.
 - **The plan footer is only the clock.** The `tok/s` label beside it was removed on
   **17 Nov** because it read as a stray value under the chat and duplicated the role cards;
   `planRate` no longer exists anywhere in `web/`, and Single mode has no rate row at all.

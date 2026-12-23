@@ -181,3 +181,169 @@ test('a plan loaded for another chat cannot reset the open chat', () => {
   assert.equal(advancePlanClock(state.clocks.plan, { key: planResetKey(), working: false, bornAt: BORN, now: T0 }), false);
   assert.equal(state.clocks.plan.ms, 5000);
 });
+
+test('a clock saved while the plan was empty still picks up work that ran in the background', () => {
+  state.sessionId = 'ses_bg';
+  state.clocks = loadClocks('ses_bg');
+  // The project was opened when its plan file had no tasks yet, so the page
+  // saved key '', ms 0 and the plan file's bornAt.
+  state.planState = { exists: true, bornAt: BORN, plan: { tasks: [] }, spent: {} };
+  advancePlanClock(state.clocks.plan, {
+    key: planResetKey(), working: false, bornAt: BORN, seedMs: recordedPlanWorkMs(), now: T0,
+  });
+  assert.equal(state.clocks.plan.key, '');
+  assert.equal(state.clocks.plan.bornAt, BORN);
+  assert.equal(state.clocks.plan.ms, 0);
+
+  // The plan is written and its workers run while the operator is looking at
+  // other projects; only the server saw them.
+  state.planState = {
+    exists: true,
+    bornAt: BORN,
+    plan: {
+      tasks: [
+        { id: 't1', title: 'Propose optional editor features', role: 'inventor' },
+        { id: 't2', title: 'Second task', role: 'designer' },
+      ],
+    },
+    spent: { t1: 154_368, t2: 535_546, old: 999_000 },
+  };
+  assert.equal(planClockText(T0 + 10_000_000), '00:11:29', 'the footer ignored recorded work');
+  assert.equal(
+    advancePlanClock(state.clocks.plan, {
+      key: planResetKey(), working: false, bornAt: BORN, seedMs: recordedPlanWorkMs(), now: T0 + 10_000_000,
+    }),
+    true,
+  );
+  assert.equal(state.clocks.plan.ms, 689_914);
+  assert.equal(state.clocks.plan.key, 't1:Propose optional editor features');
+  assert.equal(planClockText(T0 + 10_000_000), '00:11:29');
+});
+
+test('a broken record with the right plan key and zero time recovers its recorded total', () => {
+  state.sessionId = 'ses_plan';
+  state.clocks = loadClocks('ses_zero_record');
+  state.clocks.plan = {
+    ms: 0,
+    since: null,
+    key: 't1:Propose optional editor features',
+    bornAt: BORN,
+    spentBase: 0,
+  };
+  state.planState = {
+    exists: true,
+    bornAt: BORN,
+    plan: {
+      tasks: [
+        { id: 't1', title: 'Propose optional editor features', role: 'inventor' },
+        { id: 't2', title: 'Second task', role: 'designer' },
+        { id: 't3', title: 'Third task', role: 'coder-1' },
+        { id: 't3a', title: 'Follow-up fix', role: 'coder-1' },
+        { id: 't4', title: 'QC', role: 'qc' },
+      ],
+    },
+    spent: { t1: 154_368, t2: 122_299, t3: 535_546, t3a: 99_562, t4: 496_988 },
+  };
+  assert.equal(planClockText(T0), '00:23:28', 'the footer stayed at zero beside the recorded rows');
+  advancePlanClock(state.clocks.plan, {
+    key: planResetKey(), working: true, bornAt: BORN, seedMs: recordedPlanWorkMs(), now: T0,
+  });
+  assert.equal(planClockText(T0 + 5000), '00:23:33', 'the recovered total stopped ticking while a role was active');
+});
+
+test('observed work stands above the recorded floor, and a later recorded jump tops it up', () => {
+  state.sessionId = 'ses_plan';
+  state.clocks = loadClocks('ses_mixed');
+  state.clocks.plan = {
+    ms: 0,
+    since: null,
+    key: 't1:Propose optional editor features',
+    bornAt: BORN,
+    spentBase: 0,
+  };
+  state.planState = { ...planWith(), spent: { t1: 100_000, t2: 0 } };
+
+  // A role is active from T0. At first the recorded work is a floor.
+  advancePlanClock(state.clocks.plan, {
+    key: planResetKey(), working: true, bornAt: BORN, seedMs: recordedPlanWorkMs(), now: T0,
+  });
+  assert.equal(state.clocks.plan.ms, 100_000);
+  assert.equal(planClockText(T0 + 15_000), '00:01:55');
+
+  // A recorded run finished in the background: its work is now 200s, more than
+  // the 115s this page has observed. The total lifts to 200s without restarting
+  // the running interval; five more seconds of observed work add on top.
+  state.planState.spent = { t1: 200_000, t2: 0 };
+  advancePlanClock(state.clocks.plan, {
+    key: planResetKey(), working: true, bornAt: BORN, seedMs: recordedPlanWorkMs(), now: T0 + 15_000,
+  });
+  assert.equal(planClockText(T0 + 15_000), '00:03:20');
+  assert.equal(planClockText(T0 + 20_000), '00:03:25');
+
+  advancePlanClock(state.clocks.plan, {
+    key: planResetKey(), working: false, bornAt: BORN, seedMs: recordedPlanWorkMs(), now: T0 + 20_000,
+  });
+  assert.equal(state.clocks.plan.ms, 205_000);
+  assert.equal(state.clocks.plan.since, null);
+});
+
+test('a rewritten plan starts at zero, and only new recorded work counts after it', () => {
+  state.sessionId = 'ses_plan';
+  state.clocks = loadClocks('ses_rewrite');
+  state.clocks.plan = {
+    ms: 60_000,
+    since: null,
+    key: 't1:Old first title',
+    bornAt: BORN,
+    spentBase: 0,
+  };
+  const rewritten = () => ({
+    exists: true,
+    bornAt: BORN,
+    plan: { tasks: [{ id: 't1', title: 'New first title', role: 'designer' }] },
+    spent: { t1: 200_000 },
+  });
+  state.planState = rewritten();
+  assert.equal(planClockText(T0), '00:00:00', 'the previous plan showed through under its new title');
+  advancePlanClock(state.clocks.plan, {
+    key: planResetKey(), working: false, bornAt: BORN, seedMs: recordedPlanWorkMs(), now: T0,
+  });
+  assert.equal(state.clocks.plan.ms, 0, 'old recorded work inflated the rewritten plan');
+  assert.equal(state.clocks.plan.spentBase, 200_000);
+  assert.equal(planClockText(T0), '00:00:00');
+
+  state.planState.spent = { t1: 230_000 };
+  advancePlanClock(state.clocks.plan, {
+    key: planResetKey(), working: false, bornAt: BORN, seedMs: recordedPlanWorkMs(), now: T0 + 1000,
+  });
+  assert.equal(state.clocks.plan.ms, 30_000, 'work recorded for the rewritten plan was not picked up');
+  assert.equal(planClockText(T0 + 1000), '00:00:30');
+});
+
+test('the spent baseline survives a reload beside the other plan clock fields', () => {
+  const box = new Map();
+  const previous = globalThis.localStorage;
+  globalThis.localStorage = {
+    getItem: (key) => box.get(key) || null,
+    setItem: (key, value) => box.set(key, String(value)),
+    removeItem: (key) => box.delete(key),
+  };
+  try {
+    state.sessionId = 'ses_saved';
+    state.clocks = loadClocks('ses_saved');
+    state.clocks.plan = {
+      ms: 30_000,
+      since: null,
+      key: 't1:New first title',
+      bornAt: BORN,
+      spentBase: 200_000,
+    };
+    flushClocks();
+    state.clocks = loadClocks('ses_saved');
+    assert.equal(state.clocks.plan.spentBase, 200_000);
+    assert.equal(state.clocks.plan.ms, 30_000);
+  } finally {
+    if (previous === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = previous;
+  }
+});
