@@ -41,7 +41,9 @@
   --plan-min: 330px;
   --spine-w: 66px;
   --row-gap: 12px;
-  --sidebar-w: 256px;
+  /* 272 = the old 256 + 16 for the open project's 10px step-out, with room for
+     a small gap before the project list's scrollbar and 2px more for every row. */
+  --sidebar-w: 272px;
   /* the narrowest a worker card may get: the operator's own screenshot of a card
      at its minimum, with the name, the full model label and both buttons on one
      line and the clock still inside the frame. Two columns + the 66px spine
@@ -169,7 +171,7 @@ body.dark .field textarea {
 /* The supported minimum: 1100px. The stage is two columns at every width now — the
    chat and the 360px rail — so this floor is what keeps the chat readable; anything
    narrower scrolls horizontally rather than squeezing the rail. */
-body { min-width: 1310px; }
+body { min-width: 1326px; }
 @media (max-width: 1250px) {
   .sidebar { width: var(--sidebar-w); }
   .main-content { margin-left: var(--sidebar-w); }
@@ -410,6 +412,9 @@ body.dark .sidebar .nav-link.active > span:first-child { color: #fff; }
   overflow-y: auto; overflow-x: hidden;
   /* a scrollbar must never change the width of what it scrolls */
   scrollbar-gutter: stable;
+  /* The open row steps 10px right; keep its edge, and a 4px gap, clear of the
+     scrollbar thumb. The wider rail pays for this room rather than the names. */
+  padding-right: 14px;
 }
 /* A hairline under PROJECTS, so the list starts as a list rather than as a
    continuation of the heading. The label keeps its own 8px inset, so the rule

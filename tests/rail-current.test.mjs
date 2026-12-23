@@ -68,6 +68,17 @@ test('the open row steps out of the rail, marked by an arrow, in 150ms', () => {
   assert.match(css, /\.tree-project\.is-current\.has-work::after \{ border-left-color: var\(--yellow\); \}/, 'yellow while the project is working');
 });
 
+test('the rail reserves the open row step and a gap before the scrollbar', () => {
+  const sidebar = Number(/--sidebar-w:\s*(\d+)px/.exec(css)?.[1]);
+  const tree = /\.sidebar \.project-tree \{([\s\S]*?)\}/.exec(css)?.[1] || '';
+  const pad = Number(/padding-right:\s*(\d+)px/.exec(tree)?.[1]);
+  const step = Number(/\.tree-row\.project\.is-current \{[\s\S]*?transform: translateX\((\d+)px\)/.exec(css)?.[1]);
+  assert.ok(sidebar > 256, 'the rail was widened for the step');
+  assert.ok(pad >= step + 4, 'the tree reserves the step plus a visible gap before the scrollbar');
+  assert.ok(sidebar - pad >= 256, 'widening the rail did not narrow the project rows');
+  assert.equal(/body \{ min-width: (\d+)px; \}/.exec(css)?.[1], String(1310 + sidebar - 256), 'the stage floor moved with the rail');
+});
+
 test('opening another project moves the marker without rebuilding the rail', () => {
   state.projects = [
     { id: 'p1', name: 'One', directory: 'F:/p1', sessions: [{ id: 'c1', created: 1 }] },

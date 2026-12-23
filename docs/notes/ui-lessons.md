@@ -110,6 +110,12 @@ columns and two rows at every window size:
   because a working row sets `overflow: hidden` to keep its tape inside — anything
   drawn outside that box would be cut off. That is also why the marker is set on both
   the row and its wrapper when it moves.
+  **The rail keeps room for that step (23 Dec).** The row used to move into the
+  list's scrollbar gutter, so the thumb covered its right edge. The sidebar is 272px
+  (was 256) and `.project-tree` carries `padding-right: 14px`: the open row's 10px
+  step ends 4px before the scrollbar begins, and the extra 2px of width keeps every
+  row at least as wide as before. `body { min-width: 1326px }` moves with the rail so
+  the stage keeps the width the 1310px floor was measured for.
 - **A moved marker is applied, not re-drawn.** The rail is rebuilt whenever its markup
   changes, so a transition on a rebuilt row would have nothing to animate: the new row
   would appear already stepped out and the old one already back. When only the current
@@ -1592,8 +1598,9 @@ The ceiling is `clamp(96px, calc(var(--chat-fs) * 11), 34vh)`: it stops growing 
 
 - The Single/Multi pill took its label size from the chat's font and read as content; it is
   fixed like Send's now, and only its height follows the row.
-- `body { min-width: 1310px }`: below that the columns clip, so the window scrolls instead.
-  Measured at 1310 — no horizontal overflow, nothing clipped.
+- `body { min-width: 1326px }`: below that the columns clip, so the window scrolls instead.
+  Measured at 1326 after the 16px rail widening (was 1310 before 23 Dec) — no horizontal
+  overflow, nothing clipped.
 - The Project Plan's heading and step titles follow `--chat-fs`, **four pixels below
   it, never below 11px** (18 Dec: at an 18px chat they are 14px; at 15px or smaller
   they stay 11px). The id, the chip and the clock do not move. A plan is read in the
