@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { decide } from '../src/permissions.js';
+import { decide, refusalNote } from '../src/permissions.js';
 import { normalize } from '../src/config.js';
 import { tmpdir } from './tmpdir.mjs';
 import {
@@ -195,6 +195,58 @@ test('a ticked Write box is a grant: the folder is allowed, not merely un-refuse
   ];
   assert.equal(call('edit', ['C:\\Windows\\System32\\drivers\\etc\\hosts'], { protection: nested }).effect, 'deny');
   assert.equal(call('write', ['C:\\Windows\\temp\\x.txt'], { protection: nested }).effect, 'allow');
+});
+
+test('a refusal names the actual protected entry and path, so a more specific allowance is never blamed', () => {
+  const rules = [
+    { path: 'C:\\Program Files', label: 'Program Files', write: false, read: true },
+    { path: 'C:\\Program Files\\Glia', label: 'Glia', write: true, read: true },
+    { path: 'F:\\AI\\models', label: 'models', write: false, read: true },
+  ];
+  const allowed = call('write', ['C:\\Program Files\\Glia\\engine\\probe.txt'], { protection: rules });
+  assert.equal(allowed.effect, 'allow');
+  assert.equal(allowed.scope, 'granted');
+
+  const denied = call('write', ['C:\\Program Files\\Other\\probe.txt'], { protection: rules });
+  assert.equal(denied.effect, 'deny');
+  assert.equal(denied.scope, 'prohibited');
+  assert.match(denied.reason, /C:\/Program Files\/Other\/probe\.txt/, 'the refused target is named');
+  assert.match(denied.reason, /protected by C:\\Program Files \(Write cleared\)/, 'the general entry is named, not the Glia allowance');
+  assert.doesNotMatch(denied.reason, /Glia/, 'a permitted sibling is not blamed');
+});
+
+test('a shell refusal explains why a read-looking custom function was treated as a possible change', () => {
+  const rules = [{ path: 'F:\\AI\\models', label: 'models', write: false, read: true }];
+  const probe = [
+    'function ReadSpeed($p) { $fs=[System.IO.File]::Open($p,"Open","Read","ReadWrite"); $fs.Read($buf,0,1); $fs.Dispose() }',
+    "ReadSpeed 'F:\\AI\\models\\mmproj.gguf' 256",
+  ].join('\n');
+  const verdict = call('shell', [probe], { protection: rules });
+  assert.equal(verdict.effect, 'deny');
+  assert.equal(verdict.scope, 'prohibited');
+  assert.match(verdict.reason, /F:\/AI\/models\/mmproj\.gguf/, 'the model file is named');
+  assert.match(verdict.reason, /protected by F:\\AI\\models \(Write cleared\)/, 'the exact entry and box are named');
+  assert.match(verdict.reason, /Shell statement "ReadSpeed" is not a recognised read-only command/, 'the classification is explained');
+  assert.match(verdict.reason, /counts as a possible change/, 'why it was refused follows from that');
+  assert.match(verdict.reason, /Get-Content or Get-Item can read it/, 'a recognised read-only way is offered');
+
+  const plain = call('shell', ["Get-Item 'F:\\AI\\models\\mmproj.gguf'"], { protection: rules });
+  assert.equal(plain.effect, 'allow', 'a recognised read-only command is still allowed');
+  assert.doesNotMatch(plain.reason, /PROHIBITED/);
+
+  // The synthetic note the model actually receives must carry that sentence,
+  // not replace it with the old generic "this path is on the protected list".
+  const note = refusalNote({ role: null, scope: verdict.scope, reason: verdict.reason, policy: true });
+  assert.match(note, /F:\/AI\/models\/mmproj\.gguf/);
+  assert.match(note, /protected by F:\\AI\\models \(Write cleared\)/);
+  assert.match(note, /Shell statement "ReadSpeed"/);
+  assert.match(note, /If you only meant to read, use Get-Content or Get-Item; that is allowed\./, 'a read-only retry is permitted');
+  assert.match(note, /Do not try to change that path with another tool/, 'the close leaves the allowed read route open');
+  assert.doesNotMatch(note, /Do not try another tool, another path or a shell command to reach the same place/);
+  assert.match(note, /If you were trying to change it, stop and say so in your report/);
+  assert.doesNotMatch(note, /this path is on the operator's protected list/);
+  assert.doesNotMatch(note, /They said/);
+  assert.equal((note.match(/PROHIBITED:/g) || []).length, 1, 'the prefix is not repeated');
 });
 
 test('the config keeps both answers, strips junk, and defaults sensibly', () => {

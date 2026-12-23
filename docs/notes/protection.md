@@ -78,6 +78,18 @@ lasts.
 - The model is told what happened with the strongest refusal note there is, and the chat
   shows a bright-red `Synapse · PROHIBITED` line. Workers and the Architect both get it:
   "something tried to change Windows" is news.
+- **The note names the path it tried and the entry that stopped it (23 Dec).** A
+  protected-path refusal carries the policy's own sentence into the synthetic note:
+  the target path, the covering protected entry, and whether its Write or Read box is
+  cleared. When a shell command was refused only because a statement was not
+  recognised as read-only, the note says that too, quotes the statement head
+  (`Shell statement "ReadSpeed" is not a recognised read-only command`) and names ordinary
+  read-only verbs (`Get-Content`, `Get-Item`) for a read. The old generic "this path
+  is on the protected list" note named neither; in Glia on 23 Dec the refused call
+  was its `ReadSpeed` probe against `F:\AI\models` (Write cleared, Read ticked), but
+  the model guessed it had been blocked on its `C:\Program Files\Glia` install, where
+  the more specific allowance had in fact worked. The path wording is also why the
+  general harness note below says what it is, not merely "protected".
 
 ## Copying a skill's assets
 

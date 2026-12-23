@@ -442,6 +442,42 @@ test('a refusal carries an explanation, an allow does not', async () => {
   assert.equal(notes.length, 1, 'an allow has nothing to explain');
 });
 
+test('a protected-path refusal tells the model the exact path, entry and rule that stopped it', async () => {
+  const replies = [];
+  const notes = [];
+  const engine = {
+    async getSession() {
+      return { directory: PROJECT, metadata: { synapse: { role: 'architect' } } };
+    },
+    async replyPermission(sessionId, requestId, decision) {
+      replies.push(decision);
+    },
+    async synthetic(sessionId, text, meta) {
+      notes.push({ text, meta });
+    },
+  };
+  const gate = createPermissionGate({
+    engine,
+    logger: quiet,
+    root: ROOT,
+    home: HOME,
+    getProtection: () => [{ path: 'F:/AI/models', label: 'models', write: false, read: true }],
+  });
+  const command = "ReadSpeed 'F:/AI/models/mmproj.gguf' 256";
+  await gate.handle(event('shell', [command]));
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(replies, ['reject']);
+  assert.equal(notes.length, 1);
+  assert.equal(notes[0].meta.description, 'PROHIBITED');
+  assert.match(notes[0].text, /F:\/AI\/models\/mmproj\.gguf/);
+  assert.match(notes[0].text, /protected by F:\/AI\/models \(Write cleared\)/);
+  assert.match(notes[0].text, /Shell statement "ReadSpeed" is not a recognised read-only command/);
+  assert.match(notes[0].text, /counts as a possible change/);
+  assert.match(notes[0].text, /If you only meant to read, use Get-Content or Get-Item; that is allowed\./);
+  assert.match(notes[0].text, /If you were trying to change it, stop and say so in your report/);
+  assert.doesNotMatch(notes[0].text, /Program Files/);
+});
+
 test('a refusal to the Architect is told too, so its turn can carry on', async () => {
   const replies = [];
   const notes = [];

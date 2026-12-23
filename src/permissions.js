@@ -449,6 +449,34 @@ function prohibitedRead(target, ctx) {
   return entry && entry.read === false ? entry : null;
 }
 
+/**
+ * The sentence a protected-path refusal gives the model: the path it tried,
+ * the entry that owns the rule, and which box stopped it. A generic "this path
+ * is protected" note left a model guessing at the wrong allowance (23 Dec,
+ * Glia blamed its Program Files folder while the rule was F:\AI\models).
+ *
+ * A shell statement the analyser cannot recognise as read-only is judged as a
+ * possible change; say so, and name the ordinary read verbs when that is the
+ * likely mistake. The static policy cannot know a custom PowerShell function
+ * only calls File.Read.
+ */
+function protectedReason(target, entry, { read = false, shell = false, statement = '', redirect = false } = {}) {
+  const at = String(target || '');
+  const by = String(entry?.path || 'unknown entry');
+  if (read) {
+    return `PROHIBITED: reading ${at} is refused: it is protected by ${by}, whose Read is cleared in Settings > Prohibited. Even reads there are refused.`;
+  }
+  if (shell) {
+    if (redirect) {
+      return `PROHIBITED: ${at} is protected by ${by} (Write cleared). A shell redirect writes to that path, so it is refused. Do not redirect output there.`;
+    }
+    const head = String(statement || '').replace(/\s+/g, ' ').replace(/"/g, "'").trim().slice(0, 60);
+    const which = head ? `Shell statement "${head}"` : 'That shell statement';
+    return `PROHIBITED: ${at} is protected by ${by} (Write cleared). ${which} is not a recognised read-only command, so it counts as a possible change; Get-Content or Get-Item can read it.`;
+  }
+  return `PROHIBITED: ${at} is protected by ${by} (Write cleared). Changes there are refused even with permission.`;
+}
+
 const foldersText = () =>
   'You should work only inside your project folder ($PWD, or %CD% in cmd); scratch is ' +
   '.project/scratch inside it, and there is nowhere else to write.';
@@ -527,9 +555,23 @@ export function refusalNote({ role, scope, reason, single = false, policy = fals
     return `The harness refused that command, not the work. ${why}${ASK_OPERATOR}`;
   }
   if (scope === 'prohibited') {
+    // Carry the policy's own sentence: it names the path and the protected
+    // entry that stopped this call. Without it the model only heard that
+    // "this path" was protected and guessed the wrong allowance (23 Dec).
+    const detail = why
+      ? /^PROHIBITED:/i.test(why) ? why : `PROHIBITED: ${why}`
+      : 'PROHIBITED: this path is on the operator\'s protected list and cannot be changed by any tool, even with permission.';
+    const onlyChangesRefused = /is not a recognised read-only command/.test(why);
+    if (onlyChangesRefused) {
+      return (
+        `${detail} If you only meant to read, use Get-Content or Get-Item; that is allowed. ` +
+        'Do not try to change that path with another tool, another path or a shell command. ' +
+        'If you were trying to change it, stop and say so in your report.' +
+        said
+      );
+    }
     return (
-      'PROHIBITED: this path is on the operator\'s protected list and cannot be changed by any tool, even ' +
-      'with permission. Do not try another tool, another path or a shell command to reach the same place. ' +
+      `${detail} Do not try another tool, another path or a shell command to reach the same place. ` +
       'Stop and say in your report what you were trying to change and why.'
     ) + said;
   }
@@ -616,7 +658,7 @@ function decideWrite(resources, ctx) {
     if (isOwnTemp(target.path)) return deny(TEMP_REASON, true, 'temp');
     // PROHIBITED beats every other rule: no card, no remembered grant, no answer.
     const guarded = prohibitedWrite(target.path, ctx);
-    if (guarded) return guarded.id === 'projects' ? fenceDeny(guarded, target.path, ctx) : deny(`PROHIBITED: ${guarded.label} is on the protected list.`, true, 'prohibited');
+    if (guarded) return guarded.id === 'projects' ? fenceDeny(guarded, target.path, ctx) : deny(protectedReason(target.path, guarded), true, 'prohibited');
     if (isSecret(target.path, ctx)) return deny('The harness never opens saved-password folders.', true, 'secret');
     paths.push(target.path);
     const zone = zoneOf(target.path, ctx);
@@ -1367,9 +1409,13 @@ function decideShell(resources, ctx) {
     .find((p) => prohibitedWrite(p, ctx));
   if (guardedWrite) {
     const entry = prohibitedWrite(guardedWrite, ctx);
+    const source = segments.find(
+      (part) => !part.readsOnly && (part.paths.includes(guardedWrite) || part.redirects.includes(guardedWrite)),
+    );
+    const redirect = Boolean(source && source.redirects.includes(guardedWrite));
     return entry.id === 'projects'
       ? fenceDeny(entry, guardedWrite, ctx)
-      : deny(`PROHIBITED: ${entry.label} is on the protected list.`, true, 'prohibited');
+      : deny(protectedReason(guardedWrite, entry, { shell: true, statement: source?.words?.[0] || '', redirect }), true, 'prohibited');
   }
   // A write with no path of its own runs in the statement's directory: `cd
   // C:\Windows` then `del x` names nothing and still lands in Windows. A copy is
@@ -1379,7 +1425,7 @@ function decideShell(resources, ctx) {
     const entry = prohibitedWrite(guardedDir.dir, ctx);
     return entry.id === 'projects'
       ? fenceDeny(entry, guardedDir.dir, ctx)
-      : deny(`PROHIBITED: ${entry.label} is on the protected list.`, true, 'prohibited');
+      : deny(protectedReason(guardedDir.dir, entry, { shell: true, statement: guardedDir.words?.[0] || '' }), true, 'prohibited');
   }
   // The screen: the one thing on this machine that is the operator's while they are
   // using it. A command that takes it must be their decision, not a policy default —
@@ -1414,7 +1460,7 @@ function decideShell(resources, ctx) {
       .flatMap((part) => [...part.paths, ...part.redirects])
       .find((p) => prohibitedRead(p, ctx));
     const sealed = sealedAt ? prohibitedRead(sealedAt, ctx) : null;
-    if (sealed) return sealed.id === 'projects' ? fenceDeny(sealed, sealedAt, ctx) : deny(`PROHIBITED: ${sealed.label} is not read either.`, true, 'prohibited');
+    if (sealed) return sealed.id === 'projects' ? fenceDeny(sealed, sealedAt, ctx) : deny(protectedReason(sealedAt, sealed, { read: true }), true, 'prohibited');
   }
   // A copy's source is a read, and it is judged like one: an entry whose Read is
   // unticked still refuses it, and so does a source the harness would not let a
@@ -1422,7 +1468,7 @@ function decideShell(resources, ctx) {
   const copySources = [...copies.values()].flatMap((copy) => copy.sources);
   const sealedCopyAt = copySources.find((p) => prohibitedRead(p, ctx));
   const sealedCopy = sealedCopyAt ? prohibitedRead(sealedCopyAt, ctx) : null;
-  if (sealedCopy) return sealedCopy.id === 'projects' ? fenceDeny(sealedCopy, sealedCopyAt, ctx) : deny(`PROHIBITED: ${sealedCopy.label} is not read either.`, true, 'prohibited');
+  if (sealedCopy) return sealedCopy.id === 'projects' ? fenceDeny(sealedCopy, sealedCopyAt, ctx) : deny(protectedReason(sealedCopyAt, sealedCopy, { read: true }), true, 'prohibited');
   const unreadableCopy = copySources.find((p) => !harnessReadable(p, ctx));
   if (unreadableCopy) return harnessDeny();
   // A harness path named by a statement that only reads is a read, whatever a
@@ -1553,7 +1599,7 @@ function decideRead(resources, ctx) {
     // treats a read as a touch. Every other protected path is readable — that is
     // the point of the tier, so OS logs and drivers can be inspected.
     const guarded = prohibitedRead(target.path, ctx);
-    if (guarded) return guarded.id === 'projects' ? fenceDeny(guarded, target.path, ctx) : deny(`PROHIBITED: ${guarded.label} is not read either.`, outside, 'prohibited');
+    if (guarded) return guarded.id === 'projects' ? fenceDeny(guarded, target.path, ctx) : deny(protectedReason(target.path, guarded, { read: true }), outside, 'prohibited');
     // A .env holds live keys. The model may read .env.example; the real file is
     // the operator's to hand over, because the values are the point of it.
     if (isEnvFile(target.path)) return ask('This file holds keys or passwords.', outside, zone);
@@ -1710,4 +1756,3 @@ export function rulesFor({ home = os.homedir() } = {}) {
   }
   return rules;
 }
-
