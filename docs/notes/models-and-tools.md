@@ -119,15 +119,28 @@ sets a `reasoningEffort`.
 
 ### No levels, one level, or a ladder
 
-The server reports the levels; Synapse offers what it reported, in one of three shapes
-(7 Dec). A local server is asked through `fetchModelThinking`, which says **whether it
-answered** (`known`) as well as what it said — an empty answer is a fact, silence is not.
+The model's server reports the levels it really has. The engine only accepts the variant
+ids in its own model definition. Synapse offers and sends only the **overlap**
+(`sharedThinkingLevels`, 24 Dec). A local server is asked through `fetchModelThinking`,
+which says **whether it answered** (`known`) as well as what it said — an empty answer is a
+fact, silence is not.
 
-| what the model reported | the card | what is sent |
+| what both accept | the card | what is sent |
 |---|---|---|
-| no levels (`rungs: []`, `thinking: []`) | a **dot**, tooltip *"Thinking: not supported — this model reports no levels, so Synapse cannot set it"*; not clickable | nothing |
-| one level (`["high"]`) | an on/off **switch**: three chevrons = on, a dot = off, a click moves between them | `off`, or that level |
+| no shared level (`rungs: []`, `thinking: []`, or no word the engine advertises) | a **dot**, tooltip *"Thinking: not supported…"* or no control; not clickable | nothing |
+| one level, and the engine also advertises `off` | an on/off **switch**: three chevrons = on, a dot = off, a click moves between them | `off`, or that level |
+| one level with no engine `off` | fixed three chevrons, not clickable | nothing unless that level is saved |
 | two or three levels | the ladder, strongest last, 3/2/1 chevrons | one of those words |
+
+**Measured 24 Dec: provider levels are not engine variant ids.** On Qwen4,
+Glia reports `xhigh, high, low` and the engine's generic OpenAI-compatible model definition
+lists only `low, medium, high`. A saved `medium` was replaced with the provider's strongest
+`xhigh`; the engine refused the turn with `VariantUnavailableError: Variant unavailable for
+glia/Qwen4-35b-Swift-Q6-600k: xhigh` before any request reached Glia. The overlap is
+`high, low`; the card now offers those two, and a stale `medium` or an old `xhigh` is sent
+as `high`. The engine was not written to; the fix reads what both sides already say.
+`off` is offered and sent only when the engine model definition carries that id; without
+the engine's variant list, an unknown word is not replaced by a guess.
 
 **`off` is the switch, not a rung** (Glia's own rule): it is never listed, and a
 thinking-capable model takes it whatever its ladder says — llama.cpp maps it to
@@ -538,9 +551,10 @@ per-level on/off switch there, not a list of words, so a well-meant entry is at 
 and at worst drops the whole provider ("skipped malformed recognized value" is how a bad
 `limit` already failed once).
 
-- **Read what is reported and offer it**: `thinking` on a `/api/models` row, `rungs` from a
-  local `/api/thinking`, or the catalog's `variants` for a hosted model. Never declare,
-  guess or invent a level, a context window or a variant.
+- **Read what is reported, and only offer what the engine can carry**: `thinking` on a
+  `/api/models` row, `rungs` from a local `/api/thinking`, or the catalog's `variants` for a
+  hosted model. Synapse never declares, guesses or invents a level, context window or
+  variant; it intersects the provider's levels with the engine's advertised variant ids.
 - **A local engine, the models it serves and their own project are a different chat's
   code.** Not edited, configured, restarted or tuned from here. If a fix belongs there, name
   it and stop — even when the operator's words sound like a request to do it.

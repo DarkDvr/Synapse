@@ -31,7 +31,14 @@ import { braveEntries, entryBlockingWrite, protectionEntries, protectionFor } fr
 import { mayRecycleFolder } from './projects.js';
 import { MESSAGE_PAGE_SIZE, trimMessagesForBrowser } from './transcript-page.js';
 
-import { fetchProviderModels, fetchModelThinking, fetchProviderLevels, pickLevel, thinkingVariants } from './providers.js';
+import {
+  fetchProviderModels,
+  fetchModelThinking,
+  fetchProviderLevels,
+  thinkingVariants,
+  sharedThinkingLevels,
+  variantIdsOf,
+} from './providers.js';
 import { providerId } from './providers.js';
 import { isLocalProvider, providerUp, modelDisplayName } from './providers.js';
 import { fetchProviderLive } from './provider-live.js';
@@ -248,16 +255,53 @@ export async function levelForSend(ref, saved, { config, cache, log = () => {}, 
     log(`thinking effort "${want}" is not sent: ${ref} reports no thinking levels`);
     return '';
   }
-  // The switch is not a rung: a thinking-capable model takes it however short its ladder is.
-  if (want === 'off') return 'off';
-  // A catalog that knows this model but not this level is the engine's own answer: send no
-  // variant rather than one it will ignore.
-  if (advertisedVariant(ref, want, cache) !== want) return '';
-  const pick = pickLevel(levels, want);
-  if (pick.replaced) {
-    log(`thinking effort "${want}" is not one ${ref} reports (${levels.join(', ')}); using "${pick.word}"`);
+  // The engine validates the variant id against its own model definition before the
+  // provider sees the turn. Asking for the provider's `xhigh` on a model whose engine
+  // definition lists only `low, medium, high` fails with VariantUnavailableError, even
+  // though the model itself supports it. The usable ladder is the overlap: provider
+  // words the engine can actually carry. When the catalog has no variants on file,
+  // keep the old provider-only reading so an unknown model is not guessed about.
+  const advertised = variantIdsOf(cache?.get?.(ref)?.variants || []);
+  const engineKnown = advertised.length > 0;
+  if (!known && !levels.length) {
+    // Provider unreachable: only a catalog that explicitly contradicts the word can
+    // reject it. No catalog answer at all leaves the saved word alone.
+    if (!engineKnown || advertised.includes(want)) return want;
+    log(`thinking effort "${want}" is not advertised by the engine for ${ref}; not sent`);
+    return '';
   }
-  return pick.word;
+  if (want === 'off') {
+    if (engineKnown && !advertised.includes('off')) {
+      log(`thinking effort "off" is not advertised by the engine for ${ref}; not sent`);
+      return '';
+    }
+    return 'off';
+  }
+  const usable = engineKnown ? sharedThinkingLevels(levels, advertised) : levels;
+  if (!usable.length) {
+    log(
+      `thinking effort "${want}" is not sent: ${ref} reports (${levels.join(', ')}) but the engine ` +
+        `advertises (${advertised.join(', ')}) with no shared level`,
+    );
+    return '';
+  }
+  if (usable.includes(want)) return want;
+  if (!engineKnown) {
+    // The model's server does not list the saved word, and no engine variant list
+    // is on file to tell us which provider word the engine can carry. Sending the
+    // provider's strongest word here is how `medium` became the invalid `xhigh`.
+    log(
+      `thinking effort "${want}" is not one ${ref} reports (${levels.join(', ')}); ` +
+        "the engine's variants for this model are not on file, so no replacement is guessed",
+    );
+    return '';
+  }
+  const pick = usable[0];
+  log(
+    `thinking effort "${want}" is not a level both ${ref} reports (${levels.join(', ')}) and the engine ` +
+      `advertises (${advertised.join(', ') || 'unknown'}); using "${pick}"`,
+  );
+  return pick;
 }
 export function advertisedVariant(ref, variant, cache) {
   const want = String(variant || '').trim();
@@ -2683,10 +2727,12 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       }
       // Thinking levels for a model served by a local app come from **that app**, not from the
       // engine's catalog. Measured 6 Dec: the engine listed `low, medium, high` for a Qwen4
-      // whose own server reports `xhigh, high, low`, so the card offered a level the model
-      // refuses. The provider is the authority (AGENTS.md, rule 2), so its list replaces the
-      // catalog's for those models — the words in the order it reports them, highest first,
-      // reversed here into the ascending order the card counts chevrons in.
+      // whose own server reports `xhigh, high, low`. The provider is the authority about the
+      // model; the engine is the authority about the variant words it can carry. Offering or
+      // sending a provider word the engine's model definition lacks makes the engine refuse
+      // the turn (24 Dec: VariantUnavailableError for `xhigh`) before the model is asked. The
+      // card therefore offers only the overlap, in the provider's strength order, reversed
+      // into the ascending order the card counts chevrons in.
       const localLevels = new Map(); // provider id -> Map(model id -> words, highest first)
       for (const p of cfg?.engine?.opencode?.providers || []) {
         if (!/^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])/i.test(String(p.baseURL || ''))) continue;
@@ -2726,7 +2772,16 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
           // means Synapse has no control, and the card shows a dot (7 Dec). A model the list
           // never mentioned keeps the catalog's variants.
           const said = localLevels.get(String(m.provider))?.get(String(m.id));
-          const variants = Array.isArray(said) ? thinkingVariants(said) : m.variants;
+          const engineVariants = Array.isArray(m.variants) ? m.variants : [];
+          let variants = m.variants;
+          if (Array.isArray(said)) {
+            variants = thinkingVariants(sharedThinkingLevels(said, engineVariants));
+            // `off` is a variant id like any other to the engine: offer the switch only
+            // when its model definition actually carries that id.
+            if (!variantIdsOf(engineVariants).includes('off')) {
+              variants = variants.filter((v) => v.id !== 'off');
+            }
+          }
           const thinking = Array.isArray(said) ? (said.length ? 'levels' : 'none') : undefined;
           return {
             ...m,

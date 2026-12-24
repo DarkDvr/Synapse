@@ -692,6 +692,28 @@ export function thinkingVariants(levels) {
   return ascending.length === 1 ? [{ id: 'off', label: 'off' }, ...ascending] : ascending;
 }
 
+/** The ids in a variant list, whether the list carries strings or `{ id }` entries. */
+export function variantIdsOf(variants) {
+  return Array.isArray(variants)
+    ? variants.map((v) => String((typeof v === 'string' ? v : v?.id) || '').trim()).filter(Boolean)
+    : [];
+}
+
+/**
+ * The thinking levels both the model's server and the engine accept.
+ *
+ * The provider reports the words the model itself has (`xhigh, high, low` on a Qwen4);
+ * the engine only accepts the variant ids its own model definition carries (`low,
+ * medium, high`). A word only one side knows is refused before the model ever sees it:
+ * the engine raises `Variant unavailable`, never reaching the provider. Keep the
+ * provider's order (strongest first) and drop everything the engine cannot send.
+ */
+export function sharedThinkingLevels(levels, engineVariants) {
+  const reported = Array.isArray(levels) ? levels.map((w) => String(w || '').trim()).filter(Boolean) : [];
+  const accepted = new Set(variantIdsOf(engineVariants));
+  return reported.filter((word) => accepted.has(word));
+}
+
 /**
  * Which level to send: the saved one when the model has it, otherwise the strongest the
  * server reports. Never a word the model does not have — the provider passes requests

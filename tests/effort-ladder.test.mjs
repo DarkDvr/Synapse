@@ -9,7 +9,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { fetchProviderModels, fetchModelThinking, fetchModelLevels, fetchProviderLevels, pickLevel, thinkingVariants } from '../src/providers.js';
+import {
+  fetchProviderModels,
+  fetchModelThinking,
+  fetchModelLevels,
+  fetchProviderLevels,
+  pickLevel,
+  thinkingVariants,
+  sharedThinkingLevels,
+} from '../src/providers.js';
 import { levelForSend } from '../src/api.js';
 
 const stub = (body) => async () => ({ ok: true, status: 200, text: async () => body });
@@ -173,15 +181,27 @@ test('every model has its levels from the list that carries them', async () => {
 
 test('the catalog offers the levels the server reports', async () => {
   // Measured 6 Dec: the engine listed `low, medium, high` for a Qwen4 whose server reports
-  // `xhigh, high, low`, so the card offered a level the model refuses. The provider's list
-  // replaces the catalog's for its models, through one rule that also knows the shapes
-  // (7 Dec): a ladder, a one-level on/off switch, or no control at all.
+  // `xhigh, high, low`. The provider is authoritative about the model; the engine is
+  // authoritative about the variant ids it will carry. The card can only offer the overlap.
+  // Measured 24 Dec: offering and sending the provider's `xhigh` made the engine refuse the
+  // turn with VariantUnavailableError before any request reached Glia.
   const fs = await import('node:fs');
   const api = fs.readFileSync('src/api.js', 'utf8');
+  assert.deepEqual(
+    sharedThinkingLevels(['xhigh', 'high', 'low'], [{ id: 'low' }, { id: 'medium' }, { id: 'high' }]),
+    ['high', 'low'],
+    'only provider levels the engine advertises survive, strongest first',
+  );
+  assert.deepEqual(
+    thinkingVariants(['high', 'low']),
+    [{ id: 'low', label: 'low' }, { id: 'high', label: 'high' }],
+    'the card gets the shared ladder in ascending chevron order, never xhigh',
+  );
+  assert.deepEqual(sharedThinkingLevels(['xhigh', 'high'], ['low', 'medium']), [], 'no shared word is no control');
   assert.match(api, /const said = localLevels\.get\(String\(m\.provider\)\)\?\.get\(String\(m\.id\)\)/, 'the provider list is looked up per model');
-  assert.match(api, /Array\.isArray\(said\) \? thinkingVariants\(said\) : m\.variants/, 'and becomes the catalog variants through that rule');
+  assert.match(api, /thinkingVariants\(sharedThinkingLevels\(said, engineVariants\)\)/, 'the card offers only the overlap');
   assert.match(api, /const thinking = Array\.isArray\(said\) \? \(said\.length \? 'levels' : 'none'\) : undefined;/, 'with what the server said about thinking, for the dot');
-  assert.match(api, /variants,\r?\n\s+\.\.\.\(thinking \? \{ thinking \} : \{\}\)/, 'the variants the page receives are those, not the engine’s');
+  assert.match(api, /variants,\r?\n\s+\.\.\.\(thinking \? \{ thinking \} : \{\}\)/, 'the variants the page receives are those, not the engine’s raw list');
 });
 
 test('one level is an on/off switch, several are a ladder, none is no control', () => {
@@ -207,7 +227,7 @@ test('the send path hands the level resolver its dependencies', async () => {
   const none = { get: () => ({ variants: [] }) };
 
   assert.equal(await levelForSend('glia/qwen4', 'high', { cache: none, ask }), 'high', 'a level the model has is sent');
-  assert.equal(await levelForSend('glia/qwen4', 'medium', { cache: none, ask }), 'xhigh', 'one it does not have is replaced');
+  assert.equal(await levelForSend('glia/qwen4', 'medium', { cache: none, ask }), '', 'without the engine list no provider word is guessed as a replacement');
   assert.equal(await levelForSend('glia/qwen4', '', { cache: none, ask }), '', 'no level, nothing sent');
   assert.equal(await levelForSend('glia/qwen4', 'medium', { cache: none, ask: async () => [] }), 'medium', 'an unreadable provider changes nothing');
 
@@ -221,13 +241,21 @@ test('the send path hands the level resolver its dependencies', async () => {
   assert.equal(await levelForSend('glia/qwen4', 'off', { cache: none, ask: says(['xhigh', 'high', 'low']) }), 'off', 'and a ladder model');
   assert.equal(await levelForSend('glia/qwen4', 'medium', { cache: none, ask: says([], false) }), 'medium', 'silence is not a verdict');
 
-  // A catalog that lists this model and not this level still wins: the engine would ignore it.
-  const catalog = { get: () => ({ variants: [{ id: 'low' }, { id: 'high' }] }) };
-  assert.equal(await levelForSend('glia/qwen4', 'medium', { cache: catalog, ask }), '', 'a word the catalog lacks is not sent');
+  // The engine's model definition carries low/medium/high while Glia reports xhigh/high/low.
+  // Only high and low are both a word Glia accepts and a variant id the engine carries.
+  const catalog = {
+    get: () => ({ variants: [{ id: 'low' }, { id: 'medium' }, { id: 'high' }] }),
+  };
+  assert.equal(await levelForSend('glia/qwen4', 'high', { cache: catalog, ask }), 'high');
+  assert.equal(await levelForSend('glia/qwen4', 'low', { cache: catalog, ask }), 'low');
+  assert.equal(await levelForSend('glia/qwen4', 'medium', { cache: catalog, ask }), 'high', 'a stale middle level falls to the strongest usable level');
+  assert.equal(await levelForSend('glia/qwen4', 'xhigh', { cache: catalog, ask }), 'high', 'the engine-unavailable xhigh is never sent');
+  assert.equal(await levelForSend('glia/qwen4', 'off', { cache: catalog, ask }), '', 'off is sent only if the engine advertises it');
 
-  // And the substitution is said out loud.
+  // And the substitution is said out loud, naming both sides.
   const lines = [];
-  await levelForSend('glia/qwen4', 'medium', { cache: none, ask, log: (line) => lines.push(line) });
+  const sent = await levelForSend('glia/qwen4', 'medium', { cache: catalog, ask, log: (line) => lines.push(line) });
+  assert.equal(sent, 'high');
   assert.equal(lines.length, 1);
-  assert.match(lines[0], /thinking effort "medium" is not one glia\/qwen4 reports \(xhigh, high, low\); using "xhigh"/);
+  assert.match(lines[0], /thinking effort "medium" is not a level both glia\/qwen4 reports \(xhigh, high, low\) and the engine advertises \(low, medium, high\); using "high"/);
 });
