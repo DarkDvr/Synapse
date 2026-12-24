@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { OpenCodeEngine } from '../src/engines/opencode.js';
 import { normalize } from '../src/config.js';
-import { READ_BEFORE_EDIT_PLUGIN } from '../src/paths.js';
+import { READ_BEFORE_EDIT_PLUGIN, WINDOWS_UTF8_PLUGIN } from '../src/paths.js';
 import { tmpdir } from './tmpdir.mjs';
 
 const checks = [];
@@ -63,14 +63,19 @@ const written = (dirs) => JSON.parse(fs.readFileSync(path.join(dirs.config, 'ope
   check('but the background switch is still pinned', cfg.compaction?.background === false, JSON.stringify(cfg.compaction));
 }
 
-// Every launch loads Synapse's read-before-edit guard without losing operator plugins.
+// Every launch loads Synapse's bundled engine plugins without losing operator plugins.
 {
   const dirs = home();
   const custom = { package: '/somewhere/operator-plugin', options: { strict: true } };
   fs.writeFileSync(
     path.join(dirs.config, 'opencode', 'opencode.json'),
     JSON.stringify({
-      plugins: ['opencode-operator-plugin', custom, { package: READ_BEFORE_EDIT_PLUGIN, options: { managedBy: 'synapse.read-before-edit' } }],
+      plugins: [
+        'opencode-operator-plugin',
+        custom,
+        { package: READ_BEFORE_EDIT_PLUGIN, options: { managedBy: 'synapse.read-before-edit' } },
+        { package: WINDOWS_UTF8_PLUGIN, options: { managedBy: 'synapse.windows-utf8' } },
+      ],
     }),
     'utf8',
   );
@@ -78,11 +83,14 @@ const written = (dirs) => JSON.parse(fs.readFileSync(path.join(dirs.config, 'ope
   engine.ensureEngineConfig(dirs);
   engine.ensureEngineConfig(dirs);
   const cfg = written(dirs);
-  const ours = (cfg.plugins || []).filter((p) => p?.options?.managedBy === 'synapse.read-before-edit');
-  check('the read-before-edit guard is registered as a bundled local plugin', ours.length === 1 && ours[0].package === READ_BEFORE_EDIT_PLUGIN, JSON.stringify(cfg.plugins));
+  const read = (cfg.plugins || []).filter((p) => p?.options?.managedBy === 'synapse.read-before-edit');
+  const utf8 = (cfg.plugins || []).filter((p) => p?.options?.managedBy === 'synapse.windows-utf8');
+  check('the read-before-edit guard is registered as a bundled local plugin', read.length === 1 && read[0].package === READ_BEFORE_EDIT_PLUGIN, JSON.stringify(cfg.plugins));
   check('its entry point exists', fs.existsSync(path.join(READ_BEFORE_EDIT_PLUGIN, 'index.js')), READ_BEFORE_EDIT_PLUGIN);
+  check('the Windows UTF-8 shell plugin is registered as a bundled local plugin', utf8.length === 1 && utf8[0].package === WINDOWS_UTF8_PLUGIN, JSON.stringify(cfg.plugins));
+  check('the UTF-8 shell plugin entry point exists', fs.existsSync(path.join(WINDOWS_UTF8_PLUGIN, 'index.js')), WINDOWS_UTF8_PLUGIN);
   check('operator plugins survive the rebuild', cfg.plugins?.some((p) => p === 'opencode-operator-plugin') && cfg.plugins?.some((p) => p?.package === custom.package), JSON.stringify(cfg.plugins));
-  check('repeated config writes do not duplicate the guard', (cfg.plugins || []).length === 3, JSON.stringify(cfg.plugins));
+  check('repeated config writes do not duplicate either bundled plugin', (cfg.plugins || []).length === 4, JSON.stringify(cfg.plugins));
 }
 
 // A provider limit is still written, and the two do not fight over the same keys.

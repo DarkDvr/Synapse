@@ -8,6 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { installPage } from './fake-page.mjs';
+import { UTF8_PREAMBLE } from '../src/engine-plugins/windows-utf8/index.js';
 
 installPage();
 const { renderMessage, shellNoteOf } = await import('../web/transcript.js');
@@ -114,6 +115,32 @@ test('a command with newlines inside the tag is still a note, not raw markup', (
   assert.match(html, /Shell finished/);
   assert.match(html, /BSArch v0\.9c/, 'the output is not in the fold');
   assert.match(html, /Exit 0|Finished/);
+});
+
+test('a finished background command hides the UTF-8 setup and the current result wrapper', () => {
+  // The engine records the executed command, which carries the UTF-8 setup, in the
+  // background-result notification. The operator should see the model's own command
+  // and the Russian/Chinese output, never the setup or the wire tag.
+  const command = `${UTF8_PREAMBLE}Write-Output 'Привет, мир! 你好，世界！'`;
+  const output = 'Привет, мир! 你好，世界！';
+  const m = {
+    id: 'msg_shell_background',
+    type: 'synthetic',
+    created: 1,
+    description: command,
+    text: `<background-result kind="shell" id="sh_bg" state="completed" command="${command}">\n${output}\r\n\n</background-result>`,
+    raw: { metadata: { source: 'shell', shellID: 'sh_bg', state: 'completed', truncated: false, exit: 0 } },
+  };
+  const note = shellNoteOf(m);
+  assert.ok(note, 'the background result was not recognised');
+  assert.equal(note.command, "Write-Output 'Привет, мир! 你好，世界！'");
+  assert.equal(note.body, output);
+
+  const html = renderMessage(m);
+  assert.doesNotMatch(html, /\$__synapseUtf8|background-result/, 'the setup or wire tag reached the operator');
+  assert.match(html, /<span class="tool-target">Write-Output<\/span>/);
+  assert.match(html, new RegExp(output), 'the Unicode output is in the fold');
+  assert.match(html, /state-pill ok">Finished/);
 });
 
 test('every other harness post is left exactly as it was', () => {

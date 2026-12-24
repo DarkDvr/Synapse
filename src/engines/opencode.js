@@ -14,7 +14,7 @@ import {
   normalizeSession,
   parseModelRef,
 } from './base.js';
-import { ROOT, TEMP_DIR, SEARCH_SERVER, DELEGATE_SERVER, LEASE_SERVER, TIMER_SERVER, SCREEN_SERVER, GIT_SERVER, PROCESS_SERVER, BROWSER_SERVER, SKILL_SERVER, IMAGEGEN_SERVER, ENGINE_PID_FILE, SKILLS_DIR, READ_BEFORE_EDIT_PLUGIN, VENDOR_ENGINE } from '../paths.js';
+import { ROOT, TEMP_DIR, SEARCH_SERVER, DELEGATE_SERVER, LEASE_SERVER, TIMER_SERVER, SCREEN_SERVER, GIT_SERVER, PROCESS_SERVER, BROWSER_SERVER, SKILL_SERVER, IMAGEGEN_SERVER, ENGINE_PID_FILE, SKILLS_DIR, READ_BEFORE_EDIT_PLUGIN, WINDOWS_UTF8_PLUGIN, VENDOR_ENGINE } from '../paths.js';
 import { providerApiKey } from '../config.js';
 import { vacuumStore } from '../engine-store.js';
 import { purgeProjectTraces } from '../engine-project-purge.js';
@@ -361,19 +361,26 @@ export class OpenCodeEngine extends Engine {
     };
 
     // A model may not overwrite a file without first reading the version it is
-    // about to change. The engine's local V2 plugin runs in its server and can
-    // refuse the call before built-in edit/write executes. Keep every unrelated
-    // plugin the operator put here; replace only the entries carrying our marker.
+    // about to change, and Windows PowerShell needs UTF-8 streams for Russian,
+    // Chinese and other non-ANSI text. Both bundled local V2 plugins run inside
+    // the engine's server. Keep every unrelated plugin the operator put here;
+    // replace only the entries carrying our markers.
+    const bundledPlugins = [
+      { path: READ_BEFORE_EDIT_PLUGIN, managedBy: 'synapse.read-before-edit' },
+      { path: WINDOWS_UTF8_PLUGIN, managedBy: 'synapse.windows-utf8' },
+    ];
     const plugins = (Array.isArray(cfg.plugins) ? cfg.plugins : []).filter((entry) => {
       if (typeof entry === 'string') {
-        return path.resolve(entry) !== path.resolve(READ_BEFORE_EDIT_PLUGIN);
+        return !bundledPlugins.some((bundled) => path.resolve(entry) === path.resolve(bundled.path));
       }
-      return entry?.options?.managedBy !== 'synapse.read-before-edit';
+      return !bundledPlugins.some((bundled) => entry?.options?.managedBy === bundled.managedBy);
     });
-    plugins.push({
-      package: READ_BEFORE_EDIT_PLUGIN,
-      options: { managedBy: 'synapse.read-before-edit' },
-    });
+    for (const bundled of bundledPlugins) {
+      plugins.push({
+        package: bundled.path,
+        options: { managedBy: bundled.managedBy },
+      });
+    }
     next.plugins = plugins;
 
     // Per-model limit overrides. The engine's catalog is conservative for some

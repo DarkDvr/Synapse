@@ -1506,6 +1506,21 @@ not consult it for a pipe. The engine is started with `PYTHONIOENCODING=utf-8` a
 is a child of it. Only the streams are pinned: a script's own `open()` default is still the locale's, which
 is the script's business.
 
+**PowerShell's streams are UTF-8 only after the bundled plugin sets them (24 Dec).** OpenCode 2.4.5 starts
+`pwsh` (or Windows PowerShell) with `-NoLogo -NoProfile -NonInteractive -Command` and reads the piped stdout as
+UTF-8. Without a profile, PowerShell's `[Console]::InputEncoding`, `[Console]::OutputEncoding` and
+`$OutputEncoding` keep the machine's OEM code page — IBM437 here. So `Write-Output 'Привет, мир! 你好，世界！'`
+reached the engine as `??????, ???! ??,??!`, and recorded tool outputs had Russian month names and window
+titles written as runs of question marks. `PYTHONIOENCODING` only fixes Python. Synapse's bundled
+`windows-utf8` engine plugin hooks `shell.create.before` (after permission decisions, before the process
+starts) and prepends a UTF-8 setup to `pwsh`/`powershell` commands. The command's recorded input remains the
+model's original line; a background result's synthetic command carries the setup in front because the engine
+records the executed invocation, so the transcript strips that setup for the operator and reads the current
+`<background-result>` wrapper as well as the older `<shell>` one. A leading `using` statement must stay first
+and is left unwrapped; a leading `param(...)` is wrapped in `& { … }` after the setup while keeping its exit
+code. A Windows `cmd.exe` shell is left alone because `chcp 65001` did not survive a piped built-in `echo` in
+the probe.
+
 **A backgrounded command's output belongs to the project (17 Nov).** The engine answers a long command with
 "moved to the background" and a path under its own data folder — `data\engine\opencode\data\opencode\shell\…`
 — which is closed to models, so the one handle a model is given is a file it may not open. A QC run waited

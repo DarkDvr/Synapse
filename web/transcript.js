@@ -12,7 +12,7 @@
 import { state } from './state.js';
 import { turnLive } from './turn-live.js';
 import { $ } from './dom.js';
-import { esc, hhmm, hhmmss, toolTarget, toolFile, toolGeneratedImage, toolNameLabel, fileChip, shortName, reasoningGist, stepBar } from './format.js';
+import { esc, hhmm, hhmmss, toolTarget, toolFile, toolGeneratedImage, toolNameLabel, fileChip, shortName, reasoningGist, stepBar, withoutShellSetup } from './format.js';
 import { downloadDetail, downloadLiveKey, finishedDownloadInfo } from './download-live.js';
 import { renderMarkdown } from './md.js';
 import { waitPostHtml } from './wait-post.js';
@@ -960,16 +960,17 @@ export function shellNoteOf(m) {
   // so the message can be the only one of its kind — it must be read whatever the text
   // looks like (2 Dec).
   if (!/^<shell\b/.test(text) && String(meta.source || '') !== 'shell') return null;
-  const command = String(m?.description || '').trim();
+  const rawCommand = String(m?.description || '').trim();
+  const command = withoutShellSetup(rawCommand);
   // The tag can span lines: the command inside it contains the operator's newlines
   // (`… | Out-Null\n& "…\BSArch64.exe" unpack …`). Anchoring on the command itself is the
   // only reliable end — its first `">` may be inside the command, and its first line may
   // not hold the `">` at all. That multi-line shape used to fail the match and fall back
   // to the raw wire format, header and all (2 Dec).
   let start = -1;
-  if (command) {
-    const at = text.indexOf(`command="${command}"`);
-    if (at >= 0) start = text.indexOf('">', at + 9 + command.length) + 2;
+  if (rawCommand) {
+    const at = text.indexOf(`command="${rawCommand}"`);
+    if (at >= 0) start = text.indexOf('">', at + 9 + rawCommand.length) + 2;
   }
   if (start < 2) {
     const close = text.indexOf('">');
@@ -977,7 +978,7 @@ export function shellNoteOf(m) {
     start = close + 2;
   }
   const tag = text.slice(0, start);
-  const inner = text.slice(start).replace(/<\/shell>\s*$/, '');
+  const inner = text.slice(start).replace(/<\/(?:shell|background-result)>\s*$/, '');
   // The engine writes "Exited with code N" into the body as well; the pill carries it.
   const body = inner
     .replace(/\s*Exited with code \d+\s*$/i, '')

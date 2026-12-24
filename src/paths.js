@@ -21,6 +21,9 @@ export const SKILLS_DIR = path.join(ROOT, 'skills');
 // Bundled OpenCode plugin: refuse a file edit when that session has not read the
 // current version. The engine loads it from its isolated config (see opencode.js).
 export const READ_BEFORE_EDIT_PLUGIN = path.join(ROOT, 'src', 'engine-plugins', 'read-before-edit');
+// Bundled OpenCode plugin: give Windows PowerShell UTF-8 streams so Cyrillic,
+// Chinese and other non-ANSI text in a tool result is never written as "?".
+export const WINDOWS_UTF8_PLUGIN = path.join(ROOT, 'src', 'engine-plugins', 'windows-utf8');
 export const DATA_DIR = path.join(ROOT, 'data');
 export const LOGS_DIR = path.join(ROOT, 'logs');
 // "Always Allow" choices, by session. Kept on disk so a restart does not make the

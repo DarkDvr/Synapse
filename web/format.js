@@ -14,6 +14,20 @@ import { isTextAttachment } from './text-preview.js';
 export const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+// The setup Synapse's windows-utf8 engine plugin puts before a PowerShell
+// command. It must stay first for execution; the operator reads the command
+// the model actually wrote. Kept in step with the plugin by tests/windows-utf8.
+export const SHELL_UTF8_SETUP =
+  '$__synapseUtf8=[Text.UTF8Encoding]::new($false);' +
+  '[Console]::InputEncoding=[Console]::OutputEncoding=$__synapseUtf8;' +
+  '$OutputEncoding=$__synapseUtf8; ';
+
+/** A recorded shell command without Synapse's execution-only UTF-8 setup. */
+export const withoutShellSetup = (command) => {
+  const text = String(command ?? '');
+  return text.startsWith(SHELL_UTF8_SETUP) ? text.slice(SHELL_UTF8_SETUP.length) : text;
+};
+
 /** "now", "4m ago", "3h ago", then a date. For ages on a card. */
 export const relTime = (ts) => {
   if (!ts) return '';
