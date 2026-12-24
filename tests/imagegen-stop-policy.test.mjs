@@ -147,3 +147,19 @@ test('ComfyUI can only be stopped by the operator Stop or stuck-render recovery'
     assert.doesNotMatch(read(rel), /\bstopComfy\(/, `${rel} can still kill ComfyUI`);
   }
 });
+
+test('the image MCP sends one JSON-RPC answer per call and can confirm a revoked lease before recovery', () => {
+  const server = read('src/mcp/imagegen-server.js');
+  assert.doesNotMatch(
+    server,
+    /send\(result\(id/,
+    'wrapping result() in send() writes a literal undefined after every tool answer',
+  );
+  assert.match(server, /return result\(id, payload/);
+  assert.match(server, /answer\.refreshLease = \(\) => renewLease/);
+  assert.match(
+    read('src/imagegen.js'),
+    /claim\.refreshLease\(\)[\s\S]*state\?\.revoked === true/,
+    'renderer-loss recovery does not check for an operator stop first',
+  );
+});

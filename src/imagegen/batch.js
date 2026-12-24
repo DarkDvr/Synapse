@@ -181,7 +181,10 @@ export async function runImageBatch(jobs, ops = {}) {
             out.rendererDown = true;
             if (!out.why) out.why = 'The image batch was stopped and its RAM and VRAM reservation was released.';
           }
-          if (!out.rendererDown && out.stuck && out.needsRestart) {
+          // A render that timed out or a renderer that went silent mid-render gets a
+          // clean process before anything else touches the card — unless the operator
+          // stopped the renderer (the revoked lease says so, so Stop never restarts).
+          if (!out.ok && out.needsRestart && !resources?.revoked) {
             let recovered;
             try {
               recovered = ops.recoverRenderer
@@ -192,12 +195,15 @@ export async function runImageBatch(jobs, ops = {}) {
             }
             if (recovered?.ok) {
               out.why = `${out.why} The renderer was terminated and a fresh one started.`;
+              if (out.rendererDown) out.rendererDown = false;
               ops.log?.(
-                `imagegen: declared a render stuck and restarted the renderer after ${seconds(recovered.waitedMs || 0)}\n`,
+                `imagegen: ${out.stuck ? 'declared a render stuck' : 'the renderer stopped answering'} ` +
+                  `and restarted it after ${seconds(recovered.waitedMs || 0)}\n`,
               );
             } else {
               const why = recovered?.why || 'no reason given';
               out.why = `${out.why} The renderer could not be restarted: ${why}`;
+              out.rendererDown = true;
               rendererDown = `The previous render got stuck and the renderer could not be restarted: ${why}`;
             }
           }

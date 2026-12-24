@@ -17,6 +17,8 @@ import {
   resolveReferences,
   imageSize,
   parseEditResolution,
+  fitEditSize,
+  editResizeNote,
   EDIT_MAX_SIDE,
   EDIT_MAX_PIXELS,
   MAX_IMAGES,
@@ -143,6 +145,66 @@ test('with no custom size a known baseline keeps its exact pixels instead of shr
   assert.equal(g['1123'].inputs.height, 0, 'the reference resize keeps its own height');
   assert.equal(g['459:474'].inputs.resolution, 0, 'the encoder keeps references at their own size');
   assert.equal(JSON.stringify(t), before, 'the template itself is untouched');
+});
+
+test('an oversized input is scaled into the edit envelope, keeping its shape and whole pixels', () => {
+  assert.deepEqual(fitEditSize(2160, 1216), { width: 2160, height: 1216 }, 'an allowed picture keeps exact pixels');
+  assert.deepEqual(fitEditSize(5760, 5824), { width: 2032, height: 2056 }, 'the 33.5 MP incident input');
+  for (const [w, h] of [[5760, 5824], [6000, 4000], [4000, 4000], [3000, 1000], [1000, 3000]]) {
+    const fit = fitEditSize(w, h);
+    assert.ok(fit.width <= EDIT_MAX_SIDE && fit.height <= EDIT_MAX_SIDE, `${w}×${h} exceeds a side cap`);
+    assert.ok(fit.width * fit.height <= EDIT_MAX_PIXELS, `${w}×${h} exceeds the pixel cap`);
+    assert.equal(fit.width % 8, 0, `${w}×${h} width is not a whole latent block`);
+    assert.equal(fit.height % 8, 0, `${w}×${h} height is not a whole latent block`);
+    assert.ok(Math.abs(fit.width / fit.height - w / h) < 0.02, `${w}×${h} changed shape`);
+  }
+  assert.match(editResizeNote({ width: 5760, height: 5824 }, fitEditSize(5760, 5824)), /5760×5824.*resized to 2032×2056/);
+});
+
+test('an oversized baseline is actually resized by the workflow for both pixels and latent', () => {
+  const t = editTemplate();
+  const before = JSON.stringify(t);
+  const g = buildEditGraph(t, {
+    prompt: 'make the seam vanish',
+    references: ['huge.png'],
+    baselineSize: { width: 5760, height: 5824 },
+  });
+  assert.equal(g['459:1197'].inputs.switch, true);
+  assert.equal(g['1188:1181'].inputs.Number, '2032');
+  assert.equal(g['1188:1180'].inputs.Number, '2056');
+  assert.equal(g['1123'].inputs.width, 2032, 'ImageResizeKJv2 was left at 0 and would have kept 5760×5824');
+  assert.equal(g['1123'].inputs.height, 2056);
+  assert.equal(g['459:474'].inputs.resolution, 0, 'the encoder reads the resized reference at its own size');
+  assert.equal(JSON.stringify(t), before, 'the template itself is untouched');
+});
+
+test('an oversized extra reference is capped on its own chain, not passed at original size', () => {
+  const g = buildEditGraph(editTemplate(), {
+    prompt: 'use the second picture',
+    references: ['baseline.png', 'huge-ref.png'],
+    baselineSize: { width: 2160, height: 1216 },
+    referenceSizes: [{ width: 2160, height: 1216 }, { width: 5760, height: 5824 }],
+  });
+  assert.equal(g['1123'].inputs.width, 0);
+  assert.equal(g['1123'].inputs.height, 0);
+  const feed = g['459:474'].inputs['images.image_2'];
+  const resize = g[feed[0]];
+  assert.equal(resize.class_type, 'ImageResizeKJv2');
+  assert.equal(resize.inputs.width, 2032);
+  assert.equal(resize.inputs.height, 2056);
+  assert.equal(g['1188:1181'].inputs.Number, '2160', 'the output still follows the baseline size');
+  assert.equal(g['1188:1180'].inputs.Number, '1216');
+});
+
+test('an oversized input in a workflow with no resize node is refused rather than sent to the GPU', () => {
+  const t = editTemplate();
+  delete t['1123'];
+  t['470'].inputs = { image: 'x' };
+  t['459:474'].inputs['images.image_1'] = ['470', 0];
+  assert.throws(
+    () => buildEditGraph(t, { prompt: 'x', references: ['huge.png'], baselineSize: { width: 5760, height: 5824 } }),
+    /no ImageResizeKJv2 node/,
+  );
 });
 
 test('native edit sizing is copied onto every extra reference as well', () => {
@@ -366,13 +428,13 @@ test('a single path counts as one image, and more than the cap is refused', () =
 });
 
 /** A 1440×1800 PNG header: the size comes from the file, so the file has to say one. */
-const fakePng = () => {
+const fakePng = (width = 1440, height = 1800) => {
   const head = Buffer.alloc(33);
   head.write('\x89PNG\r\n\x1a\n', 0, 'latin1');
   head.writeUInt32BE(13, 8);
   head.write('IHDR', 12, 'latin1');
-  head.writeUInt32BE(1440, 16);
-  head.writeUInt32BE(1800, 20);
+  head.writeUInt32BE(width, 16);
+  head.writeUInt32BE(height, 20);
   return head;
 };
 
@@ -494,6 +556,25 @@ test('an edit uploads its references, applies its size, and moves the picture in
     assert.equal(seen.graph['1123'].inputs.width, 0, 'the baseline is not capped at 1200');
     assert.equal(seen.graph['1123'].inputs.height, 0);
     assert.equal(seen.graph['459:474'].inputs.resolution, 0, 'the encoder keeps the baseline resolution');
+
+    // The incident input (a 5760×5824 card tile) previously came through this
+    // path as an unchanged 33.5 MP latent and wedged the 16 GB card.
+    fs.writeFileSync(path.join(project, 'big.png'), fakePng(5760, 5824));
+    seen.graph = null;
+    seen.saver = null;
+    seen.saved = null;
+    seen.uploads.length = 0;
+    const capped = await renderImage(
+      { url: base, output, keepWarm: true },
+      { mode: 'edit', prompt: 'keep the baseline size', images: [path.join(project, 'big.png')] },
+      { projectDir: project, templateFile },
+    );
+    assert.equal(capped.ok, true, capped.why);
+    assert.equal(seen.graph['1123'].inputs.width, 2032, 'the huge input reached LoadImage at native size');
+    assert.equal(seen.graph['1123'].inputs.height, 2056);
+    assert.equal(seen.graph['1188:1181'].inputs.Number, '2032');
+    assert.equal(seen.graph['1188:1180'].inputs.Number, '2056');
+    assert.match(capped.note, /5760×5824.*resized to 2032×2056/, 'the model was not told its picture was reduced');
   } finally {
     server.close();
     fs.rmSync(project, { recursive: true, force: true });

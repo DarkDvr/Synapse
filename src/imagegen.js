@@ -826,6 +826,44 @@ export function parseEditResolution(width, height) {
 }
 
 /**
+ * The size an edit runs at when the caller gave no width or height.
+ *
+ * A picture already inside the edit envelope keeps its exact pixels. A larger one
+ * is scaled down, shape kept, to the same side and pixel ceiling as a custom edit
+ * size. Without this a 5760×5824 input asked the sampler for a 33.5-megapixel
+ * latent on a 16 GB card. Downscaled dimensions are multiples of eight so the
+ * latent and an ImageResizeKJv2 node agree on whole pixels.
+ */
+export function fitEditSize(width, height) {
+  const w = Number(width);
+  const h = Number(height);
+  if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return null;
+  if (w <= EDIT_MAX_SIDE && h <= EDIT_MAX_SIDE && w * h <= EDIT_MAX_PIXELS) {
+    return { width: Math.floor(w), height: Math.floor(h) };
+  }
+  const scale = Math.min(
+    EDIT_MAX_SIDE / w,
+    EDIT_MAX_SIDE / h,
+    Math.sqrt(EDIT_MAX_PIXELS / (w * h)),
+  );
+  const snap = (side) => Math.min(EDIT_MAX_SIDE, Math.max(8, Math.floor((side * scale) / 8) * 8));
+  return { width: snap(w), height: snap(h) };
+}
+
+/** The sentence the model reads when an oversized input picture was scaled down. */
+export function editResizeNote(original, fitted) {
+  if (!original || !fitted) return '';
+  const w = Number(original.width);
+  const h = Number(original.height);
+  if (!(w > 0) || !(h > 0) || (w === fitted.width && h === fitted.height)) return '';
+  return (
+    `The input picture was ${w}×${h}, above the edit limit of ${EDIT_MAX_SIDE} pixels per side ` +
+    `and ${EDIT_MAX_PIXELS.toLocaleString('en-US')} pixels in total; it was resized to ` +
+    `${fitted.width}×${fitted.height} for this edit.`
+  );
+}
+
+/**
  * The chain from a reference image to the input the text encoder reads.
  *
  * An export drops a bypassed group, so the template carries one reference wired and the
@@ -864,33 +902,18 @@ function customResolutionSwitch(graph, sampler) {
   return latent ? { node: sw, latent } : null;
 }
 
-/**
- * Keep an edit at the baseline's own pixels when the template itself would shrink it.
- *
- * Qwen Image Edit 2.1's text encoder takes a pixel budget named `resolution`; the 21 Dec
- * export feeds it the height of an already 1200×1200-fitted reference. An input of
- * 2160×1216 becomes 1200×676 there, then the encoder turns a budget of 676 into 896×512.
- * When no output size was asked for, reset the reference resize to zero (keep its own
- * pixels), set the encoder budget to zero (its own-size mode), and use the template's
- * custom latent for the exact baseline dimensions. Extra references copy this same chain.
- */
-function keepBaselineSize(graph, encoder, first, custom, baseline) {
-  if (encoder.class_type !== 'TextEncodeQwenImage21') return false;
-  const width = Number(baseline?.width);
-  const height = Number(baseline?.height);
-  if (!(width > 0) || !(height > 0)) return false;
-  for (const id of first.chain) {
+/** Set every image-resize node in one reference's chain; say whether one existed. */
+function setReferenceResize(graph, chain, width, height) {
+  let found = false;
+  for (const id of chain) {
     const node = graph[id];
     if (node?.class_type === 'ImageResizeKJv2' && node.inputs) {
-      node.inputs.width = 0;
-      node.inputs.height = 0;
+      node.inputs.width = width;
+      node.inputs.height = height;
+      found = true;
     }
   }
-  if ('resolution' in encoder.inputs) encoder.inputs.resolution = 0;
-  custom.node.inputs.switch = true;
-  writeSide(graph, custom.latent.inputs, 'width', width);
-  writeSide(graph, custom.latent.inputs, 'height', height);
-  return true;
+  return found;
 }
 
 /**
@@ -921,6 +944,7 @@ export function buildEditGraph(template, opts = {}) {
     width,
     height,
     baselineSize,
+    referenceSizes = [],
     prefix,
     folder = '',
     references = [],
@@ -968,8 +992,22 @@ export function buildEditGraph(template, opts = {}) {
         "input image's own resolution, or use an edit export that carries that switch.",
     );
   }
-  if (!resolution && custom && baselineSize) {
-    keepBaselineSize(graph, encoder, first, custom, baselineSize);
+  // Qwen Image Edit 2.1's own-size mode normally keeps the baseline's exact pixels:
+  // reset its resize to zero and give the encoder and sampler that same size. An
+  // oversized baseline cannot be kept literally — cap it by the edit envelope and
+  // tell ImageResizeKJv2 the capped pixels so every consumer agrees.
+  const native =
+    !resolution && custom && encoder.class_type === 'TextEncodeQwenImage21' && baselineSize
+      ? fitEditSize(baselineSize.width, baselineSize.height)
+      : null;
+  const baselineResized = Boolean(
+    native && (native.width !== Number(baselineSize.width) || native.height !== Number(baselineSize.height)),
+  );
+  if (native) {
+    if ('resolution' in encoder.inputs) encoder.inputs.resolution = 0;
+    custom.node.inputs.switch = true;
+    writeSide(graph, custom.latent.inputs, 'width', native.width);
+    writeSide(graph, custom.latent.inputs, 'height', native.height);
   }
 
   for (let n = 0; n < references.length; n += 1) {
@@ -978,20 +1016,52 @@ export function buildEditGraph(template, opts = {}) {
       const loader = graph[first.chain[0]];
       loader.inputs = loader.inputs || {};
       loader.inputs.image = name;
+      if (native) {
+        const fitted = setReferenceResize(
+          graph, first.chain,
+          baselineResized ? native.width : 0,
+          baselineResized ? native.height : 0,
+        );
+        if (baselineResized && !fitted) {
+          throw new Error(
+            `The input picture is ${baselineSize.width}×${baselineSize.height}, above the edit limit, ` +
+              'but the edit workflow has no ImageResizeKJv2 node in its reference chain to shrink it safely.',
+          );
+        }
+      }
       continue;
     }
     const loadId = freeId(graph, `synapse_ref_${n + 1}`);
     graph[loadId] = { class_type: 'LoadImage', inputs: { image: name } };
     let from = [loadId, 0];
+    const copiedChain = [];
     for (const id of first.chain.slice(1)) {
-      const copy = clone(graph[id]);
+      const copy = clone(template[id] ?? graph[id]);
       copy.inputs = copy.inputs || {};
       copy.inputs.image = from;
       const copyId = freeId(graph, `${id}_ref${n + 1}`);
       graph[copyId] = copy;
+      copiedChain.push(copyId);
       from = [copyId, 0];
     }
     encoder.inputs[slotOf(n + 1)] = from;
+    if (native) {
+      const own = referenceSizes[n];
+      const fit = own ? fitEditSize(own.width, own.height) : null;
+      const resized = Boolean(fit && (fit.width !== Number(own.width) || fit.height !== Number(own.height)));
+      const plan = resized
+        ? { width: fit.width, height: fit.height }
+        : fit || !baselineResized
+          ? { width: 0, height: 0 }
+          : { width: native.width, height: native.height };
+      const changed = setReferenceResize(graph, copiedChain, plan.width, plan.height);
+      if (resized && !changed) {
+        throw new Error(
+          `Reference picture ${n + 1} is ${own.width}×${own.height}, above the edit limit, ` +
+            'but the edit workflow has no ImageResizeKJv2 node in its reference chain to shrink it safely.',
+        );
+      }
+    }
   }
   // A reference nobody gave is removed, not left wired: the export's bypasser is gone, so
   // an input still pointing at a picture the model never mentioned would edit with it.
@@ -1355,6 +1425,27 @@ function webpSize(buf) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /**
+ * Has the operator stopped this batch? The heartbeat notices within a minute;
+ * when the renderer just went silent, ask the arbiter now so recovery does not
+ * restart a renderer the operator deliberately stopped.
+ */
+async function claimWasRevoked(claim) {
+  if (claim?.revoked) return true;
+  if (typeof claim?.refreshLease !== 'function') return false;
+  try {
+    const state = await claim.refreshLease();
+    if (state?.revoked === true) {
+      claim.revoked = true;
+      return true;
+    }
+    return false;
+  } catch {
+    // An unreachable control server has not revoked the lease; let recovery try.
+    return false;
+  }
+}
+
+/**
  * Run one attempt and put the file in the project.
  *
  * Returns { ok, file, bytes, elapsedMs, why }: `file` is the path inside the
@@ -1404,10 +1495,10 @@ export async function renderImage(cfg, call, options = {}) {
   } else {
     size = fitSize(call.width, call.height, createModel);
   }
-  const baselineSize =
-    edit && !size && Array.isArray(call.images) && call.images.length
-      ? imageSize(String(call.images[0]))
-      : null;
+  const referenceSizes =
+    edit && Array.isArray(call.images) ? call.images.map((file) => imageSize(String(file))) : [];
+  const baselineSize = edit && !size ? referenceSizes[0] || null : null;
+  const baselineFit = baselineSize ? fitEditSize(baselineSize.width, baselineSize.height) : null;
   const job = jobName(projectDir);
   // Where the picture will be written. A save node that takes a folder is pointed at the
   // project itself, so ComfyUI writes the picture where the model reads it and there is
@@ -1481,6 +1572,7 @@ export async function renderImage(cfg, call, options = {}) {
             width: size?.width,
             height: size?.height,
             baselineSize,
+            referenceSizes,
             prefix,
             folder,
             references,
@@ -1555,9 +1647,13 @@ export async function renderImage(cfg, call, options = {}) {
         lost += 1;
         lostWhy = err?.cause?.code || err?.message || String(err);
         if (lost >= 2) {
+          if (await claimWasRevoked(claim)) {
+            return { ok: false, rendererDown: true, elapsedMs: Date.now() - started, why: stopWhy };
+          }
           return {
             ok: false,
             rendererDown: true,
+            needsRestart: true,
             elapsedMs: Date.now() - started,
             why: `ComfyUI stopped answering while this render was running (${lostWhy}); the render was cancelled.`,
           };
@@ -1568,10 +1664,11 @@ export async function renderImage(cfg, call, options = {}) {
     }
     const elapsedMs = Date.now() - started;
     if (!entry) {
-      if (claim?.revoked) return { ok: false, rendererDown: true, elapsedMs, why: stopWhy };
+      if (await claimWasRevoked(claim)) return { ok: false, rendererDown: true, elapsedMs, why: stopWhy };
       // The wait is a hard limit. A prompt left behind would stay in ComfyUI's queue and
       // block every later task, as it did on 17 Dec; try to cancel it, and let the batch
-      // terminate and restart the renderer when it does not let go.
+      // terminate and restart the renderer afterwards either way: a render that ran
+      // this far past its deadline can leave a GPU kernel or its memory unhealthy.
       const left = await cancelComfyJob(base, id, {
         graceMs: cancelGraceMs ?? 5000,
         intervalMs: cancelPollMs ?? 250,
@@ -1582,11 +1679,21 @@ export async function renderImage(cfg, call, options = {}) {
         return {
           ok: false,
           rendererDown: true,
+          needsRestart: true,
           elapsedMs,
           why: `${baseWhy}, but the renderer had stopped answering (${left.why || 'unreachable'}); the render was cancelled.`,
         };
       }
-      if (left.ok) return { ok: false, stuck: true, cancelled: true, elapsedMs, why: `${baseWhy} and cancelled the job.` };
+      if (left.ok) {
+        return {
+          ok: false,
+          stuck: true,
+          cancelled: true,
+          needsRestart: true,
+          elapsedMs,
+          why: `${baseWhy} and cancelled the job.`,
+        };
+      }
       return {
         ok: false,
         stuck: true,
@@ -1639,6 +1746,7 @@ export async function renderImage(cfg, call, options = {}) {
     const actual = pngSize(dest);
 
     notes.push(sizeNote(call.width, call.height, size, createModel));
+    if (edit && !size) notes.push(editResizeNote(baselineSize, baselineFit));
     if (call.upscale === true) {
       notes.push(actual ? `The upscaler doubled it to ${actual.width}×${actual.height}.` : 'The upscaler ran.');
     }

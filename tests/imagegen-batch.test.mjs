@@ -348,33 +348,62 @@ test('a stuck render terminates the renderer and the next job starts on the fres
   assert.equal(calls.filter((call) => call[0] === 'restore').length, 1, 'the host model is still put back only once');
 });
 
-test('a stuck render that ComfyUI itself cancels does not restart the renderer', async () => {
+test('a stuck render that ComfyUI itself cancels still gets a fresh renderer', async () => {
   const { ops, calls } = makeOps();
   ops.render = async (item) => {
     calls.push(['render', item.n]);
     if (item.n === 1) {
-      return { ok: false, stuck: true, cancelled: true, why: 'ComfyUI produced no result; declared stuck and cancelled the job.' };
+      return { ok: false, stuck: true, cancelled: true, needsRestart: true, why: 'ComfyUI produced no result; declared stuck and cancelled the job.' };
     }
     return { ok: true, file: `out${item.n}.png`, bytes: 1, elapsedMs: 1, seed: 1 };
   };
   ops.recoverRenderer = async () => {
     calls.push(['recover']);
-    return { ok: true };
+    return { ok: true, restarted: true, waitedMs: 900 };
   };
   const batch = await runImageBatch([job(1), job(2)], ops);
   assert.equal(batch.outcomes[1].out.ok, true);
-  assert.equal(calls.some((call) => call[0] === 'recover'), false);
+  assert.equal(calls.filter((call) => call[0] === 'recover').length, 1);
+  assert.match(batch.outcomes[0].out.why, /cancelled the job\. The renderer was terminated and a fresh one started\./);
   assert.deepEqual(calls.filter((call) => call[0] === 'render').map((call) => call[1]), [1, 2]);
 });
 
-test('a renderer stopped mid-batch ends the remaining jobs without restarting it and releases the lease', async () => {
+test('a renderer that goes silent mid-batch is restarted and the next job runs on the fresh one', async () => {
   const { ops, calls } = makeOps();
   let resourcesReleased = 0;
   ops.acquireResources = async () => ({ ok: true, token: 'batch-token', resources: ['ram', 'vram'] });
   ops.releaseResources = async () => { resourcesReleased += 1; };
   ops.render = async (item) => {
     calls.push(['render', item.n]);
-    return { ok: false, rendererDown: true, why: 'ComfyUI stopped answering while this render was running; the render was cancelled.' };
+    if (item.n === 1) {
+      return { ok: false, rendererDown: true, needsRestart: true, why: 'ComfyUI stopped answering while this render was running; the render was cancelled.' };
+    }
+    return { ok: true, file: `out${item.n}.png`, bytes: 1, elapsedMs: 1, seed: 1 };
+  };
+  ops.recoverRenderer = async () => {
+    calls.push(['recover']);
+    return { ok: true, restarted: true, waitedMs: 1500 };
+  };
+  const batch = await runImageBatch([job(1), job(2), job(3)], ops);
+  assert.equal(batch.failure, null);
+  assert.deepEqual(batch.outcomes.map((entry) => entry.out.ok), [false, true, true]);
+  assert.equal(batch.outcomes[0].out.rendererDown, false, 'the recovered renderer is not reported as still down');
+  assert.match(batch.outcomes[0].out.why, /ComfyUI stopped answering.*The renderer was terminated and a fresh one started\./);
+  assert.equal(calls.filter((call) => call[0] === 'render').length, 3, 'the remaining jobs did not run on the fresh renderer');
+  assert.equal(calls.filter((call) => call[0] === 'recover').length, 1, 'the silent renderer was not restarted exactly once');
+  assert.equal(calls.some((call) => call[0] === 'free'), true, 'the healthy fresh renderer is still cleaned up at batch end');
+  assert.equal(calls.filter((call) => call[0] === 'restore').length, 1, 'the local model was not loaded back');
+  assert.equal(resourcesReleased, 1, 'RAM + VRAM were not released');
+});
+
+test('an operator-stopped renderer is never auto-restarted and the remaining jobs are cancelled', async () => {
+  const { ops, calls } = makeOps();
+  const claim = { ok: true, token: 'batch-token', resources: ['ram', 'vram'], revoked: false };
+  ops.acquireResources = async () => claim;
+  ops.render = async (item) => {
+    calls.push(['render', item.n]);
+    claim.revoked = true;
+    return { ok: false, rendererDown: true, needsRestart: false, why: 'The image batch was stopped and its RAM and VRAM reservation was released.' };
   };
   ops.recoverRenderer = async () => {
     calls.push(['recover']);
@@ -382,13 +411,11 @@ test('a renderer stopped mid-batch ends the remaining jobs without restarting it
   };
   const batch = await runImageBatch([job(1), job(2), job(3)], ops);
   assert.equal(batch.failure, null);
-  assert.deepEqual(batch.outcomes.map((entry) => entry.out.rendererDown), [true, true, true]);
-  assert.match(batch.outcomes[2].out.why, /ComfyUI stopped answering/);
-  assert.equal(calls.filter((call) => call[0] === 'render').length, 1, 'the dead renderer was not called again');
-  assert.equal(calls.some((call) => call[0] === 'recover'), false, 'the dead renderer must not be restarted');
-  assert.equal(calls.some((call) => call[0] === 'free'), false, 'no /free request was sent to the stopped renderer');
-  assert.equal(calls.filter((call) => call[0] === 'restore').length, 1, 'the local model was not loaded back');
-  assert.equal(resourcesReleased, 1, 'RAM + VRAM were not released');
+  assert.deepEqual(batch.outcomes.map((entry) => entry.out.ok), [false, false, false]);
+  assert.equal(calls.filter((call) => call[0] === 'render').length, 1, 'a stopped batch touched the renderer again');
+  assert.equal(calls.some((call) => call[0] === 'recover'), false, 'the operator-stopped renderer was restarted');
+  assert.equal(calls.some((call) => call[0] === 'free'), false, 'the stopped renderer was asked to free models');
+  assert.equal(calls.filter((call) => call[0] === 'restore').length, 1);
 });
 
 test('a claim revoked while the batch is running is reported as stopped and still releases resources', async () => {

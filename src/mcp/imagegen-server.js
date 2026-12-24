@@ -346,7 +346,9 @@ const batchOps = {
         };
       }
       answer.revoked = false;
-      const heartbeat = setInterval(async () => {
+      let heartbeat = null;
+      const renewLease = async ({ quiet = false } = {}) => {
+        if (answer.revoked) return { active: false, revoked: true };
         try {
           const renewed = await fetch(`${controlUrl()}/api/resources/renew`, {
             method: 'POST',
@@ -359,15 +361,23 @@ const batchOps = {
             // The arbiter refuses a token it revoked. The operator stopping the
             // renderer ends this batch's claim; do not keep renewing or rendering.
             answer.revoked = true;
-            clearInterval(heartbeat);
-            process.stderr.write(`imagegen: RAM/VRAM lease ended (${status?.reason || `HTTP ${renewed.status}`})\n`);
+            if (heartbeat) clearInterval(heartbeat);
+            const why = status?.reason || `HTTP ${renewed.status}`;
+            process.stderr.write(`imagegen: RAM/VRAM lease ended (${why})\n`);
+            return { active: false, revoked: true, why };
           }
+          return { active: true, revoked: false };
         } catch (err) {
-          process.stderr.write(`imagegen: could not renew RAM/VRAM lease: ${err.message}\n`);
+          if (!quiet) process.stderr.write(`imagegen: could not renew RAM/VRAM lease: ${err.message}\n`);
+          return { active: false, revoked: false, unknown: true, why: err.message };
         }
-      }, RESOURCE_RENEW_MS);
+      };
+      heartbeat = setInterval(() => { void renewLease(); }, RESOURCE_RENEW_MS);
       heartbeat.unref?.();
-      answer.stopHeartbeat = () => clearInterval(heartbeat);
+      // A render that loses its renderer asks now instead of waiting for the next
+      // minute's heartbeat: an operator Stop revoked this token, so no auto-restart.
+      answer.refreshLease = () => renewLease({ quiet: true });
+      answer.stopHeartbeat = () => { if (heartbeat) clearInterval(heartbeat); };
       return answer;
     } catch (err) {
       return { ok: false, why: `The resource arbiter could not be reached: ${postError(err)}` };
@@ -672,8 +682,9 @@ async function handle(msg) {
       // first unload, then answers each call as its own render finishes.
       const job = { id, cfg, args: { ...args, images }, prompt, editing: name === EDIT_TOOL.name };
       const payload = await inBatch(job);
-      send(result(id, payload ?? toolPayload('The image batch returned no result for this call.', true)));
-      return undefined;
+      // result() writes the JSON-RPC answer. Never wrap it in a second send(): that
+      // wrote a literal "undefined" line after every call and broke the MCP stream.
+      return result(id, payload ?? toolPayload('The image batch returned no result for this call.', true));
     }
 
     case 'resources/list':

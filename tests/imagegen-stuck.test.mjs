@@ -140,7 +140,7 @@ test('timeout asks ComfyUI to cancel its own prompt and reports it stuck', async
       assert.equal(out.ok, false);
       assert.equal(out.stuck, true);
       assert.equal(out.cancelled, true);
-      assert.equal(out.needsRestart, undefined);
+      assert.equal(out.needsRestart, true, 'a timed-out render still gets a clean renderer');
       assert.match(out.why, /ComfyUI produced no result in \d+s; declared the render stuck and cancelled the job\./);
       assert.deepEqual(comfy.state.calls.find((call) => call.path === '/interrupt').body, { prompt_id: 'p1' });
       assert.deepEqual(comfy.state.calls.find((call) => call.path === '/queue').body, { delete: ['p1'] });
@@ -185,7 +185,7 @@ test('cancelComfyJob reports a still-running prompt instead of claiming it stopp
   }
 });
 
-test('a renderer that stops mid-render fails fast as down, never as stuck or needing restart', async () => {
+test('a renderer that stops mid-render fails fast as down and asks the batch to restart it', async () => {
   const comfy = await fakeRenderer({ dieAfterPrompt: true });
   try {
     await withProject(async ({ project, templateFile }) => {
@@ -197,9 +197,30 @@ test('a renderer that stops mid-render fails fast as down, never as stuck or nee
       assert.equal(out.ok, false);
       assert.equal(out.rendererDown, true);
       assert.equal(out.stuck, undefined, 'a stopped renderer is not a stuck render');
-      assert.equal(out.needsRestart, undefined, 'Synapse must not restart a renderer the operator stopped');
+      assert.equal(out.needsRestart, true, 'an unexpected loss is eligible for recovery');
       assert.match(out.why, /stopped answering while this render was running/);
       assert.ok(out.elapsedMs < 1500, `the dead renderer held the batch for ${out.elapsedMs}ms`);
+    });
+  } finally {
+    await comfy.close();
+  }
+});
+
+test('a renderer silenced by the operator is reported as stopped and never asks for a restart', async () => {
+  const comfy = await fakeRenderer({ dieAfterPrompt: true });
+  try {
+    await withProject(async ({ project, templateFile }) => {
+      const claim = { revoked: false, refreshLease: async () => ({ active: false, revoked: true }) };
+      const out = await renderImage(
+        { url: comfy.url, output: path.join(project, 'output'), timeoutSec: 300 },
+        { mode: 'edit', prompt: 'x', images: [path.join(project, 'one.png')] },
+        { projectDir: project, templateFile, timeoutMs: 5000, pollMs: 40, claim },
+      );
+      assert.equal(out.ok, false);
+      assert.equal(out.rendererDown, true);
+      assert.equal(out.needsRestart, undefined, 'operator Stop must never be auto-restarted');
+      assert.equal(claim.revoked, true, 'the explicit lease refresh recorded the revocation');
+      assert.match(out.why, /stopped and its RAM and VRAM reservation was released/);
     });
   } finally {
     await comfy.close();

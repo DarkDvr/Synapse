@@ -140,14 +140,14 @@ renderer to make room. The old `releaseComfyMemory`, `comfyMemoryReleased` and
   image model resident between batches; the next local turn may still ask an idle ComfyUI
   to unload it, but never stops it.
 - **Stopping ComfyUI has two allowed callers:** the operator's **Stop** chip in Status
-  (`imagegenStop`) and `restartComfy` when a render has clearly exceeded its hard deadline
-  and refuses to cancel (a stuck renderer). Both use the install-folder-scoped selector in
-  `stopComfy`, never a bare process name. A stopped renderer starts again only when the
-  operator starts it or a granted imagegen batch needs it; there is no memory-driven kill
-  and no background restart. The operator Stop also revokes every live `imagegen` lease:
-  a nested local parent resumes with its parked grant, otherwise the first queued project
-  takes the pools. A renderer that merely stops answering mid-render is reported as
-  `rendererDown`, never as a stuck render, so the MCP process cannot auto-restart it.
+  (`imagegenStop`) and `restartComfy` when a render has exceeded its hard deadline or the
+  renderer unexpectedly stops answering mid-render. Both use the install-folder-scoped
+  selector in `stopComfy`, never a bare process name. A stopped renderer starts again only
+  when the operator starts it or a granted imagegen batch needs recovery; there is no
+  memory-driven kill. The operator Stop also revokes every live `imagegen` lease: a nested
+  local parent resumes with its parked grant, otherwise the first queued project takes the
+  pools. Recovery first refreshes its lease with `/api/resources/renew`; a revoked lease
+  means the operator stopped it, so that batch reports `rendererDown` and never restarts it.
 
 ## API and UI
 

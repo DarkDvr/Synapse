@@ -616,15 +616,46 @@ the sampler follows it faithfully. The failed project images were left untouched
 **A timed-out render is declared stuck, not merely unanswered.** `timeoutSec` (the live
 config is 300 s) is a hard per-render deadline. At the deadline `renderImage` calls
 `cancelComfyJob`: `POST /interrupt` with that prompt id, `POST /queue` delete, then polls
-`/queue` for the id to leave the queue. If ComfyUI cancels it, the call fails with the
-stuck/cancelled sentence and the next job in the batch proceeds on the same renderer. If the
-id is still queued after the grace period (for example a GPU kernel stuck inside one node),
-the result carries `stuck` and `needsRestart`; `runImageBatch` calls its `recoverRenderer`,
+`/queue` for the id to leave the queue. Whether ComfyUI accepts the cancel or refuses it,
+the timed-out result carries `needsRestart`: a render that ran past the hard limit leaves a
+GPU kernel or its memory unhealthy. `runImageBatch` calls `recoverRenderer` (`restartComfy`),
 which stops the renderer by its configured folder and starts a fresh launcher with the same
-args, waits for it to answer, then runs the next job on the clean process. The host model is
-still unloaded once before the batch and loaded back once after it. Previously the wait only
-returned an error: the prompt stayed in ComfyUI, the next job timed out behind it, and Stop
-did not remove any of the three jobs.
+args, waits for it to answer, then runs the next job on the clean process. The failed call
+returns the timeout sentence plus “The renderer was terminated and a fresh one started.” to
+the model and the operator. The host model is still unloaded once before the batch and
+loaded back once after it.
+
+**A silent renderer is recovered too (24 Dec).** Two missed `/history` polls — each a 15 s
+timeout — previously returned `rendererDown`, cancelled the rest of the batch and left the
+hung `python.exe` holding 16 GB of VRAM. The only recovery was for a timed-out job that
+still answered its queue. Now an unexpected mid-render loss carries `needsRestart` as well:
+the batch kills the install's hung Python through `stopComfy`, launches a fresh ComfyUI and
+returns the error to the model. Before restarting it refreshes the RAM+VRAM lease with the
+server's `/api/resources/renew`; the operator's **Stop** revokes that token, so an explicit
+Stop is still reported as stopped and is never auto-restarted. An operator stop is recorded
+by the MCP's `answer.refreshLease`, not left for the next one-minute heartbeat to notice.
+
+**The 24 Dec imagegen_edit crash was a 33.5 MP latent.** The edit input
+`.project/Game Manual/Weapon Cards/art/card-back-tile.jpg` was 5760×5824. With no width and
+height asked for, the Qwen 2.1 own-size path reset `ImageResizeKJv2` to 0×0 and wrote the
+baseline's exact pixels into the custom latent. ComfyUI accepted a 5760×5824 graph, pinned
+the RTX 4080 Super at 100% and 15.9 GB, then stopped answering `/history`; the tool
+correctly reported `rendererDown` but the old batch logic did not restart it. The operator
+stopped the session and Synapse's Stop endpoint killed the stuck Python; VRAM returned to
+the idle 456 MiB. Now `fitEditSize` caps any baseline or extra reference to the existing
+edit envelope — 2560 px per side and 4,194,304 px total — scaling 5760×5824 to
+**2032×2056** (multiples of 8). The same dimensions are written both to that reference's
+`ImageResizeKJv2` and to the latent size; the encoder stays in own-size mode after the
+resized picture. A picture inside the envelope keeps its exact pixels. The tool result says
+the input was resized so the model can spot the change. A template with no resize node in
+the chain refuses an oversized reference before touching the GPU.
+
+**The image MCP wrote `undefined` after every answer.** `tools/call` called `send(result(...))`
+although `result()` already writes the JSON-RPC line, so each response was followed by the
+literal text `undefined`. OpenCode logged `Invalid MCP stdio message ... Unexpected identifier
+"undefined"` after every imagegen call for hours (24 Dec) and sometimes opened a second MCP
+connection. It now returns `result(...)` directly. This was not a second ComfyUI: only the
+one renderer Python was running; the noise was on the imagegen MCP stdout stream.
 
 ## Not measured here yet
 
@@ -833,11 +864,12 @@ the batch, sending each call's answer as its picture lands. After the last job, 
 Warm off, it asks ComfyUI to unload its image models through `/free` before it reloads the
 local model once and returns the final call's answer with the batch's handoff. When a
 local turn starts, it also asks ComfyUI `/free` if the renderer is running and idle; it
-never waits for memory to fall or stops ComfyUI to make room. A renderer that stops answering
-while a render is running fails that render as `rendererDown` after two missed polls: the rest
-of the batch is cancelled, the local model is restored and RAM+VRAM are released. Only a
-renderer that still answers but refuses to finish its job is `stuck` and eligible for the
-recovery restart; the operator's STOP never causes an automatic restart.
+never waits for memory to fall or stops ComfyUI to make room. A renderer that becomes
+unresponsive while a render is running is reported as `rendererDown` after two missed polls,
+or as `stuck` when it hits the hard timeout. Both return the failed call's error to the model
+and ask the batch to kill and replace that renderer before continuing. The operator's STOP
+revokes the batch lease; the recovery path refreshes that lease first, so an operator Stop
+is reported as stopped and never causes an automatic restart.
 
 ## Telling the model how to prompt
 
