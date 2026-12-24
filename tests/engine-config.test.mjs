@@ -33,9 +33,23 @@ const written = (dirs) => JSON.parse(fs.readFileSync(path.join(dirs.config, 'ope
   const engine = new OpenCodeEngine({ compactionKeepTokens: 4000 }, { logger: silentLogger() });
   engine.ensureEngineConfig(dirs);
   const cfg = written(dirs);
+  check('the engine file snapshots are off so removing an exchange never walks the workspace', cfg.snapshots === false, JSON.stringify(cfg.snapshots));
   check('a keep budget reaches the engine config', cfg.compaction?.keep?.tokens === 4000, JSON.stringify(cfg.compaction));
   check('the engine native image generator is disabled so only Synapse imagegen_create is offered', cfg.experimental?.image_generate === false, JSON.stringify(cfg.experimental));
   check('the engine native video generator is disabled too', cfg.experimental?.video_generate === false, JSON.stringify(cfg.experimental));
+}
+
+{
+  const dirs = home();
+  fs.writeFileSync(
+    path.join(dirs.config, 'opencode', 'opencode.json'),
+    JSON.stringify({ snapshots: true }),
+    'utf8',
+  );
+  const engine = new OpenCodeEngine({}, { logger: silentLogger() });
+  engine.ensureEngineConfig(dirs);
+  const cfg = written(dirs);
+  check('an older config with snapshots on is corrected', cfg.snapshots === false, JSON.stringify(cfg.snapshots));
 }
 
 {

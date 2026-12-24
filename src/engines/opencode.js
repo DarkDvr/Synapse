@@ -340,6 +340,13 @@ export class OpenCodeEngine extends Engine {
     const next = {
       ...cfg,
       $schema: cfg.$schema || 'https://opencode.ai/config.json',
+      // Synapse keeps its own file record in git and never uses the engine's
+      // file undo. OpenCode's revert stage captures a workspace snapshot even
+      // when files:false is passed, so it walks the project just to remove a
+      // chat exchange and can overrun its 30-second request. With snapshots
+      // off capture is a no-op: the revert still deletes the message suffix
+      // and never touches files, even in a multi-gigabyte project.
+      snapshots: false,
       // The engine's built-in search needs a provider key and answers HTTP 403
       // on this machine. Switching it off leaves exactly one search tool — ours
       // — so the model cannot pick the broken one by accident.
@@ -602,11 +609,11 @@ export class OpenCodeEngine extends Engine {
     this.log.info(`workspace:     ${this.workspaceDir}`);
 
     // The engine's own undo history: a copy of every file a model edits, under
-    // XDG_DATA_HOME/opencode/snapshot. Synapse never uses the engine's revert —
-    // the project's files and the harness git are the record — and the store only
-    // grows (347 MB by 30 Oct, the largest single thing under data). It is safe to
-    // drop while the engine is down, so it goes just before every start; the cost
-    // is the engine's undo across restarts, which nothing here depends on. Never
+    // XDG_DATA_HOME/opencode/snapshot. Synapse disables new snapshots in the
+    // engine config and uses a revert only as a chat boundary (files:false);
+    // the project's files and the harness git are the record. A store left by an
+    // older build (347 MB by 30 Oct) only grows otherwise, so drop it while the
+    // engine is down. The engine's file undo across restarts is not used. Never
     // allowed to block the start.
     this.reclaimSnapshots(home);
 
@@ -988,7 +995,8 @@ export class OpenCodeEngine extends Engine {
    * The engine's own undo boundary. Staging records where the conversation would
    * be cut; committing deletes that message and every one after it. `files: false`
    * is deliberate: Synapse removes the exchange from the chat, never the files the
-   * turn wrote.
+   * turn wrote. The engine config disables snapshots, so staging does not walk
+   * the workspace and succeeds in a project of any size.
    */
   async stageRevert(sessionId, messageID) {
     return this.request(

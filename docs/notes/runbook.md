@@ -191,9 +191,10 @@ It removes only what it can prove is dead:
 | spent render profiles and build debris in `data\temp` | more than six hours old | each is a throwaway browser profile or a compiler's intermediates, and a live render or build is always in use |
 
 The engine's own snapshot store (`data\engine\opencode\data\opencode\snapshot\global`,
-347 MB by 30 Oct) is its undo history. `reclaimSnapshotStore()` empties its **children**
-just before every engine start, best-effort; the cost is undo across restarts, which
-nothing here uses.
+347 MB by 30 Oct) was its file undo history. Engine snapshots are disabled in the
+generated config (`snapshots: false`), so new runs do not create them; `reclaimSnapshotStore()`
+still empties the **children** left by older builds just before every engine start,
+best-effort. Synapse uses its own git records and a chat-only revert boundary.
 
 **Deliberately not touched:** a live project's `.project\scratch` (it is work), and the
 engine's `snapshot` folder itself.
