@@ -1552,6 +1552,13 @@ one call. The step's own row is dropped when a PROHIBITED alarm sits within 15 s
 the step — the refusal names the call and says why, and it sits exactly where the step
 does. A step cut by a Stop, or one that failed for its own reason, keeps its row.
 
+**The merge must carry that explanation too (25 Dec).** On Adamant v2.0 remake a
+prohibited call came after a healthy step in the same turn, and the model carried on
+and finished. `groupTurns()` merged the refused step into the earlier one, kept its
+`error`, and dropped `refusalExplained`: the red "Step interrupted" appeared again at the
+bottom of the finished post. Merging now carries `refusalExplained` forward whenever
+any step in the post has it; the guard is in `tests/step-and-note-order.test.mjs`.
+
 The chime went with it. A refused turn ends as a plain `idle`, and the page's "the work
 stopped" reading is what plays it — so "job complete" sounded for a turn the policy had
 cut, and the operator noticed it the moment the refusal stopped being a grey line. The

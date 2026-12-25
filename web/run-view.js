@@ -250,6 +250,10 @@ export function groupTurns(messages, { breakBefore = new Set() } = {}) {
       prev.parts = [...(prev.parts || []), ...(m.parts || [])];
       prev.text = `${prev.text || ''}${m.text || ''}`;
       prev.error = prev.error || m.error;
+      // A later step's refusal still explains this post's error after the step is
+      // merged into the healthy step before it; losing the flag redrew the engine's
+      // "Step interrupted" under the whole turn (25 Dec).
+      prev.refusalExplained = Boolean(prev.refusalExplained || m.refusalExplained);
       prev.completed = m.completed || prev.completed;
       continue;
     }

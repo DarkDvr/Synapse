@@ -158,6 +158,69 @@ test('the refusal note alone is enough: no alarm needed to explain the cut step'
   assert.match(html, /PROHIBITED/);
 });
 
+test('a refused step in a longer turn does not leave Step interrupted at the end of its post', () => {
+  // The refusal interrupted one step, not the job: the model tried another path and
+  // finished. The failed step merged into the same post as the healthy step before it,
+  // which must not turn its explained error back into a red verdict on the whole post.
+  const html = reset(
+    [
+      { id: 'u1', type: 'user', created: 10, text: 'make the PDF' },
+      {
+        id: 'a1',
+        type: 'assistant',
+        created: 15,
+        completed: 19,
+        parts: [
+          { type: 'reasoning', text: 'checking the script' },
+          { type: 'tool', id: 'call_1', name: 'shell', status: 'completed', output: 'ok' },
+        ],
+      },
+      {
+        id: 'a2',
+        type: 'assistant',
+        created: 20,
+        completed: 21,
+        error: 'Step interrupted',
+        raw: { error: { type: 'aborted', message: 'Step interrupted' } },
+        parts: [
+          { type: 'reasoning', text: 'fixing the path' },
+          {
+            type: 'tool',
+            id: 'call_2',
+            name: 'shell',
+            status: 'error',
+            error: 'The user declined this tool call',
+            output: '',
+          },
+        ],
+      },
+      {
+        id: 'a3',
+        type: 'assistant',
+        created: 30,
+        completed: 40,
+        parts: [{ type: 'text', text: 'Finished the job another way.' }],
+      },
+    ],
+    {
+      alarms: [
+        {
+          at: 22,
+          sessionId: 'ses_test',
+          prohibited: true,
+          action: 'shell',
+          paths: ['[Text.UTF8Encoding]::new($false) | Set-Content ...'],
+          note: '',
+        },
+      ],
+    },
+  );
+  assert.doesNotMatch(html, /Step interrupted/, 'the refusal is not relabelled as an interruption');
+  assert.doesNotMatch(html, /class="msg-error"/, 'the explained error is not drawn at the end of the turn');
+  assert.match(html, /PROHIBITED/, 'the refusal itself is still shown');
+  assert.match(html, /Finished the job another way\./, 'the work that followed is still shown');
+});
+
 test('a step that really failed keeps the red block, still in its place', () => {
   const html = reset([
     { id: 'u1', type: 'user', created: 10, text: 'go on' },
