@@ -19,6 +19,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { normDir } from './paths.js';
+import { levelForSend } from './effort.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const CASE_TIMEOUT_MS = 150000;
@@ -185,14 +186,18 @@ export async function discoverToolsetForModel(engine, log, model, directory) {
 export function createProbe({ engine, logger, notify, scratchDir, file, modelCache, getConfig }) {
   const log = logger.channel('tools');
   /** The Architect's model as a Model.Ref, or null when none is configured. */
-  function configuredModel() {
+  async function configuredModel() {
     try {
       const role = getConfig?.()?.roles?.architect || {};
       const ref = String(role.ref || '');
       const cut = ref.indexOf('/');
       if (cut <= 0) return null;
       const model = { providerID: ref.slice(0, cut), id: ref.slice(cut + 1) };
-      const variant = String(role.variant || '');
+      const variant = await levelForSend(ref, role.variant, {
+        config: getConfig?.(),
+        cache: modelCache,
+        log: (line) => log.info(line),
+      });
       if (variant && variant !== 'default') model.variant = variant;
       return model;
     } catch {
@@ -427,7 +432,7 @@ export function createProbe({ engine, logger, notify, scratchDir, file, modelCac
       // cases failed in 240 ms each — "Model minimax-m3.1-flash-free has been
       // deprecated" — while the report said "not called", which reads as a model
       // choosing not to use a tool.
-      const wanted = configuredModel();
+      const wanted = await configuredModel();
       session = await engine.createSession({ title: 'Tool Probe', directory: scratchDir, ...(wanted ? { model: wanted } : {}) });
       // Which tools this model was actually given comes first: it decides how
       // the results should be read.

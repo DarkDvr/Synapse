@@ -72,6 +72,7 @@ import { stepRateOf } from '../web/rate.js';
 import { sweepProject, sweepScratch, removeTaskScratch, tidyProjectRoot } from './cleanup.js';
 import { classifyFailure, recordProviderError, pruneProviderLog } from './provider-errors.js';
 import { providerType, modelDisplayName } from './providers.js';
+import { levelForSend } from './effort.js';
 import { localServer } from './local-lease.js';
 import { LOCAL_LOAD_MS } from './model-wait.js';
 import { LONG_COMMAND_MINUTES } from './long-command.js';
@@ -1843,9 +1844,19 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
       try {
         architectAutomation = readAutomation(await engine.getSession(architectId));
       } catch { /* a worker with the switches off is the safe default */ }
+      // The role file stores the provider's word (`xhigh`, `high`, `low`). The engine
+      // takes its own variant selector (`high`, `medium`, `low`); translate it at the
+      // boundary like the Architect's chat does, never hand the provider word through.
+      const sendVariant = modelRef && variant
+        ? await levelForSend(modelRef, variant, {
+            config,
+            cache: modelCache,
+            log: (line) => out.info(line),
+          })
+        : '';
       const w = await engine.createSession({
         title: `${request.task} - ${role}`,
-        model: modelRef ? { ref: modelRef, variant } : undefined,
+        model: modelRef ? { ref: modelRef, ...(sendVariant ? { variant: sendVariant } : {}) } : undefined,
         directory: dir,
         // Workers carry the same permission ladder as the Architect: their run
         // directory is the workspace, the harness is read-only, and anything
@@ -4500,6 +4511,17 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
   async function wakeRole(role, model, dir = '') {
     let woken = 0;
     const target = dir ? normDir(dir) : '';
+    // A role change carries the provider's saved word; translate it to the engine's
+    // selector before switching any waiting session.
+    let sendModel = model;
+    if (model && typeof model === 'object' && model.ref) {
+      const variant = await levelForSend(model.ref, model.variant, {
+        config: getConfig(),
+        cache: modelCache,
+        log: (line) => out.info(line),
+      });
+      sendModel = { ref: model.ref, ...(variant ? { variant } : {}) };
+    }
     // A global template change must not move a project that already owns this
     // role; a project-scoped change names its directory and moves only that one.
     const ownsRole = (key) => Boolean(readProjectRoles(key)[role]);
@@ -4510,9 +4532,9 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
         if (target && key !== target) continue;
         if (!target && ownsRole(key)) continue;
         if (!entry.waiting()) continue;
-        if (model && entry.architectId) {
+        if (sendModel && entry.architectId) {
           try {
-            await engine.switchModel(entry.architectId, model);
+            await engine.switchModel(entry.architectId, sendModel);
           } catch (err) {
             log.warn(`could not switch the Architect to the new model: ${err.message}`);
           }
@@ -4530,7 +4552,7 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
       // Only a run that is actually waiting: a working turn is switched by the
       // engine on its next prompt, and interrupting it would be a different act.
       if (!running.get(key)?.retry) continue;
-      control.wake(model);
+      control.wake(sendModel);
       woken += 1;
     }
     if (woken) {

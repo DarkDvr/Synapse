@@ -33,12 +33,12 @@ import { MESSAGE_PAGE_SIZE, trimMessagesForBrowser } from './transcript-page.js'
 
 import {
   fetchProviderModels,
-  fetchModelThinking,
   fetchProviderLevels,
   thinkingVariants,
-  sharedThinkingLevels,
   variantIdsOf,
 } from './providers.js';
+import { levelForSend } from './effort.js';
+export { levelForSend };
 import { providerId } from './providers.js';
 import { isLocalProvider, providerUp, modelDisplayName } from './providers.js';
 import { fetchProviderLive } from './provider-live.js';
@@ -189,120 +189,8 @@ function recycleFolder(dir) {
   });
 }
 
-/**
- * The thinking level to actually ask the engine for, or '' when the model does not have it.
- *
- * Glia used to rewrite thinking words for a client that asked for levels the model did not
- * have (`medium` became `low`). It passes requests through byte for byte since 5 Dec, so a
- * stale saved level now reaches the engine and is refused — the dev's own warning. The
- * catalog is the authority: a word it does not list for that model is dropped and the model
- * answers at its own default. A catalog that lists nothing for the model is not evidence
- * either way, so the word is left alone.
- */
-/**
- * The thinking level to send, asked of whoever owns the model.
- *
- * A level saved when a provider still translated words can outlive that translation — the
- * provider then passes it through and the engine refuses the turn (measured 6 Dec: `medium`
- * saved for a Qwen4 whose levels are `xhigh, high, low`). The catalog is consulted first; when
- * it says nothing about this model, the *provider* is asked, because a provider is the
- * authority about its own models (AGENTS.md, rule 2). A level it does not report is replaced
- * by the strongest one it does, and never invented.
- */
 // One call per local provider, not one per model: its model list carries every level.
 const providerLevelsCache = new Map(); // provider id -> { at, map }
-const levelCache = new Map(); // ref -> { at, levels, known }
-async function providerLevelsFor(ref, config) {
-  const hit = levelCache.get(ref);
-  if (hit && Date.now() - hit.at < 60_000) return hit;
-  const [id, ...rest] = String(ref || '').split('/');
-  const modelId = rest.join('/');
-  const provider = (config?.engine?.opencode?.providers || []).find((p) => String(p.id) === String(id));
-  let answer = { levels: [], known: false };
-  if (provider && /^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])/i.test(String(provider.baseURL || ''))) {
-    try {
-      answer = await fetchModelThinking({ baseURL: provider.baseURL, apiKey: provider.apiKey }, modelId);
-    } catch {
-      // A provider that cannot be asked is not a reason to change the level it was given.
-      answer = { levels: [], known: false };
-    }
-  }
-  const out = { at: Date.now(), levels: answer.levels, known: answer.known };
-  levelCache.set(ref, out);
-  return out;
-}
-
-/**
- * The level to send, with everything it needs handed in.
- *
- * It first read `modelCache` and `getConfig()` from the enclosing factory, which from this
- * file's top level is a ReferenceError — measured 6 Dec: "Message not sent: modelCache is not
- * defined" on the first send with an effort. Everything is a parameter now, so a test can
- * call it, and a missing dependency is a default rather than a crash mid-turn.
- */
-export async function levelForSend(ref, saved, { config, cache, log = () => {}, ask = null } = {}) {
-  const want = String(saved || '').trim();
-  if (!want) return '';
-  // What the model's own server says: the levels, and whether it answered at all. `ask` is
-  // the injected form (a test, or another caller); an array is the older shape and says
-  // nothing about whether the server was heard.
-  const answer = ask ? await ask(ref, config) : await providerLevelsFor(ref, config);
-  const levels = Array.isArray(answer) ? answer : Array.isArray(answer?.levels) ? answer.levels : [];
-  const known = Array.isArray(answer) ? false : Boolean(answer?.known);
-  // The server lists this model and declares no levels: Synapse has no lever on its
-  // thinking. Sending a level would be a guess dressed as a setting (7 Dec).
-  if (known && !levels.length) {
-    log(`thinking effort "${want}" is not sent: ${ref} reports no thinking levels`);
-    return '';
-  }
-  // The engine validates the variant id against its own model definition before the
-  // provider sees the turn. Asking for the provider's `xhigh` on a model whose engine
-  // definition lists only `low, medium, high` fails with VariantUnavailableError, even
-  // though the model itself supports it. The usable ladder is the overlap: provider
-  // words the engine can actually carry. When the catalog has no variants on file,
-  // keep the old provider-only reading so an unknown model is not guessed about.
-  const advertised = variantIdsOf(cache?.get?.(ref)?.variants || []);
-  const engineKnown = advertised.length > 0;
-  if (!known && !levels.length) {
-    // Provider unreachable: only a catalog that explicitly contradicts the word can
-    // reject it. No catalog answer at all leaves the saved word alone.
-    if (!engineKnown || advertised.includes(want)) return want;
-    log(`thinking effort "${want}" is not advertised by the engine for ${ref}; not sent`);
-    return '';
-  }
-  if (want === 'off') {
-    if (engineKnown && !advertised.includes('off')) {
-      log(`thinking effort "off" is not advertised by the engine for ${ref}; not sent`);
-      return '';
-    }
-    return 'off';
-  }
-  const usable = engineKnown ? sharedThinkingLevels(levels, advertised) : levels;
-  if (!usable.length) {
-    log(
-      `thinking effort "${want}" is not sent: ${ref} reports (${levels.join(', ')}) but the engine ` +
-        `advertises (${advertised.join(', ')}) with no shared level`,
-    );
-    return '';
-  }
-  if (usable.includes(want)) return want;
-  if (!engineKnown) {
-    // The model's server does not list the saved word, and no engine variant list
-    // is on file to tell us which provider word the engine can carry. Sending the
-    // provider's strongest word here is how `medium` became the invalid `xhigh`.
-    log(
-      `thinking effort "${want}" is not one ${ref} reports (${levels.join(', ')}); ` +
-        "the engine's variants for this model are not on file, so no replacement is guessed",
-    );
-    return '';
-  }
-  const pick = usable[0];
-  log(
-    `thinking effort "${want}" is not a level both ${ref} reports (${levels.join(', ')}) and the engine ` +
-      `advertises (${advertised.join(', ') || 'unknown'}); using "${pick}"`,
-  );
-  return pick;
-}
 export function advertisedVariant(ref, variant, cache) {
   const want = String(variant || '').trim();
   if (!want) return '';
@@ -2728,11 +2616,12 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       // Thinking levels for a model served by a local app come from **that app**, not from the
       // engine's catalog. Measured 6 Dec: the engine listed `low, medium, high` for a Qwen4
       // whose own server reports `xhigh, high, low`. The provider is the authority about the
-      // model; the engine is the authority about the variant words it can carry. Offering or
-      // sending a provider word the engine's model definition lacks makes the engine refuse
-      // the turn (24 Dec: VariantUnavailableError for `xhigh`) before the model is asked. The
-      // card therefore offers only the overlap, in the provider's strength order, reversed
-      // into the ascending order the card counts chevrons in.
+      // model and names the card's rungs; the engine is the authority about its own variant
+      // selectors. Passing a provider word raw as a selector fails VariantUnavailableError
+      // (24 Dec: `xhigh`). The two ladders are translated by strength at the send boundary,
+      // so the card keeps all the provider's rungs in ascending order and src/effort.js
+      // sends the matching engine selector. Dropping unshared spellings was the 24 Dec
+      // regression corrected on 25 Dec.
       const localLevels = new Map(); // provider id -> Map(model id -> words, highest first)
       for (const p of cfg?.engine?.opencode?.providers || []) {
         if (!/^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])/i.test(String(p.baseURL || ''))) continue;
@@ -2775,7 +2664,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
           const engineVariants = Array.isArray(m.variants) ? m.variants : [];
           let variants = m.variants;
           if (Array.isArray(said)) {
-            variants = thinkingVariants(sharedThinkingLevels(said, engineVariants));
+            variants = thinkingVariants(said, engineVariants);
             // `off` is a variant id like any other to the engine: offer the switch only
             // when its model definition actually carries that id.
             if (!variantIdsOf(engineVariants).includes('off')) {
@@ -3769,7 +3658,12 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
 
       if (role === 'architect' && chat?.id) {
         try {
-          await engine.switchModel(chat.id, variant ? { ref, variant } : ref);
+          const sendVariant = await levelForSend(ref, variant, {
+            config: getConfig(),
+            cache: modelCache,
+            log: (line) => app.info(line),
+          });
+          await engine.switchModel(chat.id, sendVariant ? { ref, variant: sendVariant } : ref);
         } catch (err) {
           app.warn(`role ${role} saved for ${project.name}, but the chat did not switch: ${err.message}`);
         }
@@ -3795,7 +3689,12 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
         throw fail(400, 'a model reference is required');
       }
       const variant = typeof model === 'object' ? String(model?.variant || '') : '';
-      await engine.switchModel(sessionId, variant ? { ref, variant } : ref);
+      const sendVariant = await levelForSend(ref, variant, {
+        config: getConfig(),
+        cache: modelCache,
+        log: (line) => app.info(line),
+      });
+      await engine.switchModel(sessionId, sendVariant ? { ref, variant: sendVariant } : ref);
       const session = await engine.getSession(sessionId).catch(() => null);
       if (session?.directory) {
         try {

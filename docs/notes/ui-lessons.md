@@ -894,6 +894,12 @@ run — so they get `Allow Screen` / `Allow Sign-In` and **no Always Allow**.
   tooltip is `Thinking effort: <label> — <level> of <count> levels` where `<label>` is the
   provider's own `reasoningEffort`, never our id; a click cycles strongest → next → weakest
   → strongest.
+- **The card's rung and the engine's selector are two vocabularies (25 Dec).** Glia reports
+  Qwen4 as `xhigh, high, low`; the engine advertises `low, medium, high`. v2.9.16 compared
+  the spellings and showed only two rungs — a regression the operator caught at once. The
+  card shows every provider rung again; `src/effort.js` sends the mapped engine selector
+  (`xhigh → high`, `high → medium`, `low → low` on Qwen4, and the same positional mapping
+  on Qwen3.8). Single chats, Multi workers, role/model switches and the probe all use it.
 - **A model change is a repair.** It clears the red provider line for that role and lifts
   the project hold — otherwise a Stop or a failed model outlives the fix, with the picker
   showing a healthy model while every delegation is refused. The hold also lifts on an

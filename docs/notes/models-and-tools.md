@@ -119,28 +119,52 @@ sets a `reasoningEffort`.
 
 ### No levels, one level, or a ladder
 
-The model's server reports the levels it really has. The engine only accepts the variant
-ids in its own model definition. Synapse offers and sends only the **overlap**
-(`sharedThinkingLevels`, 24 Dec). A local server is asked through `fetchModelThinking`,
+The model's server reports the levels it really has. The engine takes its own **variant
+ids**, not the provider's words. A local server is asked through `fetchModelThinking`,
 which says **whether it answered** (`known`) as well as what it said — an empty answer is a
 fact, silence is not.
 
-| what both accept | the card | what is sent |
+**The two vocabularies are translated, never intersected by spelling (25 Dec).** Glia
+reports Qwen4's rungs as `xhigh, high, low`; the engine advertises selectors `low, medium,
+high`, each carrying a `reasoningEffort` setting. `mappedThinkingLevels` walks the
+provider's ladder strongest first: a rung keeps an unused selector with the same label
+where there is one, otherwise it takes the strongest unused selector. The card shows the
+provider's rungs; `src/effort.js` translates the chosen rung to the engine selector at
+every send boundary.
+
+| model (Glia) | provider rungs, strongest first | engine selectors, strongest first |
 |---|---|---|
-| no shared level (`rungs: []`, `thinking: []`, or no word the engine advertises) | a **dot**, tooltip *"Thinking: not supported…"* or no control; not clickable | nothing |
+| Qwen4-35b-Swift-Q6-600k | `xhigh, high, low` | `high, medium, low` |
+| Qwen3.8-Swift1.5-… | `xhigh, medium, low` | `high, medium, low` |
+
+The engine's `medium` is a real selector even though Glia does not call that rung
+`medium`: Basalt.Ada maps a request's `medium` to its `high` tier, and Strata maps its
+engine `high` selector to the model's `xhigh` tier. Sending a raw provider word such as
+`xhigh` as an engine variant fails `VariantUnavailableError` before Glia is reached.
+
+| what the provider reports | the card | what is sent |
+|---|---|---|
+| no levels (`rungs: []`, `thinking: []`) | a **dot**, tooltip *"Thinking: not supported…"* or no control; not clickable | nothing |
 | one level, and the engine also advertises `off` | an on/off **switch**: three chevrons = on, a dot = off, a click moves between them | `off`, or that level |
 | one level with no engine `off` | fixed three chevrons, not clickable | nothing unless that level is saved |
-| two or three levels | the ladder, strongest last, 3/2/1 chevrons | one of those words |
+| two or three levels | the provider's ladder, strongest last, 3/2/1 chevrons | the mapped engine selector |
 
-**Measured 24 Dec: provider levels are not engine variant ids.** On Qwen4,
-Glia reports `xhigh, high, low` and the engine's generic OpenAI-compatible model definition
-lists only `low, medium, high`. A saved `medium` was replaced with the provider's strongest
-`xhigh`; the engine refused the turn with `VariantUnavailableError: Variant unavailable for
-glia/Qwen4-35b-Swift-Q6-600k: xhigh` before any request reached Glia. The overlap is
-`high, low`; the card now offers those two, and a stale `medium` or an old `xhigh` is sent
-as `high`. The engine was not written to; the fix reads what both sides already say.
-`off` is offered and sent only when the engine model definition carries that id; without
-the engine's variant list, an unknown word is not replaced by a guess.
+**Measured 24 Dec, corrected 25 Dec.** Provider levels are not engine variant ids: a raw
+`xhigh` sent as the engine id was refused with `VariantUnavailableError: Variant
+unavailable for glia/Qwen4-35b-Swift-Q6-600k: xhigh`. The 24 Dec fix wrongly intersected
+the words by spelling, which removed `xhigh` from the card and collapsed everything to
+`high, low`. Restoring the provider ladder does **not** send its words raw: the resolver
+maps `xhigh → high`, `high → medium`, `low → low` for both Qwen ladders on the engine's
+three selectors. Qwen3.8's middle `medium` maps to engine `medium`; Qwen4's `high` maps
+to engine `medium`. A stale rung the provider does not report falls to the default rung
+(one below the top for three, otherwise the strongest), and `off` is sent only when the
+engine advertises that id; without an engine variant list, an unknown provider word is
+never guessed at.
+
+**Every sender uses the same translator.** The Architect's send, direct role/model
+switches, worker session creation, waking a waiting worker/Architect, and the tool probe
+all call `levelForSend` from `src/effort.js`; the project/config file keeps the provider's
+word so the card shows what the operator chose. Single and Multi share the mapping.
 
 **`off` is the switch, not a rung** (Glia's own rule): it is never listed, and a
 thinking-capable model takes it whatever its ladder says — llama.cpp maps it to

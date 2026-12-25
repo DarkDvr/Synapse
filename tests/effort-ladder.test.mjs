@@ -16,7 +16,7 @@ import {
   fetchProviderLevels,
   pickLevel,
   thinkingVariants,
-  sharedThinkingLevels,
+  mappedThinkingLevels,
 } from '../src/providers.js';
 import { levelForSend } from '../src/api.js';
 
@@ -180,26 +180,46 @@ test('every model has its levels from the list that carries them', async () => {
 });
 
 test('the catalog offers the levels the server reports', async () => {
-  // Measured 6 Dec: the engine listed `low, medium, high` for a Qwen4 whose server reports
-  // `xhigh, high, low`. The provider is authoritative about the model; the engine is
-  // authoritative about the variant ids it will carry. The card can only offer the overlap.
-  // Measured 24 Dec: offering and sending the provider's `xhigh` made the engine refuse the
-  // turn with VariantUnavailableError before any request reached Glia.
+  // Measured 6 Dec and again 25 Dec: Glia reports `xhigh, high, low` for Qwen4 while the
+  // engine's generic model definition advertises selectors `low, medium, high`. The card's
+  // choices are the provider's rungs; each maps to a selector, never delivered as a raw word.
   const fs = await import('node:fs');
   const api = fs.readFileSync('src/api.js', 'utf8');
+  const engine = [{ id: 'low', label: 'low' }, { id: 'medium', label: 'medium' }, { id: 'high', label: 'high' }];
   assert.deepEqual(
-    sharedThinkingLevels(['xhigh', 'high', 'low'], [{ id: 'low' }, { id: 'medium' }, { id: 'high' }]),
-    ['high', 'low'],
-    'only provider levels the engine advertises survive, strongest first',
+    mappedThinkingLevels(['xhigh', 'high', 'low'], engine),
+    [
+      { word: 'xhigh', engine: 'high' },
+      { word: 'high', engine: 'medium' },
+      { word: 'low', engine: 'low' },
+    ],
+    'Qwen4 rungs map strongest-first onto the engine selectors, not onto equal spellings',
   );
   assert.deepEqual(
-    thinkingVariants(['high', 'low']),
-    [{ id: 'low', label: 'low' }, { id: 'high', label: 'high' }],
-    'the card gets the shared ladder in ascending chevron order, never xhigh',
+    mappedThinkingLevels(['xhigh', 'medium', 'low'], engine),
+    [
+      { word: 'xhigh', engine: 'high' },
+      { word: 'medium', engine: 'medium' },
+      { word: 'low', engine: 'low' },
+    ],
+    'Qwen3.8 keeps medium and sends xhigh through the strongest selector',
   );
-  assert.deepEqual(sharedThinkingLevels(['xhigh', 'high'], ['low', 'medium']), [], 'no shared word is no control');
+  assert.deepEqual(
+    thinkingVariants(['xhigh', 'high', 'low'], engine),
+    [
+      { id: 'low', label: 'low' },
+      { id: 'high', label: 'high' },
+      { id: 'xhigh', label: 'xhigh' },
+    ],
+    'all three provider rungs stay on the card, strongest last',
+  );
+  assert.deepEqual(
+    mappedThinkingLevels(['xhigh', 'high'], [{ id: 'low' }, { id: 'medium' }]),
+    [{ word: 'xhigh', engine: 'medium' }, { word: 'high', engine: 'low' }],
+    'two provider rungs still map onto the two available engine selectors',
+  );
   assert.match(api, /const said = localLevels\.get\(String\(m\.provider\)\)\?\.get\(String\(m\.id\)\)/, 'the provider list is looked up per model');
-  assert.match(api, /thinkingVariants\(sharedThinkingLevels\(said, engineVariants\)\)/, 'the card offers only the overlap');
+  assert.match(api, /thinkingVariants\(said, engineVariants\)/, 'the card keeps the provider rungs and maps them to engine selectors');
   assert.match(api, /const thinking = Array\.isArray\(said\) \? \(said\.length \? 'levels' : 'none'\) : undefined;/, 'with what the server said about thinking, for the dot');
   assert.match(api, /variants,\r?\n\s+\.\.\.\(thinking \? \{ thinking \} : \{\}\)/, 'the variants the page receives are those, not the engine’s raw list');
 });
@@ -242,20 +262,43 @@ test('the send path hands the level resolver its dependencies', async () => {
   assert.equal(await levelForSend('glia/qwen4', 'medium', { cache: none, ask: says([], false) }), 'medium', 'silence is not a verdict');
 
   // The engine's model definition carries low/medium/high while Glia reports xhigh/high/low.
-  // Only high and low are both a word Glia accepts and a variant id the engine carries.
+  // The provider rungs select engine variants by strength: xhigh -> high, high -> medium,
+  // low -> low. The engine receives an id it advertises; the provider's word is UI-only.
   const catalog = {
-    get: () => ({ variants: [{ id: 'low' }, { id: 'medium' }, { id: 'high' }] }),
+    get: () => ({
+      variants: [
+        { id: 'low', label: 'low' },
+        { id: 'medium', label: 'medium' },
+        { id: 'high', label: 'high' },
+      ],
+    }),
   };
-  assert.equal(await levelForSend('glia/qwen4', 'high', { cache: catalog, ask }), 'high');
+  assert.equal(await levelForSend('glia/qwen4', 'xhigh', { cache: catalog, ask }), 'high', 'the top provider rung sends the strongest engine selector');
+  assert.equal(await levelForSend('glia/qwen4', 'high', { cache: catalog, ask }), 'medium', 'the middle provider rung sends the middle engine selector');
   assert.equal(await levelForSend('glia/qwen4', 'low', { cache: catalog, ask }), 'low');
-  assert.equal(await levelForSend('glia/qwen4', 'medium', { cache: catalog, ask }), 'high', 'a stale middle level falls to the strongest usable level');
-  assert.equal(await levelForSend('glia/qwen4', 'xhigh', { cache: catalog, ask }), 'high', 'the engine-unavailable xhigh is never sent');
+  assert.equal(await levelForSend('glia/qwen4', 'medium', { cache: catalog, ask }), 'medium', 'a stale level falls to the default rung, not the top');
   assert.equal(await levelForSend('glia/qwen4', 'off', { cache: catalog, ask }), '', 'off is sent only if the engine advertises it');
 
   // And the substitution is said out loud, naming both sides.
   const lines = [];
   const sent = await levelForSend('glia/qwen4', 'medium', { cache: catalog, ask, log: (line) => lines.push(line) });
-  assert.equal(sent, 'high');
+  assert.equal(sent, 'medium');
   assert.equal(lines.length, 1);
-  assert.match(lines[0], /thinking effort "medium" is not a level both glia\/qwen4 reports \(xhigh, high, low\) and the engine advertises \(low, medium, high\); using "high"/);
+  assert.match(lines[0], /thinking effort "medium" is not one glia\/qwen4 reports \(xhigh, high, low\); using "high" \(engine variant "medium"\)/);
+});
+
+test('workers, role switches and probes all translate the saved rung before the engine sees it', async () => {
+  // Single's Architect chat was only one sender. Multi workers carry the same saved
+  // provider words into their own sessions, and changing a role or probing its model
+  // switches the engine immediately. A raw `xhigh` there would be refused just as the
+  // Architect's was.
+  const fs = await import('node:fs');
+  const runs = fs.readFileSync('src/runs.js', 'utf8');
+  const api = fs.readFileSync('src/api.js', 'utf8');
+  const probe = fs.readFileSync('src/probe.js', 'utf8');
+  assert.match(runs, /import \{ levelForSend \} from '\.\/effort\.js'/, 'the runner shares the resolver');
+  assert.match(runs, /const sendVariant = modelRef && variant\s*\?\s*await levelForSend\(modelRef, variant,/, 'a worker session is created with the translated selector');
+  assert.match(runs, /const variant = await levelForSend\(model\.ref, model\.variant,/, 'waking a role switches its session with the translated selector');
+  assert.match(api, /const sendVariant = await levelForSend\(ref, variant,/, 'a role switch translates before engine.switchModel');
+  assert.match(probe, /const variant = await levelForSend\(ref, role\.variant,/, 'the tool probe translates the configured rung too');
 });

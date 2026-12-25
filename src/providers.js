@@ -684,11 +684,16 @@ export async function fetchModelLevels(options, modelId, opts) {
  * level is an on/off thinking model, so the card offers off beside that level and the
  * operator can turn it off. A model that declares several keeps its ladder, and one that
  * declares none gets no control at all (7 Dec).
+ *
+ * When the engine's variants are supplied, the reported rungs are translated to the
+ * engine selectors that carry them (`mappedThinkingLevels`); the card keeps the provider's
+ * words as labels. The engine is not asked to accept a provider word as a variant id.
  */
-export function thinkingVariants(levels) {
+export function thinkingVariants(levels, engineVariants = null) {
   const list = Array.isArray(levels) ? levels.map((w) => String(w || '').trim()).filter(Boolean) : [];
   if (!list.length) return [];
-  const ascending = [...list].reverse().map((word) => ({ id: word, label: word }));
+  const mapped = Array.isArray(engineVariants) ? mappedThinkingLevels(list, engineVariants) : list.map((word) => ({ word, engine: word }));
+  const ascending = [...mapped].reverse().map(({ word }) => ({ id: word, label: word }));
   return ascending.length === 1 ? [{ id: 'off', label: 'off' }, ...ascending] : ascending;
 }
 
@@ -699,19 +704,62 @@ export function variantIdsOf(variants) {
     : [];
 }
 
+/** Engine variants with their selector id and provider-facing label, strongest last. */
+function engineEfforts(variants) {
+  return (Array.isArray(variants) ? variants : [])
+    .map((v) => {
+      const id = String((typeof v === 'string' ? v : v?.id) || '').trim();
+      const label = String(
+        typeof v === 'string' ? v : v?.label || v?.settings?.reasoningEffort || id,
+      ).trim();
+      return id ? { id, label: label || id } : null;
+    })
+    .filter(Boolean);
+}
+
 /**
- * The thinking levels both the model's server and the engine accept.
+ * Provider rungs translated to the engine variant selectors that carry them.
  *
- * The provider reports the words the model itself has (`xhigh, high, low` on a Qwen4);
- * the engine only accepts the variant ids its own model definition carries (`low,
- * medium, high`). A word only one side knows is refused before the model ever sees it:
- * the engine raises `Variant unavailable`, never reaching the provider. Keep the
- * provider's order (strongest first) and drop everything the engine cannot send.
+ * The two sides describe the same strength ladder in different vocabularies. Glia reports
+ * a model's own rungs (`xhigh, high, low`); the engine advertises selectors (`low,
+ * medium, high`) whose `reasoningEffort` settings its provider translates. The selector is
+ * what the engine validates and receives; the provider word is what the card shows.
+ *
+ * Walk the provider's ladder strongest first. A rung whose own label is still available
+ * takes that selector; otherwise it takes the strongest unused selector. That keeps exact
+ * labels where they are unambiguous and translates the rest by position. Examples:
+ * Qwen4 `xhigh/high/low` -> engine `high/medium/low`; Qwen3.8 `xhigh/medium/low` ->
+ * engine `high/medium/low`. A lower rung beyond the engine's count still keeps its exact
+ * selector when one exists. No provider word is invented or sent as an engine id.
+ *
+ * Returns highest-first `{ word, engine }` entries. With no engine variants on file the
+ * provider words are left alone, as before.
  */
-export function sharedThinkingLevels(levels, engineVariants) {
-  const reported = Array.isArray(levels) ? levels.map((w) => String(w || '').trim()).filter(Boolean) : [];
-  const accepted = new Set(variantIdsOf(engineVariants));
-  return reported.filter((word) => accepted.has(word));
+export function mappedThinkingLevels(levels, engineVariants) {
+  const reported = Array.isArray(levels)
+    ? levels.map((now) => String(now || '').trim()).filter(Boolean)
+    : [];
+  if (!reported.length) return [];
+  const variants = engineEfforts(engineVariants);
+  if (!variants.length) return reported.map((word) => ({ word, engine: word }));
+  const strongestFirst = [...variants].reverse();
+  const used = new Set();
+  const mapped = [];
+  for (const word of reported) {
+    const lower = word.toLowerCase();
+    const same = (v) => v.id.toLowerCase() === lower || v.label.toLowerCase() === lower;
+    let pick = strongestFirst.find((v) => !used.has(v.id) && same(v));
+    if (!pick) pick = strongestFirst.find((v) => !used.has(v.id));
+    if (!pick) {
+      // More provider rungs than engine selectors: an extra lower rung may still have an
+      // exact selector (the card's top-three window hides it; a saved value can name it).
+      pick = strongestFirst.find(same);
+      if (!pick) continue;
+    }
+    if (!used.has(pick.id)) used.add(pick.id);
+    mapped.push({ word, engine: pick.id });
+  }
+  return mapped;
 }
 
 /**
