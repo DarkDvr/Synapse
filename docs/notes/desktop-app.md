@@ -190,6 +190,19 @@ work area.
   shell now remembers the last non-minimized state: minimizing saves that flag with the
   normal bounds, and showing through the tray or a second launch restores the
   remembered state, Normal or Maximized.
+  **`WM_GETMINMAXINFO` must not ask where a minimized window is** (26 Dec, second fix).
+  Preserving the flag was not enough: restoring the window still gave 1920×1040 at
+  (0, 0) on the 2560×1440 primary, whose work area is 2560×1400. WPF already reported
+  Maximized, the Restore glyph and `IsZoomed=true`; only the rectangle was wrong.
+  1920×1040 was the other monitor's work area. The shell's maximize handler called
+  `MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)`; while Windows was restoring a
+  minimized window, the window was still at (−32000,−32000), so that lookup chose the
+  wrong monitor and its work area became the maximized size. The handler now reads
+  `GetWindowPlacement().rcNormalPosition` and calls `MonitorFromRect` on that: the
+  normal rectangle still names the monitor the window belongs to. Restore and Maximize
+  clicked by hand hid the fault because each click began with a real, on-screen
+  rectangle. A built probe measured Normal 1400×900 → Maximized 2560×1400 → Minimized
+  → restored 2560×1400 with the corrected handler.
 - **The window remembers where it was** (`data\window.json`), and refuses a position
   where the title bar could not be grabbed.
 

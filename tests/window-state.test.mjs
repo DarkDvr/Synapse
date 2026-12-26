@@ -43,3 +43,12 @@ test('showing from the tray restores the remembered state instead of forcing Nor
   assert.match(secondLaunch, /Dispatcher\.Invoke\(ShowWindow\);/);
   assert.doesNotMatch(secondLaunch, /WindowState/);
 });
+
+test('maximizing uses the normal rectangle monitor while a window is still minimized off screen', () => {
+  const proc = between(main, 'IntPtr WindowProc(', '        // The compositor or the display changed');
+  assert.match(proc, /new NativeWindowPlacement \{ length = Marshal\.SizeOf<NativeWindowPlacement>\(\) \}/);
+  assert.match(proc, /GetWindowPlacement\(hwnd, ref placement\)/);
+  assert.match(proc, /MonitorFromRect\(ref placement\.normalPosition, MONITOR_DEFAULTTONEAREST\)/);
+  assert.match(proc, /:\s*MonitorFromWindow\(hwnd, MONITOR_DEFAULTTONEAREST\)/);
+  assert.doesNotMatch(proc, /var monitor = MonitorFromWindow/);
+});

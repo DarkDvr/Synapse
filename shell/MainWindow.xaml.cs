@@ -172,6 +172,14 @@ public partial class MainWindow : Window
     struct NativeRect { public int left, top, right, bottom; }
 
     [StructLayout(LayoutKind.Sequential)]
+    struct NativeWindowPlacement
+    {
+        public int length, flags, showCmd;
+        public NativePoint minPosition, maxPosition;
+        public NativeRect normalPosition;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     struct NativeMinMaxInfo
     {
         public NativePoint reserved, maxSize, maxPosition, minTrackSize, maxTrackSize;
@@ -187,6 +195,12 @@ public partial class MainWindow : Window
 
     [DllImport("user32.dll")]
     static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+
+    [DllImport("user32.dll")]
+    static extern IntPtr MonitorFromRect(ref NativeRect rect, uint flags);
+
+    [DllImport("user32.dll")]
+    static extern bool GetWindowPlacement(IntPtr hwnd, ref NativeWindowPlacement placement);
 
     [DllImport("user32.dll")]
     static extern bool GetMonitorInfo(IntPtr monitor, ref NativeMonitorInfo info);
@@ -213,7 +227,17 @@ public partial class MainWindow : Window
     {
         if (message == WM_GETMINMAXINFO)
         {
-            var monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+            // Ask where the window normally lives, not where this message caught it.
+            // Restoring from minimized calls this while the window is still at
+            // (-32000, -32000); MonitorFromWindow then chooses the nearest monitor
+            // to that point and its work area becomes the maximized size. With a
+            // second monitor above the primary, that gave 1920x1040 at (0, 0) on
+            // a 2560x1400 work area. The normal rectangle still names the monitor
+            // the window was on.
+            var placement = new NativeWindowPlacement { length = Marshal.SizeOf<NativeWindowPlacement>() };
+            var monitor = GetWindowPlacement(hwnd, ref placement)
+                ? MonitorFromRect(ref placement.normalPosition, MONITOR_DEFAULTTONEAREST)
+                : MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
             if (monitor == IntPtr.Zero) return IntPtr.Zero;
             var info = new NativeMonitorInfo { size = Marshal.SizeOf<NativeMonitorInfo>() };
             if (!GetMonitorInfo(monitor, ref info)) return IntPtr.Zero;
