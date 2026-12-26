@@ -182,6 +182,14 @@ work area.
   numbers, measured on the live window: `WS_CAPTION` absent, client rect equal to the
   window rect (2560×1400), DWM frame bounds the same, DPI 96. The old shell had none of
   this, which is why the symptom followed the compositor rather than the window.
+- **Minimizing does not forget that the window was maximized** (26 Dec). WPF then
+  reports `WindowState.Minimized`, not the state it came from, and its live geometry
+  belongs to the minimized button; `RestoreBounds` still holds the normal rectangle.
+  The old save tested `WindowState == Maximized`, wrote `maximized:false`, and the show
+  paths forced `Normal`, putting the window back at its smaller normal rectangle. The
+  shell now remembers the last non-minimized state: minimizing saves that flag with the
+  normal bounds, and showing through the tray or a second launch restores the
+  remembered state, Normal or Maximized.
 - **The window remembers where it was** (`data\window.json`), and refuses a position
   where the title bar could not be grabbed.
 

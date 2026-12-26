@@ -33,6 +33,7 @@ public partial class MainWindow : Window
     string _reason = string.Empty;      // why the server is in the state it is
     bool _needsReload;                  // the page was fetched from a server that has since stopped
     bool _repairQueued;                 // a frame repair is already waiting on the dispatcher
+    WindowState _rememberedState = WindowState.Normal; // the state before a minimize
 
     internal MainWindow(string root, ServerHost server, ConsoleStore console)
     {
@@ -118,6 +119,12 @@ public partial class MainWindow : Window
     {
         try
         {
+            // Minimizing is a state of its own: WPF then reports Minimized, not the
+            // Maximized state it came from, and its live geometry describes the
+            // minimized button. Remember the last full state so a minimize never
+            // rewrites a maximized window as normal. RestoreBounds still holds the
+            // normal rectangle to come back to.
+            var state = WindowState == WindowState.Minimized ? _rememberedState : WindowState;
             // RestoreBounds is the only place the normal size exists while maximised.
             var box = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
             if (box.Width < 1 || box.Height < 1) return;
@@ -127,7 +134,7 @@ public partial class MainWindow : Window
                 y = Math.Round(box.Y),
                 width = Math.Round(box.Width),
                 height = Math.Round(box.Height),
-                maximized = WindowState == WindowState.Maximized,
+                maximized = state == WindowState.Maximized,
             });
             Directory.CreateDirectory(Path.GetDirectoryName(_statePath)!);
             File.WriteAllText(_statePath, json);
@@ -512,6 +519,20 @@ public partial class MainWindow : Window
     void OnMinimize(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
 
     /// <summary>
+    /// Bring the window back from the tray in the state it had before it was minimized.
+    /// Windows can restore a minimized window as Normal, and showing it through the
+    /// shell must not lose that it was maximized. Normal is restored just as explicitly
+    /// for a window that was not maximized.
+    /// </summary>
+    internal void ShowRemembered()
+    {
+        var state = _rememberedState;
+        Show();
+        if (WindowState != state) WindowState = state;
+        Activate();
+    }
+
+    /// <summary>
     /// Open a project file the server resolved, from this foreground window.
     /// Explorer and the association viewer take the foreground right from us.
     /// </summary>
@@ -527,6 +548,7 @@ public partial class MainWindow : Window
     protected override void OnStateChanged(EventArgs e)
     {
         base.OnStateChanged(e);
+        if (WindowState != WindowState.Minimized) _rememberedState = WindowState;
         // E922 is the maximise mark, E923 the restore mark.
         MaxButton.Content = WindowState == WindowState.Maximized ? "\uE923" : "\uE922";
         MaxButton.ToolTip = WindowState == WindowState.Maximized ? "Restore" : "Maximize";

@@ -99,11 +99,7 @@ public partial class App : Application
     IntPtr OnShowRequest(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
         if ((uint)message != _showMessage) return IntPtr.Zero;
-        Dispatcher.Invoke(() =>
-        {
-            ShowWindow();
-            if (_window is { WindowState: WindowState.Minimized }) _window.WindowState = WindowState.Normal;
-        });
+        Dispatcher.Invoke(ShowWindow);
         handled = true;
         return IntPtr.Zero;
     }
@@ -121,9 +117,7 @@ public partial class App : Application
     internal void ShowWindow()
     {
         if (_window == null) return;
-        _window.Show();
-        if (_window.WindowState == WindowState.Minimized) _window.WindowState = WindowState.Normal;
-        _window.Activate();
+        _window.ShowRemembered();
     }
 
     // ── tray ────────────────────────────────────────────────────────────
