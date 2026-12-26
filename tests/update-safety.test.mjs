@@ -52,6 +52,14 @@ test('the app repairs a runtime that does not match the release', () => {
   assert.match(boot, /repairRuntime\(\{ engine, log: app \}\)/, 'boot calls it before the UI reads the catalog');
 });
 
+test('an engine update removes its npm staging after copying the runtime', () => {
+  const src = read('src/engine-update.js');
+  assert.match(src, /discardNpmStaging\(from, \{ root: ROOT/);
+  assert.match(src, /writeVendorVersion\(from\)/);
+  assert.match(src, /@opencode/);
+  assert.match(src, /opencode2\.ps1/);
+});
+
 test('a newer engine than this build expects is installed, with a warning', () => {
   // It used to be refused outright — "Update Synapse first" — which left no way forward at
   // all when this Synapse was already the newest release (5 Dec). The operator decides, and

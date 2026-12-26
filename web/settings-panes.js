@@ -512,7 +512,7 @@ function settingsGeneral(c) {
           'One chime when SynaBrowse puts its window on the second monitor for you — a sign-in, or a check only you can pass. Off leaves the toast and the blinking taskbar button.',
         ),
       undefined,
-      'Seven short sounds, built into the app — four for finished work, two for the screen lease and one for SynaBrowse. Only the chat you are looking at chimes; a run elsewhere shows its dot in the rail.',
+      'Nine short sounds, built into the app — six for finished work, two for the screen lease and one for SynaBrowse. Only the chat you are looking at chimes; a run elsewhere shows its dot in the rail.',
     ),
   ].join('');
 }

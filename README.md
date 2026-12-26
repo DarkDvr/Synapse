@@ -9,7 +9,7 @@ It is **not** a wrapper around the OpenCode desktop app. Synapse drives the genu
 today that engine, tomorrow anything that implements the contract in
 `src\engines\base.js`.
 
-**Version 2.9.18** - Windows 10/11, x64. The zip carries Node, Git, the engine, agent-browser and the fonts.
+**Version 2.9.19** - Windows 10/11, x64. The zip carries Node, Git, the engine, agent-browser and the fonts.
 
 **Licence:** AGPL-3.0-only, Copyright (C) 2026 DarkDvr — see `LICENSE`, `NOTICE`, `THIRD-PARTY.md`.
 
@@ -58,7 +58,7 @@ build output and not in git.
   between the two cards taking part.
 - **Rail** — the Project Plan on the left, the live tool census on the right.
 
-The chat can chime when the Architect finishes — four sounds, or off, in
+The chat can chime when the Architect finishes — six sounds, or off, in
 **Settings → General**.
 
 ## Projects

@@ -190,6 +190,10 @@ It removes only what it can prove is dead:
 | old release zips in `dist` | more than one exists | one release is enough; `SHA256SUMS` is rewritten for the one that stayed |
 | spent render profiles and build debris in `data\temp` | more than six hours old | each is a throwaway browser profile or a compiler's intermediates, and a live render or build is always in use |
 
+A temp file still held open — the running engine's own `.bun-*` runtime under
+`data\temp` — is left in place and counted as skipped. That expected skip goes only to
+`debug.log`, so a live file cannot bury real warnings in `app.log` every half hour.
+
 The engine's own snapshot store (`data\engine\opencode\data\opencode\snapshot\global`,
 347 MB by 30 Oct) was its file undo history. Engine snapshots are disabled in the
 generated config (`snapshots: false`), so new runs do not create them; `reclaimSnapshotStore()`

@@ -29,7 +29,7 @@ it was?** If not, it is installed wrongly.
 | npm | `bin\node\node_modules\npm` | same download; only used for engine updates |
 | Engine | `bin\opencode\opencode.exe` | `vendor-engine.ps1`, or the update flow |
 | Git | `bin\git\cmd\git.exe` | MinGit, once, when the machine has none (`src\git.js`) |
-| .NET packages | `vendor\nuget-packages` | `vendor-nuget.ps1`, so `dotnet build` needs no network |
+| .NET packages | `vendor\nuget-packages` | carried with the folder and used by `shell\build.ps1`, so `dotnet build` needs no network |
 | Fonts | `web\vendor\fonts.css` | vendored, never a CDN |
 | WebView2 runtime | the machine | ships with Windows 11 and nearly every Windows 10 box through Edge. Not ours to install: if it is missing the app says so and stops |
 

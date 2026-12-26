@@ -46,7 +46,7 @@ obj/
 # local build output
 dist/
 
-# Vendored build caches (vendor-node.ps1, vendor-nuget.ps1) - they travel with the folder
+# Vendored build caches (Node, NuGet and runtime packages) - they travel with the folder
 # The root vendor folder only: web/vendor holds the fonts and their licences.
 /vendor/
 

@@ -168,6 +168,59 @@ async function runNpmInstall(log) {
   });
 }
 
+/**
+ * Remove the npm install staging after its executable has been copied into
+ * `bin\opencode`. Only our own prefix is touched — a machine-wide npm install
+ * belongs to the operator — and only the generated @opencode/cli wrappers are
+ * removed beside it.
+ *
+ * On Windows the package carries the same 262 MB executable three times (the
+ * package's bin plus two optional x64 packages). Left behind, one update costs
+ * about 785 MB of duplicates even though the vendored copy is what Synapse runs.
+ */
+export function discardNpmStaging(from, { root = ROOT, log = () => {} } = {}) {
+  const stage = path.resolve(root, 'bin', 'node', 'node_modules', '@opencode', 'cli');
+  const source = path.resolve(String(from || ''));
+  if (!source.startsWith(stage + path.sep)) return false;
+  try {
+    if (fs.existsSync(stage)) fs.rmSync(stage, { recursive: true, force: true });
+  } catch (err) {
+    log(`could not remove npm staging ${stage}: ${err.message}`);
+    return false;
+  }
+  const scope = path.dirname(stage);
+  try {
+    if (fs.existsSync(scope) && fs.readdirSync(scope).length === 0) fs.rmdirSync(scope);
+  } catch (err) {
+    log(`could not remove empty ${scope}: ${err.message}`);
+  }
+  const nodeDir = path.resolve(root, 'bin', 'node');
+  for (const name of ['opencode', 'opencode.cmd', 'opencode.ps1', 'opencode2', 'opencode2.cmd', 'opencode2.ps1']) {
+    const file = path.join(nodeDir, name);
+    try {
+      if (!fs.existsSync(file) || !/@opencode[\\/]+cli/i.test(fs.readFileSync(file, 'utf8'))) continue;
+      fs.rmSync(file, { force: true });
+    } catch (err) {
+      log(`could not remove generated wrapper ${file}: ${err.message}`);
+    }
+  }
+  return true;
+}
+
+/** Keep `bin\opencode\VERSION.txt` telling the truth after an update replaces the binary. */
+export function writeVendorVersion(from, { root = ROOT, at = new Date() } = {}) {
+  const dir = path.join(root, 'bin', 'opencode');
+  const exe = path.join(dir, process.platform === 'win32' ? 'opencode.exe' : 'opencode');
+  const bytes = fs.statSync(exe).size;
+  const lines = [
+    `${path.basename(exe)} ${bytes} bytes`,
+    `copied ${at.toISOString()}`,
+    `source ${from}`,
+    'This copy is what Synapse runs. Delete bin\\opencode and it falls back to a global install.',
+  ];
+  fs.writeFileSync(path.join(dir, 'VERSION.txt'), `${lines.join('\n')}\n`, 'utf8');
+}
+
 /** Copy a freshly installed runtime over the vendored copy, keeping the old one
  *  as `<name>.bak`, and bring its MIT notice along when the package supplies one.
  *  Exported so the copy itself can be tested without npm. */
@@ -230,7 +283,18 @@ export function createEngineUpdate({ engine, logger, runs, notify }) {
   function copyOverVendored() {
     const from = npmBinary();
     if (!from) throw new Error('npm installed the engine, but no binary was found to copy (looked in bin\\node and %APPDATA%\\npm).');
-    return copyRuntimeOver(from, VENDOR_ENGINE, (line) => log.info(line));
+    const copied = copyRuntimeOver(from, VENDOR_ENGINE, (line) => log.info(line));
+    if (copied) {
+      if (discardNpmStaging(from, { root: ROOT, log: (message) => log.warn(`engine update: ${message}`) })) {
+        log.info('engine update: removed npm staging after copying the runtime');
+      }
+      try {
+        writeVendorVersion(from);
+      } catch (err) {
+        log.warn(`engine update: could not refresh bin\\opencode\\VERSION.txt: ${err.message}`);
+      }
+    }
+    return copied;
   }
 
   /** Why an update cannot run right now, in the operator's words; null when it can. */

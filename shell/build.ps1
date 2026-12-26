@@ -23,7 +23,7 @@ $root = Split-Path -Parent $here
 # its temp bundle or data\webview2 (the 1.2.3 and v2.9.9 failures).
 $dist = Join-Path $root 'data\shell-dist'
 
-# The packages a Windows app needs are vendored (vendor-nuget.ps1), so a build on
+# Use the .NET packages cached in this folder when they are there, so a build on
 # a machine with no network still works. Nothing is fetched to the user's profile.
 $packs = Join-Path $root 'vendor\nuget-packages'
 if (Test-Path $packs) { $env:NUGET_PACKAGES = $packs }

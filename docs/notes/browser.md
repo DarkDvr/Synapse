@@ -93,10 +93,12 @@ browser chrome: no downloads panel, no first-run or crash bubbles, no Edge taskb
 
 ## The profile
 
-`data\browser\profile` — one per installation, global across projects, in `data/` so it
-is never committed. **Never** the operator's Edge profile, and never Brave. The session
-lives in the profile because the browser is the thing using it; nothing is copied, and
-no cookie is ever read, exported or logged.
+`data\browser\webview2` is the live SynaBrowse profile; the search fallback has its own
+under `data\browser\search\webview2`. They live in `data/` so they are never committed.
+`data\browser\profile` is only the Edge fallback for tests and a machine without the
+WebView2 host, never the live profile. **Never** the operator's Edge profile, and never
+Brave. The session lives in the profile because the browser is the thing using it;
+nothing is copied, and no cookie is ever read, exported or logged.
 
 A profile cannot be open twice, so `createBrowser()` attaches to an existing instance
 (`DevToolsActivePort` + a live `/json/version`) and is idempotent under concurrent

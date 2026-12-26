@@ -69,7 +69,10 @@ export function createHousekeeping({ root = ROOT, tempDir = TEMP_DIR, log = null
         fs.rmSync(target, { recursive: true, force: true });
       } catch (err) {
         report.skipped = (report.skipped || 0) + 1;
-        warn(`housekeeping: left ${path.basename(target)} (${err.code || err.message})`);
+        // A running engine holds its own extracted .bun files in data\temp, so
+        // EPERM/EBUSY is a live skip rather than a fault. Saying it on the readable
+        // warning channel every half hour buried the real warnings in app.log.
+        log?.debug?.(`housekeeping: left ${path.basename(target)} (${err.code || err.message})`);
         return 0;
       }
     }

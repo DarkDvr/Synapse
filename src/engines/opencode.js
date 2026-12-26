@@ -552,10 +552,10 @@ export class OpenCodeEngine extends Engine {
     vacuumStore(path.join(home.data, 'opencode', 'opencode.db'), { log: this.log });
 
     const args = ['serve', '--port', String(this.cfg.port), '--hostname', this.cfg.host, ...(this.cfg.args || [])];
-    // The vendored NuGet cache, if vendor-nuget.ps1 has been run. Workers build with
-    // `dotnet` inside the engine's shells, and those inherit this environment — so a
-    // project builds on a copied folder with no network, which is the whole point of
-    // vendoring it. Absent, nothing is set and NuGet behaves normally.
+    // The vendored NuGet cache, when it exists. Workers build with `dotnet` inside
+    // the engine's shells, and those inherit this environment — so a project builds
+    // on a copied folder with no network, which is the whole point of vendoring it.
+    // Absent, nothing is set and NuGet behaves normally.
     const nugetCache = path.join(ROOT, 'vendor', 'nuget-packages');
     // The Node that travels with Synapse, first on the engine's PATH. Workers run
     // the shipped skill scripts (`node ...\skills\...`) with a plain `node`; on a

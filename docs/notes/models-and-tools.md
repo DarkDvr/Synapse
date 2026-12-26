@@ -439,6 +439,12 @@ when nothing is.
   in-process, so the UI stays up and the tab survives (measured 9.4 s, sessions and
   transcripts intact). A failed install still restarts the engine, because being down is
   worse than being old.
+- **The npm install is staging, not a second runtime.** Our npm's `-g` puts
+  `@opencode/cli` in `bin\node\node_modules`, where Windows carries the same executable
+  three times (about 785 MB). After copying it over `bin\opencode\opencode.exe`,
+  `discardNpmStaging()` removes only that package and its generated `opencode*` wrappers;
+  a machine-wide npm install is left alone. `writeVendorVersion()` refreshes
+  `bin\opencode\VERSION.txt` so the notice names the binary now on disk.
 - **The release owns its tested engine.** `package.json`'s `runtime.engine` must name
   the version `make-release.ps1` actually bundles; the release preflight refuses a
   mismatch. A program-only update leaves an older engine for the boot repair to replace

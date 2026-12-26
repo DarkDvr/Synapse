@@ -231,11 +231,18 @@ test('one locked folder does not abort the rest of the sweep', () => {
         }
         return realRm(target, opts);
       };
-      const report = house(dir).sweepTemp({ olderThanMs: 60 * 1000 });
+      const warned = [];
+      const debugged = [];
+      const withLogs = house(dir, {
+        log: { info() {}, warn: (m) => warned.push(m), debug: (m) => debugged.push(m) },
+      });
+      const report = withLogs.sweepTemp({ olderThanMs: 60 * 1000 });
       assert.equal(fs.existsSync(later), false, 'the folder after the locked one was still swept');
       assert.equal(fs.existsSync(locked), true, 'the locked folder stays for the next pass');
       assert.equal(report.skipped, 1, 'and the skip is counted, not thrown');
       assert.equal(attempts, 2, 'both folders were attempted');
+      assert.deepEqual(warned, [], 'a live lock is not repeated on the readable warning channel');
+      assert.equal(debugged.length, 1, 'the skip is still recorded in the debug log');
     } finally {
       fs.rmSync = realRm;
     }

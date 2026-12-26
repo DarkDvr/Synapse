@@ -1,4 +1,4 @@
-// The finished-work chime: four files, one name each, and the rule that decides when
+// The finished-work chime: six files, one name each, and the rule that decides when
 // a silence in the chat is a *finish* and when it is just the gap between two pieces of
 // work.
 //

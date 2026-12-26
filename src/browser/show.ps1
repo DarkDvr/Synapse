@@ -16,8 +16,8 @@
 #   show.ps1                 ask for attention (the window stays minimized)
 #   show.ps1 -Restore        bring it up for a sign-in, still on the second monitor
 param(
-    [string]$Marker = 'Synapse\data\browser\profile',
-    [string]$Sound = 'F:\dev\Synapse\web\sounds\hollow.wav',
+    [string]$Marker = '',
+    [string]$Sound = '',
     [switch]$Restore,
     [switch]$Focus,
     [switch]$Hide,
@@ -25,6 +25,11 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+# Defaults belong to the copy that is running, never to this machine's install path.
+# An explicit -Sound '' still means silence for the hide path.
+if (-not $Marker) { $Marker = Join-Path $root 'data\browser\webview2' }
+if (-not $Sound -and -not $PSBoundParameters.ContainsKey('Sound')) { $Sound = Join-Path $root 'web\sounds\hollow.wav' }
 Add-Type -AssemblyName System.Windows.Forms
 if (-not ('W.U' -as [type])) {
     Add-Type -Namespace W -Name U -MemberDefinition @'
@@ -272,4 +277,3 @@ $fgAfter = [W.U]::GetForegroundWindow()
     fgAfter    = $fgAfter.ToInt64()
     stoleFocus = ($fgBefore -ne $fgAfter)
 } | ConvertTo-Json -Compress
-

@@ -5,11 +5,11 @@
 // three turns into a project with "dotnet is not recognised". The probe is cheap
 // (one PowerShell call, no builds) and cached, so opening Settings is instant.
 //
-// Windows apps today are the C# shell in `templates/win-app`: a WPF window hosting
-// a WebView2 page. That needs the .NET SDK to *build* and the WebView2 runtime to
-// *run*. Rust is listed but not required — it is only for the smaller Tauri shell
-// that may come later, and saying so once is better than an operator installing
-// 6 GB to find out.
+// Windows apps today are the C# shell in `skills/win-app/template`: a WPF window
+// hosting a WebView2 page. That needs the .NET SDK to *build* and the WebView2
+// runtime to *run*. Rust is listed but not required — it is only for the smaller
+// Tauri shell that may come later, and saying so once is better than an operator
+// installing 6 GB to find out.
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';

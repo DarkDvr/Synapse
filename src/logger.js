@@ -7,10 +7,10 @@
 //
 // `debug.log` holds every debug line from every channel, in one timeline, each line
 // naming its channel. Debugging a run means following one thing across the harness
-// and the engine at once, which is why it is one file and not four. It only grows
-// while the operator has the level at Debug, and it is rotated on its own, smaller
-// budget, because the chatter is enormous by nature (24,000 reasoning deltas in one
-// day, measured 6 Nov).
+// and the engine at once, which is why it is one file and not four. It is a separate
+// switch (Settings > Logging, on by default) and is rotated on its own, smaller budget,
+// because the chatter is enormous by nature (24,000 reasoning deltas in one day,
+// measured 6 Nov).
 import fs from 'node:fs';
 import path from 'node:path';
 import { LOGS_DIR } from './paths.js';
