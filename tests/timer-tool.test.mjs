@@ -61,6 +61,9 @@ test('the timer tool is a receipt for a wake, not a pause', async () => {
     assert.match(description, /wake you after a stretch of time/i, 'the model is not told what it is for');
     assert.match(description, /Nothing repeats on its own/, 'the receipt reads as a repeating alarm');
     assert.match(description, /not a pause/i, 'the model may read the call as a sleep');
+    assert.match(description, /never to wait for a background command or download/, 'a timer is offered for a job that already notifies the chat');
+    assert.match(description, /its result is sent to the chat when it finishes/, 'the background job notification is not named');
+    assert.match(description, /After the receipt, make no further tool calls and end your turn/, 'the model is not told that only stopping its tool calls ends the turn');
 
     const set = await ask(child, {
       jsonrpc: '2.0',
@@ -84,6 +87,14 @@ test('the timer tool is a receipt for a wake, not a pause', async () => {
     assert.match(text, /never wakes you/, 'the replaced call is not said to be dead');
     assert.match(text, /the operator has not said anything/, 'the wake could read as the operator speaking');
     assert.match(text, /Nothing repeats on its own/);
+    // 26 Dec: while waiting for a background job that would notify it anyway, the
+    // local Architect called timer six times in one turn (3, 4, 4, 5, 6, 6 minutes,
+    // 38 seconds apart at most) and kept calling other tools because it read the
+    // receipt as a sleep. A tool result never pauses the engine: the model has to
+    // stop making tool calls for the turn to end and the timer to arm.
+    assert.match(text, /This receipt is not a pause or a sleep/, 'the receipt still lets the model think the timer paused it');
+    assert.match(text, /your turn is still running/, 'the receipt does not say the turn is still active');
+    assert.match(text, /make no more tool calls and end your turn/, 'the receipt does not tell the model how to end the turn');
     assert.equal(set.result.isError, false);
 
     // A timer with no comment is a wake with nothing to say.
@@ -126,7 +137,9 @@ test('the engine is handed the timer server', () => {
 test('every role is told the timer tool’s exact name', () => {
   const core = harnessCore();
   assert.match(core, /`synapse-timer_timer`/, 'the tool is not named for the models');
-  assert.match(core, /Nothing repeats on its own|call it again/, 'the brief does not say a wait is one-shot');
+  assert.match(core, /never repeats|Nothing repeats on its own|call it again/i, 'the brief does not say a wait is one-shot');
+  assert.match(core, /not a running background job/, 'the brief invites a timer to wait for a job that already notifies the chat');
+  assert.match(core, /make no more tool calls/, 'the brief does not say the turn ends only when the model stops calling tools');
   // The cap is the core's "one glance" guard, not a byte budget: it moved by the desktop
   // line that says there is no mouse/keyboard tool (7 Dec).
   assert.ok(core.length < 1400, `the core is ${core.length} characters`);

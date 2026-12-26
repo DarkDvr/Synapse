@@ -126,12 +126,14 @@ export function harnessCore() {
       'photographs one; neither clicks or types. To click or type, `synapse-screen_take_control ' +
       '{seconds, reason, hwnd}` asks the operator for a timed lease, then `click`/`move`/`drag`/`scroll`/' +
       '`type`/`key` work in that window (window-relative), and `release` gives it back. Never script a click.',
-    // A wait that outlives the turn: a download, a deploy, a check every ten minutes.
-    // The model cannot sleep inside a call, so the wake is a message into the session
-    // later on — and a model that reads it as a repeating alarm waits for one that
-    // never comes.
-    'Waiting: `synapse-timer_timer` wakes you at a time you name — give minutes and a one-line ' +
-      'comment, then end the turn. It does not repeat: call it again for the next wait.',
+    // A wait that outlives the turn: a deploy or a check every ten minutes. The model
+    // cannot sleep inside a call, and a background job already tells the chat when it
+    // ends — so timer is for what has no notification, and only the model stopping its
+    // tool calls ends the turn. A model that reads it as a repeating alarm waits for
+    // one that never comes; one that reads it as a pause keeps calling tools (26 Dec).
+    'Waiting: `synapse-timer_timer` wakes you in a new turn. Use it once for a check nothing else ' +
+      'notifies you about — not a running background job. After it, stop: make no more tool ' +
+      'calls. It never repeats.',
   ];
   return lines.join('\n');
 }

@@ -8,14 +8,52 @@ turn.
 
 ## What a timer is not
 
-- **Not a pause.** The turn ends now. The receipt says so, because a model that reads
-  "wait ten minutes" as "sit here" has nothing left to say and stalls.
+- **Not a pause.** The tool call returns one receipt at once; it does not sleep, block
+  or end the turn by itself. After every tool result the engine asks the model again,
+  and only a response with **no tool calls** ends the turn. Until then `observe` has
+  not armed anything. The receipt says the receipt is not the sleep and tells the
+  model to make no further tool calls, because a model that reads it as "wait here"
+  keeps working inside the same turn. The bundled `timer-stop` engine plugin also
+  enforces it: after a successful timer call, the next model request for that
+  session is given no tools at all, so the model can answer in words but cannot
+  call timer again. That suppression belongs to that one request; the wake opens
+  the next turn with every tool available again.
 - **Not a repeating alarm.** Nothing repeats on its own: the wake tells the model to
   call `timer` again if it wants another wait. A model that expects a second wake waits
   for one that never comes, and an overnight poll that silently stops is worse than one
   that was never set.
+- **Not for a job that already notifies.** A background shell command sends its output
+  to the chat when it finishes. The tool description and the harness brief therefore
+  say not to set a timer for one that is still running. The description used to offer
+  "a download or a build still running" as its example, which invited exactly that.
 - **Not a run feature.** A chat turn and a worker's turn both set them, and both are
   woken the same way.
+
+## Why a model can call it again and again (26 Dec)
+
+Yuliya's local Architect was waiting for a background PowerShell job that was already
+going to notify it. At 16:48:23 it called `timer` for 3 minutes; after the receipt it
+called `read`, then `timer` again. By 16:49:01 it had made **six timer calls in one
+turn** (3, 4, 4, 5, 6 and 6 minutes), interleaved with two `read` calls, `execute`,
+`shell` and a browser read. Its own reasoning repeatedly said "end the turn"; it also
+said the receipt was a timer and kept calling tools because the tool result had given
+it another step.
+
+None of those six calls was armed while that turn ran. At 16:49:03 a `synthetic` row
+appeared, but it was the **background shell's result** (`metadata.source = "shell"`),
+not a timer wake. The model used it to fix the job, finished its answer at 16:52:34,
+and the engine wrote `idle` at 16:52:44. Only then did `observe` arm the newest call
+(16:55:01); the other five were recorded as `replaced`. The wake at 16:55:01 was
+delivered and the model answered that the work was already finished and stopped at
+16:55:05.
+
+So the timer did not fire repeatedly: the model was stacking calls that could not
+fire. The scheduler was not at fault. The tool description now says it returns a
+receipt rather than sleeping, that only stopping tool calls ends the turn, and that
+a running background job should not get a timer. The brief carries the same three
+facts, and the receipt repeats the first two. The plugin above makes the first one
+structural instead of relying on the model to obey: once a timer call succeeds, its
+next step has no tools to call.
 
 ## The call is the record
 

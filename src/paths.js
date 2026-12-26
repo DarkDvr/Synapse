@@ -24,6 +24,9 @@ export const READ_BEFORE_EDIT_PLUGIN = path.join(ROOT, 'src', 'engine-plugins', 
 // Bundled OpenCode plugin: give Windows PowerShell UTF-8 streams so Cyrillic,
 // Chinese and other non-ANSI text in a tool result is never written as "?".
 export const WINDOWS_UTF8_PLUGIN = path.join(ROOT, 'src', 'engine-plugins', 'windows-utf8');
+// Bundled OpenCode plugin: after a timer receipt, stop the model calling more tools
+// so its turn ends and the harness can arm the timer.
+export const TIMER_STOP_PLUGIN = path.join(ROOT, 'src', 'engine-plugins', 'timer-stop');
 export const DATA_DIR = path.join(ROOT, 'data');
 export const LOGS_DIR = path.join(ROOT, 'logs');
 // "Always Allow" choices, by session. Kept on disk so a restart does not make the

@@ -14,7 +14,7 @@ import {
   normalizeSession,
   parseModelRef,
 } from './base.js';
-import { ROOT, TEMP_DIR, SEARCH_SERVER, DELEGATE_SERVER, LEASE_SERVER, TIMER_SERVER, SCREEN_SERVER, GIT_SERVER, PROCESS_SERVER, BROWSER_SERVER, SKILL_SERVER, IMAGEGEN_SERVER, ENGINE_PID_FILE, SKILLS_DIR, READ_BEFORE_EDIT_PLUGIN, WINDOWS_UTF8_PLUGIN, VENDOR_ENGINE } from '../paths.js';
+import { ROOT, TEMP_DIR, SEARCH_SERVER, DELEGATE_SERVER, LEASE_SERVER, TIMER_SERVER, SCREEN_SERVER, GIT_SERVER, PROCESS_SERVER, BROWSER_SERVER, SKILL_SERVER, IMAGEGEN_SERVER, ENGINE_PID_FILE, SKILLS_DIR, READ_BEFORE_EDIT_PLUGIN, WINDOWS_UTF8_PLUGIN, TIMER_STOP_PLUGIN, VENDOR_ENGINE } from '../paths.js';
 import { providerApiKey } from '../config.js';
 import { vacuumStore } from '../engine-store.js';
 import { purgeProjectTraces } from '../engine-project-purge.js';
@@ -368,13 +368,15 @@ export class OpenCodeEngine extends Engine {
     };
 
     // A model may not overwrite a file without first reading the version it is
-    // about to change, and Windows PowerShell needs UTF-8 streams for Russian,
-    // Chinese and other non-ANSI text. Both bundled local V2 plugins run inside
+    // about to change, Windows PowerShell needs UTF-8 streams for Russian, Chinese
+    // and other non-ANSI text, and a timer call must be the model's last tool call
+    // so its turn ends and the wait can arm. All bundled local V2 plugins run inside
     // the engine's server. Keep every unrelated plugin the operator put here;
     // replace only the entries carrying our markers.
     const bundledPlugins = [
       { path: READ_BEFORE_EDIT_PLUGIN, managedBy: 'synapse.read-before-edit' },
       { path: WINDOWS_UTF8_PLUGIN, managedBy: 'synapse.windows-utf8' },
+      { path: TIMER_STOP_PLUGIN, managedBy: 'synapse.timer-stop' },
     ];
     const plugins = (Array.isArray(cfg.plugins) ? cfg.plugins : []).filter((entry) => {
       if (typeof entry === 'string') {

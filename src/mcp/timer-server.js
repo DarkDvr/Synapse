@@ -20,14 +20,13 @@ const MAX_MINUTES = 1440;
 const TOOL = {
   name: 'timer',
   description:
-    'Ask Synapse to wake you after a stretch of time. Call it when there is nothing useful to do ' +
-    'until later — a download or a build still running, a deploy, or a check you were told to ' +
-    'repeat every ten minutes — then end your turn. At that time Synapse sends you a message with ' +
-    'the comment you gave, as a new turn, and you carry on from there. Nothing repeats on its own: ' +
-    'call timer again in the new turn if you want another wait. This is not a pause and it does not ' +
-    'block: your turn ends now and the harness wakes you. Do not use it to wait for your own tool ' +
-    'call to finish — a call that is already running finishes in the turn. Call it once: a chat has ' +
-    'one timer, so a second call in the same turn replaces the first, and the first never wakes you.',
+    'Ask Synapse to wake you after a stretch of time, in a new turn. Use it only for a check that ' +
+    'nothing else will notify you about — never to wait for a background command or download ' +
+    'already running: its result is sent to the chat when it finishes. This is not a pause or a ' +
+    'sleep: the tool returns one receipt, and your turn ends only when you stop calling tools. ' +
+    'After the receipt, make no further tool calls and end your turn. One timer per chat: a ' +
+    'second call in this turn replaces the first, and the first never wakes you. Nothing repeats ' +
+    'on its own: call timer again in the new turn for the next wait.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -136,13 +135,17 @@ async function handle(msg) {
       // one minute longer than the last, while the eight earlier cards counted down to
       // wakes that could never happen (only the newest call is armed). It now says the
       // time is fixed and that a second call replaces the first, because both are true.
+      // On 26 Dec Yuliya's local Architect called it six times in one turn while a
+      // background job was already running. The receipt is therefore explicit that it
+      // is not a sleep: the model must stop making tool calls for its turn to end.
       return toolText(
         id,
         `Timer set: ${shown(minutes)} — ${comment}.\n` +
           `Synapse will wake you at ${atLabel(at)} with that comment, in a new turn: the operator has ` +
-          'not said anything. Your turn ends now — do not wait inside it.\n' +
-          'One timer per chat: calling timer again in this turn replaces this one, and this call then ' +
-          'never wakes you. Nothing repeats on its own: in the new turn, call timer again for the next wait.',
+          'not said anything. This receipt is not a pause or a sleep: your turn is still running, so ' +
+          'stop now — make no more tool calls and end your turn.\n' +
+          'One timer per chat: a second call in this turn replaces this one, and this call then never ' +
+          'wakes you. Nothing repeats on its own: call timer again in the new turn for the next wait.',
       );
     }
 
