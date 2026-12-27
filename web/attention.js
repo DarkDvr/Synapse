@@ -21,14 +21,19 @@
 import { dirKey } from './run-view.js';
 
 /** What every chat is doing, keyed by directory. */
-export function chatStates({ projects = [], runs = null, busySessions = null, permissions = [], forms = [], awaiting = null } = {}) {
+export function chatStates({ projects = [], runs = null, busySessions = null, permissions = [], forms = [], awaiting = null, openDir = '' } = {}) {
   const out = new Map();
   const live = runs instanceof Map ? runs : new Map();
   const busy = busySessions instanceof Set ? busySessions : new Set(busySessions || []);
   const judging = awaiting instanceof Set ? awaiting : new Set(awaiting || []);
   const blocked = new Set();
+  const openKey = dirKey(openDir || '');
   for (const ask of [...(permissions || []), ...(forms || [])]) {
-    const key = dirKey(ask?.directory || '');
+    let key = dirKey(ask?.directory || '');
+    // A screen-tool ask has no chat of its own; the page draws it in the open one.
+    // That chat is waiting on the operator, so it gets the same needs-you knock as
+    // every other permission card, even though the ask cannot name a directory.
+    if (!key && ask?.screenAsk === true && openKey) key = openKey;
     if (key) blocked.add(key);
   }
   for (const project of projects || []) {

@@ -174,6 +174,46 @@ test('a screen request keeps the flag that draws it in the open chat', () => {
   assert.doesNotMatch(html, /data-perm-stop="scr_screen"/, 'Reject ends a screen request, not the whole run');
 });
 
+test('a screen request blocks the open chat so its card gets the shared knock', () => {
+  const projects = [
+    { directory: A, sessions: [{ id: 'ses_a' }] },
+    { directory: B, sessions: [{ id: 'ses_b' }] },
+  ];
+  const screenAsk = {
+    requestId: 'scr_open',
+    sessionId: '',
+    directory: '',
+    scope: 'desk',
+    action: 'screen',
+    screenAsk: true,
+  };
+  const away = chatStates({ projects, permissions: [screenAsk], openDir: 'C:\\somewhere-else' });
+  assert.equal(away.get(dirKey(A)).blocked, false, 'the ask has no project of its own to block');
+  const here = chatStates({ projects, permissions: [screenAsk], openDir: B });
+  assert.equal(here.get(dirKey(B)).blocked, true, 'the chat showing the card must knock');
+  assert.equal(here.get(dirKey(A)).blocked, false, 'another project is not blocked');
+  const before = chatStates({ projects, permissions: [], openDir: B });
+  assert.deepEqual(transitions(before, here), [{ type: 'blocked', key: dirKey(B) }]);
+});
+
+test('a screen request carries the Auto-Permissions countdown to its card', () => {
+  page();
+  state.permissions = [
+    permissionFromPending({
+      requestId: 'scr_auto',
+      scope: 'desk',
+      action: 'screen',
+      screenAsk: true,
+      autoPermissionsAt: Date.now() + 5000,
+    }),
+  ];
+  assert.equal(state.permissions[0].autoPermissionsAt > Date.now(), true, 'the poll keeps the deadline');
+  const html = renderPermissionCards();
+  assert.match(html, /data-perm-due=/, 'the card shows the countdown');
+  assert.match(html, /Auto-Permission: Allow Once will be picked in/);
+  assert.match(html, /Allow Screen/);
+});
+
 test('an image request keeps the flags that label it as a model starting the renderer', () => {
   page();
   state.permissions = [

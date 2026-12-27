@@ -156,6 +156,25 @@ test('with Auto-Permissions on, the desk card is allowed after the same wait', a
   assert.equal(desk.holds(PROJECT), true, 'the screen was handed over by the switch');
 });
 
+test('a harness screen ask reads the saved Auto-Permissions after a restart', async () => {
+  const engine = {
+    async listSessions() {
+      return [
+        { id: 'ses_worker', directory: PROJECT, internal: true, updated: 20, metadata: { synapse: { automation: { autoPermissions: true } } } },
+        { id: 'ses_chat', directory: PROJECT, internal: false, updated: 10, metadata: { synapse: { automation: { autoPermissions: true } } } },
+      ];
+    },
+    async getSession() { throw new Error('no session fetch needed'); },
+    async replyPermission() {},
+  };
+  const gate = createPermissionGate({ engine, logger: quiet, root: ROOT, home: HOME, permissionTimeoutMs: 7000 });
+  assert.equal(await gate.autoTermsForDirectory(PROJECT), 7000, 'the saved project chat arms the screen ask');
+  assert.equal(await gate.autoTermsForDirectory('F:/dev/Synapse.Projects/other'), null, 'another project stays manual');
+  // A toggle in this run is authoritative, including an explicit off, over the saved value.
+  await gate.setAutoPermissions('ses_chat', false, PROJECT);
+  assert.equal(await gate.autoTermsForDirectory(PROJECT), null, 'an explicit off is not overridden by saved metadata');
+});
+
 test('an allowed screen permission waits for the queued desk grant before it may be replied', async () => {
   const resources = createResourceArbiter({ defaultHoldMs: 60_000 });
   const desk = createDesk({ resourceArbiter: resources });

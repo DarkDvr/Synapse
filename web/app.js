@@ -494,6 +494,7 @@ function noteAttention() {
       awaitingSince.delete(key);
     }
   }
+  const open = chatDir();
   attention.note(
     chatStates({
       projects: state.projects,
@@ -502,8 +503,9 @@ function noteAttention() {
       permissions: state.permissions,
       forms: state.forms,
       awaiting: awaitingJudge,
+      openDir: open,
     }),
-    { openDir: chatDir(), openSession: state.sessionId },
+    { openDir: open, openSession: state.sessionId },
   );
 }
 
@@ -1927,9 +1929,9 @@ function connectStream() {
     if (ev.kind === 'desk') {
       state.desk = ev.desk || null;
       renderDesk();
-      // A tool asking for the screen is a permission card, and it is waiting now: ask for
-      // the pending list at once instead of at the next poll (7 Dec).
-      if (ev.type === 'screen.asked') schedulePendingRefresh();
+      // A tool asking for the screen, or the lease being granted or refused, changes
+      // the pending card: ask for the list at once instead of at the next poll (7 Dec).
+      if (ev.type === 'screen.asked' || ev.type === 'desk.taken' || ev.type === 'screen.denied') schedulePendingRefresh();
       // The lease has its own two sounds — rising when the AI takes the mouse and
       // keyboard, falling when it gives them back — so the finished-work chime keeps
       // its one meaning. Off with one checkbox (Settings → General → Screen sounds);

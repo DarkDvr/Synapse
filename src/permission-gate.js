@@ -502,6 +502,9 @@ export function createPermissionGate({
         }
       }
     }
+    // A timed screen request is the harness's own ask rather than the engine's,
+    // so it lives in the desk. It follows the same switch like an open card.
+    if (key) desk?.setAutoForPending?.({ directory: key, enabled: on, wait: waitMs() });
     return true;
   }
 
@@ -766,5 +769,30 @@ export function createPermissionGate({
     return enabled ? waitMs() : null;
   }
 
-  return { handle, observe, requestOf, remember, setFullAuto, setAutoPermissions, setAutomation, answered, prepareAnswer, cancelDesk, retime, answering: (id) => answering.has(id), autoAllowAt: (id) => pendingAsks.get(id)?.autoAt ?? null, autoTermsFor };
+  /**
+   * The same question for a harness ask that knows only its project folder (the
+   * screen tool). A switch changed in this run wins; after a restart the project
+   * chat's saved automation is the authority, read once and remembered.
+   */
+  async function autoTermsForDirectory(directory) {
+    const key = normDir(directory || '');
+    if (!key) return null;
+    if (autoPermissionsDirs.has(key)) return autoPermissionsDirs.get(key) ? waitMs() : null;
+    let list = [];
+    try {
+      list = await engine.listSessions();
+    } catch {
+      // No readable session list: leave the screen ask to the operator rather than guess.
+      return null;
+    }
+    const chat = (Array.isArray(list) ? list : [])
+      .filter((s) => s && !s.internal && s.directory && normDir(s.directory) === key)
+      .sort((a, b) => (Number(b.updated) || 0) - (Number(a.updated) || 0))[0];
+    if (!chat) return null;
+    const enabled = readAutomation(chat).autoPermissions === true;
+    autoPermissionsDirs.set(key, enabled);
+    return enabled ? waitMs() : null;
+  }
+
+  return { handle, observe, requestOf, remember, setFullAuto, setAutoPermissions, setAutomation, answered, prepareAnswer, cancelDesk, retime, answering: (id) => answering.has(id), autoAllowAt: (id) => pendingAsks.get(id)?.autoAt ?? null, autoTermsFor, autoTermsForDirectory };
 }

@@ -41,6 +41,13 @@ test('the engine is handed the screen server', () => {
   assert.match(engine, /delete servers\['synapse-screen'\]/, 'a stale registration could survive');
 });
 
+test('the screen tool outlasts the configured Auto-Permissions wait', () => {
+  const server = fs.readFileSync(path.join(ROOT, 'src', 'mcp', 'screen-server.js'), 'utf8');
+  assert.match(server, /function screenAskTimeout\(\)/);
+  assert.match(server, /cfg\?\.automation\?\.permissionsSec/);
+  assert.match(server, /timeoutMs: screenAskTimeout\(\)/);
+});
+
 /** Ask the real server its questions and collect the answers. */
 function askServer(messages, { timeoutMs = 30_000 } = {}) {
   return new Promise((resolve) => {

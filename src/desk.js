@@ -62,7 +62,7 @@ export function createDesk({ log = null, notify = null, getMessages = null, now 
   // half minutes, because the per-call release only existed in the run loop.
   let watcher = 0;
   let expiry = 0;
-  let pending = null; // { id, seconds, reason, window, at, resolve, timer }
+  let pending = null; // { id, seconds, reason, window, at, resolve, timer, autoTimer, autoAt }
   let askCount = 0;
 
   function stopWatching() {
@@ -225,6 +225,30 @@ export function createDesk({ log = null, notify = null, getMessages = null, now 
     return { ok: true, already: false, held: { ...held } };
   }
 
+  /** Arm or clear the Auto-Permissions answer on one open screen request. */
+  function armAuto(entry, wait) {
+    if (entry.autoTimer) clearTimeout(entry.autoTimer);
+    entry.autoTimer = 0;
+    entry.autoAt = null;
+    entry.autoToken = (entry.autoToken || 0) + 1;
+    if (wait === null || wait === undefined) return;
+    const ms = Number(wait);
+    if (!Number.isFinite(ms) || ms < 0) return;
+    entry.autoAt = now() + ms;
+    const token = entry.autoToken;
+    const fire = () => {
+      entry.autoTimer = 0;
+      if (token !== entry.autoToken || !pending || pending.id !== entry.id) return;
+      log?.info(`the screen request was allowed by Auto-Permissions after ${Math.round(ms / 1000)}s`);
+      void answer(entry.id, true).catch?.(() => {});
+    };
+    if (ms === 0) queueMicrotask(fire);
+    else {
+      entry.autoTimer = setTimeout(fire, ms);
+      entry.autoTimer.unref?.();
+    }
+  }
+
   /**
    * Ask for the screen for a number of seconds. Resolves with the lease or with the
    * reason it was not given — never with a guess.
@@ -232,20 +256,26 @@ export function createDesk({ log = null, notify = null, getMessages = null, now 
    * One ask at a time, machine-wide: two cards for one screen is the same question
    * twice, and the second answer would be about the first project.
    */
-  function ask({ seconds = SCREEN_ASK_DEFAULT_SEC, reason = '', window = '', dir = '', signal = null } = {}) {
+  function ask({ seconds = SCREEN_ASK_DEFAULT_SEC, reason = '', window = '', dir = '', signal = null, autoWait = null } = {}) {
     if (signal?.aborted) return Promise.resolve({ ok: false, reason: 'the screen request was cancelled' });
     if (held && !resourceArbiter) {
       return Promise.resolve({ ok: false, reason: `${held.reason || 'a run'} already has the screen (${held.dir})` });
     }
     if (pending) return Promise.resolve({ ok: false, reason: 'another request is waiting for the screen' });
     const secs = clampSeconds(seconds);
+    const auto = autoWait === null || autoWait === undefined ? null : Number(autoWait);
+    const autoMs = auto !== null && Number.isFinite(auto) && auto >= 0 ? auto : null;
+    // The no-answer timeout is the operator's door. A longer configured auto wait
+    // must not close before the answer it is counting down to.
+    const expiryMs = autoMs === null ? SCREEN_ASK_WAIT_MS : Math.max(SCREEN_ASK_WAIT_MS, autoMs + 5000);
     const id = `scr_${now().toString(36)}_${(askCount += 1).toString(36)}`;
     return new Promise((resolve) => {
-      const entry = { id, seconds: secs, reason: String(reason || '').replace(/\s+/g, ' ').trim().slice(0, 200), window: String(window || '').slice(0, 160), dir: String(dir || '').slice(0, 1000), at: now(), resolve, timer: 0, signal, onAbort: null };
+      const entry = { id, seconds: secs, reason: String(reason || '').replace(/\s+/g, ' ').trim().slice(0, 200), window: String(window || '').slice(0, 160), dir: String(dir || '').slice(0, 1000), at: now(), resolve, timer: 0, autoTimer: 0, autoAt: null, autoToken: 0, signal, onAbort: null };
       if (signal?.addEventListener) {
         entry.onAbort = () => {
           if (!pending || pending.id !== id) return;
           clearTimeout(pending.timer);
+          if (pending.autoTimer) clearTimeout(pending.autoTimer);
           pending = null;
           entry.resolve({ ok: false, reason: 'the screen request was cancelled' });
           announce('screen.denied', { id, why: 'the caller withdrew' });
@@ -254,12 +284,15 @@ export function createDesk({ log = null, notify = null, getMessages = null, now 
       }
       entry.timer = setTimeout(() => {
         pending = null;
+        if (entry.autoTimer) clearTimeout(entry.autoTimer);
+        entry.autoTimer = 0;
         if (entry.signal && entry.onAbort) entry.signal.removeEventListener?.('abort', entry.onAbort);
         entry.resolve({ ok: false, reason: 'no answer — the request expired' });
         announce('screen.denied', { id, why: 'no answer' });
-      }, SCREEN_ASK_WAIT_MS);
+      }, expiryMs);
       entry.timer.unref?.();
       pending = entry;
+      if (autoMs !== null) armAuto(entry, autoMs);
       log?.info(`the screen was asked for ${secs}s${entry.reason ? `: ${entry.reason}` : ''}`);
       announce('screen.asked', { ask: { id, seconds: secs, reason: entry.reason, window: entry.window } });
     });
@@ -271,6 +304,9 @@ export function createDesk({ log = null, notify = null, getMessages = null, now 
     const entry = pending;
     pending = null;
     clearTimeout(entry.timer);
+    if (entry.autoTimer) clearTimeout(entry.autoTimer);
+    entry.autoTimer = 0;
+    entry.autoToken = (entry.autoToken || 0) + 1;
     if (entry.signal && entry.onAbort) entry.signal.removeEventListener?.('abort', entry.onAbort);
     if (!allow) {
       log?.info('the operator said no to the screen');
@@ -300,6 +336,15 @@ export function createDesk({ log = null, notify = null, getMessages = null, now 
     return { ok: true, allowed: true, until };
   }
 
+  /** Arm or disarm an open screen request when the project's switch changes. */
+  function setAutoForPending({ directory = '', enabled = false, wait = null } = {}) {
+    if (!pending) return false;
+    const key = normDir(directory || '');
+    if (!key || normDir(pending.dir) !== key) return false;
+    armAuto(pending, enabled ? wait : null);
+    return true;
+  }
+
   /** The ask as the permission card needs it: the same shape the gate's cards use. */
   function asks() {
     if (!pending) return [];
@@ -322,6 +367,7 @@ export function createDesk({ log = null, notify = null, getMessages = null, now 
         (p.window ? ` Window: ${p.window}.` : '') +
         ' The lease ends on its own when the time is up, and Take Back ends it sooner.',
       screenAsk: true,
+      autoPermissionsAt: p.autoAt || null,
       at: p.at,
     }];
   }
@@ -343,6 +389,7 @@ export function createDesk({ log = null, notify = null, getMessages = null, now 
     ask,
     answer,
     asks,
+    setAutoForPending,
     lease,
     holds,
     holder,

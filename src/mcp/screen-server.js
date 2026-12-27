@@ -116,6 +116,20 @@ function harnessBase() {
   }
 }
 
+/** How long the screen tool waits for the harness to answer its request.
+ *
+ * Auto-Permissions can hold a request for the configured wait (up to an hour),
+ * then the resource queue may hold the grant for up to another minute. The
+ * harness answers far sooner when a person rejects it or the ask expires. */
+function screenAskTimeout() {
+  let wait = 0;
+  try {
+    const cfg = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'));
+    wait = Math.max(0, Math.min(3600, Number(cfg?.automation?.permissionsSec) || 0)) * 1000;
+  } catch { /* defaults */ }
+  return Math.max(2 * 60_000, wait + 2 * 60_000);
+}
+
 /** One call to the harness. A null answer is "it did not answer", never a yes. */
 async function harnessJson(pathname, { method = 'GET', body = null, timeoutMs = 5000 } = {}) {
   const controller = new AbortController();
@@ -162,9 +176,9 @@ async function takeControl(args = {}) {
   const answer = await harnessJson('screen/ask', {
     method: 'POST',
     body: { seconds, reason, window: window.title, dir: START_DIR },
-    // The harness first waits up to a minute for the operator, then may wait in the
-    // resource queue behind another screen holder: outlast both.
-    timeoutMs: 2 * 60_000,
+    // The harness may wait for the operator, or outlast an Auto-Permissions wait and
+    // the resource queue behind another screen holder: outlast all of them.
+    timeoutMs: screenAskTimeout(),
   });
   if (!answer) return { ok: false, text: 'Synapse did not answer, so the screen was not asked for. Try again in a moment.' };
   if (!answer.ok) return { ok: false, text: `The screen was not given: ${answer.reason || 'the operator did not answer'}.` };

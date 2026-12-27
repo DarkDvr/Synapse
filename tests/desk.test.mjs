@@ -203,6 +203,45 @@ test('a tool asks for the screen, and the answer is a timed lease', async () => 
   assert.equal(desk.asks().length, 0, 'the card is gone once answered');
 });
 
+test('Auto-Permissions arms a timed screen ask and grants it after the wait', async () => {
+  const events = [];
+  const desk = createDesk({ notify: (ev) => events.push(ev), now: () => 1_000_000 });
+  const asked = desk.ask({ seconds: 20, reason: 'clicking Install', window: 'Glia', autoWait: 25 });
+  const card = desk.asks()[0];
+  assert.equal(card.autoPermissionsAt, 1_000_025, 'the card counts down like any other');
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  const out = await asked;
+  assert.equal(out.ok, true, 'the request was allowed on its own');
+  assert.equal(desk.holds('<screen>'), true, 'the screen is granted for the requested seconds');
+  assert.equal(desk.asks().length, 0, 'the card is gone once the lease starts');
+  assert.ok(events.some((e) => e.type === 'desk.taken'), 'the grant is announced like a click');
+  desk.release('test finished');
+});
+
+test('a zero Auto-Permissions wait answers the screen request before a card is polled', async () => {
+  const desk = createDesk();
+  const asked = desk.ask({ seconds: 5, reason: 'one click', autoWait: 0 });
+  await Promise.resolve();
+  assert.equal(desk.asks().length, 0, 'no card is left waiting');
+  const out = await asked;
+  assert.equal(out.ok, true);
+  desk.release('test finished');
+});
+
+test('turning Auto-Permissions on or off arms or clears an open screen request', async () => {
+  const desk = createDesk({ now: () => 2_000_000 });
+  const asked = desk.ask({ seconds: 10, reason: 'clicking OK', dir: A });
+  assert.equal(desk.asks()[0].autoPermissionsAt, null, 'nothing counts down with the switch off');
+  assert.equal(desk.setAutoForPending({ directory: A, enabled: true, wait: 30 }), true);
+  assert.equal(desk.asks()[0].autoPermissionsAt, 2_000_030, 'the open card starts its countdown');
+  assert.equal(desk.setAutoForPending({ directory: A, enabled: false }), true);
+  assert.equal(desk.asks()[0].autoPermissionsAt, null, 'turning it off removes the countdown');
+  assert.equal(desk.setAutoForPending({ directory: B, enabled: true, wait: 30 }), false, 'another project is left alone');
+  const id = desk.asks()[0].requestId;
+  await desk.answer(id, false);
+  assert.equal((await asked).ok, false, 'the request is still the operator’s to refuse');
+});
+
 test('an ask is refused while the screen is held, and a no is a no', async () => {
   const desk = createDesk({ now: () => 2_000_000 });
   desk.take({ dir: A, role: 'coder-1', task: 't1' });

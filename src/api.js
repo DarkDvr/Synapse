@@ -4417,7 +4417,8 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
      */
     screenAsk: async (body = {}, { signal = null } = {}) => {
       if (!desk) return { ok: false, reason: 'this build has no screen lease' };
-      return desk.ask({ seconds: body?.seconds, reason: body?.reason, window: body?.window, dir: body?.dir, signal });
+      const autoWait = await permissionGate?.autoTermsForDirectory?.(body?.dir) ?? null;
+      return desk.ask({ seconds: body?.seconds, reason: body?.reason, window: body?.window, dir: body?.dir, signal, autoWait });
     },
 
     /** What the tools check before every input: is the screen still ours, and until when. */

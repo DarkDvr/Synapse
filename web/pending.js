@@ -288,7 +288,7 @@ export async function refreshPending() {
     // and neither does a screen lease; a permission card does only when
     // Auto-Permissions is on for its project, which is what autoPermissionsAt says
     // (12 Nov).
-    const wantsPerson = perm.scope === 'browser' || perm.scope === 'desk' || !perm.autoPermissionsAt;
+    const wantsPerson = perm.scope === 'browser' || !perm.autoPermissionsAt;
     // A sign-in card is the one that asks to open a window. Its knock comes from the
     // attention watcher, with every other blocked chat (one sound, one meaning); the
     // exception is an ask the server could not place in a project, which no chat can

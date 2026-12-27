@@ -80,6 +80,20 @@ makes a click land on the wrong thing.
   asking, and it omitted the warning that ComfyUI would be started. The card heading also
   had its own role-only actor fallback, so a custom ask now uses the same "A model"
   attribution as the card's sentence.
+- **The request card gets the shared "needs you" knock** (27 Dec). `screen-in` and
+  `screen-out` are the lease pair: they play when the screen is actually taken and
+  given back. The card that asks for it is a permission card, so it gets the same
+  hollow knock every other blocked chat gets. A screen ask has no directory, so the
+  attention watcher could not attribute it to a chat and the card arrived silent. An
+  unplaced `screenAsk` now marks the open chat blocked for that knock; the dedicated
+  lease pair and `notify.screenSounds` are unchanged.
+- **Auto-Permissions arms the request too** (28 Dec). When the project's switch is on,
+  `take_control`'s timed ask follows the same `automation.permissionsSec` wait as an
+  engine permission card: the card shows the countdown and is allowed after it. A wait
+  longer than the usual 60-second operator timeout is allowed to finish, a zero wait
+  answers before a card is polled, and toggling the switch arms or disarms an open
+  request. The project chat's saved switch is read after a restart, so the setting
+  survives alongside the regular permission cards.
 - **The lease is the seconds it asked for**, clamped to 5–120, and it ends by itself:
   `src/desk.js` holds the deadline, the badge counts it down (`0:14 left`), and
   `screen-in`/`screen-out` mark both ends. Take Back ends it early, from the same badge.
