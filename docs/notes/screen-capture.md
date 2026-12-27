@@ -62,8 +62,13 @@ makes a click land on the wrong thing.
 
 - **`take_control {seconds, reason, hwnd}`** asks, through the same permission card a
   screen-taking command raises: *"A model wants to use your screen. Your mouse and keyboard
-  for about 20 seconds: clicking Install, then Close. Window: Glia (42)."* Allow Screen is
+  for about 20 seconds: clicking Install, then Close. Window: Glia."* Allow Screen is
   the answer, and it is a **card every time** — a second lease in the same run asks again.
+- **The window is named by its title, never its handle** (27 Dec). A tool can ask with an
+  `hwnd` from `windows` and no title; `windowFor` looks the handle up in the window list so
+  the card and the lease reply say *Ambient Templates for Lighting Mods*, not
+  *window 329316*. If the window has no title, the program names it; the card never asks
+  the operator to recognise a number.
 - **The pending poll must carry `screenAsk` through** (27 Dec). A screen request has no
   session or directory of its own, so the engine's page cannot place it by chat; the
   `screenAsk` flag is what draws it in the chat the operator has open. `web/pending.js`

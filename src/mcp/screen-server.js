@@ -21,6 +21,7 @@ import { spawn } from 'node:child_process';
 import { SCRIPT as SCREEN_SCRIPT, INPUT_SCRIPT } from '../desktop/paths.js';
 import { CONFIG_FILE } from '../paths.js';
 import { formatWindows, minimizedNote, pickWindow, matchWindows } from '../desktop/windows-list.js';
+import { windowFor } from '../desktop/window-target.js';
 import { shotDir } from '../browser/artifacts.js';
 import { TOOLS } from './screen-tools.js';
 
@@ -145,21 +146,6 @@ async function harnessJson(pathname, { method = 'GET', body = null, timeoutMs = 
  */
 const held = { hwnd: 0, title: '', lastX: 0, lastY: 0 };
 
-/** The window a request names: a handle from `windows`, or a title to find. */
-async function windowFor(args = {}) {
-  let hwnd = Number(args.hwnd) || 0;
-  let chosen = null;
-  if (!hwnd && args.match) {
-    const listed = await listWindows(args.match);
-    if (!listed.ok) return listed;
-    chosen = pickWindow(listed.all || [], args.match);
-    if (!chosen) return { ok: false, text: `No window matches “${String(args.match).trim()}”. Call windows to see what is open.` };
-    hwnd = Number(chosen.hwnd) || 0;
-  }
-  if (!hwnd) return { ok: false, text: 'Name the window: an hwnd from `windows`, or a `match` on its title.' };
-  return { ok: true, hwnd, title: String(chosen?.title || args.title || `window ${hwnd}`).trim() };
-}
-
 /** Is the screen still ours, according to the harness? Null when it did not answer. */
 async function leaseNow() {
   return harnessJson('screen/lease', { timeoutMs: 2500 });
@@ -168,14 +154,14 @@ async function leaseNow() {
 const secondsLeft = (until) => Math.max(0, Math.round((Number(until) - Date.now()) / 1000));
 
 async function takeControl(args = {}) {
-  const window = await windowFor(args);
+  const window = await windowFor(args, { listWindows });
   if (!window.ok) return window;
   const seconds = Math.min(120, Math.max(5, Math.round(Number(args.seconds) || 20)));
   const reason = String(args.reason || '').replace(/\s+/g, ' ').trim().slice(0, 200);
   if (!reason) return { ok: false, text: 'Say in one line what you will do — the operator reads it on the card.' };
   const answer = await harnessJson('screen/ask', {
     method: 'POST',
-    body: { seconds, reason, window: `${window.title} (${window.hwnd})`, dir: START_DIR },
+    body: { seconds, reason, window: window.title, dir: START_DIR },
     // The harness first waits up to a minute for the operator, then may wait in the
     // resource queue behind another screen holder: outlast both.
     timeoutMs: 2 * 60_000,

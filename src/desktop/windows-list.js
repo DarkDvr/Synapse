@@ -95,6 +95,21 @@ export function pickWindow(rows, match) {
   return scored[0]?.row || null;
 }
 
+/** One row by handle, including rows the readable list hides. */
+export function windowByHwnd(rows, hwnd) {
+  const wanted = Number(hwnd) || 0;
+  if (!wanted) return null;
+  return (Array.isArray(rows) ? rows : []).find((row) => Number(row?.hwnd) === wanted) || null;
+}
+
+/** What the operator calls a window: its title, or its program if the title is empty. */
+export function windowName(row) {
+  const title = String(row?.title || '').trim();
+  if (title) return title;
+  const process = String(row?.process || '').trim();
+  return process ? `${process} window` : 'Untitled window';
+}
+
 /** Every row that matches, best fit first — what the list tool prints. */
 export function matchWindows(rows, match) {
   const needle = String(match || '').trim().toLowerCase();
