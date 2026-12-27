@@ -182,8 +182,10 @@ export async function stopHostProcess({ pid, hwnd = 0, stateFile, log = null, ti
   } catch { /* no window / already gone */ }
   const began = Date.now();
   while (Date.now() - began < timeoutMs) {
-    const state = readHostState(stateFile);
-    if (state?.state === 'exited') return;
+    // The host writes "exited" from OnClosed, before it has disposed WebView2
+    // and before the process is gone. Wait for the process itself: returning on
+    // the courtesy file left the network stack alive long enough to send one
+    // more download chunk after the caller had been told it was stopped.
     const alive = await new Promise((resolve) => {
       execFile('powershell', ['-NoProfile', '-NonInteractive', '-Command',
         `if(Get-Process -Id ${Number(pid)} -ErrorAction SilentlyContinue){'yes'}else{'no'}`,

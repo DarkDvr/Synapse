@@ -65,7 +65,10 @@ browser chrome: no downloads panel, no first-run or crash bubbles, no Edge taskb
   with the operator's sentence, and the next browser call starts a fresh host on the same
   profile. The waiting tool answers the model with `The operator stopped the download of
   ... They said: "..."` as an error, and the page clears its live row from the canceled
-  report.
+  report. **Wait for the host process to be gone**, not for the `exited` state file: the
+  host writes that from `OnClosed` before it disposes WebView2, and returning there let
+  one last 64 KB chunk go out after the caller had been told the download stopped
+  (28 Dec).
 - **The first download fails** (`FileFailed`); the host absorbs it with a tiny data-URL
   warm-up in `%TEMP%` at startup, deleted afterwards. `DefaultDownloadFolderPath` must be
   set before the first download or `DownloadStarting` never fires.
