@@ -120,6 +120,36 @@ export function paneSig() {
 
 let pendingGeneration = 0;
 
+/**
+ * The card as the page keeps it. Start with every field the server sent:
+ * `screenAsk` places a screen request in the open chat, and `imagegenAsk` /
+ * `imagegenLaunch` label an image card. A field-by-field copy never carried
+ * those flags, so the screen card was never drawn and every ask expired (27 Dec).
+ */
+export function permissionFromPending(x) {
+  return {
+    ...x,
+    sessionId: x.sessionId,
+    requestId: x.requestId,
+    action: x.action,
+    resources: x.resources,
+    resolved: x.resolved || [],
+    reason: x.reason || '',
+    scope: x.scope || '',
+    // When Auto-Permissions will allow this card (epoch ms), or null when the
+    // switch is off for the asking project. The card counts down to it.
+    autoPermissionsAt: x.autoPermissionsAt || null,
+    role: x.role || null,
+    task: x.task || null,
+    title: x.title || null,
+    directory: x.directory || null,
+    files: x.files || [],
+    // A sign-in ask is the harness's own card; these two fields let it say which site.
+    browserHost: x.browserHost || '',
+    browserUrl: x.browserUrl || '',
+  };
+}
+
 export async function refreshPending() {
   // Resource and engine events ask for this poll from several places, and an
   // earlier request can land after a newer one. Only the newest request may
@@ -222,26 +252,7 @@ export async function refreshPending() {
   // stale list would miss the moment the operator is needed (20 Nov).
 
   const previousPermissions = new Set((state.permissions || []).map((p) => p.requestId));
-  state.permissions = (p.permissions || []).map((x) => ({
-    sessionId: x.sessionId,
-    requestId: x.requestId,
-    action: x.action,
-    resources: x.resources,
-    resolved: x.resolved || [],
-    reason: x.reason || '',
-    scope: x.scope || '',
-    // When Auto-Permissions will allow this card (epoch ms), or null when the
-    // switch is off for the asking project. The card counts down to it.
-    autoPermissionsAt: x.autoPermissionsAt || null,
-    role: x.role || null,
-    task: x.task || null,
-    title: x.title || null,
-    directory: x.directory || null,
-    files: x.files || [],
-    // A sign-in ask is the harness's own card; these two fields let it say which site.
-    browserHost: x.browserHost || '',
-    browserUrl: x.browserUrl || '',
-  }));
+  state.permissions = (p.permissions || []).map(permissionFromPending);
   state.forms = p.forms || [];
   state.lease = p.lease || null;
   // The optimistic queued echo lasts only until the server's own answer confirms

@@ -17,12 +17,18 @@ import { state } from './state.js';
 import { roleLabel, permissionsHere } from './run-view.js';
 import { permissionNote } from './ask-note.js';
 
+/** Who is asking. A tool call does not carry the role that made it, so a custom
+ *  ask from the browser, image or screen tool says "A model", never "The Architect". */
+function permissionActor(p) {
+  return p.role ? roleLabel(p.role) : p.screenAsk || p.imagegenAsk ? 'A model' : 'The Architect';
+}
+
 /** What this role is asking to do, in one sentence. Scope comes from the policy,
  *  so the sentence never claims the operator is the one outside their project. */
 export function permissionLead(p) {
   // A screen ask comes from a tool call, which does not carry the session that made it;
   // naming the Architect for a worker's click would be a lie (7 Dec).
-  const actor = p.role ? roleLabel(p.role) : p.screenAsk || p.imagegenAsk ? 'A model' : 'The Architect';
+  const actor = permissionActor(p);
   // The screen is not a file, and the sentence has to say so: this card is the
   // "may I use your PC" question, and it is the only one that takes the mouse.
   if (p.scope === 'desk') return `${actor} wants to use your screen.`;
@@ -113,7 +119,7 @@ export function renderPermissionCards() {
   }
   const html = (here || [])
     .map((p) => {
-      const actor = p.role ? roleLabel(p.role) : 'The Architect';
+      const actor = permissionActor(p);
       const task = p.task || '';
       const paths = p.resolved && p.resolved.length ? p.resolved : p.resources || [];
       const files = p.files || [];

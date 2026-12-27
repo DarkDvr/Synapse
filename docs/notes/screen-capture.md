@@ -64,6 +64,17 @@ makes a click land on the wrong thing.
   screen-taking command raises: *"A model wants to use your screen. Your mouse and keyboard
   for about 20 seconds: clicking Install, then Close. Window: Glia (42)."* Allow Screen is
   the answer, and it is a **card every time** — a second lease in the same run asks again.
+- **The pending poll must carry `screenAsk` through** (27 Dec). A screen request has no
+  session or directory of its own, so the engine's page cannot place it by chat; the
+  `screenAsk` flag is what draws it in the chat the operator has open. `web/pending.js`
+  rebuilt each card field by field and omitted that flag, so `run-view.js` saw an unflagged
+  unplaced ask and hid it. Four requests in one turn expired after 60 seconds with the model
+  reporting "no answer — the request expired"; the operator never saw a card. The poll now
+  starts from every field the server sent, which also keeps `imagegenAsk` and
+  `imagegenLaunch` for the image card's wording: its heading had said the Architect was
+  asking, and it omitted the warning that ComfyUI would be started. The card heading also
+  had its own role-only actor fallback, so a custom ask now uses the same "A model"
+  attribution as the card's sentence.
 - **The lease is the seconds it asked for**, clamped to 5–120, and it ends by itself:
   `src/desk.js` holds the deadline, the badge counts it down (`0:14 left`), and
   `screen-in`/`screen-out` mark both ends. Take Back ends it early, from the same badge.

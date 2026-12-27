@@ -15,6 +15,7 @@ installPage();
 const { state } = await import('../web/state.js');
 const { permissionsHere, formsHere, currentForm, waitingIn, askDir, sameChat, dirKey } = await import('../web/run-view.js');
 const { renderPermissionCards } = await import('../web/permission-card.js');
+const { permissionFromPending } = await import('../web/pending.js');
 const { chatStates, transitions, createAttention, holdFinish, FINISH_GRACE_MS } = await import('../web/attention.js');
 
 const A = 'F:\\dev\\Synapse.Projects\\alpha';
@@ -141,7 +142,57 @@ test('an ask that names no chat is drawn where you are, and never marks a projec
   assert.deepEqual(permissionsHere().map((p) => p.requestId), ['p_unplaced'], 'a sign-in with no chat was lost');
   assert.equal(waitingIn(A), null, 'an unplaced ask marked a project it does not belong to');
   state.permissions = [{ requestId: 'p_other', scope: 'outside', resources: [] }];
-  assert.deepEqual(permissionsHere(), [], 'only a browser ask may be drawn without a chat');
+  assert.deepEqual(permissionsHere(), [], 'only a browser or screen ask may be drawn without a chat');
+});
+
+test('a screen request keeps the flag that draws it in the open chat', () => {
+  page();
+  state.permissions = [
+    permissionFromPending({
+      requestId: 'scr_screen',
+      sessionId: '',
+      directory: '',
+      role: '',
+      task: '',
+      scope: 'desk',
+      action: 'screen',
+      resources: ['ATLM FOMOD (1248786)'],
+      reason: 'Your mouse and keyboard for about 90 seconds: answer the installer.',
+      screenAsk: true,
+      at: 1798403034754,
+    }),
+  ];
+  assert.deepEqual(permissionsHere().map((p) => p.requestId), ['scr_screen'], 'the screen ask has no chat of its own and must appear in the open one');
+  const html = renderPermissionCards();
+  assert.match(html, /A model wants to use your screen\./);
+  assert.match(html, /A model needs your screen/);
+  assert.doesNotMatch(html, /The Architect needs your screen/);
+  assert.match(html, /Allow Screen/);
+  assert.match(html, /data-perm="once" data-perm-id="scr_screen"/);
+  assert.match(html, /data-perm="reject" data-perm-id="scr_screen"/);
+  assert.doesNotMatch(html, /Always Allow/, 'a screen loan is never a standing grant');
+  assert.doesNotMatch(html, /data-perm-stop="scr_screen"/, 'Reject ends a screen request, not the whole run');
+});
+
+test('an image request keeps the flags that label it as a model starting the renderer', () => {
+  page();
+  state.permissions = [
+    permissionFromPending({
+      requestId: 'p_image',
+      directory: A,
+      scope: 'imagegen',
+      action: 'image',
+      role: null,
+      task: null,
+      imagegenAsk: true,
+      imagegenLaunch: true,
+    }),
+  ];
+  assert.deepEqual(permissionsHere().map((p) => p.requestId), ['p_image']);
+  const html = renderPermissionCards();
+  assert.match(html, /A model needs your permission/);
+  assert.match(html, /A model wants to start ComfyUI and make a picture\./);
+  assert.doesNotMatch(html, /The Architect needs your permission/);
 });
 
 test('the rail marks the project whose worker is waiting', async () => {
