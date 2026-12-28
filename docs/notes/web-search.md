@@ -67,6 +67,16 @@ Each gets a few seconds; the total stays under the tool's timeout.
 - The header names the path that answered: `via DuckDuckGo`, `via Bing`, or
   `via DuckDuckGo (SynaBrowse)`. `attempts` carries the reasons the others gave.
 
+**A parsed result is not yet a relevant result (28 Dec).** Bing returned ten
+organic-looking `b_algo` cards — all essay-writing services — for
+`"Particle Patch for ENB" rain invisible Community Shaders rainsheetinny.dds black
+transparent`, with HTTP 200 and no "no results" sentence. The tool trusted any
+non-empty array, so it returned the spam and never tried the cold browser. Every
+engine's results are now checked against the query's own words: a short query needs
+one shared word, a longer one at least three, allowing plain plurals. An engine that
+only returns unrelated cards is recorded as `no relevant results` and the next path
+is tried. If every path has none, the model is told so instead of being fed garbage.
+
 ## What still does not work
 
 - **The Edge test fallback** cannot drive the search fallback. The WebView2 host is

@@ -152,6 +152,69 @@ function bingRealUrl(href) {
   }
 }
 
+// Words that carry no subject on their own. They are ignored when checking that
+// a result is about the query; a word like "best" stays, because it is often the
+// difference between a review and a dictionary page.
+const STOP_WORDS = new Set([
+  'a', 'an', 'the', 'and', 'or', 'but', 'if', 'then', 'than', 'that', 'this', 'these', 'those',
+  'for', 'from', 'to', 'of', 'in', 'on', 'at', 'by', 'with', 'without', 'about', 'into', 'over',
+  'under', 'after', 'before', 'between', 'within', 'during', 'is', 'are', 'was', 'were', 'be',
+  'been', 'being', 'am', 'do', 'does', 'did', 'done', 'has', 'have', 'had', 'having', 'can',
+  'could', 'should', 'would', 'will', 'shall', 'may', 'might', 'must', 'not', 'no', 'nor',
+  'yes', 'so', 'as', 'it', 'its', "it's", 'they', 'them', 'their', 'there', 'here', 'we', 'us',
+  'our', 'you', 'your', 'he', 'she', 'his', 'her', 'him', 'i', 'me', 'my', 'mine', 'who',
+  'whom', 'whose', 'which', 'what', 'when', 'where', 'why', 'how', 'all', 'any', 'each', 'few',
+  'more', 'most', 'other', 'some', 'such', 'only', 'own', 'same', 'too', 'very', 'just',
+  'also', 'again', 'once', 'both', 'either', 'neither', 'near',
+]);
+
+/** Search words, folded and stripped of punctuation and accents. */
+function searchWords(text) {
+  return (
+    String(text || '')
+      .normalize('NFKD')
+      .replace(/\p{M}+/gu, '')
+      .toLowerCase()
+      .match(/[\p{L}\p{N}]+/gu) || []
+  );
+}
+
+/** One word matches another, allowing a plain English plural. */
+function sameWord(a, b) {
+  if (a === b) return true;
+  if (a.length >= 3 && b === `${a}s`) return true;
+  if (a.length >= 4 && b === `${a}es`) return true;
+  if (b.length >= 3 && a === `${b}s`) return true;
+  if (b.length >= 4 && a === `${b}es`) return true;
+  if (a.endsWith('ies') && a.length >= 5 && b === `${a.slice(0, -3)}y`) return true;
+  if (b.endsWith('ies') && b.length >= 5 && a === `${b.slice(0, -3)}y`) return true;
+  return false;
+}
+
+/**
+ * Keep only results that share words with the query.
+ *
+ * Bing sometimes answers a query with organic-looking cards that have nothing to
+ * do with it: ten essay-writing services for a Skyrim mod question (28 Dec), with a
+ * 200 status, b_algo markup and no "no results" sentence. Parsing them is not an
+ * answer. The required overlap grows with the query, so one distinctive word is
+ * enough for a short query and a long one needs at least three.
+ */
+export function relevantResults(query, results = []) {
+  const terms = [...new Set(searchWords(query).filter((word) => !STOP_WORDS.has(word)))];
+  if (!terms.length) return [...(Array.isArray(results) ? results : [])];
+  const need = terms.length <= 3 ? 1 : terms.length <= 7 ? 2 : 3;
+  return (Array.isArray(results) ? results : []).filter((r) => {
+    const hay = new Set(searchWords([r?.title, r?.snippet, r?.url, r?.source].filter(Boolean).join(' ')));
+    let hits = 0;
+    for (const term of terms) {
+      if ([...hay].some((word) => sameWord(term, word))) hits += 1;
+      if (hits >= need) return true;
+    }
+    return false;
+  });
+}
+
 function anchors(html, classRe) {
   const out = [];
   const re = new RegExp(`<a\\b([^>]*class="[^"]*\\b${classRe}\\b[^"]*"[^>]*)>([\\s\\S]*?)<\\/a>`, 'g');
@@ -305,10 +368,15 @@ async function fetchEndpoint(endpoint, engine, query, limit, timeoutMs, fetchImp
 
 async function searchEngine(engine, query, limit, timeoutMs, fetchImpl) {
   let lastBlocked = null;
+  let unrelated = false;
   for (const endpoint of engine.endpoints) {
     try {
       const results = await fetchEndpoint(endpoint, engine, query, limit, timeoutMs, fetchImpl);
-      if (results.length) return results;
+      if (results.length) {
+        const relevant = relevantResults(query, results);
+        if (relevant.length) return { results: relevant, unrelated: false };
+        unrelated = true;
+      }
     } catch (err) {
       if (err instanceof SearchBlocked) {
         lastBlocked = err;
@@ -318,7 +386,7 @@ async function searchEngine(engine, query, limit, timeoutMs, fetchImpl) {
     }
   }
   if (lastBlocked) throw lastBlocked;
-  return [];
+  return { results: [], unrelated };
 }
 
 function remember(key, value) {
@@ -367,16 +435,21 @@ export async function webSearch(query, {
       if (!canBrowser) return null;
       try {
         const found = await browserSearchImpl(q, { limit, timeoutMs });
-        if (found?.results?.length) {
+        const relevant = relevantResults(q, found?.results || []);
+        if (relevant.length) {
           return remember(key, {
             query: q,
-            results: found.results,
+            results: relevant,
             engine: found.engine || 'SynaBrowse',
             attempts,
             elapsedMs: Date.now() - began,
           });
         }
-        attempts.push({ engine: 'SynaBrowse', reason: 'no results', blocked: false });
+        attempts.push({
+          engine: 'SynaBrowse',
+          reason: found?.results?.length ? 'no relevant results' : 'no results',
+          blocked: false,
+        });
       } catch (err) {
         attempts.push({ engine: 'SynaBrowse', reason: err.message, blocked: true });
       }
@@ -406,17 +479,21 @@ export async function webSearch(query, {
           continue;
         }
         try {
-          const results = await searchEngine(eng, q, limit, timeoutMs, fetchImpl);
-          if (results.length) {
+          const found = await searchEngine(eng, q, limit, timeoutMs, fetchImpl);
+          if (found.results.length) {
             return remember(key, {
               query: q,
-              results,
+              results: found.results,
               engine: eng.label,
               attempts,
               elapsedMs: Date.now() - began,
             });
           }
-          attempts.push({ engine: eng.label, reason: 'no results', blocked: false });
+          attempts.push({
+            engine: eng.label,
+            reason: found.unrelated ? 'no relevant results' : 'no results',
+            blocked: false,
+          });
         } catch (err) {
           if (err instanceof SearchBlocked) {
             coolEngine(eng.id);
