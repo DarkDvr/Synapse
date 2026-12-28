@@ -36,6 +36,10 @@ export function trimMessageForBrowser(message) {
     slim.time = {};
     if (raw.time.created !== undefined) slim.time.created = raw.time.created;
     if (raw.time.completed !== undefined) slim.time.completed = raw.time.completed;
+    // The page measures a cloud step's speed from firstToken to streamed. Keeping
+    // only created/completed made every such step unmeasurable (28 Dec).
+    if (raw.time.firstToken !== undefined) slim.time.firstToken = raw.time.firstToken;
+    if (raw.time.streamed !== undefined) slim.time.streamed = raw.time.streamed;
   }
   if (raw.error !== undefined) {
     slim.error = raw.error && typeof raw.error === 'object'

@@ -699,3 +699,12 @@ and overwrote the good one. The runner sends the step sample (`written`, `ms`,
 `stepId`) in `run.rate`; the page keeps the same window for a worker. A single-step
 `tps` event from an older server is still accepted until the server is restarted. Local
 servers keep the ladder above, untouched.
+
+**Trimmed transcript pages must keep `firstToken` and `streamed` (28 Dec).** The page
+gets a trimmed copy of each engine message (`src/transcript-page.js`) so huge tool
+output and content parts do not cross HTTP. That trim kept `time.created` and
+`time.completed` only, so every cloud step arrived with no writing window and
+`stepRateOf` returned nothing; the Architect card showed context and cache but no
+tok/s. The engine still sent both fields — the trim dropped them. Keep them beside
+`created`/`completed`, and test the trimmed message through `stepRateOf`, not only
+the full engine record.

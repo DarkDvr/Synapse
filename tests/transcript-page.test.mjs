@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 
 import { createApi } from '../src/api.js';
 import { MESSAGE_PAGE_SIZE, trimMessageForBrowser, trimMessagesForBrowser } from '../src/transcript-page.js';
+import { stepRateOf } from '../web/rate.js';
 
 const quiet = { channel: () => ({ info() {}, debug() {}, warn() {}, error() {} }) };
 
@@ -38,7 +39,7 @@ test('a transcript page is bounded and its duplicated raw payload is trimmed', a
         type: 'assistant',
         content: [{ type: 'text', text: 'done' }, { type: 'tool', state: { output: noise } }],
         tokens,
-        time: { created: 2, completed: 3, compacted: noise },
+        time: { created: 2, completed: 3, firstToken: 1, streamed: 1001, compacted: noise },
         status: 'completed',
         error: { type: 'provider', message: 'reported', stack: noise },
         model: { id: 'large-metadata' },
@@ -88,7 +89,12 @@ test('a transcript page is bounded and its duplicated raw payload is trimmed', a
   // What the page uses survives exactly.
   assert.deepEqual(user.raw.files, full[0].raw.files, 'attachment bytes are needed for preview and reuse');
   assert.deepEqual(assistant.raw.tokens, tokens);
-  assert.deepEqual(assistant.raw.time, { created: 2, completed: 3 });
+  assert.deepEqual(assistant.raw.time, { created: 2, completed: 3, firstToken: 1, streamed: 1001 });
+  assert.deepEqual(
+    stepRateOf(assistant.raw.tokens, assistant.raw.time),
+    { written: 45, ms: 1000, tps: 45 },
+    'the trimmed page must still measure a cloud step\'s speed',
+  );
   assert.equal(assistant.raw.status, 'completed');
   assert.deepEqual(assistant.raw.error, { type: 'provider', message: 'reported' });
   assert.equal(compaction.raw.status, 'completed');
