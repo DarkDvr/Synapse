@@ -949,9 +949,18 @@ const ASK_OPERATOR =
   ' Find a better way. If you are stuck, ask the operator for help — if he is at the keyboard, he will help. ' +
   'Carry on with the rest of the task meanwhile, and do not stop the turn waiting.';
 
+/**
+ * A method call on a process list: `$_.Kill()`, `$p.Kill()` or
+ * `(Get-Process python).Kill()`. A script's own subprocess handle
+ * (`proc.kill()`, `child.kill()`, `process.kill(pid)`) is not this: it names
+ * the one process the script started, which the rule allows.
+ */
+const KILL_METHOD =
+  /\$[A-Za-z_][\w.]*\s*\.\s*kill\s*\(|\([^)]*\b(?:get-process|tasklist|get-nettcpconnection|netstat|wmic|pgrep|ps)\b[^)]*\)\s*\.\s*kill\s*\(/i;
+
 /** Anything in a command that can end a process, including the forms with no verb. */
 const STOP_ANYWHERE =
-  /\b(stop-process|taskkill|pkill|killall|kill|kill\.exe)\b|\.kill\s*\(|invoke-cimmethod[^;|]*\bterminate\b|wmic[^;|]*\bcall\s+terminate\b|call\s+terminate\b/i;
+  /(?<!\.)\b(stop-process|taskkill|pkill|killall|kill|kill\.exe)\b|invoke-cimmethod[^;|]*\bterminate\b|wmic[^;|]*\bcall\s+terminate\b|call\s+terminate\b/i;
 
 /** Something that lists processes or ports, so a stop next to it is a sweep. */
 const LIST_ANYWHERE = /\b(get-process|tasklist|get-nettcpconnection|netstat|wmic|pgrep|ps)\b/i;
@@ -1025,7 +1034,7 @@ function killNamesOneId(text) {
 /** The verdict for one piece of command text, or null when it stops nothing it should not. */
 function scanForStop(text) {
   const t = String(text || '').toLowerCase();
-  if (!STOP_ANYWHERE.test(t)) return null;
+  if (!STOP_ANYWHERE.test(t) && !KILL_METHOD.test(t)) return null;
   // A family, by name or by filter: `-Name python`, `/IM python.exe`, `/FI "IMAGENAME eq …"`.
   const named =
     /(?:-name|--name|\/im)\s+["']?([\w.*?[\]]+)/i.exec(t) ||
@@ -1048,7 +1057,7 @@ function scanForStop(text) {
   // reached for `Stop-Process` instead (10 Nov).
   if (/-id\s+\(/i.test(t) || /-id\s+\$_/i.test(t)) return SWEEP_TEXT;
   if (/\/pid\s+\(/i.test(t) || /\/pid\s+\$_/i.test(t)) return SWEEP_TEXT;
-  if (/\.kill\s*\(/.test(t) && !/-id\s+"?\d+/.test(t)) return SWEEP_TEXT;
+  if (KILL_METHOD.test(t)) return SWEEP_TEXT;
   // A stop with nothing to name after something listed processes. The statement walk
   // applies this too, but a nested shell's payload is one quoted word and never reaches
   // the walk: `powershell -Command "Get-Process python | Stop-Process"` slipped through
@@ -1078,7 +1087,7 @@ function stopsOtherProcesses(segments = [], command = '') {
   // "stops every process the list holds" and ended the turn (5 Dec). A stop verdict needs
   // a stop.
   const joined = texts.join(' ');
-  const hasStop = /\b(stop-process|taskkill|pkill|killall|kill)\b|\.kill\s*\(|invoke-cimmethod[^;|]*\bterminate\b|wmic[^;|]*\bcall\s+terminate\b/i.test(joined);
+  const hasStop = STOP_ANYWHERE.test(joined) || KILL_METHOD.test(joined);
   if (!hasStop) return null;
 
   for (const text of texts) {

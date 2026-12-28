@@ -190,6 +190,12 @@ name** (`Stop-Process -Name SysMonitor`): measured over a day, 121 of 122 kill c
 were exactly that. The list of names treated as shared runtimes is the same
 `INTERPRETERS` set the shell analysis already uses.
 
+**A child-process handle is not a sweep.** `(Get-Process python).Kill()` and `$_.Kill()`
+are method calls on a process list and are refused. Python's `proc.kill()`, Node's
+`child.kill()` and `process.kill(pid)` name the one process the script started and are
+allowed: scripts that clean up their own 7z/ffmpeg/renderer child were refused on 28 Dec,
+including a patch script that mentioned `proc.kill()` only inside a string literal.
+
 **A POSIX `kill` names its id the other way round.** `kill 17863` and `kill $pid` are the
 same "one id it was given"; a second id (`kill 1 2`), a group (`kill -9 -1`), a job
 (`kill %1`) and a subexpression (`kill $(pgrep …)`) are still refused.

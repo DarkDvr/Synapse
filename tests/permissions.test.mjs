@@ -1032,6 +1032,7 @@ test('a kill reached by another route is still a kill', () => {
   const from = (command) => call('shell', command, { cwd: dir, projectRoot: dir });
   const refused = [
     '(Get-Process python).Kill()',
+    'Get-Process python | ForEach-Object { $_.Kill() }',
     'Get-CimInstance Win32_Process -Filter "name=\'python.exe\'" | Invoke-CimMethod -MethodName Terminate',
     'wmic process where "name=\'python.exe\'" call terminate',
     'taskkill /F /FI "IMAGENAME eq python.exe"',
@@ -1049,6 +1050,14 @@ test('a kill reached by another route is still a kill', () => {
   // including one stopped from inside a script.
   assert.equal(from('taskkill /PID 1234 /T /F').effect, 'allow', 'a by-id taskkill asks for a zone');
   assert.equal(from('.\\safe.ps1').effect, 'allow', 'a script that stops the project app was refused');
+  // A script stopping the child it started is not a sweep: Python's `proc.kill()`
+  // and Node's `child.kill()` name that one handle. The refusal used to scan raw
+  // text, so even `proc.kill()` inside a triple-quoted replacement string in a
+  // patch script was called "every process the list holds" (28 Dec).
+  fs.writeFileSync(path.join(dir, 'cleanup.py'), 'import subprocess\nproc = subprocess.Popen(["7z"])\nproc.kill()\n');
+  fs.writeFileSync(path.join(dir, 'patch.py'), 'ps = "a process list"\nsrc = """\nproc.kill()\n"""\nprint(ps, src)\n');
+  assert.equal(from('python cleanup.py').effect, 'allow', 'a script stopping its own child was refused');
+  assert.equal(from('python patch.py').effect, 'allow', 'a patch script mentioning proc.kill() next to a ps word was refused');
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
