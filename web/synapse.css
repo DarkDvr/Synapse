@@ -3261,8 +3261,9 @@ body.is-paused .chat-dock { animation: pause-glow 1.6s ease-in-out infinite; }
   margin: 4px 0 0 20px; font-size: inherit; line-height: 1.45; color: #d8b3ac;
   overflow-wrap: anywhere; white-space: pre-wrap;
 }
+.chat-error-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 7px 0 0 20px; }
 .chat-error-copy {
-  margin: 7px 0 0 20px; padding: 2px 8px; border-radius: 5px; cursor: pointer;
+  margin: 0; padding: 2px 8px; border-radius: 5px; cursor: pointer;
   background: transparent; border: 1px solid rgba(240, 86, 63, 0.45);
   color: var(--red); font-family: var(--mono); font-size: calc(var(--chat-fs) * 0.69);
   letter-spacing: 0.06em; text-transform: uppercase;

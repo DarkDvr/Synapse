@@ -1682,3 +1682,21 @@ Two rules that come out of it:
 - **When something looks off by a pixel, measure the centres** — `getBoundingClientRect()`
   on the ink and on its container — then decide whether the layout or the eye is wrong. Both
   cases above measured as "centred" and were still wrong to look at.
+
+## One send at a time, and an error that can go (28 Dec)
+
+A Skyrim_modlist message carried a screenshot. A second Send while the first request was
+still in flight posted the attachment again: the composer had emptied its text, but the
+files stayed in `state.attachments` until the first POST was accepted. The first request
+started the turn; the second was refused `409 busy`. The refused attempt was stored in
+`localStorage` as "Message not sent" — a card with no timestamp shown, no expiry and no
+Dismiss. It sat above the 19:24 message that *had* been sent, looking like a phantom
+error the operator never caused.
+
+- **One send leaves the page at a time.** `send()` checks a module-level in-flight flag
+  and the Send button is disabled while it is set, not only after the busy poll catches
+  up. The guard covers the gap between clearing the text and the server accepting the
+  attachments.
+- **A kept error needs a way out.** A chat error's Dismiss deletes that entry from the
+  session's stored list. The chat-error list is part of the transcript's render signature,
+  or the dismiss would redraw the same DOM and leave the card up.

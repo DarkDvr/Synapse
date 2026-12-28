@@ -82,6 +82,34 @@ test('an empty chat says so, and a message is drawn', () => {
   assert.match(html, /msg user/, 'the message has no speaker');
 });
 
+test('a kept chat error can be dismissed, and the next render removes it', async () => {
+  const store = new Map();
+  const page = reset([{ id: 'u1', type: 'user', text: 'This one was sent.', created: Date.now() }]);
+  const old = globalThis.localStorage;
+  globalThis.localStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)),
+    removeItem: (k) => store.delete(k),
+  };
+  try {
+    renderTranscript();
+    const { addChatError, removeChatError, chatErrorsHere } = await import('../web/chat-notes.js');
+    const entry = addChatError({
+      title: 'Message not sent',
+      detail: 'Skyrim_modlist is busy — a session is working (started from ANDREWS).',
+    });
+    renderTranscript();
+    assert.match(page.innerHTML, /Message not sent/);
+    assert.match(page.innerHTML, /data-dismiss-error=/, 'the kept error cannot be dismissed');
+    assert.equal(removeChatError(entry.at), true, 'the error was not in this chat');
+    renderTranscript();
+    assert.doesNotMatch(page.innerHTML, /Message not sent/, 'the dismissed error stayed on screen');
+    assert.equal(chatErrorsHere().length, 0, 'the dismissed error was left in storage');
+  } finally {
+    globalThis.localStorage = old;
+  }
+});
+
 test('an idle marker never becomes a speaker, and the error is said once', () => {
   const at = Date.now();
   const error = 'This model is not available in your country';

@@ -34,6 +34,13 @@ const wired = {
   holdWait: missing('holdWait'),
 };
 
+// One send leaves the page at a time. The composer is cleared before the request
+// returns, but the attachments stay until the server accepts them: a second click on
+// Send (or a held Ctrl+Enter) used to post those attachments again, race the first
+// turn, and leave a permanent "Message not sent" card for a message that was sent
+// (28 Dec).
+let sending = false;
+
 /** Hand this module the five things that live in app.js. Called once, at boot. */
 export function composerWiring(fns) {
   Object.assign(wired, fns);
@@ -105,7 +112,7 @@ export function renderComposer() {
   // those is a request. The same state closes the box and the four controls around
   // it, and it is one predicate, not six guesses (web/connection.js).
   const offline = state.link === 'offline';
-  sendBtn.disabled = offline || switching || (state.busy && !hasSession) || blocked || state.compacting || (held && !target);
+  sendBtn.disabled = offline || switching || sending || (state.busy && !hasSession) || blocked || state.compacting || (held && !target);
   // The same click, a different promise: while work is running the button says
   // Steer and wears the live path's yellow border. Anyone may press it.
   sendBtn.textContent = target ? 'Steer' : 'Send';
@@ -155,7 +162,7 @@ export function renderComposer() {
 }
 
 export async function send() {
-  if (state.switching) return;
+  if (state.switching || sending) return;
   const input = $('promptInput');
   const text = input.value.trim();
   const files = state.attachments.slice();
@@ -199,103 +206,110 @@ export async function send() {
     return;
   }
 
-  // The persona note was about the switch; the next message is the conversation
-  // moving on. It belongs above this message, not after it.
-  clearModeNote();
-  input.value = '';
-  autoGrow(input);
-  // No optimistic "busy" mark here. It used to colour the rail on the same click, but
-  // it is a claim the engine has not made: the next poll replaces the busy list, the
-  // chat drops from "working" to "idle", and the watcher played the finished-work
-  // chime for a message that was still waiting to be sent — or was refused (20 Nov).
-  // The engine's own `execution.started` is what marks the chat working.
+  sending = true;
+  renderComposer();
   try {
-    await ensureSession();
-    state.streaming = true;
-    state.busy = true;
-    renderComposer();
-    state.messages.push({
-      id: 'local-' + Date.now(),
-      type: 'user',
-      text,
-      created: Date.now(),
-      files: files.map((f) => ({ name: f.name, mime: f.mime })),
-      // Until the reload brings the engine's own message back, Reuse needs the
-      // bytes too; the raw shape would carry them, so keep the same here.
-      _files: files.map((f) => ({ name: f.name, mime: f.mime, data: f.data })),
-    });
-    renderTranscript();
-    // Sending is a statement of intent to read the answer: put the newest message
-    // in view, and again after the turn's messages land.
-    scrollChatToEnd();
-    // The harness is compacting this chat in the background, so the server will hold
-    // this message until the new context exists. The line says so; without it the
-    // chat showed the operator's own words and then nothing for a minute.
-    if (state.busyInfo?.compacting) wired.holdWait(state.sessionId);
-    const sent = await api('POST', `/api/sessions/${encodeURIComponent(state.sessionId)}/messages`, {
-      text,
-      // The mode is this message's, applied by the server before the prompt, so
-      // clicking the toggle and then sending is one decision rather than two
-      // requests that can disagree.
-      mode: state.mode,
-      // The bytes go with the message, in the engine's own shape, so the file is
-      // the operator's message rather than something the harness put on disk.
-      files: files.map((f) => ({ name: f.name, mime: f.mime, data: f.data })),
-    });
-    if (sent?.queued) {
-      // It is in the local server's queue, not in the engine yet. The operator's words
-      // stay visible, visibly marked queued, from the server-backed pending snapshot
-      // (plus this local copy until the next poll so the echo never blinks out). The
-      // `local-` entry itself goes: the transcript reload would erase it, and a plain
-      // sent-looking post that disappears is the bug from 20 Nov.
-      state.queuedSend = {
-        sessionId: state.sessionId,
+    // The persona note was about the switch; the next message is the conversation
+    // moving on. It belongs above this message, not after it.
+    clearModeNote();
+    input.value = '';
+    autoGrow(input);
+    // No optimistic "busy" mark here. It used to colour the rail on the same click, but
+    // it is a claim the engine has not made: the next poll replaces the busy list, the
+    // chat drops from "working" to "idle", and the watcher played the finished-work
+    // chime for a message that was still waiting to be sent — or was refused (20 Nov).
+    // The engine's own `execution.started` is what marks the chat working.
+    try {
+      await ensureSession();
+      state.streaming = true;
+      state.busy = true;
+      renderComposer();
+      state.messages.push({
+        id: 'local-' + Date.now(),
+        type: 'user',
         text,
+        created: Date.now(),
         files: files.map((f) => ({ name: f.name, mime: f.mime })),
-        at: Date.now(),
-        confirmed: false,
-      };
+        // Until the reload brings the engine's own message back, Reuse needs the
+        // bytes too; the raw shape would carry them, so keep the same here.
+        _files: files.map((f) => ({ name: f.name, mime: f.mime, data: f.data })),
+      });
+      renderTranscript();
+      // Sending is a statement of intent to read the answer: put the newest message
+      // in view, and again after the turn's messages land.
+      scrollChatToEnd();
+      // The harness is compacting this chat in the background, so the server will hold
+      // this message until the new context exists. The line says so; without it the
+      // chat showed the operator's own words and then nothing for a minute.
+      if (state.busyInfo?.compacting) wired.holdWait(state.sessionId);
+      const sent = await api('POST', `/api/sessions/${encodeURIComponent(state.sessionId)}/messages`, {
+        text,
+        // The mode is this message's, applied by the server before the prompt, so
+        // clicking the toggle and then sending is one decision rather than two
+        // requests that can disagree.
+        mode: state.mode,
+        // The bytes go with the message, in the engine's own shape, so the file is
+        // the operator's message rather than something the harness put on disk.
+        files: files.map((f) => ({ name: f.name, mime: f.mime, data: f.data })),
+      });
+      if (sent?.queued) {
+        // It is in the local server's queue, not in the engine yet. The operator's words
+        // stay visible, visibly marked queued, from the server-backed pending snapshot
+        // (plus this local copy until the next poll so the echo never blinks out). The
+        // `local-` entry itself goes: the transcript reload would erase it, and a plain
+        // sent-looking post that disappears is the bug from 20 Nov.
+        state.queuedSend = {
+          sessionId: state.sessionId,
+          text,
+          files: files.map((f) => ({ name: f.name, mime: f.mime })),
+          at: Date.now(),
+          confirmed: false,
+        };
+        state.messages = (state.messages || []).filter(
+          (m) => !(String(m.id).startsWith('local-') && m.type === 'user' && m.text === text),
+        );
+        renderTranscript();
+      }
+      // The server has accepted it, so the project is busy now: read that state at
+      // once and hold Send and the mode switch, rather than waiting for the poll.
+      wired.refreshPending();
+      // Only after the server has taken them: a failed send must not eat the files.
+      state.attachments = [];
+      renderAttachments();
+      await wired.loadMessages();
+      scrollChatToEnd();
+    } catch (err) {
+      // A refused send is not a lost message: the server said the project is busy (or
+      // a local server is taking one turn at a time), so the words go back in the box
+      // exactly as they were. Any 409 keeps them — the sentence says why.
+      if (err.status === 409) {
+        input.value = text;
+        state.attachments = files;
+        renderAttachments();
+        autoGrow(input);
+        if (err.body?.busy) state.busyInfo = err.body.busy;
+      }
+      // The send failed, so the work the rail was told about is not happening.
+      state.busySessions.delete(state.sessionId);
+      // The local echo is not a message: the engine never got it, and switching chats
+      // reloads it away while "Message not sent" stays. It goes with the failure that
+      // explains it, and the words are back in the composer (20 Nov).
       state.messages = (state.messages || []).filter(
         (m) => !(String(m.id).startsWith('local-') && m.type === 'user' && m.text === text),
       );
+      wired.renderTree();
+      // In the conversation, in red, and kept: this is the message they just lost.
+      addChatError({ title: 'Message not sent', detail: err.message });
+      // A failed send re-renders so the line is where the message would have been.
+      state.streaming = false;
       renderTranscript();
+      toast('Send failed', err.message);
+    } finally {
+      state.streaming = false;
+      renderComposer();
     }
-    // The server has accepted it, so the project is busy now: read that state at
-    // once and hold Send and the mode switch, rather than waiting for the poll.
-    wired.refreshPending();
-    // Only after the server has taken them: a failed send must not eat the files.
-    state.attachments = [];
-    renderAttachments();
-    await wired.loadMessages();
-    scrollChatToEnd();
-  } catch (err) {
-    // A refused send is not a lost message: the server said the project is busy (or
-    // a local server is taking one turn at a time), so the words go back in the box
-    // exactly as they were. Any 409 keeps them — the sentence says why.
-    if (err.status === 409) {
-      input.value = text;
-      state.attachments = files;
-      renderAttachments();
-      autoGrow(input);
-      if (err.body?.busy) state.busyInfo = err.body.busy;
-    }
-    // The send failed, so the work the rail was told about is not happening.
-    state.busySessions.delete(state.sessionId);
-    // The local echo is not a message: the engine never got it, and switching chats
-    // reloads it away while "Message not sent" stays. It goes with the failure that
-    // explains it, and the words are back in the composer (20 Nov).
-    state.messages = (state.messages || []).filter(
-      (m) => !(String(m.id).startsWith('local-') && m.type === 'user' && m.text === text),
-    );
-    wired.renderTree();
-    // In the conversation, in red, and kept: this is the message they just lost.
-    addChatError({ title: 'Message not sent', detail: err.message });
-    // A failed send re-renders so the line is where the message would have been.
-    state.streaming = false;
-    renderTranscript();
-    toast('Send failed', err.message);
   } finally {
-    state.streaming = false;
+    sending = false;
     renderComposer();
   }
 }

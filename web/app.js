@@ -69,6 +69,7 @@ import {
   addChatError,
   chatErrorsHere,
   renderChatError,
+  removeChatError,
   chatNotesWiring,
 } from './chat-notes.js';
 import { timersWiring, loadTimers, applyTimerEvent, cancelTimer, noteTimer } from './timers-ui.js';
@@ -2910,6 +2911,12 @@ setInterval(() => { pollLiveRate().catch(() => {}); }, 1000);
     const reuse = e.target.closest('[data-reuse-msg]');
     if (reuse) {
       reuseMessage(reuse.dataset.reuseMsg);
+      return;
+    }
+    const dismiss = e.target.closest?.('[data-dismiss-error]');
+    if (dismiss) {
+      removeChatError(Number(dismiss.dataset.dismissError));
+      renderTranscript();
       return;
     }
     const btn = e.target.closest('[data-copy-error]');

@@ -380,6 +380,10 @@ function chatErrorsAll() {
   }
 }
 
+function saveChatErrors(all) {
+  try { localStorage.setItem(CHAT_ERRORS_KEY, JSON.stringify(all)); } catch { /* full storage must not break a turn */ }
+}
+
 export function addChatError({ title, detail }) {
   const id = state.sessionId || 'no-session';
   const all = chatErrorsAll();
@@ -395,7 +399,7 @@ export function addChatError({ title, detail }) {
   const last = list[list.length - 1];
   if (!(last && last.title === entry.title && last.detail === entry.detail)) list.push(entry);
   all[id] = list.slice(-CHAT_ERRORS_MAX);
-  try { localStorage.setItem(CHAT_ERRORS_KEY, JSON.stringify(all)); } catch { /* full storage must not break a turn */ }
+  saveChatErrors(all);
   return entry;
 }
 
@@ -403,6 +407,22 @@ export function chatErrorsHere() {
   const id = state.sessionId || 'no-session';
   const list = chatErrorsAll()[id];
   return Array.isArray(list) ? list : [];
+}
+
+/** Take one failure card out of the chat, for good. The card says it is kept, not that
+ *  it has to be: a refusal the operator has read and dealt with must not sit above an
+ *  older message forever (28 Dec). */
+export function removeChatError(at) {
+  const id = state.sessionId || 'no-session';
+  const all = chatErrorsAll();
+  const list = Array.isArray(all[id]) ? all[id] : [];
+  const stamp = Number(at);
+  const next = list.filter((e) => Number(e.at) !== stamp);
+  if (next.length === list.length) return false;
+  if (next.length) all[id] = next;
+  else delete all[id];
+  saveChatErrors(all);
+  return true;
 }
 
 /** One failure: what happened, the reason, and a way to take the whole thing away. */
@@ -413,6 +433,9 @@ export function renderChatError(e) {
   return `<div class="chat-error" data-chat-error>
     <div class="chat-error-head"><span class="chat-error-mark">!</span><span class="chat-error-title">${esc(e.title)}</span></div>
     ${shown ? `<div class="chat-error-detail">${esc(shown)}</div>` : ''}
-    ${long ? `<button type="button" class="chat-error-copy" data-copy-error="${esc(e.at)}">Copy Error</button>` : ''}
+    <div class="chat-error-actions">
+      ${long ? `<button type="button" class="chat-error-copy" data-copy-error="${esc(e.at)}">Copy Error</button>` : ''}
+      <button type="button" class="chat-error-copy chat-error-dismiss" data-dismiss-error="${esc(e.at)}" title="Remove this error from the chat">Dismiss</button>
+    </div>
   </div>`;
 }

@@ -593,7 +593,7 @@ export function renderTranscript(force = false) {
   // session (a strip of composer) would show a 64px form with its buttons
   // hanging outside it. A form is something to read, so the dock opens for it.
   const hasHistory =
-    showable.length > 0 || Boolean(postHtml) || Boolean(modeNote) || Boolean(pending) || Boolean(waitPost) || Boolean(pendingCompact) || Boolean(currentForm()) || alarmsHere().length > 0;
+    showable.length > 0 || Boolean(postHtml) || Boolean(modeNote) || Boolean(pending) || Boolean(waitPost) || Boolean(pendingCompact) || Boolean(currentForm()) || alarmsHere().length > 0 || chatErrorsHere().length > 0;
   // The dock is a bare composer while empty and fills the stage once there is
   // anything to show; the CSS keys off this class, so set it on every render.
   $('chatDock')?.classList.toggle('has-history', hasHistory);
@@ -632,6 +632,9 @@ export function renderTranscript(force = false) {
   // signature has to be in the draw's: a "Shell finished" that arrived would otherwise
   // change nothing the signature knows about.
   const turnSig = turnNotes.map((m) => `${m.id}:${Number(m.created) || 0}`).join(',');
+  // A chat error is stored in localStorage, not in the messages: without its own
+  // signature, dismissing one re-rendered the same transcript and left the card up.
+  const errorSig = chatErrorsHere().map((e) => Number(e.at) || 0).join(',');
   // The one deletion is drawn from the server's verdict, so the verdict is part of what
   // the draw depends on: a chat whose answer turned "removable" with no other change
   // kept its old transcript, and the button never appeared (suspected 4 Dec).
@@ -640,7 +643,7 @@ export function renderTranscript(force = false) {
     : '0';
   const localSteers = steerStore(state.sessionId).pending;
   const sig = hasHistory
-    ? `${showable.map((m) => `${m.id}:${m.completed || 0}:${messageSig(m)}`).join(',')}|${pending.length}|${(Array.isArray(localSteers) ? localSteers : []).map((m) => m.id || '').join(',')}|${modeNote ? state.modeNote?.at || 1 : 0}|${waitPost ? `1:${queued?.at || 0}:${String(queued?.text || '').length}:${(queued?.files || []).length}` : 0}|${state.streaming}|${traceSig()}|${alarmsHere().length}|${state.decisionSeq}|${state.comfyProgress ? `${state.comfyProgress.step}/${state.comfyProgress.steps}` : ''}|${state.comfyPhase || ''}|${downloadLiveKey(state.downloadLive)}|${
+    ? `${showable.map((m) => `${m.id}:${m.completed || 0}:${messageSig(m)}`).join(',')}|${pending.length}|${(Array.isArray(localSteers) ? localSteers : []).map((m) => m.id || '').join(',')}|${modeNote ? state.modeNote?.at || 1 : 0}|${waitPost ? `1:${queued?.at || 0}:${String(queued?.text || '').length}:${(queued?.files || []).length}` : 0}|${state.streaming}|${traceSig()}|${alarmsHere().length}|${errorSig}|${state.decisionSeq}|${state.comfyProgress ? `${state.comfyProgress.step}/${state.comfyProgress.steps}` : ''}|${state.comfyPhase || ''}|${downloadLiveKey(state.downloadLive)}|${
         compactPost ? `${compactPost.at}:${compactPost.summary.length}` : ''
       }|${state.earlierCursor ? 1 : 0}|${timerSig}|${powerSig}|${turnSig}|${removeSig}|${compactionLifecycleSig()}`
     : '';

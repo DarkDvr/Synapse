@@ -174,6 +174,7 @@ Ids are stable: they are the ticket and scenario names. `M` = must, `P` = pain t
 | J5 | the engine down | the status chip; the composer refuses | M: the failure is named where the operator acts |
 | J6 | a provider failure mid-turn | the message's error + the role card's red text | M: the chat keeps the turn; Stop still works |
 | J7 | a turn that ends with nothing in it | Synapse's own row, "Carrying On", and one more turn | M: consecutive rescue only — two, then the operator is told |
+| J8 | a send refused as busy (409) | "Message not sent" red card kept in the chat with the server's sentence; Copy Error when long; Dismiss removes it for good | M: the words and attachments go back in the composer; a second Send while the first is in flight posts nothing |
 
 J7 is a message, not a status. On 2 Dec a Skyrim session stopped twice in one evening
 "as if finished", and the engine had been truthful both times: `finish: "stop"`, 17.7k
