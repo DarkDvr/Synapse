@@ -156,7 +156,7 @@ export function zoneOf(target, { projectRoot, harnessRoot }) {
 const isOwnTemp = (target) => Boolean(TEMP_DIR) && inside(target, TEMP_DIR);
 
 /** What a refusal about the temp folder says in the log; the way out is in the note. */
-const TEMP_REASON = 'That is Synapse\'s own temp, not a place a model writes.';
+const TEMP_REASON = 'That is Synapse\'s own temp folder; models may not read or write there.';
 
 /** Is this path inside a credential store? Checked before any zone. */
 export function isSecret(target, { home = os.homedir() } = {}) {

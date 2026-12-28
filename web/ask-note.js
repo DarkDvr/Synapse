@@ -120,6 +120,29 @@ export function permissionTip(d) {
   return [sentence, reason, told, decision].filter(Boolean).join('\n');
 }
 
+/**
+ * The error line under a refused tool call.
+ *
+ * The engine gives every rejected permission the same sentence — "The user
+ * declined this tool call" — whether the operator pressed Reject or Synapse's own
+ * policy refused it. The permission decision knows which, and why. Use it for that
+ * generic line only; an ordinary tool error stays as the tool wrote it. With no
+ * decision (a server restart between the call and the page) the engine's line is
+ * kept: guessing who refused would be worse than the vague original.
+ */
+export function toolRefusalText(error, decision) {
+  const original = String(error || '');
+  if (!/^The user declined this tool call\.?$/i.test(original.trim())) return original;
+  if (!decision || decision.effect !== 'deny') return original;
+  if (decision.decidedBy === 'operator' || decision.asked === true) {
+    const note = String(decision.note || '').trim();
+    if (note === 'Stop Run') return 'You stopped the run.';
+    return note ? `You declined this tool call. ${note}` : 'You declined this tool call.';
+  }
+  const reason = String(decision.reason || '').trim();
+  return reason ? `Synapse refused this tool call: ${reason}` : 'Synapse refused this tool call.';
+}
+
 
 
 /**

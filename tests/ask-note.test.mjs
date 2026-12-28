@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { askHeadNote, answerTimeline, permissionNote } from '../web/ask-note.js';
+import { askHeadNote, answerTimeline, permissionNote, toolRefusalText } from '../web/ask-note.js';
 import { formPages } from '../src/auto-answer.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -115,6 +115,39 @@ test('a permission card counts down to its automatic Allow Once', () => {
   assert.match(css, /\.perm-head-text \{[^}]*white-space: nowrap/);
   assert.match(css, /\.perm-head-note \{[^}]*grid-area: note/);
   assert.match(css, /\.perm-who \{[^}]*white-space: nowrap/);
+});
+
+test('a refused tool call names who refused it, and why', () => {
+  const generic = 'The user declined this tool call';
+  const policy = {
+    effect: 'deny',
+    asked: false,
+    decidedBy: 'harness',
+    scope: 'temp',
+    outside: true,
+    toolCallId: 'call_1',
+    reason: "That is Synapse's own temp folder; models may not read or write there.",
+  };
+  assert.equal(
+    toolRefusalText(generic, policy),
+    "Synapse refused this tool call: That is Synapse's own temp folder; models may not read or write there.",
+  );
+  assert.equal(
+    toolRefusalText(generic, { ...policy, reason: '' }),
+    'Synapse refused this tool call.',
+  );
+  const byOperator = { effect: 'deny', asked: true, decidedBy: 'operator', outside: true };
+  assert.equal(
+    toolRefusalText(generic, { ...byOperator, note: 'Use the project temp folder.' }),
+    'You declined this tool call. Use the project temp folder.',
+  );
+  assert.equal(toolRefusalText(generic, byOperator), 'You declined this tool call.');
+  assert.equal(toolRefusalText(generic, { ...byOperator, note: 'Stop Run' }), 'You stopped the run.');
+  assert.equal(toolRefusalText(generic, { ...policy, effect: 'allow' }), generic,
+    'an allow is not relabelled as a refusal');
+  assert.equal(toolRefusalText(generic, null), generic, 'no decision means no attribution');
+  assert.equal(toolRefusalText('Could not find oldString in app.js', policy),
+    'Could not find oldString in app.js', 'an ordinary tool error must stay as the tool wrote it');
 });
 
 // 4 Nov: on a remote PC the countdown said "picked now" the moment it started.

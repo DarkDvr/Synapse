@@ -20,7 +20,7 @@ import { projectResourceWait } from './resource-wait.js';
 import { modeNoteHtml } from './mode-note.js';
 import { waitingText } from './waiting.js';
 import { serverNow } from './api.js';
-import { permissionNote, permissionChip } from './ask-note.js';
+import { permissionNote, permissionChip, toolRefusalText } from './ask-note.js';
 import { alarmsHere, renderAlarm, leasesHere, renderLease, chatErrorsHere, renderChatError, leaseClock, leaseFor, callLeaseClock, leaseOfMessages, timerClock } from './chat-notes.js';
 import { timerChips, timerFor, timerGone } from './timers-ui.js';
 import { isSteerEcho, steerStore } from './steer.js';
@@ -1895,24 +1895,33 @@ export function renderTool(part) {  const status = String(part.status || 'unknow
   // would say the same thing twice; a finished call wears the ordinary green chip, like
   // every other call (10 Dec).
   const quietPill = Boolean(liveHtml) && !finishedDownload;
+  const decision = part.id ? state.permissionDecisions?.get(part.id) : null;
+  // The engine says "The user declined this tool call" for every rejected
+  // permission, including Synapse's own refusals. The decision names who refused
+  // and why; the card shows that instead of the engine's generic sentence. An
+  // ordinary tool error is unchanged, and a decision no longer in the log leaves
+  // the engine's line alone (28 Dec).
+  const shownError = toolRefusalText(part.error, decision);
+  // A denied permission is a refusal, not a tool that broke. The state pill says so
+  // while the unchanged word "Failed" stays for the tool's own errors.
+  const refusedByPermission = failed && shownError !== String(part.error || '');
   const label = stale
     ? 'Stopped'
     : warning
       ? 'Edit refused'
       : failed
-        ? (hasExit ? `Exit ${part.exitCode}` : 'Failed')
+        ? (refusedByPermission ? 'Refused' : hasExit ? `Exit ${part.exitCode}` : 'Failed')
         : downloading && downloadLabel
           ? downloadLabel
           : drawingCall && running
             ? 'Drawing'
             : status;
-  const detail = part.error || output || '(no output)';
+  const detail = shownError || output || '(no output)';
 
   // A chip only when the call reached outside the project: green when the policy
   // allowed it without asking, amber when the operator had to, red when it was
   // refused. A write inside the workspace has nothing to report. The chip itself is
   // one component (`permissionChip`), so a worker's trace wears the same one.
-  const decision = part.id ? state.permissionDecisions?.get(part.id) : null;
   const permChip = decision?.outside ? permissionChip(decision) : '';
   const openChip = made
     ? `<button type="button" class="tool-open state-pill ok" data-open-file="${esc(made)}" title="Open the generated picture: ${esc(made)}">open</button>`
@@ -1925,10 +1934,10 @@ export function renderTool(part) {  const status = String(part.status || 'unknow
   // nothing else. The pill carries the first line on hover — the tool's own words, not a
   // summary (30 Nov).
   const failNote = failed
-    ? String(part.error || output || '').split(/\r?\n/).map((l) => l.trim()).find(Boolean) || ''
+    ? String(shownError || output || '').split(/\r?\n/).map((l) => l.trim()).find(Boolean) || ''
     : '';
   const warningNote = warning
-    ? String(part.error || output || '').split(/\r?\n/).map((l) => l.trim()).find(Boolean) || ''
+    ? String(shownError || output || '').split(/\r?\n/).map((l) => l.trim()).find(Boolean) || ''
     : '';
 
   return `<div class="tool-card${open ? ' open' : ''}${warning ? ' is-warning' : ''}" data-tool-card="${esc(id)}"${file ? ` data-file="${esc(file)}"` : ''}>
@@ -1947,7 +1956,7 @@ export function renderTool(part) {  const status = String(part.status || 'unknow
     <div class="tool-detail" id="${esc(id)}-detail"${open ? '' : ' hidden'}>
       ${input ? `<div class="tool-body"><pre>${esc(input)}</pre></div>` : ''}
       ${output ? `<div class="tool-body"><pre${failed ? ' class="is-error"' : ''}>${esc(output)}</pre></div>` : ''}
-      ${part.error ? `<div class="tool-body"><pre class="${warning ? 'is-warning' : 'is-error'}">${esc(part.error)}</pre></div>` : ''}
+      ${part.error ? `<div class="tool-body"><pre class="${warning ? 'is-warning' : 'is-error'}">${esc(shownError)}</pre></div>` : ''}
     </div>
   </div>`;
 }

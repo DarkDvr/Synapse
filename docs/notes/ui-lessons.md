@@ -1700,3 +1700,19 @@ error the operator never caused.
 - **A kept error needs a way out.** A chat error's Dismiss deletes that entry from the
   session's stored list. The chat-error list is part of the transcript's render signature,
   or the dismiss would redraw the same DOM and leave the card up.
+
+## The card says who refused the tool (28 Dec)
+
+The engine answers every rejected permission with the same sentence — "The user declined
+this tool call" — whether the operator pressed Reject or Synapse's own policy refused
+the call. The chat already keeps each decision for the permission chip (reason, scope,
+`decidedBy`), so the red error line under a refused tool now comes from that decision:
+"Synapse refused this tool call: <reason>" for a policy refusal, "You declined this tool
+call." plus the operator's typed reason for their own. Ordinary tool errors are left as
+the tool wrote them. The state pill reads "Refused" rather than "Failed" when a permission
+was denied, since the tool never ran. The decision log is memory-only, so a decision the server has
+forgotten leaves the engine's sentence in place — a guess about who refused would be
+worse than the vague original.
+
+The temp refusal's reason also said "not a place a model writes" while refusing a
+read-only command. It now says models may not read or write there.

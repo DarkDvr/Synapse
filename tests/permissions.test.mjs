@@ -238,7 +238,9 @@ test('Synapse\'s own temp is refused, and the note names the folder to use', () 
   const write = call('edit', file);
   assert.equal(write.effect, 'deny');
   assert.equal(write.scope, 'temp', 'the temp folder is answered as temp, not as the harness');
-  assert.equal(call('read', file).scope, 'temp');
+  const read = call('read', file);
+  assert.equal(read.scope, 'temp');
+  assert.match(read.reason, /may not read or write there/, 'a read-only call is told the full rule');
   assert.equal(shell(`Set-Content "${HARNESS}/data/temp/x.txt" hi`).scope, 'temp');
   const note = refusalNote({ scope: 'temp', policy: true });
   assert.match(note, /Synapse's own temp folder, not yours/);

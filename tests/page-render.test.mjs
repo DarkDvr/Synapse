@@ -1182,6 +1182,58 @@ test('a read-before-edit refusal wears amber on that edit card, not a red failur
   assert.doesNotMatch(chat, /msg[^"]*is-warning|toast/, 'the refusal became a chat-wide alert');
 });
 
+test('a policy-refused tool card names Synapse, not the operator', () => {
+  const part = {
+    id: 'shell-call-1',
+    type: 'tool',
+    name: 'shell',
+    status: 'error',
+    input: { command: "Get-ChildItem 'F:\\dev\\Synapse\\data\\temp\\x'" },
+    error: 'The user declined this tool call',
+    failed: true,
+    _k: 'part:shell-call-1',
+  };
+  const before = state.permissionDecisions;
+  try {
+    state.permissionDecisions = new Map([[
+      'shell-call-1',
+      {
+        toolCallId: 'shell-call-1',
+        effect: 'deny',
+        asked: false,
+        decidedBy: 'harness',
+        outside: true,
+        scope: 'temp',
+        reason: "That is Synapse's own temp folder; models may not read or write there.",
+      },
+    ]]);
+    const html = renderTool(part);
+    assert.doesNotMatch(html, /user declined this tool call/i, 'the engine’s generic line is still shown');
+    assert.match(html, /Synapse refused this tool call: That is Synapse&#39;s own temp folder; models may not read or write there\./);
+    assert.match(html, /title="Synapse refused this tool call: That is Synapse&#39;s own temp folder/,
+      'the Refused pill still hides the reason');
+    assert.match(html, /<pre class="is-error">Synapse refused this tool call:/, 'the red detail is not corrected');
+    assert.match(html, />Refused<\/span>/, 'the state pill still calls a denial a failure');
+    assert.doesNotMatch(html, />Failed<\/span>/);
+
+    // The operator's own refusal keeps a true sentence, with the reason they typed.
+    state.permissionDecisions = new Map([[
+      'shell-call-1',
+      { ...state.permissionDecisions.get('shell-call-1'), effect: 'deny', asked: true, decidedBy: 'operator', note: 'Use the project scratch folder.' },
+    ]]);
+    const mine = renderTool(part);
+    assert.match(mine, /You declined this tool call\. Use the project scratch folder\./);
+    assert.doesNotMatch(mine, /Synapse refused/);
+    assert.match(mine, />Refused<\/span>/, 'the operator’s denial is not a refusal either');
+
+    // With the decision gone (after a server restart) the engine's sentence is the honest fallback.
+    state.permissionDecisions = new Map();
+    assert.match(renderTool(part), /The user declined this tool call/);
+  } finally {
+    state.permissionDecisions = before;
+  }
+});
+
 test('a worker’s refused edit is an amber tool card with the wording inside', () => {
   const message = 'Edit refused: app/ui/index.html changed on disk since you last read it. Read the updated version before editing it again. Nothing was written.';
   const html = renderTrace({
