@@ -148,6 +148,24 @@ test('a refused tool call names who refused it, and why', () => {
   assert.equal(toolRefusalText(generic, null), generic, 'no decision means no attribution');
   assert.equal(toolRefusalText('Could not find oldString in app.js', policy),
     'Could not find oldString in app.js', 'an ordinary tool error must stay as the tool wrote it');
+
+  // After a restart the decision log is gone; the harness note in the transcript still says it.
+  assert.equal(
+    toolRefusalText(generic, null, "That is Synapse's own temp folder, not yours — nothing of a model's belongs there and nothing in it is kept. A command that needs a temp directory writes into your project."),
+    "Synapse refused this tool call: That is Synapse's own temp folder, not yours — nothing of a model's belongs there and nothing in it is kept.",
+  );
+  assert.equal(
+    toolRefusalText(generic, null, 'The operator declined this request, not the work. They said: "Use the project scratch folder." Act on that and keep working.'),
+    'You declined this tool call. Use the project scratch folder.',
+  );
+  assert.equal(
+    toolRefusalText(generic, null, 'The operator declined this request, not the work. Try a different approach and keep working.'),
+    'You declined this tool call.',
+  );
+  assert.equal(
+    toolRefusalText(generic, null, 'The harness refused that command, not the work. That is not one process it started. Carry on another way.'),
+    'Synapse refused this tool call: That is not one process it started.',
+  );
 });
 
 // 4 Nov: on a remote PC the countdown said "picked now" the moment it started.

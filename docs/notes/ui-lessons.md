@@ -1711,8 +1711,10 @@ the call. The chat already keeps each decision for the permission chip (reason, 
 call." plus the operator's typed reason for their own. Ordinary tool errors are left as
 the tool wrote them. The state pill reads "Refused" rather than "Failed" when a permission
 was denied, since the tool never ran. The decision log is memory-only, so a decision the server has
-forgotten leaves the engine's sentence in place — a guess about who refused would be
-worse than the vague original.
+forgotten falls back to the harness's own refusal note, which the engine already stores in
+the transcript right after the call. Only when both are absent (some older transcripts, or
+a Multi Architect refusal with no typed reason, where no note was sent) does the engine's
+sentence stay — a guess about who refused would be worse than the vague original.
 
 The temp refusal's reason also said "not a place a model writes" while refusing a
 read-only command. It now says models may not read or write there.

@@ -1194,6 +1194,7 @@ test('a policy-refused tool card names Synapse, not the operator', () => {
     _k: 'part:shell-call-1',
   };
   const before = state.permissionDecisions;
+  const beforeMessages = state.messages;
   try {
     state.permissionDecisions = new Map([[
       'shell-call-1',
@@ -1226,11 +1227,26 @@ test('a policy-refused tool card names Synapse, not the operator', () => {
     assert.doesNotMatch(mine, /Synapse refused/);
     assert.match(mine, />Refused<\/span>/, 'the operator’s denial is not a refusal either');
 
-    // With the decision gone (after a server restart) the engine's sentence is the honest fallback.
+    // With the decision gone (after a server restart) the engine's sentence is the
+    // fallback only when the transcript has no harness note for the call either.
     state.permissionDecisions = new Map();
     assert.match(renderTool(part), /The user declined this tool call/);
+
+    // The harness note stored right after the call still says who refused and why.
+    const at = 1_700_000_000_000;
+    state.messages = [
+      { id: 'a1', type: 'assistant', parts: [{ ...part, endedAt: at }] },
+      {
+        id: 's1', type: 'synthetic', description: 'permission refused', created: at + 14,
+        text: "That is Synapse's own temp folder, not yours — nothing of a model's belongs there and nothing in it is kept. A command that needs a temp directory writes into your project.",
+      },
+    ];
+    const recovered = renderTool({ ...part, endedAt: at });
+    assert.match(recovered, /Synapse refused this tool call: That is Synapse&#39;s own temp folder, not yours/);
+    assert.match(recovered, />Refused<\/span>/, 'the recovered refusal is not marked Refused');
   } finally {
     state.permissionDecisions = before;
+    state.messages = beforeMessages;
   }
 });
 

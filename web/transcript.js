@@ -1752,6 +1752,28 @@ export function downloadStopChip(part) {
 
 // A tool call is one line until you ask for the detail - you rarely need the
 // full payload, and a busy turn produces dozens of them.
+/**
+ * The harness note that followed a refused tool call, for a transcript loaded
+ * after the memory-only permission decisions were lost (a server restart).
+ */
+function refusalNoteAfter(part) {
+  const at = Number(part?.endedAt) || Number(part?.startedAt) || 0;
+  if (!at || !Array.isArray(state.messages)) return '';
+  let best = '';
+  let bestGap = Infinity;
+  for (const m of state.messages) {
+    if (m?.type !== 'synthetic') continue;
+    if (!/^(permission refused|prohibited)$/i.test(String(m.description || '').trim())) continue;
+    const gap = Math.abs((Number(m.created) || 0) - at);
+    if (!Number.isFinite(gap) || gap > 5000) continue;
+    if (gap < bestGap) {
+      best = String(m.text || '');
+      bestGap = gap;
+    }
+  }
+  return best;
+}
+
 export function renderTool(part) {  const status = String(part.status || 'unknown').toLowerCase();
   // A refused edit based on a stale copy is a warning, not a failed tool: the
   // server's normalized part carries `warning`; the prefix keeps an older server's
@@ -1901,7 +1923,9 @@ export function renderTool(part) {  const status = String(part.status || 'unknow
   // and why; the card shows that instead of the engine's generic sentence. An
   // ordinary tool error is unchanged, and a decision no longer in the log leaves
   // the engine's line alone (28 Dec).
-  const shownError = toolRefusalText(part.error, decision);
+  const declined = /^The user declined this tool call\.?$/i.test(String(part.error || '').trim());
+  const fallbackNote = declined && !decision ? refusalNoteAfter(part) : '';
+  const shownError = toolRefusalText(part.error, decision, fallbackNote);
   // A denied permission is a refusal, not a tool that broke. The state pill says so
   // while the unchanged word "Failed" stays for the tool's own errors.
   const refusedByPermission = failed && shownError !== String(part.error || '');

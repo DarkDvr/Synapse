@@ -126,21 +126,44 @@ export function permissionTip(d) {
  * The engine gives every rejected permission the same sentence — "The user
  * declined this tool call" — whether the operator pressed Reject or Synapse's own
  * policy refused it. The permission decision knows which, and why. Use it for that
- * generic line only; an ordinary tool error stays as the tool wrote it. With no
- * decision (a server restart between the call and the page) the engine's line is
- * kept: guessing who refused would be worse than the vague original.
+ * generic line only; an ordinary tool error stays as the tool wrote it.
+ *
+ * A server restart loses the memory-only decision log. The harness's own refusal
+ * note, stored in the transcript right after the call, still says who refused and
+ * why, so it is the fallback. Without either, the engine's line is kept: guessing
+ * who refused would be worse than the vague original.
  */
-export function toolRefusalText(error, decision) {
+export function toolRefusalText(error, decision, refusalNote = '') {
   const original = String(error || '');
   if (!/^The user declined this tool call\.?$/i.test(original.trim())) return original;
-  if (!decision || decision.effect !== 'deny') return original;
-  if (decision.decidedBy === 'operator' || decision.asked === true) {
-    const note = String(decision.note || '').trim();
-    if (note === 'Stop Run') return 'You stopped the run.';
-    return note ? `You declined this tool call. ${note}` : 'You declined this tool call.';
+  if (decision) {
+    if (decision.effect !== 'deny') return original;
+    if (decision.decidedBy === 'operator' || decision.asked === true) {
+      const note = String(decision.note || '').trim();
+      if (note === 'Stop Run') return 'You stopped the run.';
+      return note ? `You declined this tool call. ${note}` : 'You declined this tool call.';
+    }
+    const reason = String(decision.reason || '').trim();
+    return reason ? `Synapse refused this tool call: ${reason}` : 'Synapse refused this tool call.';
   }
-  const reason = String(decision.reason || '').trim();
-  return reason ? `Synapse refused this tool call: ${reason}` : 'Synapse refused this tool call.';
+  const said = String(refusalNote || '').replace(/\s+/g, ' ').trim();
+  if (!said) return original;
+  if (/^The operator\b/i.test(said)) {
+    const quoted = /They said: "([\s\S]*?)"/.exec(said);
+    const typed = quoted ? String(quoted[1]).trim() : '';
+    return typed ? `You declined this tool call. ${typed}` : 'You declined this tool call.';
+  }
+  let reason = said;
+  const meta = /^The harness refused (?:that command|that request), not the work\.\s*/i.exec(reason);
+  if (meta) reason = reason.slice(meta[0].length);
+  else {
+    const permanent = /^The harness refused this permanently:\s*/i.exec(reason);
+    if (permanent) reason = reason.slice(permanent[0].length);
+  }
+  if (!reason || /^Carry on\b/i.test(reason)) return 'Synapse refused this tool call.';
+  const end = reason.search(/[.!?](?:\s|$)/);
+  const first = (end >= 0 ? reason.slice(0, end + 1) : reason).slice(0, 300).trim();
+  return first ? `Synapse refused this tool call: ${first}` : 'Synapse refused this tool call.';
 }
 
 
