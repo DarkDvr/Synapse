@@ -474,6 +474,35 @@ not sit in the operator's Downloads folder.
   projects root, and a failed `setDownloadBehavior` denies downloads rather than falling
   back to the machine's Downloads.
 
+## A page-triggered download, retried and watched (29 Dec)
+
+Free-account downloads from a page that starts the file through its own button are now
+handled by `download({url})`, not by a model stitching together `open` and `click`.
+`src/browser/download-flow.js` follows a single clear **Download / Slow download /
+Manual download** control (up to three dialog steps), and refuses to guess when the same
+best label appears on several controls. The tool still waits for a page that starts its
+own download after a countdown.
+
+The Skyrim_modlist run that earned this showed two defects in the old path. Three free
+downloads each reached about 15.7 KB and then the WebView2 host reported `interrupted:
+NetworkFailed` after between 23 seconds and about two and a half minutes, leaving truncated `.7z`/`.zip`
+archives under their final names. The `click` tool's 120-second wait returned them as a
+successful call reading `Downloading ... 12%`; the model took the file on disk as saved.
+A `download` call on the page URL also gave up after its four-second start grace, while
+the page was still about to start the file.
+
+Now a transfer with no new bytes for 60 seconds is aborted and its partial file is
+deleted; a network failure is tried up to three times in all with a short backoff, and a
+transfer still moving when the wait ends is reported as **not finished**, never as
+saved. The host's own interrupted event deletes the final-named partial too, and a site's
+refusal, a wall, or an operator Stop is an answer rather than a retry. `click` still
+waits for a download it starts, but an unfinished or failed one is now an error.
+
+The pattern comes from `vpa-modlist-installer`, which reliably pulls Nexus free-tier
+archives by retrying, watching for stalls, and keeping a `.part` until the transfer is
+complete. Synapse keeps the same general rules without naming a site, its endpoints, or
+its download controls in code.
+
 ## Names and lines
 
 A model reading a Reddit thread needed two things extraction had thrown away: **who
@@ -594,6 +623,7 @@ browser does as the operator happens without a person saying yes to a card first
 | `src/browser/allow.js` | the http(s) and local-page checks |
 | `src/browser/artifacts.js` | where a screenshot (`shotDir`) and the tool's own evidence (`artifactDir`) live |
 | `src/browser/downloads.js` | safe names, collision suffixes, the ASCII bar and byte labels |
+| `src/browser/download-flow.js` | page-triggered downloads: one clear control, retry, stall watch |
 | `src/browser/sites.js` | the sites record: add, touch, forget, de-duplicate |
 | `src/browser/session-watch.js` | polls the sign-in window; hides it, or waits for the operator to close it |
 | `src/browser/signin.js` | address candidates, `looksUnconfirmed`, the visible sign-in flow |
@@ -601,7 +631,7 @@ browser does as the operator happens without a person saying yes to a card first
 | `src/browser/ask.js` | the sign-in card: one request, no auto-allow, no timeout |
 | `src/mcp/browser-server.js`, `browser-tools.js` | the tools and their descriptions |
 | `web/downloads.js` | the chat's download chip, progress and saved path |
-| tests | `browser`, `browser-mcp`, `browser-watch`, `browser-chat`, `browser-downloads`, `browser-agent`, `sites`, `browser-tools`, `browser-search` |
+| tests | `browser`, `browser-mcp`, `browser-watch`, `browser-chat`, `browser-downloads`, `download-flow`, `browser-agent`, `sites`, `browser-tools`, `browser-search` |
 
 ## The description is the help
 

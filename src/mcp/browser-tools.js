@@ -100,7 +100,8 @@ export const TOOLS = [
       'handler. Clicks are synthetic — the operator\'s cursor never moves. Answers the address ' +
       'afterwards; a coordinate click also says when it was moved to find a control. ' +
       '`text` is the page\'s own visible text; a control inside a shadow-root dialog is not in it — ' +
-      'use a ref from snapshot for those.',
+      'use a ref from snapshot for those. When the click starts a download, it waits for the file; ' +
+      'a failed or still-running download is reported as an error, not as a saved file.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -232,19 +233,23 @@ export const TOOLS = [
     name: 'download',
     description:
       'Save a file from the page into the project, under .project/downloads, and answer its path. ' +
-      'Pass url for a direct file address; leave it out to wait for a download a click has just ' +
-      'started. A click on a download link already waits for the file, so this tool is for a URL ' +
-      'that is itself the file, or for a download that began after the click answered. The name ' +
-      'is the one the site suggested, made safe; an existing file is never overwritten — the new ' +
-      'one gets " (1)". The chat shows an ASCII progress bar while it runs, so the operator can ' +
-      'watch a large file. A cancelled or failed download says so instead of answering a path. ' +
-      'If the page says the download link could not be retrieved or to try again later, that is the ' +
-      'site refusing the download — report it and stop; the same click will not change it. If a click ' +
-      'opened a Slow/Fast options dialog, take a plain snapshot and click the download control there.',
+      'Pass url for a direct file address or for a page whose own download control starts the file; ' +
+      'leave it out to wait for a download a click has just started. On a page the tool follows one ' +
+      'clear Download / Slow download / Manual download control itself, including a dialog step; if ' +
+      'the page has several possible download controls it does not guess which file. A dropped or ' +
+      'stalled transfer is tried up to three times in all, a partial file is removed, and a transfer that ' +
+      'has not finished when the wait ends is reported as unfinished, not saved. The name is the one ' +
+      'the site suggested, made safe; an existing file is never overwritten — the new one gets " (1)". ' +
+      'The chat shows an ASCII progress bar while it runs. If the page says the download link could ' +
+      'not be retrieved or to try again later, that is the site refusing the download — report it ' +
+      'and stop; the same click will not change it.',
     inputSchema: {
       type: 'object',
       properties: {
-        url: { type: 'string', description: 'A direct http(s) file address. Leave it out to wait for a download already in flight.' },
+        url: {
+          type: 'string',
+          description: 'A direct http(s) file address, or a page whose own download control starts the file. Leave it out to wait for a download already in flight.',
+        },
         timeoutMs: { type: 'integer', description: 'How long to wait for the file (1000-600000, default 120000).', minimum: 1000, maximum: 600000 },
       },
       additionalProperties: false,

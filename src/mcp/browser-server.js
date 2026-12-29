@@ -22,7 +22,8 @@ import { browserDownloadsPanel, clickSummary, createBrowser, findEdge, savedAnsw
 import { askToSignIn } from '../browser/signin.js';
 import { browserSettings } from '../browser/settings.js';
 import { takeDownloadStop } from '../browser/stop-request.js';
-import { formatBytes, recentDownload, newestFileIn, RECENT_DOWNLOAD_MS, safeDownloadName, uniqueDownloadPath } from '../browser/downloads.js';
+import { formatBytes, recentDownload, newestFileIn, RECENT_DOWNLOAD_MS, safeDownloadName, uniqueDownloadPath, isActiveDownload } from '../browser/downloads.js';
+import { downloadWithRetries, createDownloadWatch, DOWNLOAD_STALL_MS } from '../browser/download-flow.js';
 import { checkUrl, hostOf, localPageAllowed } from '../browser/allow.js';
 import { askOperator } from '../browser/handoff.js';
 import { watchForSignIn } from '../browser/session-watch.js';
@@ -37,7 +38,7 @@ const PROTOCOL_VERSION = '2024-11-05';
 // `input` tool instead of clicking the site's search control and pressing Enter).
 const BROWSER_HELP = `SynaBrowse is a real browser with its own profile. Use it for a page that needs JavaScript, a signed-in session, or a download. To find a page, use web_search first; webfetch is for a URL you already know (search engines block scripted fetches).
 
-open(url): start at a URL. snapshot(): the controls on the page, each with a ref; use the newest refs. click({ref}): click a control; snapshot again after a change. type({ref, text}): type into a field; press Enter with press({key:"Enter"}). press({key}): Enter, Escape, Tab. read({maxChars}): the page's text and links. wait({ms}) and scroll(...): let it load or move. download(): the files this run has seen; click a download control and wait. handoff({what, url?}): show the window for a person to sign in or clear a check; wait for them. close(): stop; the profile and session stay.
+open(url): start at a URL. snapshot(): the controls on the page, each with a ref; use the newest refs. click({ref}): click a control; snapshot again after a change. type({ref, text}): type into a field; press Enter with press({key:"Enter"}). press({key}): Enter, Escape, Tab. read({maxChars}): the page's text and links. wait({ms}) and scroll(...): let it load or move. download({url?}): save a file under .project/downloads; url may be the file or a page whose own clear download control starts it. It follows that control, retries a dropped transfer, removes partial files, and waits; leave url out to wait for a click-started download. handoff({what, url?}): show the window for a person to sign in or clear a check; wait for them. close(): stop; the profile and session stay.
 
 A site's own search: click its search control — it may be an unnamed button but it still has a ref — then type the words into the field and press Enter. There is no input tool; the write tool is type. An unnamed button can also be focused and activated with Enter. The first download after a fresh host is a warm-up; the real file follows.`;
 // Its own sound: two hollow knocks on a plastic cup, not the finished-work chime.
@@ -128,6 +129,29 @@ async function stopRunningDownload(callStartedAt) {
     `download stop ${out?.ok ? 'canceled' : 'failed'} ${target.id || '?'}${out?.error ? `: ${out.error}` : ''}\n`,
   );
   return Boolean(out?.ok);
+}
+
+/**
+ * The poll callback for a download wait: the operator's Stop first, then the silent-
+ * transfer watchdog. A stalled transfer is ended and its partial file removed; the caller
+ * decides whether to try again.
+ */
+function makeDownloadTick(callStartedAt, stallMs = DOWNLOAD_STALL_MS) {
+  const watch = createDownloadWatch({ stallMs });
+  let abortedId = '';
+  return async (latest) => {
+    await stopRunningDownload(callStartedAt);
+    if (!latest || !isActiveDownload(latest) || abortedId === String(latest.id || '')) return;
+    if (!watch.stalled(latest)) return;
+    abortedId = String(latest.id || '');
+    const why = `no new bytes arrived for ${Math.round(stallMs / 1000)} s`;
+    process.stderr.write(
+      `download stalled: ${latest.name || 'file'} at ${latest.received || 0} bytes; ending it before a retry\n`,
+    );
+    await browser.abortDownload(latest.id, why).catch((err) => {
+      process.stderr.write(`download abort failed: ${err.message}\n`);
+    });
+  };
 }
 
 const browser = createBrowser({
@@ -234,7 +258,8 @@ function endedByOperator(why) {
 }
 
 /** The sentence a download leaves in the tool answer. */
-function downloadAnswer(rec) {  if (!rec) return '';
+function downloadAnswer(rec, attempts = 0) {
+  if (!rec) return '';
   const rel = rec.path
     ? path.relative(START_DIR, rec.path).replace(/\\/g, '/')
     : path.relative(START_DIR, path.join(DOWNLOADS || START_DIR, rec.name)).replace(/\\/g, '/');
@@ -251,11 +276,17 @@ function downloadAnswer(rec) {  if (!rec) return '';
       'Do not try it again unless the operator asks.';
   }
   if (rec.state === 'canceled' || rec.state === 'interrupted') {
-    return `The download of ${rec.name} ${rec.state}: ${rec.error || 'the browser stopped it'}.`;
+    const at = Number(rec.received) > 0
+      ? ` at ${formatBytes(rec.received)}${Number(rec.total) > 0 ? ` of ${formatBytes(rec.total)}` : ''}`
+      : '';
+    const tries = attempts > 1 ? ` after ${attempts} attempts` : '';
+    return `No complete file was saved${tries}: the download of ${rec.name} was ${rec.state}${at} ` +
+      `(${rec.error || 'the browser stopped it'}). The partial file was removed.`;
   }
   const pct = rec.total > 0 ? ` (${Math.round((rec.received / rec.total) * 100)}%)` : '';
-  return `Downloading ${rec.name}: ${formatBytes(rec.received)}${rec.total ? ` of ${formatBytes(rec.total)}` : ''}${pct}. ` +
-    `It is being saved to ${rel}; this call stays open until the file is saved.`;
+  return `The download of ${rec.name} is still running at ${formatBytes(rec.received || 0)}` +
+    `${rec.total ? ` of ${formatBytes(rec.total)}` : ''}${pct}; it has NOT finished, and no complete file is saved yet. ` +
+    `It is still being saved to ${rel}. Call download without a url to keep waiting, or Stop it.`;
 }
 
 /**
@@ -492,8 +523,16 @@ async function handle(msg) {
             );
           }
           case 'click': {
+            const callStartedAt = Date.now();
+            const onTick = makeDownloadTick(callStartedAt);
             const at = Number.isFinite(args.x) && Number.isFinite(args.y) ? [Number(args.x), Number(args.y)] : null;
-            const res = await browser.click({ ref: args.ref || null, selector: args.selector || null, text: args.text || null, at });
+            const res = await browser.click({
+              ref: args.ref || null,
+              selector: args.selector || null,
+              text: args.text || null,
+              at,
+              onTick,
+            });
             // The click answers where it landed; a string is the address alone, which is
             // what every earlier caller expected.
             const url = typeof res === 'string' ? res : res?.url || '';
@@ -513,25 +552,68 @@ async function handle(msg) {
               id,
               `Clicked ${what}${clickSummary(res)}${url ? ` -> ${url}` : ''}` +
                 `${download ? `\n${downloadAnswer(download)}` : ''}`,
+              Boolean(download && download.state !== 'completed'),
             );
           }
           case 'download': {
-            // A direct file URL, or the download a page button just started. The click
-            // path already waits; this is the explicit route for a URL that is a file.
+            // A direct file URL, a page whose own download control starts the file, or the
+            // download a click just started. The URL route follows the page's one clear
+            // download control, retries a dropped transfer, and removes partial files.
             const callStartedAt = Date.now();
-            const onTick = () => stopRunningDownload(callStartedAt);
+            const onTick = makeDownloadTick(callStartedAt);
             const url = String(args.url || '').trim();
             const timeoutMs = Math.min(600_000, Math.max(1000, Number(args.timeoutMs) || 120_000));
+            if (url) {
+              guard(url);
+              const result = await downloadWithRetries({
+                browser,
+                url,
+                timeoutMs,
+                onTick,
+                onLog: (line) => process.stderr.write(`${line}\n`),
+              });
+              if (result.outcome === 'completed') return toolText(id, downloadAnswer(result.rec));
+              if (result.outcome === 'canceled' || result.outcome === 'timeout') {
+                return toolText(id, downloadAnswer(result.rec), true);
+              }
+              if (result.outcome === 'failed') {
+                return toolText(id, downloadAnswer(result.rec, result.attempts), true);
+              }
+              if (result.outcome === 'wall') {
+                return toolText(id, `No download was saved.${wallNote(result.page)}`, true);
+              }
+              if (result.outcome === 'refused') {
+                return toolText(id, `No download was saved.${refusedNote(result.page)}`, true);
+              }
+              if (result.outcome === 'missing') {
+                return toolText(id, `No download was saved.${missingNote(result.page)}`, true);
+              }
+              if (result.outcome === 'ambiguous') {
+                const choices = result.ambiguous.choices.map((c) => c.label);
+                const labels = [...new Set(choices)].join(', ');
+                return toolText(
+                  id,
+                  `No download was saved: the page has ${result.ambiguous.choices.length} possible download controls (${labels}). ` +
+                    'I did not guess which file. Take a snapshot and click the right one with click { ref }, then call download ' +
+                    'without a url to wait, or pass the direct file address.',
+                  true,
+                );
+              }
+              return toolText(
+                id,
+                'No download was saved: nothing started after following the page’s own download control. ' +
+                  'If the page shows an error or a wall, report it. Otherwise take a snapshot, click the page’s own download ' +
+                  'control, then call download without a url to wait; or pass the direct file address.',
+                true,
+              );
+            }
             let rec = null;
             // True when the record came from "what just landed" rather than from a wait:
             // the answer says so, because a file from ninety seconds ago is not the one
             // this call was watching.
             let landedRatherThanWaiting = false;
-            if (url) {
-              guard(url);
-              rec = await browser.downloadFrom(url, { timeoutMs, onTick });
-            } else {
-              const active = browser.downloads().find((d) => ['starting', 'inProgress', 'saving'].includes(d.state));
+            {
+              const active = browser.downloads().find((d) => isActiveDownload(d));
               if (active) {
                 rec = await browser.waitForDownload({ since: active.startedAt, graceMs: 1000, timeoutMs, onTick });
               } else {
@@ -542,7 +624,7 @@ async function handle(msg) {
                 landedRatherThanWaiting = Boolean(rec);
               }
             }
-            if (!rec && !url) {
+            if (!rec) {
               // The browser's record can be empty — it was restarted, or the host did not
               // write a line. The folder is the evidence that a file arrived, so look there
               // before calling it a failure.
@@ -585,7 +667,7 @@ async function handle(msg) {
             const prefix = landedRatherThanWaiting && rec.state === 'completed'
               ? 'Nothing was in flight, but a file landed in the last two minutes: '
               : '';
-            return toolText(id, `${prefix}${answer}`, rec.state === 'canceled' || rec.state === 'interrupted');
+            return toolText(id, `${prefix}${answer}`, rec.state !== 'completed');
           }
           case 'save': {
             const url = String(args.url || '').trim();
@@ -915,4 +997,3 @@ process.stdin.on('end', () => {
   Promise.allSettled([browser.stop(), handoffBrowser?.stop?.()]).finally(() => process.exit(0));
 });
 process.stderr.write(`synapse-browser MCP ready (profile=${cfg.profile})\n`);
-

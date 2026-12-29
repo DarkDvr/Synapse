@@ -467,7 +467,7 @@ export function createBrowser({
       for (const file of [path.join(downloadDir, rec.id), path.join(downloadDir, `${rec.id}.crdownload`)]) {
         try { fs.rmSync(file, { force: true }); } catch { /* a partial that is already gone */ }
       }
-      rec.error = rec.reason || state;
+    rec.error = rec.reason || rec.internalAbort || state;
       rec.endedAt = Date.now();
     }
     emitDownload(rec);
@@ -599,6 +599,52 @@ export function createBrowser({
     return { ok: true, canceled: [target.id] };
   }
 
+  /**
+   * End a running download that will not recover, without calling it the operator's stop.
+   *
+   * The wait watchdog calls this after a long silence. The partial file is removed so an
+   * archive that only got its first 15 KB cannot look complete; the next attempt starts
+   * the browser again if it had to be ended to stop the bytes.
+   */
+  async function abortDownload(id, reason = '') {
+    const why = String(reason || '').replace(/\s+/g, ' ').trim().slice(0, 300) || 'the download stalled';
+    const target = downloads.get(String(id || ''));
+    if (!target || !['starting', 'inProgress', 'saving'].includes(String(target.state || ''))) {
+      return { ok: false, error: 'that download is not running' };
+    }
+    const active = [...downloads.values()].filter((d) => ['starting', 'inProgress', 'saving'].includes(String(d.state || '')));
+    if (host) {
+      await stopHostMode();
+      const at = Date.now();
+      for (const rec of active) {
+        if (!['starting', 'inProgress', 'saving'].includes(String(rec.state || ''))) continue;
+        rec.state = 'interrupted';
+        rec.error = why;
+        rec.endedAt = at;
+        const root = path.resolve(downloadDir) + path.sep;
+        if (rec.path && path.resolve(rec.path).startsWith(root)) {
+          for (const file of [rec.path, `${rec.path}.crdownload`]) {
+            try { fs.rmSync(file, { force: true }); } catch { /* already gone */ }
+          }
+        }
+        emitDownload(rec);
+      }
+      return { ok: true, aborted: active.map((d) => d.id) };
+    }
+    target.state = 'interrupted';
+    target.error = why;
+    target.internalAbort = why;
+    target.endedAt = Date.now();
+    if (browserConn) {
+      try { await browserConn.send('Browser.cancelDownload', { guid: target.id }); } catch { /* older browser */ }
+    }
+    for (const file of [path.join(downloadDir, target.id), path.join(downloadDir, `${target.id}.crdownload`)]) {
+      try { fs.rmSync(file, { force: true }); } catch { /* already gone */ }
+    }
+    emitDownload(target);
+    return { ok: true, aborted: [target.id] };
+  }
+
   const downloadList = () => {
     pruneDownloads();
     return [...downloads.values()].sort((a, b) => a.startedAt - b.startedAt);
@@ -613,6 +659,18 @@ export function createBrowser({
     const previous = downloads.get(id) || null;
     const rec = downloadRecord(event, previous);
     if (!rec) return;
+    // A host download writes straight to its final name. When the transfer dies, what is
+    // on disk is a truncated archive, not a file: remove it before reporting the failure.
+    // Leaving it there made the model and the next tool treat 15 KB of a 4 MB archive as
+    // the download (29 Dec). The path came from the host under this project's folder.
+    if (rec.state === 'interrupted' && rec.path && downloadDir) {
+      const root = path.resolve(downloadDir) + path.sep;
+      if (path.resolve(rec.path).startsWith(root)) {
+        for (const file of [rec.path, `${rec.path}.crdownload`]) {
+          try { fs.rmSync(file, { force: true }); } catch { /* the handle may close a moment later */ }
+        }
+      }
+    }
     // Host progress lines carry only bytes and state: the name, path and start time from
     // the starting line have to stay, or every progress line forgets what the file is.
     if (previous) {
@@ -1356,7 +1414,17 @@ export function createBrowser({
    * the viewport and, if nothing clickable is under it, snapped to the nearest control
    * within `snapPx`, and the answer says what it snapped to.
    */
-  async function click({ selector = null, text = null, at = null, ref = null, settle = 700, snapPx = 28 } = {}) {
+  async function click({
+    selector = null,
+    text = null,
+    at = null,
+    ref = null,
+    settle = 700,
+    snapPx = 28,
+    downloadTimeoutMs = 120_000,
+    downloadGraceMs = 900,
+    onTick = null,
+  } = {}) {
     const p = await start();
     used();
     const since = Date.now();
@@ -1369,7 +1437,9 @@ export function createBrowser({
       await new Promise((r) => setTimeout(r, settle));
       let url = '';
       try { url = await p.evaluate('location.href'); } catch { /* the click replaced the document */ }
-      const download = downloadDir ? await waitForDownload({ since, graceMs: 900 }) : null;
+      const download = downloadDir
+        ? await waitForDownload({ since, graceMs: downloadGraceMs, timeoutMs: downloadTimeoutMs, onTick })
+        : null;
       return {
         url,
         ref: usedRef,
@@ -1514,7 +1584,9 @@ export function createBrowser({
     }
     // A link can be a file: wait a moment for the browser to announce one. A click that
     // downloads often never navigates, so the old answer said only "clicked".
-    const download = downloadDir ? await waitForDownload({ since, graceMs: 900 }) : null;
+    const download = downloadDir
+      ? await waitForDownload({ since, graceMs: downloadGraceMs, timeoutMs: downloadTimeoutMs, onTick })
+      : null;
     return {
       url,
       at: [x, y],
@@ -1875,5 +1947,5 @@ export function createBrowser({
   }, 30000);
   reaper.unref?.();
 
-  return { start, running, alive, pageState, goto, read, captureFull, snapshot, click, type, press, wait, scroll, screenshot, watch, tabs, clearSite, hideWindow, stop, downloadFrom, waitForDownload, cancelDownload, saveFrom, saveDir, domQuery, downloads: downloadList, profile, hostMode: Boolean(host), isAttached: () => attached };
+  return { start, running, alive, pageState, goto, read, captureFull, snapshot, click, type, press, wait, scroll, screenshot, watch, tabs, clearSite, hideWindow, stop, downloadFrom, waitForDownload, cancelDownload, abortDownload, saveFrom, saveDir, domQuery, downloads: downloadList, profile, hostMode: Boolean(host), isAttached: () => attached };
 }

@@ -73,6 +73,11 @@ test('download says where it goes, and that click waits for a file', () => {
   assert.match(d, /progress bar/, 'the chat shows progress');
   assert.match(d, /never overwritten/, 'a collision is a new name, not a lost file');
   assert.match(d, /click/i, 'a click that downloads is the common route');
+  assert.match(d, /does not guess/i, 'the model is told not to guess between file controls');
+  assert.match(d, /tried up to three times in all/i, 'the try limit is stated');
+  assert.match(d, /has not finished|unfinished/i, 'an unfinished transfer is named as unfinished');
+  const click = text('click');
+  assert.match(click, /still-running download is reported as an error|failed or still-running download is reported as an error/i, 'a click that started a failed download is not a saved file');
 });
 
 test('snapshot is the action surface: named refs, and a fresh one after a change', () => {
@@ -112,4 +117,3 @@ test('wait explains a timeout as missing, or in the page and not shown', () => {
   assert.match(src, /Not shown:/, 'the server says which one it was');
   assert.match(src, /Not there:/);
 });
-

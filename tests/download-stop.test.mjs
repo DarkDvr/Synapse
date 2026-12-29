@@ -163,7 +163,10 @@ test('the dialog is the existing Reject With Reason modal, refusing an empty sen
 
 test('the browser tool takes the stop request while it waits, and tells the model the reason', () => {
   const server = read('src/mcp/browser-server.js');
-  assert.match(server, /browser\.downloadFrom\(url, \{ timeoutMs, onTick \}\)/, 'the download wait never polled for a stop');
+  const flow = read('src/browser/download-flow.js');
+  assert.match(flow, /await onTick\(latest\);/, 'the download wait never polled for a stop');
+  assert.match(server, /await stopRunningDownload\(callStartedAt\);/, 'the stop request is not taken while a download waits');
+  assert.match(server, /downloadWithRetries\(\{\s*\n\s*browser,\s*\n\s*url,\s*\n\s*timeoutMs,\s*\n\s*onTick,/, 'the URL download route does not hand the stop poll to the flow');
   assert.match(server, /browser\.waitForDownload\(\{ since: active\.startedAt, graceMs: 1000, timeoutMs, onTick \}\)/, 'the existing-download wait never polled for a stop');
   assert.match(server, /browser\.cancelDownload\(target\.id, req\.reason\)/, 'the request never cancels the download');
   assert.match(server, /rec\.state === 'canceled' && rec\.canceledBy === 'operator'/, 'the model is not told the operator stopped it');
