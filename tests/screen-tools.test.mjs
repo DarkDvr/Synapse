@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const { TOOLS } = await import('../src/mcp/screen-tools.js');
-const { formatWindows, pickWindow, minimizedNote } = await import('../src/desktop/windows-list.js');
+const { formatWindows, pickWindow, minimizedNote, replacementWindow } = await import('../src/desktop/windows-list.js');
 
 test('there is a tool to see what is open and a tool to look at one window', () => {
   assert.deepEqual(TOOLS.map((t) => t.name).slice(0, 2), ['windows', 'capture_window']);
@@ -115,6 +115,9 @@ test('the input tools are the operator’s, and they say so', () => {
   assert.deepEqual(take.inputSchema.required, ['seconds', 'reason'], 'a lease with no time or reason is not a lease');
   assert.equal(take.inputSchema.properties.seconds.minimum, 5, 'a lease shorter than five seconds is a twitch');
   assert.equal(take.inputSchema.properties.seconds.maximum, 120, 'a lease longer than two minutes is the machine');
+  assert.match(take.description, /without another card/i, 'the tool does not say an active lease is reused');
+  assert.match(take.description, /how many seconds are actually left/i, 'the reply does not promise the real time left');
+  assert.match(take.description, /different app waits/i, 'a different app is not fenced off');
   const click = TOOLS.find((t) => t.name === 'click');
   assert.match(click.description, /window/i, 'a click does not say it is window-relative');
   assert.match(click.description, /take_control/, 'a click does not say it needs the lease');
@@ -251,6 +254,31 @@ test('the frame of a packaged app is dropped, and the app is what a match finds'
   assert.match(list, /CalculatorApp/, 'the app window was dropped instead of the frame');
   assert.equal(pickWindow(rows, 'Calculator')?.hwnd, 21);
   assert.equal(pickWindow(rows, 'Settings')?.hwnd, 23);
+});
+
+test('a replaced dialog is found only when one window of the same app and title stands in', () => {
+  const rows = [
+    { hwnd: 1, title: 'Quick Install', process: 'ModOrganizer', w: 424, h: 123, visible: true, minimized: false },
+    { hwnd: 2, title: 'Quick Install', process: 'ModOrganizer', w: 561, h: 123, visible: true, minimized: false },
+    { hwnd: 3, title: 'Mod Organizer 2', process: 'ModOrganizer', w: 1400, h: 900, visible: true, minimized: false },
+    { hwnd: 4, title: 'Quick Install', process: 'Notepad', w: 424, h: 123, visible: true, minimized: false },
+  ];
+  const found = replacementWindow(rows, { hwnd: 1, title: 'Quick Install', process: 'ModOrganizer' });
+  assert.equal(found.ok, true);
+  assert.deepEqual(found.matches.map((row) => row.hwnd), [2]);
+
+  const two = replacementWindow(rows.concat([
+    { hwnd: 5, title: 'Quick Install', process: 'ModOrganizer', w: 416, h: 123, visible: true, minimized: false },
+  ]), { hwnd: 1, title: 'Quick Install', process: 'ModOrganizer' });
+  assert.equal(two.ok, false, 'two candidates were guessed between');
+  assert.equal(two.count, 2);
+
+  const hidden = replacementWindow([
+    { hwnd: 6, title: 'Quick Install', process: 'ModOrganizer', w: 424, h: 123, visible: false, minimized: false },
+    { hwnd: 7, title: 'Quick Install', process: 'ModOrganizer', w: 424, h: 123, visible: true, minimized: true },
+  ], { hwnd: 1, title: 'Quick Install', process: 'ModOrganizer' });
+  assert.equal(hidden.ok, false);
+  assert.equal(hidden.count, 0, 'a hidden or minimized window was taken as the replacement');
 });
 
 // A packaged app's content is drawn by the compositor: the answer must say so rather than

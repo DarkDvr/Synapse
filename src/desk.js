@@ -53,6 +53,9 @@ const clampSeconds = (value) => {
   return Math.min(SCREEN_ASK_MAX_SEC, Math.max(SCREEN_ASK_MIN_SEC, n));
 };
 
+/** The program a timed lease was given for, compared without case. */
+const sameApp = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+
 export function createDesk({ log = null, notify = null, getMessages = null, now = () => Date.now(), resourceArbiter = null } = {}) {
   let held = null; // { dir, key, role, task, sessionId, callId, at, until, reason, window }
   let screenResource = null; // opaque arbiter grant for screen + input; never exposed in held()
@@ -116,7 +119,7 @@ export function createDesk({ log = null, notify = null, getMessages = null, now 
    * `until` is the deadline a timed request asked for; 0 means "until the work
    * finishes", which is the shell route's old contract.
    */
-  function take({ dir = '', role = null, task = null, sessionId = null, callId = null, seconds = 0, reason = '', window = '' } = {}) {
+  function take({ dir = '', role = null, task = null, sessionId = null, callId = null, seconds = 0, reason = '', window = '', app = '' } = {}) {
     const key = normDir(dir);
     if (!key) return { ok: false, reason: 'no directory' };
     if (held && held.key !== key) {
@@ -141,8 +144,11 @@ export function createDesk({ log = null, notify = null, getMessages = null, now 
       screenResource = claimed;
     }
     const at = held?.at || now();
-    const until = seconds ? at + clampSeconds(seconds) * 1000 : 0;
-    held = { dir, key, role, task, sessionId, callId: callId || held?.callId || null, at, until, reason, window };
+    const until = already ? held.until : (seconds ? at + clampSeconds(seconds) * 1000 : 0);
+    held = {
+      dir, key, role, task, sessionId, callId: callId || held?.callId || null,
+      at, until, reason, window, app: String(app || held?.app || '').trim().slice(0, 120),
+    };
     watch(held);
     if (expiry) clearTimeout(expiry);
     if (until) {
@@ -182,11 +188,11 @@ export function createDesk({ log = null, notify = null, getMessages = null, now 
    */
   async function takeQueued({
     dir = '', role = null, task = null, sessionId = null, callId = null,
-    seconds = 0, reason = '', window = '', waitMs = SCREEN_ASK_WAIT_MS, signal = null,
+    seconds = 0, reason = '', window = '', app = '', waitMs = SCREEN_ASK_WAIT_MS, signal = null,
   } = {}) {
     const key = normDir(dir);
     if (!key) return { ok: false, reason: 'no directory' };
-    if (!resourceArbiter || held?.key === key) return take({ dir, role, task, sessionId, callId, seconds, reason, window });
+    if (!resourceArbiter || held?.key === key) return take({ dir, role, task, sessionId, callId, seconds, reason, window, app });
     const grant = await resourceArbiter.request({
       resources: SCREEN_RESOURCES,
       owner: {
@@ -214,7 +220,10 @@ export function createDesk({ log = null, notify = null, getMessages = null, now 
     screenResource = grant;
     const at = now();
     const until = seconds ? at + clampSeconds(seconds) * 1000 : 0;
-    held = { dir, key, role, task, sessionId, callId, at, until, reason, window };
+    held = {
+      dir, key, role, task, sessionId, callId, at, until, reason, window,
+      app: String(app || '').trim().slice(0, 120),
+    };
     watch(held);
     if (until) {
       expiry = setTimeout(() => release('the time it asked for is over'), Math.max(0, until - now()));
@@ -256,8 +265,39 @@ export function createDesk({ log = null, notify = null, getMessages = null, now 
    * One ask at a time, machine-wide: two cards for one screen is the same question
    * twice, and the second answer would be about the first project.
    */
-  function ask({ seconds = SCREEN_ASK_DEFAULT_SEC, reason = '', window = '', dir = '', signal = null, autoWait = null } = {}) {
+  function ask({ seconds = SCREEN_ASK_DEFAULT_SEC, reason = '', window = '', app = '', dir = '', signal = null, autoWait = null } = {}) {
     if (signal?.aborted) return Promise.resolve({ ok: false, reason: 'the screen request was cancelled' });
+    // The expiry timer is unref'd, so a late call can catch a lease whose clock has
+    // already run out. Treat it as over before deciding whether this is a reuse.
+    if (held?.until && held.until <= now()) release('the time it asked for is over');
+    // A project already holding a timed lease for this app keeps it. Moving to
+    // another window of the same app (a dialog that is recreated per install) is
+    // not another question for the operator, and it does not move the deadline.
+    const key = normDir(dir);
+    if (key && held?.key === key) {
+      if (held.until && sameApp(app, held.app)) {
+        if (window) held.window = String(window).slice(0, 160);
+        if (reason) held.reason = String(reason).replace(/\s+/g, ' ').trim().slice(0, 200);
+        if (app) held.app = String(app).trim().slice(0, 120);
+        return Promise.resolve({
+          ok: true,
+          already: true,
+          until: held.until,
+          window: held.window,
+          app: held.app,
+          seconds: Math.max(0, Math.round((held.until - now()) / 1000)),
+        });
+      }
+      const left = held.until ? Math.max(0, Math.round((held.until - now()) / 1000)) : 0;
+      const forWhat = held.app ? ` for ${held.app}${held.window ? ` (“${held.window}”)` : ''}` : held.window ? ` (“${held.window}”)` : '';
+      return Promise.resolve({
+        ok: false,
+        reason:
+          `the screen is already leased to this project${forWhat}` +
+          (held.until ? ` until it ends in about ${left} s` : '') +
+          '. Finish with that lease or call release before asking for another window or app.',
+      });
+    }
     if (held && !resourceArbiter) {
       return Promise.resolve({ ok: false, reason: `${held.reason || 'a run'} already has the screen (${held.dir})` });
     }
@@ -270,7 +310,14 @@ export function createDesk({ log = null, notify = null, getMessages = null, now 
     const expiryMs = autoMs === null ? SCREEN_ASK_WAIT_MS : Math.max(SCREEN_ASK_WAIT_MS, autoMs + 5000);
     const id = `scr_${now().toString(36)}_${(askCount += 1).toString(36)}`;
     return new Promise((resolve) => {
-      const entry = { id, seconds: secs, reason: String(reason || '').replace(/\s+/g, ' ').trim().slice(0, 200), window: String(window || '').slice(0, 160), dir: String(dir || '').slice(0, 1000), at: now(), resolve, timer: 0, autoTimer: 0, autoAt: null, autoToken: 0, signal, onAbort: null };
+      const entry = {
+        id, seconds: secs,
+        reason: String(reason || '').replace(/\s+/g, ' ').trim().slice(0, 200),
+        window: String(window || '').slice(0, 160),
+        app: String(app || '').trim().slice(0, 120),
+        dir: String(dir || '').slice(0, 1000),
+        at: now(), resolve, timer: 0, autoTimer: 0, autoAt: null, autoToken: 0, signal, onAbort: null,
+      };
       if (signal?.addEventListener) {
         entry.onAbort = () => {
           if (!pending || pending.id !== id) return;
@@ -320,6 +367,7 @@ export function createDesk({ log = null, notify = null, getMessages = null, now 
       task: '',
       reason: entry.reason,
       window: entry.window,
+      app: entry.app,
       seconds: entry.seconds,
       signal: entry.signal,
     });
@@ -331,7 +379,7 @@ export function createDesk({ log = null, notify = null, getMessages = null, now 
     // The tool is told the absolute deadline, not a count: a countdown it has to keep
     // is one it can get wrong, and the deadline is what the operator granted.
     const until = out.held.until;
-    entry.resolve({ ok: true, id, until, seconds: entry.seconds, window: entry.window });
+    entry.resolve({ ok: true, id, until, seconds: entry.seconds, window: entry.window, app: entry.app, already: Boolean(out.already) });
     announce('screen.granted', { id, until, seconds: entry.seconds, window: entry.window });
     return { ok: true, allowed: true, until };
   }
@@ -377,6 +425,8 @@ export function createDesk({ log = null, notify = null, getMessages = null, now 
     held: Boolean(held),
     until: held?.until || 0,
     window: held?.window || '',
+    app: held?.app || '',
+    dir: held?.dir || '',
     reason: held?.reason || '',
     remaining: held?.until ? Math.max(0, held.until - now()) : 0,
     asked: pending ? { id: pending.id, seconds: pending.seconds, reason: pending.reason, window: pending.window } : null,

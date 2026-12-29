@@ -20,7 +20,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { SCRIPT as SCREEN_SCRIPT, INPUT_SCRIPT } from '../desktop/paths.js';
 import { CONFIG_FILE } from '../paths.js';
-import { formatWindows, minimizedNote, pickWindow, matchWindows } from '../desktop/windows-list.js';
+import { formatWindows, minimizedNote, pickWindow, matchWindows, replacementWindow } from '../desktop/windows-list.js';
 import { windowFor } from '../desktop/window-target.js';
 import { shotDir } from '../browser/artifacts.js';
 import { TOOLS } from './screen-tools.js';
@@ -158,7 +158,7 @@ async function harnessJson(pathname, { method = 'GET', body = null, timeoutMs = 
  * only what the tools need to act — the window the operator granted, and where the
  * harness last left the pointer, so a hand on the mouse is noticed before a click.
  */
-const held = { hwnd: 0, title: '', lastX: 0, lastY: 0 };
+const held = { hwnd: 0, title: '', process: '', lastX: 0, lastY: 0 };
 
 /** Is the screen still ours, according to the harness? Null when it did not answer. */
 async function leaseNow() {
@@ -175,7 +175,7 @@ async function takeControl(args = {}) {
   if (!reason) return { ok: false, text: 'Say in one line what you will do — the operator reads it on the card.' };
   const answer = await harnessJson('screen/ask', {
     method: 'POST',
-    body: { seconds, reason, window: window.title, dir: START_DIR },
+    body: { seconds, reason, window: window.title, app: window.process || '', dir: START_DIR },
     // The harness may wait for the operator, or outlast an Auto-Permissions wait and
     // the resource queue behind another screen holder: outlast all of them.
     timeoutMs: screenAskTimeout(),
@@ -187,19 +187,88 @@ async function takeControl(args = {}) {
   // window-relative coordinates exist to prevent.
   const focus = await runInput(['-Action', 'focus', '-Hwnd', String(window.hwnd)]);
   if (!focus.json?.ok) {
-    await harnessJson('desk/release', { method: 'POST', body: { why: 'the window could not be brought forward' } });
-    return { ok: false, text: `The screen was given, but “${window.title}” could not be brought forward: ${focus.json?.error || focus.stderr || 'no answer'}. Nothing was clicked.` };
+    if (!answer.already) {
+      await harnessJson('desk/release', { method: 'POST', body: { why: 'the window could not be brought forward' } });
+    }
+    return {
+      ok: false,
+      text: answer.already
+        ? `“${window.title}” could not be brought forward: ${focus.json?.error || focus.stderr || 'no answer'}. The lease already held is unchanged.`
+        : `The screen was given, but “${window.title}” could not be brought forward: ${focus.json?.error || focus.stderr || 'no answer'}. Nothing was clicked.`,
+    };
   }
   held.hwnd = window.hwnd;
   held.title = window.title;
+  held.process = window.process || '';
   held.lastX = 0;
   held.lastY = 0;
+  const left = Number(answer.until) ? Math.max(1, Math.round((Number(answer.until) - Date.now()) / 1000)) : seconds;
+  if (answer.already) {
+    return {
+      ok: true,
+      text:
+        `The screen is already yours for about ${left} s; the active lease is now on “${window.title}”. ` +
+        'Coordinates are from that window’s top-left corner. The lease ends at the same time as before; ' +
+        'call release when you are done.',
+    };
+  }
   return {
     ok: true,
     text:
-      `Screen is yours for about ${seconds} s, in “${window.title}”. Coordinates are from that window’s ` +
+      `Screen is yours for about ${left} s, in “${window.title}”. Coordinates are from that window’s ` +
       'top-left corner. Work quickly, in as few calls as the job allows, and call release when you are done; ' +
       'the lease ends by itself when the time is up.',
+  };
+}
+
+/**
+ * A modal dialog closed and its app opened a fresh one with a new handle. The operator
+ * already granted this app's windows under the running lease; find the replacement only
+ * when it is unambiguous (same process, same title, one visible window).
+ */
+async function retargetClosedWindow(lease) {
+  if (!held.process || !held.title) return null;
+  const listed = await listWindows('');
+  if (!listed.ok) {
+    return {
+      ok: false,
+      text:
+        `The window the lease was on closed, and the window list could not be read now. ` +
+        'Call windows and take_control with the new window; the active lease is reused.',
+    };
+  }
+  const title = String(held.title).trim();
+  const found = replacementWindow(listed.all || [], { hwnd: held.hwnd, title, process: held.process });
+  if (found.ok) {
+    const row = found.matches[0];
+    const focus = await runInput(['-Action', 'focus', '-Hwnd', String(row.hwnd)]);
+    if (!focus.json?.ok) {
+      return {
+        ok: false,
+        text:
+          `The window “${title}” was replaced, but the new one could not be brought forward: ` +
+          `${focus.json?.error || focus.stderr || 'no answer'}.`,
+      };
+    }
+    held.hwnd = Number(row.hwnd);
+    held.title = String(row.title || held.title);
+    held.process = String(row.process || held.process);
+    return { ok: true, hwnd: held.hwnd };
+  }
+  const left = secondsLeft(lease?.until);
+  if (found.count > 1) {
+    return {
+      ok: false,
+      text:
+        `The window the lease was on closed. ${found.count} ${held.process} windows titled “${title}” are open now; ` +
+        'call take_control with the hwnd you want — the active lease moves there without a new card.',
+    };
+  }
+  return {
+    ok: false,
+    text:
+      `The window the lease was on closed. The lease is still yours for about ${left} s in ${held.process}. ` +
+      'Call windows and take_control with the new window — the active lease moves there without a new card.',
   };
 }
 
@@ -208,17 +277,32 @@ async function act(action, args, say) {
   const now = await leaseNow();
   if (!now?.held) {
     held.hwnd = 0;
+    held.process = '';
     return { ok: false, text: 'The screen is not yours: call take_control first. An input call without the lease clicks nothing.' };
   }
   if (!held.hwnd) {
     return { ok: false, text: 'No window is held in this process: call take_control again for the window you want.' };
   }
-  const out = await runInput([
-    '-Action', action,
-    '-Hwnd', String(held.hwnd),
-    ...(held.lastX || held.lastY ? ['-LastX', String(held.lastX), '-LastY', String(held.lastY)] : []),
-    ...args,
-  ]);
+  const run = () => runInput([
+      '-Action', action,
+      '-Hwnd', String(held.hwnd),
+      ...(held.lastX || held.lastY ? ['-LastX', String(held.lastX), '-LastY', String(held.lastY)] : []),
+      ...args,
+    ]);
+  let out = await run();
+  if (!out.json?.ok && /window is gone/i.test(String(out.json?.error || out.stderr || ''))) {
+    const moved = await retargetClosedWindow(now);
+    if (!moved?.ok) {
+      return {
+        ok: false,
+        text:
+          moved?.text ||
+          'Nothing was done: the leased window closed. Call windows and take_control with the new window — ' +
+            'the active lease moves there without a new card.',
+      };
+    }
+    out = await run();
+  }
   if (!out.json?.ok) {
     const why = String(out.json?.error || out.stderr || 'the helper did not answer');
     if (/operator moved the mouse/i.test(why)) {
@@ -226,6 +310,7 @@ async function act(action, args, say) {
       // lease, and let them decide whether to give it again — do not click into it.
       await harnessJson('desk/release', { method: 'POST', body: { why: 'the operator moved the mouse' } });
       held.hwnd = 0;
+      held.process = '';
       return { ok: false, text: `The operator moved the mouse, so the screen was released and nothing was clicked. Ask again with take_control when they are ready.` };
     }
     return { ok: false, text: `Nothing was done: ${why}` };
@@ -238,6 +323,7 @@ async function act(action, args, say) {
 async function releaseScreen() {
   const out = await harnessJson('desk/release', { method: 'POST', body: { why: 'the model is done with the screen' } });
   held.hwnd = 0;
+  held.process = '';
   held.lastX = 0;
   held.lastY = 0;
   return { ok: true, text: out?.released ? 'Screen released. The operator has their mouse and keyboard back.' : 'The screen was already free.' };
@@ -410,7 +496,8 @@ async function handle(msg) {
           'photographed where it stands, and a program you launch runs on a hidden desktop. A black rectangle ' +
           'means the app refuses to draw itself — ask the operator, do not retry. To click or type, call ' +
           'take_control first: the operator gives the screen for a few seconds and can take it back; every ' +
-          'input tool refuses without that lease, and release gives it back early.',
+          'input tool refuses without that lease, and release gives it back early. While this project holds ' +
+          'a lease, another window of the same app reuses it without a new card and without adding time.',
       });
     case 'notifications/initialized':
     case 'notifications/cancelled':

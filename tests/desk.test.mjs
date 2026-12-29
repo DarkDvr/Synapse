@@ -203,6 +203,39 @@ test('a tool asks for the screen, and the answer is a timed lease', async () => 
   assert.equal(desk.asks().length, 0, 'the card is gone once answered');
 });
 
+test('a second ask for the same project and app reuses the lease without a card or extra time', async () => {
+  let now = 1_000_000;
+  const desk = createDesk({ now: () => now });
+  const firstAsked = desk.ask({ dir: A, seconds: 20, reason: 'first window', window: 'Quick Install', app: 'ModOrganizer' });
+  const card = desk.asks()[0];
+  await desk.answer(card.requestId, true);
+  const first = await firstAsked;
+  assert.equal(first.ok, true);
+  assert.equal(desk.asks().length, 0);
+
+  now += 5_000;
+  const again = await desk.ask({
+    dir: A, seconds: 120, reason: 'next dialog', window: 'Quick Install (new)', app: 'ModOrganizer',
+  });
+  assert.equal(again.ok, true);
+  assert.equal(again.already, true, 'another operator card was raised for an active lease');
+  assert.equal(desk.asks().length, 0, 'an operator card was left pending');
+  assert.equal(again.until, first.until, 'reusing the lease moved its deadline');
+  assert.equal(again.seconds, 15, 'the answer does not say how long is actually left');
+  assert.equal(again.window, 'Quick Install (new)');
+  assert.equal(desk.lease().window, 'Quick Install (new)');
+  assert.equal(desk.lease().app, 'ModOrganizer');
+  assert.equal(desk.lease().reason, 'next dialog');
+
+  const other = await desk.ask({ dir: A, seconds: 30, reason: 'other app', window: 'Notepad', app: 'notepad' });
+  assert.equal(other.ok, false, 'a different app was allowed under the active lease');
+  assert.match(other.reason, /already leased to this project/);
+  assert.match(other.reason, /ModOrganizer/);
+  assert.match(other.reason, /15 s/);
+  assert.equal(desk.asks().length, 0, 'a different app raised a card while the project still holds the screen');
+  desk.release('test finished');
+});
+
 test('Auto-Permissions arms a timed screen ask and grants it after the wait', async () => {
   const events = [];
   const desk = createDesk({ notify: (ev) => events.push(ev), now: () => 1_000_000 });

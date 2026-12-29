@@ -63,7 +63,10 @@ makes a click land on the wrong thing.
 - **`take_control {seconds, reason, hwnd}`** asks, through the same permission card a
   screen-taking command raises: *"A model wants to use your screen. Your mouse and keyboard
   for about 20 seconds: clicking Install, then Close. Window: Glia."* Allow Screen is
-  the answer, and it is a **card every time** — a second lease in the same run asks again.
+  the answer. A new lease after that one ends asks again. While a lease is active for the
+  same project and app, `take_control` with another window of that app moves the lease
+  without another card and without adding time; the answer says how long is actually left.
+  A different app needs the current lease to end or be released first.
 - **The window is named by its title, never its handle** (27 Dec). A tool can ask with an
   `hwnd` from `windows` and no title; `windowFor` looks the handle up in the window list so
   the card and the lease reply say *Ambient Templates for Lighting Mods*, not
@@ -116,6 +119,26 @@ makes a click land on the wrong thing.
   a script takes the screen with no lease and no end. The card still appears — the nudge
   is information, not a refusal, because UIA element work is still the only way to some
   buttons.
+
+### A dialog that is replaced, not a new permission (29 Dec)
+
+MO2's Quick Install opens a fresh dialog with a new window handle for every archive. A
+lease names one window, so the model's keys hit the dead first handle (`that window is
+gone`), and it called `take_control` again with each new handle. Each call asked the
+operator again through `desk.ask` even though the project still held the lease; on this
+machine Auto-Permissions allowed those repeat asks after five seconds. The clock did not
+restart, but the reply still said "about 120 s" — the requested time, not the time left —
+so the model planned a 100-second script on a lease that expired partway through. A late
+answer to the screen card also fell through to the engine permission endpoint and logged
+a 400, because `scr_…` is not an engine `per…` id.
+
+The rules now: an active lease is reused for another window of the same project and app,
+with no new card and no added time; the reply gives the seconds actually left. Input
+tools follow a unique visible window with the same process and title when the old handle
+disappears; otherwise the answer tells the model to call `take_control` with the new
+handle, which reuses the lease. A different app is refused until the active lease ends or
+is released. A late `scr_…` answer is treated as already resolved and is never sent to the
+engine.
 
 ## What is not built yet
 

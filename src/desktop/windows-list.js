@@ -123,6 +123,32 @@ export function matchWindows(rows, match) {
     .map((entry) => entry.row);
 }
 
+/**
+ * The window an app opened in place of one that just closed, when there is exactly one
+ * candidate. The lease names a window; a dialog that is recreated per step keeps its app
+ * and title but gets a new handle. Only a visible, open window of the same process and
+ * the same title is a replacement — never another app, and never a guess between several.
+ */
+export function replacementWindow(rows, { hwnd = 0, title = '', process = '' } = {}) {
+  const old = Number(hwnd) || 0;
+  const wantedTitle = String(title || '').trim();
+  const wantedProcess = String(process || '').trim().toLowerCase();
+  if (!wantedTitle || !wantedProcess) return { ok: false, count: 0, matches: [] };
+  const seen = new Set();
+  const matches = [];
+  for (const row of Array.isArray(rows) ? rows : []) {
+    if (!row || Number(row.hwnd) === old) continue;
+    if (!row.visible || row.minimized) continue;
+    if (String(row.process || '').trim().toLowerCase() !== wantedProcess) continue;
+    if (String(row.title || '').trim() !== wantedTitle) continue;
+    const handle = Number(row.hwnd) || 0;
+    if (!handle || seen.has(handle)) continue;
+    seen.add(handle);
+    matches.push(row);
+  }
+  return { ok: matches.length === 1, count: matches.length, matches };
+}
+
 const stateOf = (row) => (row.visible ? (row.minimized ? 'minimized' : 'open') : 'hidden');
 
 /**

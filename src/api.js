@@ -4418,7 +4418,15 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
     screenAsk: async (body = {}, { signal = null } = {}) => {
       if (!desk) return { ok: false, reason: 'this build has no screen lease' };
       const autoWait = await permissionGate?.autoTermsForDirectory?.(body?.dir) ?? null;
-      return desk.ask({ seconds: body?.seconds, reason: body?.reason, window: body?.window, dir: body?.dir, signal, autoWait });
+      return desk.ask({
+        seconds: body?.seconds,
+        reason: body?.reason,
+        window: body?.window,
+        app: body?.app,
+        dir: body?.dir,
+        signal,
+        autoWait,
+      });
     },
 
     /** What the tools check before every input: is the screen still ours, and until when. */
@@ -4566,6 +4574,12 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       const allowScreen = ['once', 'always', 'allow'].includes(String(body?.decision || ''));
       const screenAnswer = await desk?.answer?.(body?.requestId, allowScreen);
       if (screenAnswer?.ok) return { ok: true, screen: true, allowed: Boolean(screenAnswer.allowed) };
+      // A screen request id is never an engine permission. A second view answering a
+      // card that Auto-Permissions already resolved is a late answer, not a reason to
+      // send the harness id to the engine (which answers 400 "Expected ... per").
+      if (/^scr_/.test(String(body?.requestId || ''))) {
+        return { ok: true, screen: true, already: true };
+      }
 
       requireReady();
       const wanted = body?.decision || 'once';

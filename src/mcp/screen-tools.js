@@ -65,7 +65,11 @@ export const TOOLS = [
     description:
       'Ask the operator for the mouse and keyboard, for a few seconds: the card names what you will do and ' +
       'for how long. Answers with the lease. Every input tool below refuses without one, and the lease ' +
-      'ends on its own when the time is up. Ask, act, then call release.',
+      'ends on its own when the time is up. Ask, act, then call release. If this project already holds a ' +
+      'lease for the same app, take_control with another of its windows moves the lease there without another ' +
+      'card and without adding time; the answer says how many seconds are actually left. A replaced window ' +
+      'of the same app and title is followed automatically when it is unambiguous; otherwise call take_control ' +
+      'with its new handle. A different app waits until the current lease ends or is released.',
     inputSchema: {
       type: 'object',
       properties: {

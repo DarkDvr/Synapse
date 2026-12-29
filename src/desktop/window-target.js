@@ -26,5 +26,5 @@ export async function windowFor(args = {}, { listWindows }) {
     hwnd = Number(chosen.hwnd) || 0;
   }
   if (!hwnd) return { ok: false, text: 'Name the window: an hwnd from `windows`, or a `match` on its title.' };
-  return { ok: true, hwnd, title: windowName(chosen) };
+  return { ok: true, hwnd, title: windowName(chosen), process: String(chosen?.process || '').trim() };
 }

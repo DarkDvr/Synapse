@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createApi } from '../src/api.js';
 
-function fixture({ replyThrows = null } = {}) {
+function fixture({ replyThrows = null, desk = null } = {}) {
   let active = ['ses_worker'];
   let messages = [{ id: 'm1', type: 'assistant', completed: null }];
   const interrupted = [];
@@ -48,7 +48,7 @@ function fixture({ replyThrows = null } = {}) {
     getBootError: () => null, projects: {}, toolStats: null, probe: null,
     modelCache: null, inspectModel: null, probeDir: null,
     runs: null, engineUpdate: null, restart: null, notify: null, guard: null,
-    permissionLog, permissionGate: { remember() {} },
+    permissionLog, permissionGate: { remember() {} }, desk,
   });
   return { api, interrupted, replied, synthetic, answered };
 }
@@ -85,4 +85,22 @@ test('Stop Run still succeeds when interrupting already settled the engine card'
   assert.equal(out.already, true);
   assert.deepEqual(interrupted, ['ses_worker']);
   assert.equal(synthetic.length, 0);
+});
+
+test('a late screen answer is already resolved and never becomes an engine permission', async () => {
+  let deskAnswers = 0;
+  const { api, replied } = fixture({
+    desk: {
+      answer: async () => {
+        deskAnswers += 1;
+        return { ok: false, reason: 'that request is gone' };
+      },
+    },
+  });
+  const out = await api.permission('ses_worker', { requestId: 'scr_late_1', decision: 'once' });
+  assert.equal(deskAnswers, 1, 'the desk was not asked about the screen request');
+  assert.equal(out.ok, true);
+  assert.equal(out.screen, true);
+  assert.equal(out.already, true);
+  assert.equal(replied.length, 0, 'a screen request id was sent to the engine as a permission');
 });

@@ -260,6 +260,11 @@ the same poll.
 - The timed screen tool (`desk.ask` → operator allows → `takeQueued`) waits FIFO on
   `screen + input` and starts its own clock only after the grant. It carries its project
   directory so the waiting post lands in the right chats.
+- A `take_control` from the project already holding a timed lease for the same app is not
+  another ask: it moves the lease to the named window without a card, without entering
+  the queue, and without moving its deadline. (Different window handles for the same
+  running app are how Qt/Win32 dialogs are recreated per step.) A different app is
+  refused until the lease ends or is released.
 - A screen-taking shell permission card is answered through the gate's `prepareAnswer`: the
   operator answer (or Auto-Permissions fire) removes the card and waits for `takeQueued`
   before replying to the engine, so the model can never act before the lease exists.

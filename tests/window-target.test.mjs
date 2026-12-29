@@ -26,7 +26,7 @@ test('an hwnd resolves to the window title the operator knows', async () => {
       return listWindows(match);
     },
   });
-  assert.deepEqual(out, { ok: true, hwnd: 329316, title: 'Ambient Templates for Lighting Mods' });
+  assert.deepEqual(out, { ok: true, hwnd: 329316, title: 'Ambient Templates for Lighting Mods', process: 'ModOrganizer' });
   assert.deepEqual(calls, [''], 'the whole window list is read for the handle');
   assert.doesNotMatch(out.title, /329316|window \d+/, 'the label is still a handle');
 });
@@ -49,7 +49,7 @@ test('a closed or unknown handle is refused before the operator is asked', async
 
 test('matching by title still picks the window and names it', async () => {
   const out = await windowFor({ match: 'ATLM FOMOD' }, { listWindows });
-  assert.deepEqual(out, { ok: true, hwnd: 1248786, title: 'ATLM FOMOD' });
+  assert.deepEqual(out, { ok: true, hwnd: 1248786, title: 'ATLM FOMOD', process: 'ModOrganizer' });
   const missing = await windowFor({ match: 'no such window' }, { listWindows });
   assert.equal(missing.ok, false);
   assert.match(missing.text, /No window matches/);
@@ -57,7 +57,7 @@ test('matching by title still picks the window and names it', async () => {
 
 test('take_control asks with the resolved title, not the handle', () => {
   assert.match(server, /windowFor\(args, \{ listWindows \}\)/);
-  assert.match(server, /body: \{ seconds, reason, window: window\.title, dir: START_DIR \}/);
+  assert.match(server, /body: \{ seconds, reason, window: window\.title, app: window\.process \|\| '', dir: START_DIR \}/);
   assert.doesNotMatch(server, /window: `\$\{window\.title\} \(\$\{window\.hwnd\}\)`/);
   assert.doesNotMatch(server, /`window \$\{hwnd\}`/);
 });
