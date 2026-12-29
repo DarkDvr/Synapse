@@ -213,6 +213,20 @@ The page must be an http(s) address or a local `.html` mock (below). The server 
 registered in the engine's isolated config at every start; there is no off state and no
 tool that refuses because a switch is off.
 
+## One browser, one tool call at a time (29 Dec)
+
+The browser is one page and one download map, so two calls running at once share both.
+Two `download` calls in the same model batch arrived 0.6 seconds apart and raced through
+the page and the download list; both returned the second URL's file, and the first URL's
+download was lost. Every `tools/call` is now queued in the browser server and runs one at
+a time, in arrival order. Each call's timeout starts when its own work starts, not while
+it waits in the queue. Protocol requests that do not touch the browser (`ping`,
+`tools/list`) are not queued.
+
+The queue also keeps the server's per-call timing line honest: with two calls in flight,
+the second used to overwrite the first's start time. The MCP test sends a 1.2-second
+`wait` beside a `read` and checks that the read cannot answer first.
+
 ## The hand-off is a permission
 
 A page that needs a login is not a window that appears — it is a **question**. When a

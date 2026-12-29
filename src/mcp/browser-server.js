@@ -977,6 +977,21 @@ async function handle(msg) {
   }
 }
 
+// One browser, one action at a time.
+//
+// Two tool calls can arrive in the same model batch. The browser is a single page and a
+// single download map, so running both at once let the second navigation replace the
+// first: two downloads in one batch both returned the second file and the first vanished
+// (29 Dec). Every tools/call now waits for the one before it. Protocol requests that do
+// not touch the browser (ping, tools/list) are not queued. Each call's timeout starts when
+// its own work starts, not while it is waiting in this line.
+let toolQueue = Promise.resolve();
+function queueToolCall(run) {
+  const next = toolQueue.then(run, run);
+  toolQueue = next.then(() => undefined, () => undefined);
+  return next;
+}
+
 let buffer = '';
 process.stdin.setEncoding('utf8');
 process.stdin.on('data', (chunk) => {
@@ -988,7 +1003,9 @@ process.stdin.on('data', (chunk) => {
     if (!line) continue;
     let msg;
     try { msg = JSON.parse(line); } catch { continue; /* not JSON */ }
-    Promise.resolve(handle(msg)).catch((err) => {
+    const run = () => Promise.resolve(handle(msg));
+    const task = msg?.method === 'tools/call' ? queueToolCall(run) : run();
+    task.catch((err) => {
       if (msg?.id !== undefined) send({ jsonrpc: '2.0', id: msg.id, error: { code: -32603, message: err.message } });
     });
   }

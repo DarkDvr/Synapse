@@ -125,6 +125,19 @@ test('the server answers the protocol and its tools work on a local page', async
     const read = await rpc.call('tools/call', { name: 'read', arguments: {} });
     assert.match(read.result.content[0].text, /beta/);
 
+    // Two calls in one batch must not race on the one browser. A wait sent first has to
+    // finish before the read sent beside it starts; without the queue the read came back
+    // first and two real downloads both returned the second URL's file (29 Dec).
+    const order = [];
+    const waiting = rpc.call('tools/call', { name: 'wait', arguments: { ms: 1200 } })
+      .then((msg) => { order.push('wait'); return msg; });
+    const beside = rpc.call('tools/call', { name: 'read', arguments: {} })
+      .then((msg) => { order.push('read'); return msg; });
+    const [waited, besideRead] = await Promise.all([waiting, beside]);
+    assert.deepEqual(order, ['wait', 'read'], 'a parallel browser tool call overtook the one before it');
+    assert.equal(waited.result.isError, false, waited.result.content?.[0]?.text);
+    assert.match(besideRead.result.content[0].text, /beta/);
+
     // A long page, captured whole: the answer names a file in the project rather than
     // handing back a cut, so a model reads one artifact instead of stitching six reads
     // together (13 Nov).
