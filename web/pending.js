@@ -122,7 +122,7 @@ let pendingGeneration = 0;
 
 /**
  * The card as the page keeps it. Start with every field the server sent:
- * `screenAsk` places a screen request in the open chat, and `imagegenAsk` /
+ * `directory` places a screen request in its own project's chat, and `imagegenAsk` /
  * `imagegenLaunch` label an image card. A field-by-field copy never carried
  * those flags, so the screen card was never drawn and every ask expired (27 Dec).
  */

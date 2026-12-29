@@ -203,11 +203,11 @@ export const inChat = (ask, dir = chatDir()) => {
   if (!dir) return false;
   const at = askDir(ask);
   if (at) return at === dir;
-  // An ask that cannot name a chat is drawn in the open one rather than lost: the
-  // tool that asked is blocked until it is answered, and "no card anywhere" is worse
-  // than "in the chat you are looking at". The browser and the screen tools can ask
-  // without a project: a tool call does not carry the session that made it.
-  return ask?.scope === 'browser' || ask?.screenAsk === true;
+  // An ask that cannot name a project is not this chat's ask. Drawing it in whichever
+  // chat was open put one project's sign-in or screen request into another project's
+  // conversation (30 Dec); it waits in its own project, and a real ask always carries
+  // that project's folder now.
+  return false;
 };
 
 /** Is this directory the chat on screen? For events that carry only a folder. */

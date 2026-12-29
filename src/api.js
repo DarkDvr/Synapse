@@ -4910,7 +4910,11 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
         ? enginePermissions.filter((p) => !privateSessions.has(p.sessionId) && !isPrivateDir(p.directory))
         : enginePermissions;
       const asksHere = (list) => (remote ? list.filter((a) => !isPrivateDir(a.directory)) : list);
-      const visibleAsks = [...asksHere(browserAsks.list()), ...asksHere(imageAsks.list())];
+      const visibleAsks = [
+        ...asksHere(browserAsks.list()),
+        ...asksHere(imageAsks.list()),
+        ...asksHere(desk?.asks?.() || []),
+      ];
       const visibleForms = remote ? open.filter((f) => !privateSessions.has(f.sessionID)) : open;
       const visibleActive = remote
         ? active.filter((id) => !privateSessions.has(typeof id === 'string' ? id : id?.id))
@@ -4952,7 +4956,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
         }
       }
       return {
-        permissions: [...visiblePermissions, ...visibleAsks, ...(desk?.asks?.() || [])],
+        permissions: [...visiblePermissions, ...visibleAsks],
         forms: await Promise.all(
           visibleForms.map(async (f) => {
             // Whether *this chat* answers its own questions (Auto-Answer is on for

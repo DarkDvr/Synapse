@@ -407,7 +407,10 @@ export function createDesk({ log = null, notify = null, getMessages = null, now 
       // Architect for a worker's click would be a lie. The card says "A model".
       role: '',
       task: '',
-      directory: '',
+      // The project that asked. The screen tool sends its project folder as `dir`;
+      // without it the page could only draw the card in whichever chat was open, which
+      // is how a screen request appeared in the wrong project (30 Dec).
+      directory: p.dir && p.dir !== '<screen>' ? p.dir : '',
       resources: p.window ? [p.window] : [],
       reason:
         `Your mouse and keyboard for about ${seconds} second${seconds === 1 ? '' : 's'}` +

@@ -317,7 +317,8 @@ async function act(action, args, say) {
   }
   if (Number.isFinite(Number(out.json.x))) held.lastX = Number(out.json.x);
   if (Number.isFinite(Number(out.json.y))) held.lastY = Number(out.json.y);
-  return { ok: true, text: say(out.json) };
+  const left = Number(now.until) ? Math.max(0, Math.round((Number(now.until) - Date.now()) / 1000)) : 0;
+  return { ok: true, text: say(out.json) + (left > 0 ? ` The lease has about ${left} s left.` : '') };
 }
 
 async function releaseScreen() {

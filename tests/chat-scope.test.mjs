@@ -136,22 +136,24 @@ test('a stop in another chat is not this chat’s stop', async () => {
   assert.equal(sameChat(B), false);
 });
 
-test('an ask that names no chat is drawn where you are, and never marks a project', () => {
+test('an ask that names no project is not drawn in the open chat', () => {
   page();
   state.permissions = [{ requestId: 'p_unplaced', scope: 'browser', action: 'browser', resources: [] }];
-  assert.deepEqual(permissionsHere().map((p) => p.requestId), ['p_unplaced'], 'a sign-in with no chat was lost');
+  assert.deepEqual(permissionsHere(), [], 'an unplaced sign-in was drawn in the open chat');
   assert.equal(waitingIn(A), null, 'an unplaced ask marked a project it does not belong to');
+  state.permissions = [{ requestId: 'scr_unplaced', scope: 'desk', action: 'screen', screenAsk: true, resources: [] }];
+  assert.deepEqual(permissionsHere(), [], 'an unplaced screen ask was drawn in the open chat');
   state.permissions = [{ requestId: 'p_other', scope: 'outside', resources: [] }];
-  assert.deepEqual(permissionsHere(), [], 'only a browser or screen ask may be drawn without a chat');
+  assert.deepEqual(permissionsHere(), [], 'an unplaced card was drawn in the open chat');
 });
 
-test('a screen request keeps the flag that draws it in the open chat', () => {
+test('a screen request is drawn only in the project that asked', () => {
   page();
   state.permissions = [
     permissionFromPending({
       requestId: 'scr_screen',
       sessionId: '',
-      directory: '',
+      directory: A,
       role: '',
       task: '',
       scope: 'desk',
@@ -162,7 +164,10 @@ test('a screen request keeps the flag that draws it in the open chat', () => {
       at: 1798403034754,
     }),
   ];
-  assert.deepEqual(permissionsHere().map((p) => p.requestId), ['scr_screen'], 'the screen ask has no chat of its own and must appear in the open one');
+  assert.deepEqual(permissionsHere().map((p) => p.requestId), ['scr_screen'], 'the screen ask was not in the project that asked');
+  assert.deepEqual(permissionsHere(dirKey(B)), [], 'the screen ask was drawn in another project');
+  assert.equal(waitingIn(A), 'decision', 'the asking project was not marked waiting');
+  assert.equal(waitingIn(B), null, 'another project was marked waiting for the screen ask');
   const html = renderPermissionCards();
   assert.match(html, /A model wants to use your screen\./);
   assert.match(html, /A model needs your screen/);
@@ -174,7 +179,7 @@ test('a screen request keeps the flag that draws it in the open chat', () => {
   assert.doesNotMatch(html, /data-perm-stop="scr_screen"/, 'Reject ends a screen request, not the whole run');
 });
 
-test('a screen request blocks the open chat so its card gets the shared knock', () => {
+test('a screen request blocks its own project, not the chat on screen', () => {
   const projects = [
     { directory: A, sessions: [{ id: 'ses_a' }] },
     { directory: B, sessions: [{ id: 'ses_b' }] },
@@ -182,18 +187,28 @@ test('a screen request blocks the open chat so its card gets the shared knock', 
   const screenAsk = {
     requestId: 'scr_open',
     sessionId: '',
-    directory: '',
+    directory: A,
     scope: 'desk',
     action: 'screen',
     screenAsk: true,
   };
-  const away = chatStates({ projects, permissions: [screenAsk], openDir: 'C:\\somewhere-else' });
-  assert.equal(away.get(dirKey(A)).blocked, false, 'the ask has no project of its own to block');
-  const here = chatStates({ projects, permissions: [screenAsk], openDir: B });
-  assert.equal(here.get(dirKey(B)).blocked, true, 'the chat showing the card must knock');
-  assert.equal(here.get(dirKey(A)).blocked, false, 'another project is not blocked');
+  const away = chatStates({ projects, permissions: [screenAsk], openDir: B });
+  assert.equal(away.get(dirKey(A)).blocked, true, 'the project that asked did not get a needs-you knock');
+  assert.equal(away.get(dirKey(B)).blocked, false, 'the open chat was blocked for another project’s screen ask');
   const before = chatStates({ projects, permissions: [], openDir: B });
-  assert.deepEqual(transitions(before, here), [{ type: 'blocked', key: dirKey(B) }]);
+  assert.deepEqual(transitions(before, away), [{ type: 'blocked', key: dirKey(A) }]);
+});
+
+test('browser, imagegen and screen asks are placed by their project directory', () => {
+  page();
+  state.permissions = [
+    { requestId: 'p_browser', scope: 'browser', action: 'browser', directory: B, resources: [] },
+    { requestId: 'p_image', scope: 'imagegen', action: 'image', directory: B, imagegenAsk: true },
+    { requestId: 'p_screen', scope: 'desk', action: 'screen', directory: B, screenAsk: true },
+  ];
+  assert.deepEqual(permissionsHere().map((p) => p.requestId), [], 'another project’s asks were drawn here');
+  assert.deepEqual(permissionsHere(dirKey(B)).map((p) => p.requestId), ['p_browser', 'p_image', 'p_screen']);
+  assert.equal(waitingIn(B), 'decision');
 });
 
 test('a screen request carries the Auto-Permissions countdown to its card', () => {
@@ -201,6 +216,7 @@ test('a screen request carries the Auto-Permissions countdown to its card', () =
   state.permissions = [
     permissionFromPending({
       requestId: 'scr_auto',
+      directory: A,
       scope: 'desk',
       action: 'screen',
       screenAsk: true,

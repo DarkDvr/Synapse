@@ -208,6 +208,7 @@ test('a second ask for the same project and app reuses the lease without a card 
   const desk = createDesk({ now: () => now });
   const firstAsked = desk.ask({ dir: A, seconds: 20, reason: 'first window', window: 'Quick Install', app: 'ModOrganizer' });
   const card = desk.asks()[0];
+  assert.equal(card.directory, A, 'the screen card does not carry the asking project');
   await desk.answer(card.requestId, true);
   const first = await firstAsked;
   assert.equal(first.ok, true);

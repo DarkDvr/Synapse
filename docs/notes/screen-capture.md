@@ -72,24 +72,20 @@ makes a click land on the wrong thing.
   the card and the lease reply say *Ambient Templates for Lighting Mods*, not
   *window 329316*. If the window has no title, the program names it; the card never asks
   the operator to recognise a number.
-- **The pending poll must carry `screenAsk` through** (27 Dec). A screen request has no
-  session or directory of its own, so the engine's page cannot place it by chat; the
-  `screenAsk` flag is what draws it in the chat the operator has open. `web/pending.js`
-  rebuilt each card field by field and omitted that flag, so `run-view.js` saw an unflagged
-  unplaced ask and hid it. Four requests in one turn expired after 60 seconds with the model
-  reporting "no answer — the request expired"; the operator never saw a card. The poll now
-  starts from every field the server sent, which also keeps `imagegenAsk` and
-  `imagegenLaunch` for the image card's wording: its heading had said the Architect was
-  asking, and it omitted the warning that ComfyUI would be started. The card heading also
-  had its own role-only actor fallback, so a custom ask now uses the same "A model"
-  attribution as the card's sentence.
+- **The pending poll must carry `screenAsk` through** (27 Dec). The flag labels the card,
+  and `web/pending.js` now starts from every field the server sent: a field-by-field copy
+  once dropped `screenAsk`, and then `run-view.js` hid the card. Four requests in one turn
+  expired after 60 seconds with the model reporting "no answer — the request expired".
+  The full copy also keeps `imagegenAsk` and `imagegenLaunch` for the image card's
+  wording: its heading had said the Architect was asking, and it omitted the warning that
+  ComfyUI would be started. The card heading also had its own role-only actor fallback, so
+  a custom ask now uses the same "A model" attribution as the card's sentence.
 - **The request card gets the shared "needs you" knock** (27 Dec). `screen-in` and
   `screen-out` are the lease pair: they play when the screen is actually taken and
   given back. The card that asks for it is a permission card, so it gets the same
-  hollow knock every other blocked chat gets. A screen ask has no directory, so the
-  attention watcher could not attribute it to a chat and the card arrived silent. An
-  unplaced `screenAsk` now marks the open chat blocked for that knock; the dedicated
-  lease pair and `notify.screenSounds` are unchanged.
+  hollow knock every other blocked chat gets. Since 30 Dec the screen ask carries its
+  project's directory, so that project is the one marked blocked and the knock follows
+  the project that asked, not whichever chat is open.
 - **Auto-Permissions arms the request too** (28 Dec). When the project's switch is on,
   `take_control`'s timed ask follows the same `automation.permissionsSec` wait as an
   engine permission card: the card shows the countdown and is allowed after it. A wait
@@ -100,6 +96,10 @@ makes a click land on the wrong thing.
 - **The lease is the seconds it asked for**, clamped to 5–120, and it ends by itself:
   `src/desk.js` holds the deadline, the badge counts it down (`0:14 left`), and
   `screen-in`/`screen-out` mark both ends. Take Back ends it early, from the same badge.
+- **The reply keeps the clock visible.** `take_control` reports the seconds actually left
+  (not the number requested when a lease is reused), and every successful input action
+  ends with *"The lease has about N s left."* — the badge is for the operator, these
+  sentences are for the model (30 Dec).
 - **The tools that need it**: `click`, `move` (hover), `drag`, `scroll`, `type`, `key` —
   each refuses without the lease, and each answers with the reason (`the lease ended`,
   `the screen is not yours`) so a missed click is never mistaken for a broken tool.
@@ -119,6 +119,18 @@ makes a click land on the wrong thing.
   a script takes the screen with no lease and no end. The card still appears — the nudge
   is information, not a refusal, because UIA element work is still the only way to some
   buttons.
+
+### A screen card belongs to the project that asked (30 Dec)
+
+`desk.asks()` built the screen card with `directory: ''`, and both the chat filter and
+the attention watcher had a fallback: an ask with no project was drawn in whichever chat
+was open. That fallback once existed to stop an unplaced ask being lost, but it put a
+project's screen request into every other project's chat. The tool always knew the
+project (`take_control` sends its working folder as `dir`); the card simply did not carry
+it through. It does now. Browser handoff and imagegen cards already carried their
+project's directory, so all three harness-owned asks now go only to their own project;
+an ask with no directory is not drawn anywhere. The rail marks the asking project
+waiting, and the card appears when the operator switches to it.
 
 ### A dialog that is replaced, not a new permission (29 Dec)
 
