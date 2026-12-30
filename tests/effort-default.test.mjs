@@ -1,9 +1,11 @@
 // A new model's starting thinking effort.
 //
-// The operator's rule (17 Dec): a model with three or more thinking levels starts
-// one below its maximum. Their local Qwen4 ladder is xhigh/high/low, so its new
-// models begin at high. A saved effort the new model still offers wins, and a
-// shorter ladder keeps the old empty/default choice.
+// The operator's rules (17 Dec, 30 Dec): a model with three or more thinking
+// levels starts one below its maximum, and changing a project's model always
+// selects that default for the new model. Their local Qwen4 ladder is
+// xhigh/high/low, so a new model begins at high even if the old level was valid.
+// Choosing another effort still works, and a shorter ladder keeps the old
+// empty/default choice.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -12,7 +14,7 @@ import { installPage, FakeElement } from './fake-page.mjs';
 installPage();
 const { state } = await import('../web/state.js');
 const { defaultEffortFor, effortFor, topEfforts } = await import('../web/run-view.js');
-const { renderEffort, setRoleModel, roleModelsWiring } = await import('../web/role-models.js');
+const { renderEffort, setRoleModel, cycleEffort, roleModelsWiring } = await import('../web/role-models.js');
 
 roleModelsWiring({
   modelLabel: (name) => name,
@@ -59,8 +61,10 @@ function stubFetch() {
   return calls;
 }
 
-async function choose(role, ref, saved, models) {
+async function choose(role, ref, saved, models, previousRef = 'local/old') {
   useProject(saved, models);
+  state.projects[0].roles[role] = { ref: previousRef, variant: saved };
+  state.projects[0].sessions[0].model = previousRef;
   const calls = stubFetch();
   const oldGet = globalThis.document.getElementById;
   globalThis.document.getElementById = (id) => (id === 'toastRegion' ? null : oldGet(id));
@@ -72,19 +76,47 @@ async function choose(role, ref, saved, models) {
   return JSON.parse(calls.find((call) => call.url.endsWith('/roles')).body);
 }
 
+async function clickEffort(role, current, models) {
+  useProject(current, models);
+  state.projects[0].roles[role] = { ref: qwen.ref, variant: current };
+  const calls = stubFetch();
+  const select = { value: qwen.ref, classList: { add() {}, remove() {} } };
+  const button = new FakeElement('', 'button');
+  const oldQuery = globalThis.document.querySelector;
+  globalThis.document.querySelector = (selector) =>
+    selector.includes('.role-model') ? select : selector.includes('.role-effort') ? button : null;
+  try {
+    await cycleEffort(role);
+  } finally {
+    globalThis.document.querySelector = oldQuery;
+  }
+  return JSON.parse(calls.find((call) => call.url.endsWith('/roles')).body).variant;
+}
+
 test('a three-level model with no saved effort starts one below its maximum', async () => {
   const sent = await choose('architect', qwen.ref, '', [qwen]);
   assert.equal(sent.ref, qwen.ref);
   assert.equal(sent.variant, 'high', 'xhigh is the maximum, high is one below it');
 });
 
-test('a valid saved effort for the project is kept instead of the default', async () => {
+test('changing a project model always starts at one below its maximum', async () => {
   const savedLow = await choose('architect', qwen.ref, 'low', [qwen]);
-  assert.equal(savedLow.variant, 'low', 'the operator already chose low for this project');
+  assert.equal(savedLow.variant, 'high', 'the old model’s low was still valid, but the model changed');
 
   const twoLevel = { ref: 'local/two', name: 'Two', variants: variants(['low', 'high']) };
   const savedHigh = await choose('architect', twoLevel.ref, 'high', [twoLevel]);
-  assert.equal(savedHigh.variant, 'high');
+  assert.equal(savedHigh.variant, '', 'a two-level model has no one-below-max default');
+});
+
+test('saving the same model keeps the explicit effort the operator chose', async () => {
+  const same = await choose('architect', qwen.ref, 'low', [qwen], qwen.ref);
+  assert.equal(same.variant, 'low', 'no model change happened, so the chosen low stays');
+});
+
+test('a click walks the thinking ladder from weakest to strongest, then wraps', async () => {
+  assert.equal(await clickEffort('architect', 'low', [qwen]), 'high');
+  assert.equal(await clickEffort('architect', 'high', [qwen]), 'xhigh');
+  assert.equal(await clickEffort('architect', 'xhigh', [qwen]), 'low');
 });
 
 test('a saved level the new model does not offer gives way to the new default', async () => {

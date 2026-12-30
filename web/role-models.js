@@ -15,7 +15,17 @@ import { esc } from './format.js';
 import { $ } from './dom.js';
 import { api } from './api.js';
 import { toast } from './toast.js';
-import { modelByRef, selectionFor, topEfforts, variantsOf, effortFor, ROLES, currentProject, dirKey } from './run-view.js';
+import {
+  modelByRef,
+  selectionFor,
+  topEfforts,
+  variantsOf,
+  effortFor,
+  defaultEffortFor,
+  ROLES,
+  currentProject,
+  dirKey,
+} from './run-view.js';
 import { renderTranscript } from './transcript.js';
 import { pickers, syncPickerInput } from './model-picker.js';
 import { clearRoleRate } from './role-rate-store.js';
@@ -77,8 +87,8 @@ export function renderEffort(roleId) {
   // Ascending, strongest last. The button shows the *top three* of whatever the model
   // offers: three chevrons for the strongest, two for the next, one for the third — so a
   // model with two levels offers 3 and 2, and a model with one offers 3 and nothing else.
-  // A model with three or more levels starts one below the strongest when the project has
-  // no saved effort for it; an explicit saved level the model offers always wins.
+  // A model with three or more levels shows one below its strongest when the saved effort
+  // does not fit; after a model change that default is what the project has saved.
   const states = topEfforts(model);
   const saved = effortFor(model, selectionFor(roleId).variant);
   const found = states.findIndex((v) => v.id === saved);
@@ -394,8 +404,11 @@ export async function editRoleSettings(roleId) {
 }
 
 export async function setRoleModel(roleId, ref) {
-  const current = selectionFor(roleId).variant;
-  const variant = effortFor(modelByRef(ref), current);
+  const current = selectionFor(roleId);
+  const model = modelByRef(ref);
+  // A different model starts at its own default, even when the old level is valid on
+  // it too. Keeping the same model is not a model change; an explicit effort stays.
+  const variant = current.ref === ref ? effortFor(model, current.variant) : defaultEffortFor(model);
   const select = document.querySelector(`#topology .role-model[data-role="${CSS.escape(roleId)}"]`);
   const picker = pickers.get(roleId);
   const input = picker?.input;
@@ -437,8 +450,8 @@ export async function setRoleModel(roleId, ref) {
   }
 }
 
-// One click moves one rung down the model's ladder, strongest first, and wraps from the
-// weakest back to the strongest. The new-model default is the starting rung when no
+// One click moves one rung up the model's ladder, weakest first, and wraps from the
+// strongest back to the weakest. The new-model default is the starting rung when no
 // valid saved effort exists; it is not a stop in the cycle.
 export async function cycleEffort(roleId) {
   const sel = document.querySelector(`.role-model[data-role="${roleId}"]`);
@@ -447,11 +460,11 @@ export async function cycleEffort(roleId) {
   const model = modelByRef(sel.value);
   const ids = topEfforts(model).map((v) => v.id);
   if (ids.length === 0) return;
-  // Down the ladder: strongest -> next -> weakest -> back to strongest. Never '' — the
+  // Up the ladder: weakest -> next -> strongest -> back to weakest. Never '' — the
   // default position is gone, and a click must always leave a real level behind (5 Dec).
   const running = ids.indexOf(effortFor(model, selectionFor(roleId).variant));
-  const idx = running >= 0 ? running : ids.length - 1;
-  const next = idx > 0 ? ids[idx - 1] : ids[ids.length - 1];
+  const idx = running >= 0 ? running : -1;
+  const next = idx < ids.length - 1 ? ids[idx + 1] : ids[0];
   const picker = pickers.get(roleId);
   const input = picker?.input;
   input?.classList.add('is-saving');

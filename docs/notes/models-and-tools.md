@@ -171,15 +171,17 @@ thinking-capable model takes it whatever its ladder says — llama.cpp maps it t
 `enable_thinking: false`. `pickLevel` used to replace it with the strongest rung, which is
 why off could never be chosen.
 
-**A model with three or more levels starts one rung below its strongest (17 Dec).**
-When a role's model changes, Synapse keeps the project's saved level when the new model
-exposes it. Otherwise, if the model has at least three exposed levels, Synapse saves the
-second strongest as the new selection: Qwen4's `xhigh`, `high`, `low` ladder starts at
-`high`. The choice belongs to that project's role, just like the model. An explicit saved
-level is never replaced by the starting default. With no valid saved level, a shorter
-ladder keeps no explicit effort; the one-level `off`/on switch is not counted as a rung.
-The button draws this starting level and a click moves down from it; the default is not an
-extra stop in the cycle.
+**A model with three or more levels starts one rung below its strongest (17 Dec), and a
+model change always restarts at that default (30 Dec).** A new role or a new project
+takes the default when it has no level saved. Changing a project role's model selects the
+new model's default even when the old saved level is still valid on it: Qwen4's `xhigh`,
+`high`, `low` ladder starts at `high` after every model change, not only the first. The
+starting choice is saved in that project's role, just like the model. A shorter ladder has
+no one-below-max default and saves no explicit effort when the model changes; the
+one-level `off`/on switch is not counted as a rung. Choosing another effort with the
+button is an explicit choice for that model and is kept until the model changes again.
+The button draws this starting level and a click moves up the ladder (weakest to
+strongest, then wrapping); the default is not an extra stop in the cycle.
 
 **A dot means "nothing to set", not "this model cannot think".** Synapse does not know
 that; the same dot marks a model with no reported levels (permanently) and an on/off model

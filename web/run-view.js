@@ -22,9 +22,9 @@ export const ROLES = [
 
 // Every role — the Architect included — stores its own selection as
 // { ref, variant } under `roles[id]` in the config file. A model with three or
-// more rungs starts one below its strongest when the project has no effort saved
-// for that selection; an explicit level the model still offers always wins. A
-// shorter ladder keeps the engine's own default (recorded as "default").
+// more rungs starts one below its strongest. A model change always selects that
+// new model's default; an explicit level is kept only while the model stays the
+// same. A shorter ladder keeps the engine's own default (recorded as "default").
 export const asSelection = (spec) => {
   if (!spec) return null;
   if (typeof spec === 'string') return { ref: spec, variant: '' };

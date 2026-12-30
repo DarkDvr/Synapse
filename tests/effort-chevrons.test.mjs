@@ -45,7 +45,7 @@ test('a model with no levels gets a dot that says it cannot be set', () => {
   assert.match(source, /Thinking: not supported — this model reports no levels, so Synapse cannot set it/, 'it says not supported');
 });
 
-test('a click walks down the ladder and wraps at the top', () => {
-  assert.match(source, /const next = idx > 0 \? ids\[idx - 1\] : ids\[ids\.length - 1\];/, 'down, then back to the strongest');
+test('a click walks up the ladder and wraps at the top', () => {
+  assert.match(source, /const next = idx < ids\.length - 1 \? ids\[idx \+ 1\] : ids\[0\];/, 'up, then back to the weakest');
   assert.doesNotMatch(source, /ids\[idx \+ 1\] : ''/, 'no way back to a default');
 });
