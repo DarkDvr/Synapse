@@ -43,6 +43,15 @@ reports.
 starting Glia does not touch that lease: the turn waiting for the image keeps it, and a local
 project queued behind it stays queued. The image tool never calls the lease.
 
+**The GPU gets five seconds after an unloaded text model before image work starts (30 Dec).**
+The operator saw the first render of a session take 170–260 seconds twice and suspected
+ComfyUI was starting its workflow while the text model's VRAM was still being reclaimed.
+A stop call returning is not proof the GPU driver has finished releasing that memory. After
+an actual local-model unload, a batch now waits five seconds before starting or ensuring the
+renderer and submitting its first workflow. A batch that unloaded no local model does not
+wait, and the wait happens once per batch, not once per picture. The handoff line includes
+it in the time the batch added. Whether it closes the 170–260 second gap is not measured yet.
+
 Stopping Glia drops its context cache. After the model is loaded back the next chat turn
 reads its prompt again — part of the real cost of an iteration, and not in the handoff line.
 
@@ -862,8 +871,9 @@ the response may stay open for hours, so this long POST and the permission POST 
 timeout aborted a queued render with `fetch failed`). After the grant the tool unloads the
 local model once, asks the harness to ensure the renderer is up (idempotent even if
 permission had found it running — the operator or a failure may have stopped it while
-queued), and waits up to `imagegen.readySec` for the renderer to answer; then it renders
-the batch, sending each call's answer as its picture lands. After the last job, with Keep
+queued), and waits up to `imagegen.readySec` for the renderer to answer; when a local model
+was actually unloaded, it first waits five seconds for the card's memory to settle. Then it
+renders the batch, sending each call's answer as its picture lands. After the last job, with Keep
 Warm off, it asks ComfyUI to unload its image models through `/free` before it reloads the
 local model once and returns the final call's answer with the batch's handoff. When a
 local turn starts, it also asks ComfyUI `/free` if the renderer is running and idle; it

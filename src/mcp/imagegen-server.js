@@ -482,19 +482,21 @@ function batchHandoff({ released, restore }, count) {
   }
   const model = released.models[0];
   const unload = seconds(released.unloadMs);
+  const settleMs = Number(released.settleMs) || 0;
+  const settle = settleMs ? `; Synapse waited ${seconds(settleMs)} for its memory to clear` : '';
   const load = seconds(restore?.loadMs);
-  const total = seconds(released.unloadMs + restore?.loadMs);
+  const total = seconds(released.unloadMs + settleMs + restore?.loadMs);
   const many = count > 1;
   if (restore?.ok) {
     if (many) {
       return (
-        `\nThe local model ${model} was unloaded once for the batch of ${count} calls (${unload}) and loaded ` +
-        `back once (${load}); the batch added ${total} in total.`
+        `\nThe local model ${model} was unloaded once for the batch of ${count} calls (${unload})${settle}, ` +
+        `and it was loaded back once (${load}); the batch added ${total} in total.`
       );
     }
     return (
-      `\nThe local model ${model} was unloaded for the render (${unload}) and loaded back (${load}); ` +
-      `that added ${total} to this call.`
+      `\nThe local model ${model} was unloaded for the render (${unload})${settle}, and it was loaded back ` +
+      `(${load}); that added ${total} to this call.`
     );
   }
   if (many) {

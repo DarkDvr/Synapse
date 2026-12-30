@@ -13,6 +13,12 @@
 // Every finished job but the last is reported at once through ops.emit, so its card
 // carries its own status while the batch continues; the last answer waits for the shared handoff.
 const seconds = (ms) => `${(Number(ms || 0) / 1000).toFixed(1)}s`;
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// A local host's stop returning is not proof the GPU has finished reclaiming the
+// model's memory. Give the driver a fixed settle window before ComfyUI starts
+// allocating for the first workflow; the incident and measurements live in
+// docs/notes/imagegen.md.
+const UNLOAD_SETTLE_MS = 5000;
 
 /**
  * @param {Array<{cfg: object}>} jobs   ordered calls in one batch
@@ -25,6 +31,9 @@ const seconds = (ms) => `${(Number(ms || 0) / 1000).toFixed(1)}s`;
  *     to start the renderer, called only after the resource grant and host unload
  *   releaseResources(claim) -> Promise optional; always called after the batch handoff
  *   releaseHost(engine) -> Promise<done>
+ *   settleAfterUnload(ms, {claim}) -> Promise optional; called only after a local
+ *     model was actually unloaded, before the renderer is started or a workflow is
+ *     submitted; defaults to waiting the full time
  *   waitForComfy(url, seconds, {claim}) -> Promise<ready>
  *   render(job, {warm, claim}) -> Promise<out>
  *   recoverRenderer(cfg, {claim}) -> Promise<{ok, why?}> optional; called after a stuck render
@@ -125,6 +134,8 @@ export async function runImageBatch(jobs, ops = {}) {
       released = done;
       if (done.released) {
         ops.log?.(`imagegen: unloaded ${done.models.join(', ')} from the local model host in ${seconds(done.unloadMs)}\n`);
+        await (ops.settleAfterUnload || sleep)(UNLOAD_SETTLE_MS, { claim: resources });
+        released = { ...done, settleMs: UNLOAD_SETTLE_MS };
       }
       // `allowed.started` means permission-time inspection found it down. The
       // real tool also supplies startRenderer even when it was up then, because

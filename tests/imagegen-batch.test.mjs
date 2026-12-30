@@ -39,6 +39,9 @@ function makeOps(overrides = {}) {
       calls.push(['release', engine]);
       return state.release || { ok: true, released: true, models: ['local-model'], unloadMs: 100 };
     },
+    settleAfterUnload: async (ms) => {
+      calls.push(['settle', ms]);
+    },
     waitForComfy: async (url, seconds) => {
       calls.push(['wait', url, seconds]);
       return state.ready;
@@ -77,6 +80,7 @@ test('one batch asks once, takes the local model once, and asks ComfyUI to unloa
   );
   assert.equal(calls.filter((call) => call[0] === 'release').length, 1);
   assert.equal(calls.filter((call) => call[0] === 'restore').length, 1);
+  assert.equal(calls.filter((call) => call[0] === 'settle').length, 1, 'one post-unload wait covers the whole batch');
   assert.deepEqual(
     calls.filter((call) => ['render', 'free', 'restore'].includes(call[0])).map((call) => call[0]),
     ['render', 'render', 'render', 'free', 'restore'],
@@ -176,6 +180,7 @@ test('a host that cannot unload stops the batch without rendering', async () => 
   assert.deepEqual(batch.failure, { stage: 'unload', why: 'the host refused' });
   assert.equal(calls.some((call) => call[0] === 'render'), false);
   assert.equal(calls.some((call) => call[0] === 'restore'), false);
+  assert.equal(calls.some((call) => call[0] === 'settle'), false, 'a failed unload does not start the settle wait');
 });
 
 test('a renderer that did not start stops the batch and still puts the local model back', async () => {
@@ -209,6 +214,33 @@ test('a planned renderer starts only after the memory grant and host unload, the
       .map((row) => row[0]),
     ['ask', 'acquire-resources', 'release', 'start', 'wait', 'render', 'restore', 'release-resources'],
   );
+});
+
+test('a batch waits five seconds after an actual unload before starting or rendering', async () => {
+  const { ops, calls } = makeOps({ allowed: { allowed: true, started: true } });
+  ops.startRenderer = async () => {
+    calls.push(['start']);
+    return { ok: true };
+  };
+  const batch = await runImageBatch([job(1)], ops);
+  assert.equal(batch.failure, null);
+  assert.deepEqual(calls.find((call) => call[0] === 'settle'), ['settle', 5000]);
+  assert.equal(batch.released.settleMs, 5000);
+  assert.deepEqual(
+    calls.filter((row) => ['release', 'settle', 'start', 'wait', 'render'].includes(row[0])).map((row) => row[0]),
+    ['release', 'settle', 'start', 'wait', 'render'],
+    'the wait follows the unload and comes before the renderer or workflow',
+  );
+});
+
+test('no local model was unloaded, so there is no five-second settle wait', async () => {
+  const { ops, calls, state } = makeOps();
+  state.loaded = [];
+  state.release = { ok: true, released: false, models: [], unloadMs: 0 };
+  const batch = await runImageBatch([job(1)], ops);
+  assert.equal(batch.failure, null);
+  assert.equal(calls.some((call) => call[0] === 'settle'), false);
+  assert.equal(batch.released.settleMs, undefined);
 });
 
 test('a failed deferred renderer start renders nothing, reloads the model and releases the grant', async () => {
