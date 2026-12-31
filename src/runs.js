@@ -2718,6 +2718,7 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
       emit('run.finished', {
         dir,
         role,
+        sessionId: worker?.id || '',
         task: task.id,
         title: task.title,
         outcome,

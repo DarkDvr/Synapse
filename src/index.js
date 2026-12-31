@@ -604,6 +604,7 @@ async function main() {
   const projectDirKey = (dir) => String(dir || '').replace(/[\\/]+$/, '').toLowerCase();
   const projectSettleSeq = new Map();
   let settleProject = () => {};
+  let timers = null;
   const runner = createRunner({
     engine,
     logger,
@@ -614,13 +615,19 @@ async function main() {
     localLease,
     resourceArbiter,
     notify: (ev) => {
-      if (ev?.kind === 'run' && ev.type === 'run.started' && ev.dir && ev.architect) {
-        projectArchitect.set(projectDirKey(ev.dir), ev.architect);
+      if (ev?.kind === 'run' && ev.type === 'run.started') {
+        if (ev.dir && ev.architect) projectArchitect.set(projectDirKey(ev.dir), ev.architect);
+        // A worker run is another role taking the project's turn. A chat timer set
+        // before it must not wake the Architect during this run.
+        if (ev.dir) timers?.expireDir(ev.dir, 'a worker run started in the project');
       }
-      http?.broadcast({ ...ev, ts: Date.now() });
       if (ev?.kind === 'run' && ev.type === 'run.finished') {
+        // The worker session is retired with its run; its timer must not outlive it
+        // and wake a role that is no longer doing that work.
+        if (ev.sessionId) timers?.expire(ev.sessionId, 'the run it belonged to is over');
         settleProject(ev.dir, { runOutcome: ev.outcome });
       }
+      http?.broadcast({ ...ev, ts: Date.now() });
     },
     onRunsSettled: (dir, info) => settleProject(dir, info || {}),
     // A model reloaded in its own app while we run: the measurement is used for
@@ -706,11 +713,39 @@ async function main() {
   // download". It needs the runner to know which sessions belong to a run that is
   // already over, so it is created after it. Nothing polls: a finished turn is
   // where its call is read (afterTurn below), and its own clock does the rest.
-  const timers = createTimers({
+  timers = createTimers({
     engine,
     log: app,
     file: TIMERS_FILE,
     retired: (sessionId) => Boolean(runner.retired?.(sessionId)),
+    // A chat timer must not be armed while a worker run is active, and a wake that
+    // comes due while another role is executing waits for (or, for a chat, gives
+    // up before) that other role's turn.
+    workerBusy: (dir) =>
+      Boolean(dir) && (runner.active?.() || []).some((live) => projectDirKey(live.dir) === projectDirKey(dir)),
+    otherRoleActive: async (rec) => {
+      const sid = String(rec?.sessionId || '');
+      const dir = projectDirKey(rec?.dir);
+      if (!sid || !dir) return false;
+      for (const live of runner.active?.() || []) {
+        if (projectDirKey(live.dir) !== dir) continue;
+        if (String(live.workerId || '') === sid) continue; // the timer's own run
+        return true;
+      }
+      let active = [];
+      try {
+        active = await engine.listActiveSessions();
+      } catch { /* an engine that cannot list active sessions is not evidence of another role */ return false; }
+      for (const id of active || []) {
+        if (String(id) === sid) continue;
+        let session = null;
+        try {
+          session = await engine.getSession(id);
+        } catch { continue; /* a session the engine cannot describe does not prove another role is active */ }
+        if (session && projectDirKey(session.directory) === dir) return true;
+      }
+      return false;
+    },
     // A timer's wake starts a turn nobody typed, so it gets the same watcher a send
     // does — with the window its own model's provider deserves.
     watch: (sessionId, dir, since, opts) => apiRef?.watchTurn?.(sessionId, dir, since, opts),
@@ -893,7 +928,10 @@ async function main() {
       // wake is due (`retired`), which is a better place to judge it: the turn just
       // ended, so a session deleted a second ago is the only case that matters and
       // `fire` already answers it.
-      timers.observe(sessionId, messages, { dir: session?.directory || '' });
+      timers.observe(sessionId, messages, {
+        dir: session?.directory || '',
+        internal: session?.internal === true,
+      });
       // A finished turn is where the Architect's requests for work are
       // picked up. Nothing is awaited: the worker reports back on its own.
       await runner.handleTurn(sessionId, messages);

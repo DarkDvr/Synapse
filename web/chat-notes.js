@@ -269,9 +269,9 @@ export function timerClock(part, timer = null, gone = null) {
   if (state === 'replaced') {
     return '<span class="tool-lease-clock is-ended" title="A newer timer call replaced this one — this wake will not happen">replaced</span>';
   }
-  // The run it belonged to was over when it came due, so nothing was sent.
+  // The run or role it belonged to stopped waiting for it, so nothing was sent.
   if (state === 'expired') {
-    return '<span class="tool-lease-clock is-ended" title="It came due after the run it belonged to had ended, so nothing was sent">expired</span>';
+    return '<span class="tool-lease-clock is-ended" title="The run or role it belonged to stopped waiting for it, so nothing was sent">expired</span>';
   }
   const at = base + minutes * 60_000;
   // Armed, or not yet armed because the turn it was set in is still running: both are

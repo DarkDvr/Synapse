@@ -432,6 +432,136 @@ test('a session whose run is over is not woken', async () => {
   }
 });
 
+test('a worker timer is spent as soon as its run ends', async () => {
+  const file = tmpFile();
+  const engine = fakeEngine();
+  const timers = createTimers({ engine, file });
+  try {
+    const rec = timers.observe('worker', transcript(Date.now()), { dir: 'F:/p', internal: true });
+    assert.ok(rec, 'the worker timer was not armed');
+    assert.equal(timers.list().length, 1);
+    assert.equal(timers.expire('worker', 'the run it belonged to is over'), true);
+    assert.equal(timers.list().length, 0, 'the timer outlived the run');
+    assert.deepEqual(timers.state().recent.map((r) => [r.callId, r.state]), [[rec.callId, 'expired']]);
+    assert.equal(await timers.fire('worker'), false, 'a spent worker timer still fired');
+    assert.equal(engine.sent.length, 0, 'the retired worker was woken');
+    assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).timers.length, 0, 'the file kept the timer');
+    // The same call read again by a later turn must not arm itself once more.
+    assert.equal(timers.observe('worker', transcript(Date.now()), { dir: 'F:/p', internal: true }), null);
+    assert.equal(timers.list().length, 0);
+  } finally {
+    timers.stop();
+  }
+});
+
+test('a worker timer is not armed once its session is retired', () => {
+  const timers = createTimers({ engine: fakeEngine(), file: tmpFile(), retired: (id) => id === 'worker' });
+  try {
+    assert.equal(timers.observe('worker', transcript(Date.now()), { dir: 'F:/p', internal: true }), null);
+    assert.equal(timers.list().length, 0);
+    assert.deepEqual(timers.state().recent.map((r) => r.state), ['expired']);
+  } finally {
+    timers.stop();
+  }
+});
+
+test('a worker run starting clears the project chat timer, not another project’s', () => {
+  const timers = createTimers({ engine: fakeEngine(), file: tmpFile() });
+  try {
+    timers.observe('chat', transcript(Date.now(), { id: 'chat-call' }), { dir: 'F:/p' });
+    timers.observe('other', transcript(Date.now(), { id: 'other-call' }), { dir: 'F:/q' });
+    assert.equal(timers.expireDir('F:/p', 'a worker run started in the project'), 1);
+    assert.deepEqual(timers.list().map((t) => t.sessionId), ['other']);
+    assert.deepEqual(timers.state().recent.map((r) => [r.callId, r.state]), [['chat-call', 'expired']]);
+  } finally {
+    timers.stop();
+  }
+});
+
+test('a chat timer is not armed while a worker run is active', () => {
+  const timers = createTimers({
+    engine: fakeEngine(),
+    file: tmpFile(),
+    workerBusy: (dir) => dir === 'F:/p',
+  });
+  try {
+    assert.equal(timers.observe('chat', transcript(Date.now()), { dir: 'F:/p' }), null);
+    assert.equal(timers.list().length, 0);
+    assert.deepEqual(timers.state().recent.map((r) => r.state), ['expired']);
+  } finally {
+    timers.stop();
+  }
+});
+
+test('a worker wake due during another role’s turn waits; a chat timer gives up', async () => {
+  const engine = fakeEngine();
+  let busy = true;
+  const timers = createTimers({ engine, file: tmpFile(), otherRoleActive: async () => busy });
+  try {
+    timers.observe('worker', transcript(Date.now(), { id: 'worker-call' }), { dir: 'F:/p', internal: true });
+    assert.equal(await timers.fire('worker'), false, 'the worker was woken during another role’s turn');
+    assert.equal(engine.sent.length, 0);
+    assert.equal(timers.list().length, 1, 'the worker timer was dropped instead of waiting');
+    busy = false;
+    assert.equal(await timers.fire('worker'), true, 'the worker wake did not run after the other turn');
+    assert.equal(engine.sent.length, 1);
+    assert.equal(timers.list().length, 0);
+
+    busy = true;
+    timers.observe('chat', transcript(Date.now(), { id: 'chat-call' }), { dir: 'F:/p' });
+    assert.equal(await timers.fire('chat'), false, 'the chat timer woke the Architect during a worker turn');
+    assert.equal(timers.list().length, 0, 'the chat timer persisted across the worker turn');
+    assert.deepEqual(timers.state().recent.map((r) => [r.callId, r.state]), [['worker-call', 'woke'], ['chat-call', 'expired']]);
+    assert.equal(engine.sent.length, 1, 'the chat timer sent a wake');
+  } finally {
+    timers.stop();
+  }
+});
+
+test('a worker timer never survives a restart', async () => {
+  const file = tmpFile();
+  const at = Date.now();
+  const due = at + 10 * 60_000;
+  fs.writeFileSync(file, JSON.stringify({
+    version: 2,
+    timers: [
+      { sessionId: 'worker', dir: 'F:/p', callId: 'worker-call', comment: 'worker', due, at, internal: true },
+      { sessionId: 'legacy', dir: 'F:/p', callId: 'legacy-call', comment: 'legacy', due, at },
+      { sessionId: 'chat', dir: 'F:/p', callId: 'chat-call', comment: 'chat', due, at },
+    ],
+    recent: [],
+  }), 'utf8');
+  const engine = {
+    ...fakeEngine(),
+    getSession: async (id) => ({ internal: id === 'legacy', directory: 'F:/p' }),
+  };
+  const timers = createTimers({ engine, file });
+  try {
+    const kept = await timers.boot();
+    assert.equal(kept, 1, 'the boot kept a worker timer');
+    assert.deepEqual(timers.list().map((t) => t.sessionId), ['chat']);
+    assert.deepEqual(
+      timers.state().recent.filter((r) => r.state === 'expired').map((r) => r.callId).sort(),
+      ['legacy-call', 'worker-call'],
+    );
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).timers.map((t) => t.sessionId), ['chat']);
+  } finally {
+    timers.stop();
+  }
+});
+
+test('worker timers are retired with the run and cleared when another role starts', () => {
+  const root = path.resolve(import.meta.dirname, '..');
+  const runs = fs.readFileSync(path.join(root, 'src', 'runs.js'), 'utf8');
+  const index = fs.readFileSync(path.join(root, 'src', 'index.js'), 'utf8');
+  assert.match(runs, /emit\('run\.finished', \{[\s\S]{0,240}?sessionId: worker\?\.id/, 'the run-finished event does not name the worker session');
+  assert.match(index, /timers\?\.expire\(ev\.sessionId, 'the run it belonged to is over'\)/);
+  assert.match(index, /timers\?\.expireDir\(ev\.dir, 'a worker run started in the project'\)/);
+  assert.match(index, /timers\.observe\(sessionId, messages, \{[\s\S]{0,120}?internal: session\?\.internal === true/);
+  assert.match(index, /workerBusy:/);
+  assert.match(index, /otherRoleActive:/);
+});
+
 test('a folder being cleared takes its timers with it', () => {
   const timers = createTimers({ engine: fakeEngine(), file: tmpFile() });
   try {

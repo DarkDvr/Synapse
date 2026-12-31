@@ -153,6 +153,43 @@ report it never wrote.
 
 The one thing that fires is `src/timers.js`, never the run loop: one clock, one wake.
 
+## The role owns the timer (31 Dec)
+
+A timer belongs to the role that set it, not only to a session id or a project. In
+Single there is one chat, so the old behaviour is unchanged. In Multi:
+
+- **A worker's timer ends with its run.** The run holds the project open while it waits
+  for the wake (`waitForIdle`), but if the run ends — completed, failed, stopped or its
+  check failed — the timer has no role left to wake. `run.finished` now names the worker
+  session, and `timers.expire` drops its timer at once and records `expired`. `observe`
+  also refuses to arm a timer for a session that is already retired. Boot drops every
+  armed timer marked for an internal worker session (and checks the engine for timers
+  saved before that mark existed), because a worker run does not survive a restart.
+  The 31 Dec incident: Coder 1 set a ten-minute timer at 20:40; its run ended 18 s later;
+  the timer stayed armed and on the rail until 20:50, when `fire` finally noticed the
+  session was retired. It never woke the worker — the retirement guard already stopped
+  that — but it promised a wake that could not happen and held Auto-Shutdown for ten
+  minutes.
+- **A chat timer does not survive into a worker run.** When a worker run starts in a
+  project, that project's pending timers are expired. A chat timer is also not armed
+  while a worker run is active, so the Architect's wait cannot wake it in the middle of
+  a worker's turn.
+- **A wake due during another role's turn does not fire into it.** A chat timer is
+  expired. A worker's timer waits in two-second checks until the other role's turn ends,
+  then sends its wake: the worker's run is still alive and waiting, and only the send is
+  held back. The check uses the runner's live worker runs and the engine's active-session
+  list, not a second clock.
+
+## What else has memory
+
+The other MCP tools were checked for the same kind of persistence: `lease` lives only in
+that run's `waitForIdle` and never schedules anything; `delegate` is a request the runner
+handles on the turn that ended; questions, forms and permissions block their own session;
+imagegen, screen, browser, search and skills hold no future wake. A background shell's
+completion is an engine synthetic message, and the harness already cuts any turn a retired
+worker session starts from one (`execution.started` in `src/index.js`). The timer was the
+one tool that armed a future wake, and its role scope is now explicit.
+
 ## Restart
 
 The armed set is `data/timers.json`, so an overnight wait survives a restart.
@@ -176,8 +213,9 @@ The armed set is `data/timers.json`, so an overnight wait survives a restart.
   Removing the last exchange drops the timer that exchange set — the card goes with the
   messages, and a wake with nothing to cancel it is worse than no wake.
 - The run it belonged to is over: a worker's session is retired when its run ends, and
-  waking it would start a turn nobody is watching (the harness cuts those). The card
-  says **expired**, not "woke", because nothing was sent.
+  its timer is dropped at once by `expire` rather than left counting until due. Waking
+  it would start a turn nobody is watching (the harness cuts those). The card says
+  **expired**, not "woke", because nothing was sent.
 - **The operator cancels it, and that is final.** The armed set is not the last word:
   `observe` reads the newest timer call out of the transcript after *every* finished
   turn, so a cancelled call would be armed again by the next turn, and would wake the

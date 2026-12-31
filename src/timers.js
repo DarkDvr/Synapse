@@ -21,6 +21,9 @@ const MAX_MS = 24 * 60 * 60 * 1000;
 // for a few hours and noise after that: a download checked by a chat two days old
 // is not a fact the operator wants a turn spent on.
 const LATE_AT_BOOT_MS = 6 * 60 * 60 * 1000;
+// A worker's wake that comes due while another role is executing waits for that
+// turn to end. Short enough to be prompt, long enough not to poll hard.
+const ROLE_WAIT_MS = 2000;
 
 /** The engine namespaces an MCP tool, so `synapse-timer_timer` ends in `_timer`. */
 const TIMER_RE = /(^|[_:])timer$/i;
@@ -105,6 +108,9 @@ export function wakeText(rec, at = Date.now()) {
  * @param {object} [deps.log]   the `app` channel
  * @param {string} deps.file    where the armed set is kept across a restart
  * @param {(sessionId: string) => boolean} [deps.retired]  is this session a run that is over?
+ * @param {(dir: string) => boolean} [deps.workerBusy]  is a worker run active in this project?
+ * @param {(rec: object) => Promise<boolean>} [deps.otherRoleActive]  is another role of the
+ *   project executing a turn right now?
  * @param {(ev: object) => void} [deps.notify]  tell the page the armed set changed
  * @param {(req: object) => Promise<object|null>} [deps.waitForServer]  take the local
  *   server's one-turn lease before a wake, waiting in the queue; null means the wait
@@ -113,7 +119,7 @@ export function wakeText(rec, at = Date.now()) {
  *   the wake never became a turn
  * @param {() => number} [deps.now]  injectable clock, for the tests
  */
-export function createTimers({ engine, log, file, retired = null, notify = null, watch = null, localServerFor = () => null, waitForServer = null, releaseServer = null, now = () => Date.now() } = {}) {
+export function createTimers({ engine, log, file, retired = null, workerBusy = () => false, otherRoleActive = null, notify = null, watch = null, localServerFor = () => null, waitForServer = null, releaseServer = null, now = () => Date.now() } = {}) {
   const armed = new Map(); // sessionId -> { sessionId, dir, callId, comment, note, due, at, askedAt, handle }
   // What became of the ones that left the armed set, by call id: `woke` or `cancelled`.
   // The page needs it to tell "cancelled" from "waiting for the turn to end" — a call
@@ -161,8 +167,8 @@ export function createTimers({ engine, log, file, retired = null, notify = null,
 
   function save() {
     try {
-      const timers = [...armed.values()].map(({ sessionId, dir, callId, comment, note, due, at, askedAt }) => ({
-        sessionId, dir, callId, comment, note, due, at, askedAt,
+      const timers = [...armed.values()].map(({ sessionId, dir, callId, comment, note, due, at, askedAt, internal }) => ({
+        sessionId, dir, callId, comment, note, due, at, askedAt, internal,
       }));
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, `${JSON.stringify({ version: 2, timers, recent: recentList() }, null, 2)}\n`, 'utf8');
@@ -176,6 +182,17 @@ export function createTimers({ engine, log, file, retired = null, notify = null,
     rec.handle = setTimeout(() => { fire(rec.sessionId, rec.callId); }, Math.min(delay, MAX_MS));
     // A pending wake must not keep a stopping server alive.
     rec.handle.unref?.();
+  }
+
+  /** Another role is executing; try this worker's wake again once its turn ends. */
+  function scheduleRoleWait(rec) {
+    if (rec.handle) clearTimeout(rec.handle);
+    rec.handle = setTimeout(() => { fire(rec.sessionId, rec.callId); }, ROLE_WAIT_MS);
+    rec.handle.unref?.();
+    if (!rec.waitingForRole) {
+      rec.waitingForRole = true;
+      log?.info(`timer in ${rec.sessionId}: another role is executing; the wake waits for its turn to end`);
+    }
   }
 
   /** Arm, replace or re-arm one session's timer. One wait at a time, like a lease. */
@@ -198,6 +215,12 @@ export function createTimers({ engine, log, file, retired = null, notify = null,
       due,
       at,
       askedAt: Number(entry.askedAt) || 0,
+      // A worker's session is retired with its run; its timer must not outlive it.
+      // A chat's timer may wait between its own turns, but not across a worker run.
+      internal: entry.internal === true,
+      // Set on the first deferral while another role is executing, so the log says
+      // it once instead of on every retry.
+      waitingForRole: false,
       // Only the boot re-arm sets this: it is the one path that knows the timer came
       // due while Synapse was off, and the wake says so. Not saved — it describes this
       // particular arming, not the timer.
@@ -226,6 +249,38 @@ export function createTimers({ engine, log, file, retired = null, notify = null,
     if (why) log?.info(`timer in ${key} dropped: ${why}`);
     changed('dropped');
     return true;
+  }
+
+  /**
+   * End one armed timer because the role or run it belonged to is no longer waiting
+   * for it. This is not a cancel by the operator and not a wake: the card says
+   * "expired", and no message is sent.
+   */
+  function expireRecord(rec, why = '') {
+    if (!rec || armed.get(rec.sessionId) !== rec) return false;
+    if (rec.handle) clearTimeout(rec.handle);
+    armed.delete(rec.sessionId);
+    remember(rec.callId, 'expired');
+    if (why) log?.info(`timer in ${rec.sessionId} expired: ${why}`);
+    changed('due');
+    return true;
+  }
+
+  /** The run that owned this session is over (or its role has handed over). */
+  function expire(sessionId, why = '') {
+    return expireRecord(armed.get(String(sessionId || '')), why);
+  }
+
+  /** Every timer in a project expires when another role takes a turn there. */
+  function expireDir(dir, why = '') {
+    const key = String(dir || '').replace(/[\\/]+$/, '').toLowerCase();
+    if (!key) return 0;
+    let dropped = 0;
+    for (const rec of [...armed.values()]) {
+      if (String(rec.dir || '').replace(/[\\/]+$/, '').toLowerCase() !== key) continue;
+      if (expireRecord(rec, why)) dropped += 1;
+    }
+    return dropped;
   }
 
   /**
@@ -311,6 +366,23 @@ export function createTimers({ engine, log, file, retired = null, notify = null,
       changed('due');
       return false;
     }
+    const anotherRole = async () => {
+      if (!otherRoleActive) return false;
+      try {
+        return (await otherRoleActive(rec)) === true;
+      } catch { /* an engine that cannot answer is not evidence of another role */ return false; }
+    };
+    // A timer belongs to the role that set it and must not send a wake into another
+    // role's turn. A chat's timer is spent when that happens; a worker's active run is
+    // still waiting for its wake, so it tries again when the other turn ends.
+    if (await anotherRole()) {
+      if (!rec.internal) {
+        expireRecord(rec, 'another role is executing in the project');
+        return false;
+      }
+      scheduleRoleWait(rec);
+      return false;
+    }
     // Which window this wake's turn gets, and whether it has to take a turn's place on
     // a local server. Read before the send so the clock starts when the turn does. A
     // worker's session is already watched by the run that owns it — a second watcher
@@ -357,6 +429,13 @@ export function createTimers({ engine, log, file, retired = null, notify = null,
         remember(rec.callId, 'expired');
         changed('due');
         releaseServer?.(rec.sessionId);
+        return false;
+      }
+      // The other role may have started while this wake waited for the local server.
+      if (await anotherRole()) {
+        releaseServer?.(rec.sessionId);
+        if (rec.internal || internal) scheduleRoleWait(rec);
+        else expireRecord(rec, 'another role is executing in the project');
         return false;
       }
     }
@@ -442,7 +521,7 @@ export function createTimers({ engine, log, file, retired = null, notify = null,
    * late, straight after a compaction (13 Dec, reported as "compaction resurrected a
    * timer"). A turn is the run of messages after the second-to-last `idle`.
    */
-  function observe(sessionId, messages, { dir = '' } = {}) {
+  function observe(sessionId, messages, { dir = '', internal = false } = {}) {
     const list = Array.isArray(messages) ? messages : [];
     let end = -1;
     for (let i = list.length - 1; i >= 0; i -= 1) {
@@ -482,6 +561,19 @@ export function createTimers({ engine, log, file, retired = null, notify = null,
       );
       return null;
     }
+    // A worker's session belongs to one run. Once that run is over, or once another
+    // role is executing in its project, this call must not arm a wake that would
+    // start a turn nobody owns. The turn can still end normally; the card says expired.
+    if (retired?.(sessionId)) {
+      remember(call.callId, 'expired');
+      log?.info(`timer in ${sessionId} not armed: the run it belonged to is over`);
+      return null;
+    }
+    if (!internal && workerBusy(dir)) {
+      remember(call.callId, 'expired');
+      log?.info(`timer in ${sessionId} not armed: a worker run is active in the project`);
+      return null;
+    }
     const base = call.at || now();
     const woken = list.some(
       (m) =>
@@ -507,6 +599,7 @@ export function createTimers({ engine, log, file, retired = null, notify = null,
       comment: call.comment,
       due,
       askedAt: base,
+      internal,
     });
   }
 
@@ -538,6 +631,15 @@ export function createTimers({ engine, log, file, retired = null, notify = null,
         );
         continue;
       }
+      // A worker's session is single-use and belongs to a run that does not survive
+      // a restart. Keeping its timer would let a dead role wake later, including
+      // while another role is turning. The mode is also checked from the engine for
+      // timers saved before this field existed.
+      if (rec.internal === true) {
+        remember(rec.callId, 'expired');
+        log?.info(`timer in ${rec.sessionId} dropped at boot: a worker run does not survive a restart`);
+        continue;
+      }
       if (askable) {
         try {
           await engine.getMessages(rec.sessionId);
@@ -547,8 +649,17 @@ export function createTimers({ engine, log, file, retired = null, notify = null,
           log?.info(`timer in ${rec.sessionId} dropped at boot: the session is gone`);
           continue;
         }
+        let sessionInfo = null;
+        try {
+          if (typeof engine.getSession === 'function') sessionInfo = await engine.getSession(rec.sessionId);
+        } catch { /* keep the old answer when the session cannot be read */ }
+        if (sessionInfo?.internal === true) {
+          remember(rec.callId, 'expired');
+          log?.info(`timer in ${rec.sessionId} dropped at boot: a worker run does not survive a restart`);
+          continue;
+        }
       }
-      arm({ ...rec, lateAtBoot: now() - due >= 60_000 });
+      arm({ ...rec, internal: false, lateAtBoot: now() - due >= 60_000 });
       kept += 1;
     }
     if (saved.timers.length) log?.info(`timers after restart: ${kept} of ${saved.timers.length} kept`);
@@ -573,5 +684,5 @@ export function createTimers({ engine, log, file, retired = null, notify = null,
     return { timers: list(), recent: recentList() };
   }
 
-  return { observe, arm, fire, cancel, addNote, drop, dropDir, boot, stop, list, state };
+  return { observe, arm, fire, cancel, addNote, drop, dropDir, expire, expireDir, boot, stop, list, state };
 }

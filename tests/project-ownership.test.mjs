@@ -35,5 +35,6 @@ test('turn-end wiring parks the lease and settles only after the runner has acce
   assert.match(index, /engine\.getSession\(endedSession\)\)\?\.directory/, 'session events without a location resolve their project from the session');
   assert.doesNotMatch(index, /executionInterrupted[^\n]*settleProject/, 'a permission refusal interrupt is not project completion');
   assert.match(index, /if \(runner\.working\(dir\)\) return/);
-  assert.match(index, /if \(ev\?\.kind === 'run' && ev\.type === 'run\.finished'\) \{[\s\S]{0,80}settleProject/);
+  assert.match(index, /if \(ev\?\.kind === 'run' && ev\.type === 'run\.finished'\) \{[\s\S]{0,500}settleProject/);
+  assert.match(index, /timers\?\.expire\(ev\.sessionId, 'the run it belonged to is over'\)/, 'a finished worker run also retires its timer');
 });
