@@ -3321,17 +3321,15 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       // takes, so it is emptied first: a private project's work should not be
       // readable from the bin.
       const emptiedScratch = fs.existsSync(current.directory) && emptyProjectScratch(current.directory);
-      // The conversations go **before** the folder (moved here 3 Dec). The engine keeps
-      // a location loaded for a project that has served a turn, and a loaded location
-      // holds the directory open: the Recycle Bin then refuses with "being used". Worse,
-      // the page's own poll reloads the location the moment it is evicted, so an open
-      // chat in the project re-locks the folder between two attempts — six deletes in a
-      // row succeeded on empty test projects and this one failed twice on a project with
-      // history (measured 3 Dec: the engine released it at 11:00:47 and the folder was
-      // still locked at 11:01:00). Deleting the sessions first is what makes the release
-      // stick. If the recycle then fails the project stays registered with its folder
-      // intact and no chat, which a second delete fixes; the other order left a project
-      // that could never be deleted at all.
+      // The folder is recycled **before** its conversations are deleted (31 Dec). The
+      // engine keeps a location loaded for a project that has served a turn, and a
+      // loaded location holds the directory open, so the location is released first.
+      // The page closes the project's chat before asking for the delete, so its poll
+      // cannot reload the location during the move (web/project-menu.js). The old
+      // order closed the chats first, which made the release stick but meant a refused
+      // folder move left the project on the rail with an empty conversation. A lock now
+      // leaves both the folder and the chat intact; the sessions go only once the
+      // folder is safely in the Recycle Bin.
       const dropped = new Set();
       const dropSessions = async () => {
         for (const s of sessions) {
@@ -3351,8 +3349,8 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       if (fs.existsSync(current.directory)) {
         // The engine holds a location "loaded" once it has served a turn there,
         // and that handle is what made a finished project's folder undeletable
-        // until Synapse was stopped. Release it before the folder moves.
-        await dropSessions();
+        // until Synapse was stopped. Release it before the folder moves; the chats
+        // stay in the engine until the folder is safely in the bin.
         let released = false;
         try {
           released = (await engine.evictLocation?.(current.directory)) === true;
@@ -3362,7 +3360,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
         if (!released) {
           // It stays loaded when a turn is still using it. Say so in the log: the next
           // person to read this needs to know it was the engine, not a stray program.
-          app.warn(`${current.name}: the engine still lists ${current.directory} after closing its chats`);
+          app.warn(`${current.name}: the engine still lists ${current.directory} after the delete asked it to release the folder`);
         }
         const allowed = mayRecycleFolder(current.directory, { projectsRoot: PROJECTS_ROOT, harness: ROOT });
         if (!allowed.ok) {
@@ -3421,10 +3419,10 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
               'suspects are a command a model left running in that folder, a browser showing a file ' +
               'from it, Explorer, or a scanner.'
             : 'Synapse\'s own engine is still holding the folder: it kept the project loaded even after ' +
-              'its chats were closed, which is what a turn still finishing in it looks like.';
+              'Synapse asked it to let go, which is what a turn still finishing in it looks like.';
           const e = new Error(
             `could not move ${current.directory} to the Recycle Bin: ${lastError.message} ` +
-              `${held} Nothing was deleted and the project is still here, so try again in a moment.`,
+              `${held} The project and its conversation are still here, so try again in a moment.`,
           );
           e.status = 423; // locked
           throw refuse(e.message, 423);
@@ -3452,9 +3450,8 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       } catch (err) {
         app.warn(`could not remove the scratch folder of a deleted project: ${err.message}`);
       }
-      // The conversations were closed before the folder moved, so that the engine would
-      // let go of it; this is the second call, for a project whose folder was already
-      // gone (the chats are the only thing left to delete).
+      // The folder is gone (or was already gone), so the conversations can go now too.
+      // Deleting them after a successful move means a failed move never costs the chat.
       await dropSessions();
       // The engine's store keeps the project's row and the shell output written
       // for it; both outlived a delete on 16 Nov, so they go with the project.

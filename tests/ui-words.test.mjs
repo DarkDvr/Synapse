@@ -91,6 +91,17 @@ contract('the project menu’s Delete is wired to a client path that exists', ()
   assert.match(js, /api\('DELETE', `\/api\/projects\//);
 });
 
+contract('a refused delete says why and does not cost the chat', () => {
+  const js = read('web/project-menu.js');
+  const start = js.indexOf('export async function removeProject');
+  const end = js.indexOf('export function recycleReason', start);
+  const fn = js.slice(start, end);
+  const close = fn.indexOf('wired.showNothing();');
+  const del = fn.indexOf("await api('DELETE'");
+  assert.ok(close > -1 && close < del, 'the chat is closed before the delete is requested, not after');
+  assert.match(fn, /openError\('Could Not Delete The Project', recycleReason\(err\.message\)\)/, 'a refused delete is shown');
+});
+
 contract('a permission chip is keyed by the tool call, never the request', () => {
   const js = read('web/app.js');
   assert.match(js, /permissionDecisions\?\.set\(decided\.toolCallId/);
@@ -838,6 +849,9 @@ contract('a locked folder says what is really holding it', async () => {
   assert.match(text, /Something else on the machine/, 'it names the real class of holder');
   assert.match(text, /Nothing was deleted/, 'and says the project is safe');
   assert.doesNotMatch(text, /close this project's chat/i, 'the old dead-end advice is gone');
+  const legacy = recycleReason('Exception calling "DeleteDirectory" with "3" argument(s): "This function is not supported on this system"');
+  assert.match(legacy, /something may still be holding it open/, 'the misleading legacy message is explained');
+  assert.match(legacy, /Nothing was deleted/, 'and the project is still safe');
 });
 
 contract('a reconnecting page re-reads the remote switch', () => {

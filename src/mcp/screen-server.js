@@ -19,7 +19,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { SCRIPT as SCREEN_SCRIPT, INPUT_SCRIPT } from '../desktop/paths.js';
-import { CONFIG_FILE } from '../paths.js';
+import { DATA_DIR, CONFIG_FILE } from '../paths.js';
 import { formatWindows, minimizedNote, pickWindow, matchWindows, replacementWindow } from '../desktop/windows-list.js';
 import { windowFor } from '../desktop/window-target.js';
 import { shotDir } from '../browser/artifacts.js';
@@ -28,6 +28,10 @@ import { TOOLS } from './screen-tools.js';
 const PROTOCOL_VERSION = '2024-11-05';
 const START_DIR = process.cwd();
 const SHOTS = shotDir();
+// The engine starts this server with the project as its working directory. A process
+// whose cwd is inside a folder keeps that folder undeletable on Windows, so step out
+// after taking the paths the tool needs; it holds nothing of the project after this.
+try { process.chdir(DATA_DIR); } catch { /* the harness folder exists; nothing to do */ }
 
 function send(message) {
   process.stdout.write(`${JSON.stringify(message)}\n`);

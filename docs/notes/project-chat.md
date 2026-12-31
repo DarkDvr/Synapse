@@ -435,7 +435,17 @@ it, and the conversation lives in the engine keyed by directory. So:
   plus one `UPDATE` of `session_v2.directory`). Refused while a session in that project
   is mid-turn, and refused for a name Windows cannot create.
 - **Deleting takes everything**: the chat, the folder, the plan. It is refused while
-  the project is working.
+  the project is working. The folder goes to the Recycle Bin **before** its sessions
+  are deleted: a lock leaves the project and its conversation intact, and the page
+  opens the error popup with the reason instead of doing nothing. The chat is closed
+  in the page before the delete request, so its poll cannot reload the engine
+  location the delete just evicted. **Every MCP server leaves the project folder at
+  start-up** (to `data\`) after taking any project path it needs: a process whose
+  working directory is inside a folder keeps it undeletable on Windows. Seven of the
+  ten servers did not step out until 31 Dec 2026, when a recently used project failed
+  in the Recycle Bin with "This function is not supported on this system" while
+  projects whose servers were not running deleted. The legacy recycle call reports
+  several lock failures badly; `recycleReason` explains that wording to the operator.
 - **Wiping a folder is a cleanse, not only a delete.** "Delete Folder And Start Fresh"
   exists because a reused name resolves to the same path, so the folder, its plan and
   its conversation are all still there. Clearing only the files was not enough: a

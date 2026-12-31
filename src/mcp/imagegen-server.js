@@ -14,7 +14,7 @@
 // stdout carries JSON-RPC and nothing else. All logging goes to stderr.
 import fs from 'node:fs';
 import path from 'node:path';
-import { PROJECTS_ROOT, CONFIG_FILE, IMAGE_WORKFLOW_FILE, IMAGE_EDIT_WORKFLOW_FILE } from '../paths.js';
+import { DATA_DIR, PROJECTS_ROOT, CONFIG_FILE, IMAGE_WORKFLOW_FILE, IMAGE_EDIT_WORKFLOW_FILE } from '../paths.js';
 import {
   renderImage,
   resolveReferences,
@@ -56,6 +56,10 @@ const RESOURCE_RENEW_MS = 60 * 1000;
 const PROTOCOL_VERSION = '2024-11-05';
 const PROJECT_ROOT = path.resolve(process.cwd());
 const IN_PROJECT = PROJECT_ROOT.toLowerCase().startsWith(`${path.resolve(PROJECTS_ROOT).toLowerCase()}${path.sep}`);
+// The engine starts this server with the project as its working directory. A process
+// whose cwd is inside a folder keeps that folder undeletable on Windows, so step out
+// after taking the path the tool needs; it holds nothing of the project after this.
+try { process.chdir(DATA_DIR); } catch { /* the harness folder exists; nothing to do */ }
 
 const LORAS_SCHEMA = {
   type: 'array',

@@ -76,12 +76,11 @@ test('bin\\ is measured, not assumed', () => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-// The engine holds a project loaded once it has served a turn there, and a loaded
-// location keeps a handle on the folder — so the Recycle Bin refuses with "being
-// used" and Synapse used to blame "something else on the machine" for its own handle
-// (3 Dec: the engine released the location at 11:00:47 and the folder was still
-// locked at 11:01:00, while six empty test projects deleted without trouble).
-test('the chats are closed before the folder is recycled', () => {
+// A failed folder move used to leave the project on the rail with no chat: the sessions
+// were deleted first so the engine would let go of the folder (3 Dec), and deleting them
+// is what lost the conversation when the Recycle Bin then refused the folder. The
+// folder goes first now; the chats are closed only after it is in the bin.
+test('the folder is recycled before its chats are deleted', () => {
   const src = fs.readFileSync(path.join(process.cwd(), 'src/api.js'), 'utf8');
   const at = src.indexOf('deleteProject: async (id, body)');
   const body = src.slice(at, src.indexOf('if (wasPrivate) {', at));
@@ -89,8 +88,9 @@ test('the chats are closed before the folder is recycled', () => {
   const firstClose = body.indexOf('await dropSessions();');
   const recycle = body.indexOf('await recycleFolder(current.directory);');
   assert.ok(drop > -1 && firstClose > -1 && recycle > -1, 'the delete keeps its three steps');
-  assert.ok(firstClose < recycle, 'the chats are closed after the folder is moved, so the engine holds it');
-  // And the report says which of the two it was, instead of blaming the machine.
+  assert.ok(recycle < firstClose, 'the chats go only after the folder is in the Recycle Bin');
+  // And a failure keeps both the project and its conversation on the rail.
+  assert.match(body, /The project and its conversation are still here/);
   assert.match(body, /Synapse\\'s own engine is still holding the folder/);
   assert.match(body, /Synapse let go of the folder, so a file in it is open in something else/);
 });

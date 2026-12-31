@@ -12,6 +12,7 @@ import { esc, fmtBytes } from './format.js';
 import { $ } from './dom.js';
 import { api } from './api.js';
 import { toast } from './toast.js';
+import { openError } from './dialog.js';
 import {
   loadProjects,
   openProjectChat,
@@ -233,16 +234,22 @@ export async function removeProject(id) {
       : undefined,
   });
   if (!ok) return;
+  // Close the chat before asking the server to delete. The page polls a shown chat,
+  // and that poll reloads the engine's location and re-locks the folder the delete is
+  // trying to move. A refused delete leaves the chat in the engine, so reopening the
+  // project from the rail brings it back.
+  if (projectOf(state.sessionId)?.id === id) wired.showNothing();
   try {
     await api('DELETE', `/api/projects/${encodeURIComponent(id)}`, {
       binConfirmed: Boolean(ok.deliverables),
     });
-    // The chat belongs to the project just deleted: closing it is the point of
-    // the action, not a second piece of news. Empty the view first.
-    if (projectOf(state.sessionId)?.id === id) wired.showNothing();
     await loadProjects();
   } catch (err) {
-    /* A refused delete is not a notice; the folder stays in the rail. */
+    // A refused delete used to be swallowed here, which looked exactly like the menu
+    // doing nothing (31 Dec). Say why, and refresh the rail in case the folder still
+    // went somewhere while the chat stayed behind.
+    openError('Could Not Delete The Project', recycleReason(err.message));
+    await loadProjects().catch(() => {});
   }
 }
 
@@ -253,8 +260,13 @@ export function recycleReason(message) {
   // and it says nothing about who holds it. The old sentence told the operator to close
   // the project's chat, which is not what holds a folder (a browser showing a file from
   // it, Explorer, or a scanner is) and cannot be done from the rail anyway (13 Nov).
+  // The legacy recycle call also reports several failures as "This function is not
+  // supported on this system"; that is another way of saying the folder would not move.
   if (/being used|holding the folder|in use|being used by another process/i.test(text)) {
-    return 'Something else on the machine is still holding that folder — a dev server a model started there, a browser showing a file from it, or a scanner. Nothing was deleted; try again in a moment.';
+    return 'Something else on the machine is still holding that folder — a dev server a model started there, a browser showing a file from it, or a scanner. Nothing was deleted; the project and its conversation are still here — try again in a moment.';
+  }
+  if (/not supported on this system|system call level is not correct/i.test(text)) {
+    return 'Windows could not move that folder to the Recycle Bin — something may still be holding it open. Nothing was deleted; the project and its conversation are still here — close any program using the folder and try again.';
   }
   if (/denied/i.test(text)) return 'Windows would not let go of that folder — a file inside it may be open in another program. Close it and try again.';
   if (/not found|cannot find/i.test(text)) return 'The folder had already been moved or deleted.';

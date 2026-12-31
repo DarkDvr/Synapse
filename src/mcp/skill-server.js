@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import { spawn } from 'node:child_process';
-import { PROJECTS_ROOT } from '../paths.js';
+import { DATA_DIR, PROJECTS_ROOT } from '../paths.js';
 import { webSearch, formatResults } from '../search.js';
 
 const PROTOCOL_VERSION = '2024-11-05';
@@ -20,6 +20,10 @@ const IN_PROJECT = PROJECT_ROOT.toLowerCase().startsWith(`${path.resolve(PROJECT
 const CANON = path.join(PROJECT_ROOT, '.project', 'skills');
 const LEGACY = path.join(PROJECT_ROOT, '.skills');
 const ROOTS = [CANON, LEGACY];
+// The engine starts this server with the project as its working directory. A process
+// whose cwd is inside a folder keeps that folder undeletable on Windows, so step out
+// after taking the project path; every later path is built from that absolute root.
+try { process.chdir(DATA_DIR); } catch { /* the harness folder exists; nothing to do */ }
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/;
 
 const HELP = `Project skills only: this server reads and writes this project's .project/skills (and legacy .skills); it never reads Synapse's shipped skills or another project.

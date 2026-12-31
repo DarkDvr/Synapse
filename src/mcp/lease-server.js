@@ -12,6 +12,12 @@
 //
 // stdout carries JSON-RPC and nothing else. All logging goes to stderr.
 import { LONG_COMMAND_MINUTES } from '../long-command.js';
+import { DATA_DIR } from '../paths.js';
+
+// The engine starts every MCP server with the project as its working directory. A
+// process whose cwd is inside a folder keeps that folder undeletable on Windows, so
+// this server steps out at once; it needs nothing from the project.
+try { process.chdir(DATA_DIR); } catch { /* the harness folder exists; nothing to do */ }
 
 const PROTOCOL_VERSION = '2024-11-05';
 
