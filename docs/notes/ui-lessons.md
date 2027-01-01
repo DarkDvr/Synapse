@@ -370,7 +370,11 @@ clock and picker joined into one row.
   instead of pushing a second one. A file-only steer has no sentence: the tag and
   its chip are the whole line, and it is still a steer. `steerLine()` in `traces.js`
   builds the text for both sides, because two builders drift by half a character
-  and read as duplicates.
+  and read as duplicates. The renderer's signature has to include the paint itself:
+  a trace keeps sixty notes, and a steer added to a full one pushed an old note
+  out, leaving the count unchanged, so the redraw check saw nothing and the line
+  waited for the next change (1 Jan). `traceSig()` now carries each note's own
+  state, not just how many there are.
 - **A compaction is a moment, not a banner.** It wears the tool head's shape — a
   small yellow dot, `Compacting`, `context at 173K/205K` and the running state pill,
   with a chevron opening the fold — because that is the row the operator already reads

@@ -8,7 +8,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { renderTrace, steerLine } from '../web/traces.js';
+import { renderTrace, steerLine, traceSig } from '../web/traces.js';
+import { state } from '../web/state.js';
 
 const read = (rel) => fs.readFileSync(path.join(process.cwd(), rel), 'utf8');
 
@@ -93,4 +94,49 @@ test('the pending line is visibly different, and only for the steer', () => {
   const css = read('web/synapse.css').replace(/\/\*[\s\S]*?\*\//g, '');
   assert.match(css, /\.trace-line\.is-steer\.is-pending \{[^}]*border-left-color/, 'no pending border');
   assert.match(css, /\.trace-line\.is-steer\.is-pending \.trace-steer-text \{[^}]*color/, 'no pending text colour');
+});
+
+test('a steer at the trace note cap still changes the render signature', () => {
+  const before = state.traces;
+  try {
+    const trace = {
+      key: 'cap',
+      startedAt: 1,
+      notes: Array.from({ length: 60 }, (_, i) => ({ at: i + 1, text: `step ${i}` })),
+    };
+    state.traces = new Map([[trace.key, trace]]);
+    const beforeSig = traceSig();
+    const painted = { at: 100, steer: true, text: 'PNG pici', pending: true };
+    trace.notes.push(painted);
+    trace.notes.splice(0, trace.notes.length - 60);
+    assert.equal(trace.notes.length, 60, 'the note cap is not being reached');
+    const paintedSig = traceSig();
+    assert.notEqual(paintedSig, beforeSig, 'the painted steer was invisible to the redraw check');
+    delete painted.pending;
+    assert.notEqual(traceSig(), paintedSig, 'the steer being read did not change the redraw check');
+  } finally {
+    state.traces = before;
+  }
+});
+
+test('a tool call result changing in place changes the render signature', () => {
+  const before = state.traces;
+  try {
+    const note = {
+      at: 100,
+      text: 'shell command',
+      tool: { id: 'c1', name: 'shell', target: 'dir', input: 'dir', output: '', error: '', warning: false },
+    };
+    const trace = {
+      key: 'tool',
+      startedAt: 1,
+      notes: [{ at: 1, text: 'step' }, note],
+    };
+    state.traces = new Map([[trace.key, trace]]);
+    const beforeSig = traceSig();
+    note.tool.output = 'listed 12 files';
+    assert.notEqual(traceSig(), beforeSig, 'the tool result did not change the redraw check');
+  } finally {
+    state.traces = before;
+  }
 });

@@ -613,6 +613,66 @@ export function noteCompactionEvent(ev, { used = 0, limit = 0 } = {}) {
   wired.renderTranscript();
 }
 
+/**
+ * One note's state, as a cheap string the render signature can compare.
+ *
+ * The notes list is capped at sixty. Adding a steer to a full trace pushes out an
+ * older note, so the length stays sixty; comparing only the count skipped the
+ * redraw and the steer did not appear until something else changed (1 Jan). A
+ * pending steer turning read, or a tool call getting its result, is the same kind
+ * of in-place change with the same count.
+ */
+function noteSig(n) {
+  if (typeof n === 'string') return `s:${n.length}:${n.slice(0, 32)}`;
+  if (!n || typeof n !== 'object') return '';
+  const text = String(n.text || '');
+  const parts = [Number(n.at) || 0, text.length, text.slice(0, 32)];
+  if (n.steer) {
+    parts.push('steer', n.pending ? 'pending' : 'read');
+    const files = Array.isArray(n.files) ? n.files : [];
+    parts.push(files.map((f) => `${String(f?.name || '')}:${String(f?.path || '')}`).join(','));
+  }
+  if (n.prose) parts.push('prose');
+  if (n.tool) {
+    const t = n.tool;
+    parts.push(
+      'tool',
+      String(t.id || ''),
+      String(t.name || ''),
+      String(t.target || ''),
+      String(t.input || '').length,
+      String(t.output || '').length,
+      String(t.error || '').length,
+      t.warning ? 'warn' : 'ok',
+    );
+  }
+  if (n.perm) {
+    const p = n.perm;
+    parts.push(
+      'perm',
+      String(p.toolCallId || ''),
+      String(p.action || ''),
+      String(p.effect || ''),
+      p.asked ? 'asked' : '',
+      (p.resolved || p.resources || []).join(','),
+      p.outside ? 'outside' : '',
+    );
+  }
+  if (n.lease) {
+    const l = n.lease;
+    parts.push(
+      'lease',
+      String(l.until || 0),
+      String(l.minutes || 0),
+      String(l.reason || '').length,
+      l.expired ? 'expired' : '',
+      l.past ? 'past' : '',
+      l.extended ? 'extended' : '',
+    );
+  }
+  return parts.join(':');
+}
+
 /** What the traces are showing, so a rebuilt transcript is not rebuilt for
  *  nothing while they sit still.
  *
@@ -632,7 +692,8 @@ export function traceSig() {
     [...state.traces.values()]
       .map(
         (t) =>
-          `${t.key}:${t.finishedAt || 0}:${(t.notes || []).length}:${t.stream ? t.stream.text.length : 0}:` +
+          `${t.key}:${t.finishedAt || 0}:${(t.notes || []).length}:${(t.notes || []).map(noteSig).join('|')}:` +
+          `${t.stream ? t.stream.text.length : 0}:` +
           `${t.stream?.ended ? 1 : 0}:${(t.marks || []).map((m) => `${m.kind}:${m.count || ''}:${m.at}:${m.size}:${m.limit}:${m.stop ? 1 : 0}:${m.running ? 1 : 0}:${m.measuredAt || 0}`).join('.')}:` +
           `${(t.reasons || []).length}:${(t.reasons || []).map((r) => String(r.text || '').length).join('.')}:` +
           `${Number(t.loops) || 0}:${Number(t.loopLimit) || 0}:${t.loopStop ? 1 : 0}:${t.reserved ? 1 : 0}:${t.thinkCollapsed ? 1 : 0}`,
