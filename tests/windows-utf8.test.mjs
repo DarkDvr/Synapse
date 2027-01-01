@@ -134,6 +134,6 @@ test('Windows PowerShell emits Russian and Chinese as UTF-8 and keeps the exit c
   });
   assert.equal(run.status, 7, run.stderr || 'the exit code changed');
   assert.match(run.stdout, new RegExp(`${RUSSIAN} ${CHINESE}`));
-  assert.match(run.stdout, /^\d{2} [А-Яа-яЁё]+ 2026/m, 'the Russian month name must survive');
+  assert.match(run.stdout, /^\d{2} [А-Яа-яЁё]+ \d{4}/m, 'the Russian month name must survive');
   assert.doesNotMatch(run.stdout, /\?{2,}/);
 });
