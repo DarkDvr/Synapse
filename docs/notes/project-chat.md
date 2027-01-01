@@ -9,7 +9,8 @@ compaction became in-place on 27 Nov.
 
 - The rail is a **list of projects**. Clicking one opens its chat. The row carries a
   red dot only when its chat is stalled, a `?` when it waits on the operator, and a
-  `⋯` that opens Browse, Cmd, Rename, Delete (right-click and Shift+F10 open it too).
+  `⋯` that opens Browse, Cmd, New Chat, Private, Archive, Move, Rename and Delete
+  (right-click on the row and Shift+F10 open the same menu).
 - No New Session, no session titles, no rename-a-session, no General section.
 - The chat has a compact chip in its top-left, floating like the scroll buttons and
   hidden whenever a compaction cannot run. Two clicks: the second, within 3 seconds,
@@ -104,6 +105,26 @@ visible message; the smaller 80-message window then takes the render down with i
 There is no new session and no `synapse.compacted` post for this path. Legacy chats
 created by the old replacement compact still show their start post from metadata; the
 handover lives in `project.md` for the brief.
+
+## New Chat is not Compact (1 Jan)
+
+The project menu has **New Chat…** for the other thing the operator sometimes wants:
+a clean conversation in the same project. It asks first and says what stays. The
+project keeps its folder, files, plan, project document and `AGENTS.md`; the engine
+session is replaced, so the old messages, tool outputs, assistant framing and hidden
+subagent sessions do not come back. The mode and the four automation switches cross
+to the replacement chat, because they describe the project, not the conversation. The
+plan and project document are what the new chat is briefed from, so this is a clean
+model context with the project's durable memory — not a blank project.
+**Always Allow** grants move to the replacement too, as they do through a compact:
+consent is about a file or a command, not about the transcript.
+
+The server refuses while anything in the folder is running, waiting on a card, or
+has a local message queued. It creates the replacement first and deletes the old
+conversations only after it exists; if one refuses to go, the new chat is withdrawn
+and the old one remains. The page drops the old chat's traces, rates, leases and
+alarms (they are keyed by folder, so the folder staying a project would otherwise
+carry them across) and leaves an unsent draft in the composer.
 
 ## Compacting while you read (10 Dec)
 

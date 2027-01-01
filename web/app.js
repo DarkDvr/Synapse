@@ -2878,6 +2878,17 @@ setInterval(() => { pollLiveRate().catch(() => {}); }, 1000);
     },
     true,
   );
+  // A right-click elsewhere opens the page's text menu instead; the project menu
+  // must not stay behind it.
+  document.addEventListener(
+    'contextmenu',
+    (e) => {
+      if (!menuProjectId) return;
+      if (e.target.closest?.('#projectMenu')) return;
+      closeProjectMenu();
+    },
+    true,
+  );
 
   // conversation navigation + collapsible tool calls. Four buttons on one row:
   // the pair in the middle steps one message, the outer pair goes all the way.
@@ -3272,6 +3283,17 @@ setInterval(() => { pollLiveRate().catch(() => {}); }, 1000);
     if (stop) { interruptSession(stop.dataset.interrupt); return; }
     const project = e.target.closest('[data-project]');
     if (project) { openProjectChat(project.dataset.project); return; }
+  });
+
+  // Right-click on a project row is the project's own menu — the same one the ⋯
+  // and Shift+F10 open. The page's text menu hears every other right-click, so stop
+  // this one before it reaches that handler.
+  $('projectTree').addEventListener('contextmenu', (e) => {
+    const row = e.target.closest('[data-project-row]');
+    if (!row) return;
+    e.preventDefault();
+    e.stopPropagation();
+    openProjectMenu(row.dataset.projectRow, e.clientX, e.clientY);
   });
 
   // The row opens its chat on one click; clicking the one already open is a no-op,
@@ -3713,7 +3735,7 @@ async function bootPage() {
   removeExchangeWiring({ loadMessages });
   roleModelsWiring({ modelLabel, modelTitle, openDialog, renderRoleActivity });
   // The project menu asks for the dialog, opening a chat, the empty view and the slug.
-  projectMenuWiring({ openDialog, showNothing, slug });
+  projectMenuWiring({ openDialog, showNothing, slug, openSession });
   // The run's cards need their layout (they move with the stage) and the desk badge.
   liveRunsWiring({ applyRoleCardsLayout, renderDesk });
   // The poll for waiting cards needs the chime's answer and the status chip.

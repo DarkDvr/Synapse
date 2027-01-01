@@ -1,4 +1,5 @@
-// The project menu: rename, move, open the folder, delete — the ⋯ on a row.
+// The project menu: rename, move, open the folder, start a new chat, delete — the ⋯
+// on a row, a right-click on the row, and Shift+F10.
 //
 // One menu for the ⋯ button, a right-click and Shift+F10, because a project has one
 // set of actions and three ways to ask for them. Deleting a project is the only
@@ -34,9 +35,10 @@ const wired = {
   openDialog: missing('openDialog'),
   showNothing: missing('showNothing'),
   slug: missing('slug'),
+  openSession: missing('openSession'),
 };
 
-/** Hand this module the three things that live in app.js. Called once, at boot. */
+/** Hand this module the four things that live in app.js. Called once, at boot. */
 export function projectMenuWiring(fns) {
   Object.assign(wired, fns);
 }
@@ -64,9 +66,15 @@ export function openProjectMenu(id, x, y) {
   const at = peers.findIndex((q) => q.id === id);
   const first = at <= 0;
   const last = at < 0 || at >= peers.length - 1;
+  const chat = newestSession(p);
+  // A project with no chat has nothing to clear; opening the project makes its
+  // first chat. Leaving New Chat live there would only create one without saying so.
+  const noChat = !chat && p.sessionsKnown !== false;
   el.innerHTML = `
     <button type="button" class="project-menu-item" data-menu-action="browse" role="menuitem">Browse</button>
     <button type="button" class="project-menu-item" data-menu-action="cmd" role="menuitem">Cmd</button>
+    <span class="project-menu-sep" aria-hidden="true"></span>
+    <button type="button" class="project-menu-item" data-menu-action="newchat" role="menuitem"${noChat ? ' disabled' : ''}>New Chat…</button>
     <span class="project-menu-sep" aria-hidden="true"></span>
     <button type="button" class="project-menu-item is-toggle${p.private ? ' is-on' : ''}" data-menu-action="private" role="menuitemcheckbox" aria-checked="${p.private ? 'true' : 'false'}" title="No log lines or records outside this project's folder">
       <span>Private</span><span class="project-menu-mark" aria-hidden="true">${p.private ? '✓' : ''}</span>
@@ -96,12 +104,58 @@ export function projectMenuAction(id, action) {
   if (!id) return;
   if (action === 'browse') openProjectFolder(id, 'browse');
   else if (action === 'cmd') openProjectFolder(id, 'cmd');
+  else if (action === 'newchat') startNewChat(id);
   else if (action === 'private') toggleProjectPrivate(id);
   else if (action === 'archive') toggleProjectArchive(id);
   else if (action === 'up') moveProject(id, -1);
   else if (action === 'down') moveProject(id, 1);
   else if (action === 'rename') renameProject(id);
   else if (action === 'delete') removeProject(id);
+}
+
+/**
+ * Replace the project's conversation while keeping the project.
+ *
+ * The operator asked for the same thing most harnesses offer: a new chat in the
+ * same project. It is not Compact — a compact condenses this conversation and keeps
+ * it on screen; this deletes its messages and starts a clean context from the
+ * project's own records (plan, project document, AGENTS.md and files). Nothing is
+ * carried from the old transcript. The mode and the four automation switches come
+ * across, because they are project settings rather than conversation history.
+ */
+export async function startNewChat(id) {
+  const p = state.projects.find((x) => x.id === id);
+  if (!p) return;
+  const chat = newestSession(p);
+  const wasOpen = projectChatOpen(p);
+  closeProjectMenu();
+  const ok = await wired.openDialog({
+    title: 'New Chat',
+    message: chat
+      ? `Start a new chat in "${p.name}"? Its conversation is cleared and cannot be recovered. The plan, project document, AGENTS.md and every file in the folder stay — the new chat starts from those, not from the old messages.`
+      : `Create the first chat in "${p.name}"?`,
+    confirmLabel: 'New Chat',
+    danger: Boolean(chat),
+  });
+  if (!ok) return;
+  try {
+    const res = await api('POST', `/api/projects/${encodeURIComponent(id)}/new-chat`);
+    const nextId = res?.session?.id;
+    if (!nextId) throw new Error('the server did not return the new chat');
+    // The old conversation's traces, leases, rates and alarms are keyed by folder,
+    // so the folder staying a project would otherwise carry them above the new chat.
+    forgetProjectState(p.directory);
+    await loadProjects({ keepOpen: true });
+    // The unsent draft is the operator's, not the old chat's: keep the box exactly
+    // as it is. Opening the project's chat normally would stash and refill the
+    // project's draft, and the old session is already gone from the project list.
+    if (wasOpen) await wired.openSession(nextId, { keepDraft: true, animate: true });
+  } catch (err) {
+    // This is a request the operator just made and it failed, like deleting a
+    // project; say why in the error popup rather than adding a new toast title.
+    openError('Could Not Start a New Chat', err.message);
+    await loadProjects({ keepOpen: true }).catch(() => {});
+  }
 }
 
 /**

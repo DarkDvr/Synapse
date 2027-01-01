@@ -925,9 +925,12 @@ run — so they get `Allow Screen` / `Allow Sign-In` and **no Always Allow**.
   one conversation; clicking the row that is **already open is a no-op**, because re-opening
   it cleared the draft and reset the transcript's scroll — and the first click of a
   double-click is still a click. Double-clicking a row opens the folder, the same as Browse.
-  The menu — the `⋯` or Shift+F10 — offers Browse, Cmd, Rename, Delete and **Move Up / Move
-  Down**, the ends disabled rather than a click that does nothing. A right-click is the page's
-  text menu instead (Copy, Select All, Copy Into Chat), never this project menu. The two clicks
+  The menu — the `⋯`, a right-click on the row, or Shift+F10 — offers Browse, Cmd, New Chat,
+  Private, Archive, Rename, Delete and **Move Up / Move Down**, the ends disabled rather than a
+  click that does nothing. A right-click elsewhere is still the page's text menu (Copy, Select
+  All, Copy Into Chat); only the project row opens the project's own menu. New Chat asks first,
+  then replaces the conversation in the same project: the plan, project document, AGENTS.md
+  and files stay, the old messages, hidden sessions, timers and run traces do not (1 Jan). The two clicks
   of a double-click can arrive before the first open has returned, so `openProjectChat` remembers
   the project it is already opening; otherwise a project with no chat would make two.
 - **The order is the registry file**, written in the order shown, a new project appended.

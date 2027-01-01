@@ -336,7 +336,7 @@ export function installContextMenu() {
     const selected = field ? fieldText(field) : chatSelection();
     // A click on a disabled control, a dialog backdrop or the menu itself is not a
     // place to open a text menu.
-    const dead = e.target.closest?.('[disabled], .ctx-menu, .toast-region');
+    const dead = e.target.closest?.('[disabled], .ctx-menu, .project-menu, .toast-region');
     if (dead) {
       e.preventDefault();
       return;

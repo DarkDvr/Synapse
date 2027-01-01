@@ -1985,7 +1985,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
    * route that answered 200 has not proved the row is gone, and a row that survived
    * would come back as the project's chat on the next open.
    */
-  async function clearSessionsInDir(dir) {
+  async function clearSessionsInDir(dir, keep = new Set(), { stopOnFailure = false } = {}) {
     let sessions = [];
     try {
       sessions = await sessionsInDir(dir);
@@ -1995,7 +1995,17 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
         `Synapse could not ask the engine which chats are in ${dir} (${err.message}), so it cannot promise a fresh start. Nothing was deleted.`,
       );
     }
-    for (const session of sessions) {
+    // Hidden scaffolding goes first and the newest conversation last. A caller
+    // replacing a chat stops at the first session the engine will not delete, so
+    // the one conversation the operator can see is always the last to be touched.
+    const targets = sessions
+      .filter((s) => !keep.has(s.id))
+      .sort((a, b) =>
+        Number(Boolean(b.internal)) - Number(Boolean(a.internal)) ||
+        (Number(a.created) || 0) - (Number(b.created) || 0));
+    let stopped = false;
+    for (const session of targets) {
+      if (stopped) break;
       for (let attempt = 0; attempt < 3; attempt += 1) {
         try {
           await engine.deleteSession(session.id);
@@ -2009,14 +2019,17 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
             continue;
           }
           app.warn(`could not delete the conversation ${session.id} of ${dir}: ${err.message}`);
+          if (stopOnFailure) stopped = true;
         }
       }
     }
-    let left = sessions.map((s) => s.id);
+    let left = targets.map((s) => s.id);
     try {
-      left = (await sessionsInDir(dir)).map((s) => s.id);
+      left = (await sessionsInDir(dir))
+        .filter((s) => !keep.has(s.id))
+        .map((s) => s.id);
     } catch { /* the engine stopped answering; the ids we tried stay listed as suspect */ }
-    return { cleared: Math.max(0, sessions.length - left.length), left };
+    return { cleared: Math.max(0, targets.length - left.length), left };
   }
 
   /**
@@ -2065,7 +2078,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
     return `Could not clear ${dir}: ${err?.message || 'the filesystem did not say why'}. Nothing was created.`;
   }
 
-  return {
+  const api = {
     browserSignin,
     browserForget,
     browserUsed,
@@ -3488,7 +3501,7 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
      */
     protection: async () => ({ entries: protectionEntries(getConfig() || {}) }),
 
-    createSession: async (body) => {
+    createSession: async (body, { automation: carriedAutomation = null } = {}) => {
       requireReady();
       // A conversation is the project's. There is no built-in project to open a
       // chat in, so a create without one is a caller bug, not a default.
@@ -3591,16 +3604,31 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       // a later change to the defaults cannot move a project that already exists.
       // A Single chat is written with Keep Building **off**, because there it can
       // never be on (src/automation.js).
+      //
+      // A replacement chat (New Chat) carries the operator's switches from the one
+      // it replaces: clearing the conversation must not silently turn Auto-Answer
+      // or Auto-Shutdown off, or Keep Building back on. The stored Keep Building is
+      // kept even in Single, so a later mode switch does not lose the operator's
+      // choice; `auto` is still the effective answer and stays false in Single.
+      const automation = carriedAutomation
+        ? cleanAutomation(carriedAutomation)
+        : { ...AUTOMATION_DEFAULTS, keepBuilding: singleChat ? false : AUTOMATION_DEFAULTS.keepBuilding };
       try {
         await engine.updateSessionMetadata(session.id, {
           synapse: {
-            automation: { ...AUTOMATION_DEFAULTS, keepBuilding: singleChat ? false : AUTOMATION_DEFAULTS.keepBuilding },
-            auto: singleChat ? false : AUTOMATION_DEFAULTS.keepBuilding,
-            fullAuto: false,
+            automation,
+            auto: singleChat ? false : automation.keepBuilding,
+            fullAuto: automation.autoPermissions && automation.autoAnswer,
           },
         });
       } catch (err) {
         app.warn(`could not write the automation defaults for ${session.id}: ${err.message}`);
+      }
+      if (carriedAutomation) {
+        // The brief above was written for the default automation. Keep Building
+        // changes what it tells the Architect, so say it again once the carried
+        // switches are in place.
+        await brief(session.id, location, 'architect', singleChat ? false : automation.keepBuilding);
       }
       // A new session is a new piece of work, and the census is a picture of what
       // the models are doing *now*: left to accumulate it describes a machine that
@@ -3608,6 +3636,106 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       // called", not "what has ever been called".
       if (toolStats) toolStats.clear();
       return { session, projectId: project.id };
+    },
+
+    /**
+     * Start a new chat in the same project.
+     *
+     * The conversation goes; the project does not. The plan, the project document,
+     * `AGENTS.md` and every file in the folder stay exactly where they are, and the
+     * replacement chat is briefed from those — not from the old transcript. That is
+     * the difference from Compact: a compact condenses the same conversation in
+     * place, while this starts the model with a clean context and the project's own
+     * records. No messages, run traces or timers cross over.
+     *
+     * The replacement is created first and the old conversations are deleted only
+     * once it exists. If an old session refuses to go, the new one is withdrawn and
+     * the project keeps the conversation it had — there is never a half-cleared chat.
+     */
+    newChat: async (id) => {
+      requireReady();
+      const project = projects.find(id);
+      if (!project) throw fail(404, 'project not found');
+      const dir = project.directory;
+      if (!dir || !fs.existsSync(dir)) {
+        throw fail(400, 'the project folder does not exist, so no chat can run there');
+      }
+      let sessions = [];
+      try {
+        sessions = await sessionsInDir(dir);
+      } catch (err) {
+        throw fail(
+          409,
+          `Synapse could not ask the engine which chats are in ${dir} (${err.message}), so it cannot start a new chat. Nothing was changed.`,
+        );
+      }
+      // Every session in the folder, not just the chat: a worker may be running or
+      // waiting on its own card while the Architect sits idle.
+      for (const session of sessions) {
+        const busy = await busyFor(session.id);
+        if (busy.busy) throw refuseBusy(busy);
+        if (busy.engineDown) {
+          throw fail(
+            503,
+            `the engine did not answer when Synapse asked about this project (${busy.reason || 'no answer'}), so no new chat was started`,
+          );
+        }
+      }
+      // A message waiting for a local model is the operator's next turn, even
+      // though the engine has not started it yet. It is not a message to throw away.
+      if (localLease?.forDir?.(dir)) {
+        throw fail(409, 'A message in this project is waiting for a local model. Let it run or remove it before starting a new chat.');
+      }
+      const chats = sessions
+        .filter((s) => !s.internal)
+        .sort((a, b) => (Number(b.created) || 0) - (Number(a.created) || 0));
+      const old = chats[0] || null;
+      const single = old?.single === true;
+      const automation = old?.automation || null;
+      const created = await api.createSession(
+        {
+          projectId: id,
+          single,
+          permissions: single ? SINGLE_RULES : [],
+        },
+        automation ? { automation } : {},
+      );
+      const keep = created.session?.id;
+      if (!keep) throw fail(502, 'the engine did not return the new chat, so nothing was replaced');
+      // "Always Allow" is consent about files, not about a transcript, so the old
+      // chat's grants follow the operator to the replacement (as they do on a
+      // compact). They are carried before the delete, because deleting a session
+      // forgets its grants; a failed replacement carries them back below.
+      const grants = old && permissionMemory?.carry ? permissionMemory.carry(old.id, keep) : 0;
+      // The new chat is already newest; everything else in the folder — the old
+      // conversation, hidden subagents, any leftover worker session — goes now.
+      // Hidden sessions are removed first and the old chat last, and the first
+      // refusal stops the deletion, so the old chat is still there to keep if the
+      // replacement cannot be completed.
+      const result = await clearSessionsInDir(dir, new Set([keep]), { stopOnFailure: true });
+      if (result.left.length) {
+        // The engine kept at least one old session. Withdraw the replacement so
+        // the project still has exactly one conversation — the one it had before.
+        // The old sessions that could not be deleted remain, and the operator can
+        // try again.
+        if (grants) permissionMemory?.carry?.(keep, old.id);
+        try {
+          await engine.deleteSession(keep);
+          briefed.delete(keep);
+          permissionMemory?.forgetSession?.(keep);
+          dropTimer(keep);
+        } catch (err) {
+          app.warn(`could not withdraw the new chat ${keep} after a failed replacement: ${err.message}`);
+        }
+        throw fail(
+          409,
+          `the old conversation could not be removed (${result.left.join(', ')}), so the new chat was withdrawn and the project kept its conversation`,
+        );
+      }
+      if (!isPrivateDir(dir)) {
+        app.info(`new chat for ${project.name}: ${old?.id || 'none'} -> ${keep} (${result.cleared} old session(s) removed)`);
+      }
+      return { ok: true, projectId: id, session: created.session, previous: old?.id || null, removed: result.cleared };
     },
 
     /**
@@ -5151,4 +5279,5 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       return { started: true };
     },
   };
+  return api;
 }
