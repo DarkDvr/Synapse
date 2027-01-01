@@ -27,13 +27,13 @@ compaction became in-place on 27 Nov.
 2. **General is removed.** No default project, no auto-created project, no
    undeletable project.
 3. **The transcript stays.** Old messages remain in the session and the chat; the
-   project document remains the durable, dated record of the work.
+   project document remains the durable, dated record of that conversation.
 4. **Compact is the manual form of the engine's automatic compaction.** Both condense
    the model's context inside the same conversation; neither is a reset.
 5. **The handover is the engine's summary**, not one we write.
 6. **Mode is chosen at send, not on toggle.**
-7. **The project's memory is durable and dated**: the operator's words verbatim, the
-   decisions answered, the last handover — in the project document.
+7. **The conversation's memory is durable and dated**: the operator's words verbatim,
+   the decisions answered, the last handover — in the project document.
 8. **One file**: `project.md` holds the head, the handover, the Notes and the Log.
 9. **"Always Allow" grants survive a compact.** The session is the same, so no grant
    has to be carried anywhere.
@@ -110,12 +110,24 @@ handover lives in `project.md` for the brief.
 
 The project menu has **New Chat…** for the other thing the operator sometimes wants:
 a clean conversation in the same project. It asks first and says what stays. The
-project keeps its folder, files, plan, project document and `AGENTS.md`; the engine
-session is replaced, so the old messages, tool outputs, assistant framing and hidden
-subagent sessions do not come back. The mode and the four automation switches cross
-to the replacement chat, because they describe the project, not the conversation. The
-plan and project document are what the new chat is briefed from, so this is a clean
-model context with the project's durable memory — not a blank project.
+project keeps its folder, files, plan, `AGENTS.md` and docs; the engine session is
+replaced, so the old messages, tool outputs, assistant framing and hidden subagent
+sessions do not come back. The mode and the four automation switches cross to the
+replacement chat, because they describe the project, not the conversation. **The
+project document is conversation memory and goes with the conversation:** retaining
+the old request, decisions, notes, handover and log here made New Chat half a reset
+and left stale decisions in the brief. The plan and the project's own docs are what
+the new chat is briefed from, so this is a clean model context with durable project
+knowledge — not a blank project.
+
+The server takes `.project/project.md` away — and the legacy `requirement.md` and
+`decisions.md` if either is still live — before the replacement is briefed, so the
+old memory cannot enter through `ensureProjectDoc()`. The files are held as a
+byte-for-byte snapshot while the replacement is created and the old sessions are
+removed. A failed replacement restores them beside the old conversation; only
+success discards the snapshot. The next request creates a fresh `project.md` with
+only its own words. Archived files and reports are not removed. The whole project's
+knowledge belongs in `AGENTS.md` and its docs, which stay.
 **Always Allow** grants move to the replacement too, as they do through a compact:
 consent is about a file or a command, not about the transcript.
 
@@ -230,6 +242,11 @@ new name to `.git/info/exclude` so a model's `git status` stays clean. A `.proje
 reported and its state is not created.
 
 ## The project document
+
+The document belongs to the conversation, not to the project. Compact keeps it and
+replaces its Handover; New Chat clears it with the old messages. Durable knowledge
+that must outlive a conversation goes in the project's `AGENTS.md` and its docs, not
+in this file.
 
 One file, `.project/project.md`, carrying the handover and replacing `requirement.md`
 and `decisions.md`. Four sections delimited by HTML comment markers

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { appendRun, readPlan, readRuns, runLedger, briefSession, logPlanState, BRIEF_KEY, HARNESS_KEY, harnessCore, ROLES } from './plans.js';
-import { ensureProjectDoc, appendRequest as appendProjectRequest, appendChat, appendDecision as appendProjectDecision, appendEntry, setHandover } from './project-doc.js';
+import { ensureProjectDoc, appendRequest as appendProjectRequest, appendChat, appendDecision as appendProjectDecision, appendEntry, setHandover, clearProjectMemory, restoreProjectMemory } from './project-doc.js';
 import { ensureAgents } from './project-agents.js';
 import { commitLabel, commitVcs, ensureVcs } from './project-vcs.js';
 import { createFormAuto } from './form-auto.js';
@@ -3641,16 +3641,20 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
     /**
      * Start a new chat in the same project.
      *
-     * The conversation goes; the project does not. The plan, the project document,
-     * `AGENTS.md` and every file in the folder stay exactly where they are, and the
-     * replacement chat is briefed from those — not from the old transcript. That is
-     * the difference from Compact: a compact condenses the same conversation in
-     * place, while this starts the model with a clean context and the project's own
-     * records. No messages, run traces or timers cross over.
+     * The conversation goes; the project does not. The project document is the
+     * conversation's memory, so it goes too — as do the two legacy memory files,
+     * or ensureProjectDoc() would import them into the replacement's brief. The
+     * plan, `AGENTS.md`, the docs and every other file stay exactly where they are,
+     * and the replacement is briefed from those — not from the old transcript. That
+     * is the difference from Compact: a compact condenses the same conversation in
+     * place and keeps its memory, while this starts the model with a clean context
+     * and the project's own records. No messages, run traces or timers cross over.
      *
      * The replacement is created first and the old conversations are deleted only
      * once it exists. If an old session refuses to go, the new one is withdrawn and
      * the project keeps the conversation it had — there is never a half-cleared chat.
+     * The removed memory is held in memory and restored on either failure; only a
+     * successful replacement lets it go.
      */
     newChat: async (id) => {
       requireReady();
@@ -3692,32 +3696,46 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       const old = chats[0] || null;
       const single = old?.single === true;
       const automation = old?.automation || null;
-      const created = await api.createSession(
-        {
-          projectId: id,
-          single,
-          permissions: single ? SINGLE_RULES : [],
-        },
-        automation ? { automation } : {},
-      );
+      // The new chat must not be briefed from the old conversation's memory. The
+      // clear happens only after every refusal check above has passed, and the
+      // snapshot stays until the replacement and the old-session cleanup succeed.
+      const memory = clearProjectMemory(dir);
+      if (!memory.ok) {
+        throw fail(
+          500,
+          `the project document could not be cleared (${memory.error}), so no new chat was started`,
+        );
+      }
+      const restoreMemory = () => {
+        if (!restoreProjectMemory(memory)) {
+          app.warn(`could not restore the project document in ${dir} after New Chat failed`);
+        }
+      };
+      let created;
+      try {
+        created = await api.createSession(
+          {
+            projectId: id,
+            single,
+            permissions: single ? SINGLE_RULES : [],
+          },
+          automation ? { automation } : {},
+        );
+      } catch (err) {
+        restoreMemory();
+        throw err;
+      }
       const keep = created.session?.id;
-      if (!keep) throw fail(502, 'the engine did not return the new chat, so nothing was replaced');
+      if (!keep) {
+        restoreMemory();
+        throw fail(502, 'the engine did not return the new chat, so nothing was replaced');
+      }
       // "Always Allow" is consent about files, not about a transcript, so the old
       // chat's grants follow the operator to the replacement (as they do on a
       // compact). They are carried before the delete, because deleting a session
       // forgets its grants; a failed replacement carries them back below.
       const grants = old && permissionMemory?.carry ? permissionMemory.carry(old.id, keep) : 0;
-      // The new chat is already newest; everything else in the folder — the old
-      // conversation, hidden subagents, any leftover worker session — goes now.
-      // Hidden sessions are removed first and the old chat last, and the first
-      // refusal stops the deletion, so the old chat is still there to keep if the
-      // replacement cannot be completed.
-      const result = await clearSessionsInDir(dir, new Set([keep]), { stopOnFailure: true });
-      if (result.left.length) {
-        // The engine kept at least one old session. Withdraw the replacement so
-        // the project still has exactly one conversation — the one it had before.
-        // The old sessions that could not be deleted remain, and the operator can
-        // try again.
+      const withdraw = async () => {
         if (grants) permissionMemory?.carry?.(keep, old.id);
         try {
           await engine.deleteSession(keep);
@@ -3727,9 +3745,30 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
         } catch (err) {
           app.warn(`could not withdraw the new chat ${keep} after a failed replacement: ${err.message}`);
         }
+      };
+      // The new chat is already newest; everything else in the folder — the old
+      // conversation, hidden subagents, any leftover worker session — goes now.
+      // Hidden sessions are removed first and the old chat last, and the first
+      // refusal stops the deletion, so the old chat is still there to keep if the
+      // replacement cannot be completed.
+      let result;
+      try {
+        result = await clearSessionsInDir(dir, new Set([keep]), { stopOnFailure: true });
+      } catch (err) {
+        await withdraw();
+        restoreMemory();
+        throw err;
+      }
+      if (result.left.length) {
+        // The engine kept at least one old session. Withdraw the replacement so
+        // the project still has exactly one conversation — the one it had before.
+        // The old sessions that could not be deleted remain, and the operator can
+        // try again.
+        await withdraw();
+        restoreMemory();
         throw fail(
           409,
-          `the old conversation could not be removed (${result.left.join(', ')}), so the new chat was withdrawn and the project kept its conversation`,
+          `the old conversation could not be removed (${result.left.join(', ')}), so the new chat was withdrawn and the project kept its conversation and project document`,
         );
       }
       if (!isPrivateDir(dir)) {

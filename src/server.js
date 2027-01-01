@@ -792,8 +792,8 @@ export function createServer({ api, engine, logger, config, remote, onRemote, wo
       if (seg[2] === 'archive' && method === 'POST') {
         return sendJson(res, 200, await api.archiveProject(projectId, await readBody(req)));
       }
-      // A new chat keeps the project's plan, document and files and replaces its
-      // conversation. Host only: it deletes the conversation's history.
+      // A new chat keeps the project's plan, docs and files, clears its
+      // conversation memory, and replaces its sessions. Host only.
       if (seg.length === 3 && seg[2] === 'new-chat' && method === 'POST') {
         if (fromLan) return sendJson(res, 403, { error: 'starting a new chat is done on the host only' });
         return sendJson(res, 200, await api.newChat(projectId));

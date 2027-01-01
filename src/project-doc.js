@@ -27,6 +27,7 @@ export const DOC_RELATIVE = `${SYNAPSE_DIR}/${DOC_NAME}`;
 const LEGACY_REQUEST = 'requirement.md';
 const LEGACY_DECISIONS = 'decisions.md';
 const ARCHIVE_DIR = `${SYNAPSE_DIR}/archive`;
+const LIVE_MEMORY = [DOC_NAME, LEGACY_REQUEST, LEGACY_DECISIONS];
 
 const MARK = {
   current: ['<!-- synapse:current -->', '<!-- /synapse:current -->'],
@@ -168,6 +169,62 @@ export function writeDoc(dir, { current = '', handover = '', notes = '', log = '
   } catch {
     return false;
   }
+}
+
+/**
+ * Take the conversation's memory out of the project for a New Chat.
+ *
+ * `project.md` records the conversation, not the project's knowledge: its
+ * request, decisions, standing notes, handover and log all came from that chat.
+ * New Chat therefore removes it before the replacement is briefed, or the new
+ * chat would open carrying the old context. The two legacy files go with it,
+ * because leaving either behind would let ensureProjectDoc() import them again.
+ *
+ * The returned snapshot is the rollback: if the engine refuses the replacement
+ * or an old conversation, restoreProjectMemory() puts every removed file back
+ * byte for byte. Files already removed are restored here when a later removal
+ * fails. Archived files and reports are not touched.
+ */
+export function clearProjectMemory(dir) {
+  const root = path.join(String(dir || ''), SYNAPSE_DIR);
+  const files = [];
+  try {
+    for (const name of LIVE_MEMORY) {
+      const target = path.join(root, name);
+      let bytes;
+      try {
+        bytes = fs.readFileSync(target);
+      } catch (err) {
+        if (err.code === 'ENOENT') continue;
+        throw err;
+      }
+      fs.unlinkSync(target);
+      files.push({ name, bytes });
+    }
+    return { ok: true, root, files };
+  } catch (err) {
+    const restored = restoreProjectMemory({ root, files });
+    return {
+      ok: false,
+      error: restored ? err.message : `${err.message}; the removed memory could not be restored`,
+    };
+  }
+}
+
+/** Put the files from clearProjectMemory() back, exactly as they were. */
+export function restoreProjectMemory(snapshot) {
+  if (!snapshot || !Array.isArray(snapshot.files)) return false;
+  let ok = true;
+  for (const file of snapshot.files) {
+    try {
+      fs.mkdirSync(snapshot.root, { recursive: true });
+      fs.writeFileSync(path.join(snapshot.root, file.name), file.bytes);
+    } catch (err) {
+      // The caller reports the failed restore; keep trying the remaining files.
+      ok = false;
+    }
+  }
+  return ok;
 }
 
 // ── the log and the head ────────────────────────────────────────

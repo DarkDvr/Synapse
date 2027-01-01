@@ -456,6 +456,13 @@ quote the first 1,600 characters of the *original* request, so a long project op
 first day. The head is rebuilt from the Log on every write; Single messages are `### chat` and never
 become the head's request.
 
+**The document is conversation memory, not project knowledge.** Compact writes its
+handover and keeps it; New Chat clears it with the old messages. The server removes
+`project.md` and any live legacy `requirement.md` / `decisions.md` before briefing the
+replacement, holds a byte-for-byte snapshot, and restores it if replacement or
+old-session removal fails. A successful reset leaves no file until the next request
+creates a fresh one. The plan, `AGENTS.md`, docs, reports and files stay.
+
 **Compacting a conversation keeps it.** `POST /api/session/{id}/compact` is queued at the next step
 boundary and does **not** delete the transcript: the engine's summary replaces what the model is sent.
 Manual compact now follows the same path as the engine's automatic one:

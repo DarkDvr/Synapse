@@ -929,8 +929,10 @@ run — so they get `Allow Screen` / `Allow Sign-In` and **no Always Allow**.
   Private, Archive, Rename, Delete and **Move Up / Move Down**, the ends disabled rather than a
   click that does nothing. A right-click elsewhere is still the page's text menu (Copy, Select
   All, Copy Into Chat); only the project row opens the project's own menu. New Chat asks first,
-  then replaces the conversation in the same project: the plan, project document, AGENTS.md
-  and files stay, the old messages, hidden sessions, timers and run traces do not (1 Jan). The two clicks
+  then replaces the conversation in the same project: the plan, AGENTS.md, docs and files
+  stay; the old messages, project document, hidden sessions, timers and run traces do not
+  (1 Jan). The dialog names both losses so "New Chat" is a clean reset, not a hidden
+  memory carry-over. The two clicks
   of a double-click can arrive before the first open has returned, so `openProjectChat` remembers
   the project it is already opening; otherwise a project with no chat would make two.
 - **The order is the registry file**, written in the order shown, a new project appended.

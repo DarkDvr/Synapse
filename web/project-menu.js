@@ -118,10 +118,11 @@ export function projectMenuAction(id, action) {
  *
  * The operator asked for the same thing most harnesses offer: a new chat in the
  * same project. It is not Compact — a compact condenses this conversation and keeps
- * it on screen; this deletes its messages and starts a clean context from the
- * project's own records (plan, project document, AGENTS.md and files). Nothing is
- * carried from the old transcript. The mode and the four automation switches come
- * across, because they are project settings rather than conversation history.
+ * it on screen; this deletes its messages and its project document, and starts a
+ * clean context from the project's own records (plan, AGENTS.md, docs and files).
+ * Nothing is carried from the old transcript. The mode and the four automation
+ * switches come across, because they are project settings rather than conversation
+ * history.
  */
 export async function startNewChat(id) {
   const p = state.projects.find((x) => x.id === id);
@@ -132,7 +133,7 @@ export async function startNewChat(id) {
   const ok = await wired.openDialog({
     title: 'New Chat',
     message: chat
-      ? `Start a new chat in "${p.name}"? Its conversation is cleared and cannot be recovered. The plan, project document, AGENTS.md and every file in the folder stay — the new chat starts from those, not from the old messages.`
+      ? `Start a new chat in "${p.name}"? Its conversation and project document are cleared and cannot be recovered. The plan, AGENTS.md, project docs and the rest of the folder stay — the new chat starts from those, not from the old messages.`
       : `Create the first chat in "${p.name}"?`,
     confirmLabel: 'New Chat',
     danger: Boolean(chat),

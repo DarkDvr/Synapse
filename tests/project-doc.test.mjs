@@ -15,9 +15,11 @@ import {
   appendRequest,
   appendChat,
   appendDecision,
+  clearProjectMemory,
   digest,
   ensureProjectDoc,
   readDoc,
+  restoreProjectMemory,
   setHandover,
   writeDoc,
 } from '../src/project-doc.js';
@@ -187,4 +189,38 @@ test('a section that already carries two headings is repaired by the next write'
   const raw = fs.readFileSync(docFile(dir), 'utf8');
   assert.equal((raw.match(/^## Handover$/gm) || []).length, 1);
   assert.equal((raw.match(/^## Notes$/gm) || []).length, 1);
+});
+
+test('clearing the conversation memory removes the project document and legacy live files, but not the archive', () => {
+  const dir = project();
+  const root = path.join(dir, '.project');
+  appendRequest(dir, 'Old request');
+  fs.writeFileSync(path.join(root, 'requirement.md'), 'older live request\n');
+  fs.writeFileSync(path.join(root, 'decisions.md'), 'older live decision\n');
+  fs.mkdirSync(path.join(root, 'archive'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'archive', 'requirement.md'), 'archived request\n');
+  const docBefore = fs.readFileSync(docFile(dir));
+
+  const snapshot = clearProjectMemory(dir);
+  assert.equal(snapshot.ok, true);
+  assert.equal(fs.existsSync(docFile(dir)), false, 'project.md survived the clear');
+  assert.equal(fs.existsSync(path.join(root, 'requirement.md')), false, 'the legacy request survived');
+  assert.equal(fs.existsSync(path.join(root, 'decisions.md')), false, 'the legacy decisions survived');
+  assert.equal(fs.readFileSync(path.join(root, 'archive', 'requirement.md'), 'utf8'), 'archived request\n');
+
+  assert.equal(restoreProjectMemory(snapshot), true);
+  assert.deepEqual(fs.readFileSync(docFile(dir)), docBefore, 'project.md was not restored byte for byte');
+  assert.equal(fs.readFileSync(path.join(root, 'requirement.md'), 'utf8'), 'older live request\n');
+  assert.equal(fs.readFileSync(path.join(root, 'decisions.md'), 'utf8'), 'older live decision\n');
+});
+
+test('a request after a clear starts a fresh document with no old memory', () => {
+  const dir = project();
+  appendRequest(dir, 'Old request');
+  assert.equal(clearProjectMemory(dir).ok, true);
+  appendRequest(dir, 'Fresh request', { at: 2 });
+  const doc = digest(dir);
+  assert.match(doc.current, /Request: Fresh request/);
+  assert.doesNotMatch(doc.current, /Old request/);
+  assert.doesNotMatch(doc.log, /Old request/);
 });

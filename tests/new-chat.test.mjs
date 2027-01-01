@@ -3,9 +3,10 @@
 // The operator asked for what most harnesses offer — start a new chat without
 // starting a new project. A Compact condenses the same conversation and leaves it
 // on screen; New Chat removes the old messages and starts a fresh context from the
-// project's own records (plan, project document, AGENTS.md and files). Nothing from
-// the old transcript crosses over. The mode and the four automation switches do,
-// because they are project settings rather than conversation history.
+// project's own records (plan, AGENTS.md, docs and files). The project document is
+// conversation memory, so it goes with the old transcript. Nothing from the old
+// conversation crosses over. The mode and the four automation switches do, because
+// they are project settings rather than conversation history.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -16,7 +17,7 @@ const page = installPage();
 
 const { createApi } = await import('../src/api.js');
 const { createProjectStore } = await import('../src/projects.js');
-const { appendEntry } = await import('../src/project-doc.js');
+const { appendEntry, appendRequest } = await import('../src/project-doc.js');
 const { tmpdir } = await import('./tmpdir.mjs');
 const { state } = await import('../web/state.js');
 const { dirKey } = await import('../web/run-view.js');
@@ -226,7 +227,8 @@ test('starting a new chat confirms, clears the page’s old traces and opens the
     assert.equal(dialog.title, 'New Chat');
     assert.equal(dialog.confirmLabel, 'New Chat');
     assert.equal(dialog.danger, true, 'clearing the conversation is not marked as destructive');
-    assert.match(dialog.message, /plan, project document, AGENTS\.md and every file/i, 'the dialog does not say what stays');
+    assert.match(dialog.message, /conversation and project document are cleared/i, 'the dialog does not say the project document goes');
+    assert.match(dialog.message, /plan, AGENTS\.md, project docs and the rest of the folder stay/i, 'the dialog does not say what stays');
     assert.match(dialog.message, /cannot be recovered/i, 'the dialog does not warn the conversation is gone');
     assert.deepEqual(calls, [
       ['POST', '/api/projects/p1/new-chat'],
@@ -252,7 +254,7 @@ test('starting a new chat confirms, clears the page’s old traces and opens the
   }
 });
 
-test('a new chat keeps the plan, the document and the files; the old chat and hidden sessions go', async () => {
+test('a new chat clears the conversation memory but keeps the plan, files and AGENTS.md; old sessions go', async () => {
   const oldAutomation = { keepBuilding: true, autoPermissions: true, autoAnswer: false, autoShutdown: false };
   const h = harness({
     sessions: [
@@ -266,6 +268,17 @@ test('a new chat keeps the plan, the document and the files; the old chat and hi
     else s.directory = h.otherDir;
   }
   h.grants.set('ses_chat', new Set(['edit|F:/shared']));
+  const projectDir = path.join(h.dir, '.project');
+  fs.writeFileSync(path.join(projectDir, 'requirement.md'), 'an old live request\n');
+  fs.writeFileSync(path.join(projectDir, 'decisions.md'), 'an old live decision\n');
+  fs.mkdirSync(path.join(projectDir, 'archive'), { recursive: true });
+  fs.writeFileSync(path.join(projectDir, 'archive', 'requirement.md'), 'archived history stays\n');
+  let docAtCreate = true;
+  const create = h.engine.createSession;
+  h.engine.createSession = async (args) => {
+    docAtCreate = fs.existsSync(path.join(projectDir, 'project.md'));
+    return create(args);
+  };
 
   const out = await h.api.newChat(h.project.id);
 
@@ -299,11 +312,22 @@ test('a new chat keeps the plan, the document and the files; the old chat and hi
     /Project notes that must survive\./,
     'AGENTS.md lost the project notes',
   );
+  assert.equal(docAtCreate, false, 'the replacement chat was briefed before the old project document was cleared');
+  assert.equal(fs.existsSync(path.join(projectDir, 'project.md')), false, 'the old project document survived New Chat');
+  assert.equal(fs.existsSync(path.join(projectDir, 'requirement.md')), false, 'the old live requirement survived New Chat');
+  assert.equal(fs.existsSync(path.join(projectDir, 'decisions.md')), false, 'the old live decisions survived New Chat');
   assert.equal(
-    fs.readFileSync(path.join(h.dir, '.project', 'project.md'), 'utf8'),
-    h.docText,
-    'the project document changed or went missing',
+    fs.readFileSync(path.join(projectDir, 'archive', 'requirement.md'), 'utf8'),
+    'archived history stays\n',
+    'New Chat disturbed the archive',
   );
+
+  // The next request starts a fresh document; none of the old conversation's
+  // memory can reappear through the file Synapse creates for it.
+  appendRequest(h.dir, 'A fresh request', { at: 2 });
+  const fresh = fs.readFileSync(path.join(projectDir, 'project.md'), 'utf8');
+  assert.match(fresh, /Request: A fresh request/, 'the fresh project document does not name the new request');
+  assert.doesNotMatch(fresh, /keep the project document|old live request|old live decision/, 'old memory returned in the fresh document');
 });
 
 test('a working project, a live run, or a waiting local message refuses New Chat without touching anything', async () => {
@@ -345,6 +369,11 @@ test('if the engine cannot create the replacement, the old chat stays', async ()
   await assert.rejects(() => h.api.newChat(h.project.id), /refused to create/);
   assert.deepEqual(h.state.sessions.map((s) => s.id), ['ses_chat'], 'the old chat was removed even though no new one was made');
   assert.equal(h.log.some(([what]) => what === 'delete'), false, 'something was deleted after creation failed');
+  assert.equal(
+    fs.readFileSync(path.join(h.dir, '.project', 'project.md'), 'utf8'),
+    h.docText,
+    'the project document was not restored after the replacement failed',
+  );
 });
 
 test('if the old chat refuses to be deleted, the new chat is withdrawn and the old one remains', async () => {
@@ -368,6 +397,11 @@ test('if the old chat refuses to be deleted, the new chat is withdrawn and the o
   assert.deepEqual(deletes, ['ses_new_1'], 'the new chat was not withdrawn after the old one refused to go');
   assert.equal(h.grants.has('ses_chat'), true, 'the old chat lost its Always Allow grants after a failed replacement');
   assert.equal(h.grants.has('ses_new_1'), false, 'the withdrawn chat kept the grants');
+  assert.equal(
+    fs.readFileSync(path.join(h.dir, '.project', 'project.md'), 'utf8'),
+    h.docText,
+    'the project document was not restored after the old chat refused to go',
+  );
 });
 
 test('a hidden session that refuses to go stops the replacement before the old chat is touched', async () => {
@@ -392,4 +426,9 @@ test('a hidden session that refuses to go stops the replacement before the old c
   assert.deepEqual(left, ['ses_chat', 'ses_worker'], 'the old chat or the hidden session is missing');
   assert.equal(h.log.some(([what, id]) => what === 'delete' && id === 'ses_chat'), false, 'the old chat was deleted despite an earlier failure');
   assert.equal(h.grants.has('ses_chat'), true, 'the old chat lost its grants after a failed replacement');
+  assert.equal(
+    fs.readFileSync(path.join(h.dir, '.project', 'project.md'), 'utf8'),
+    h.docText,
+    'the project document was not restored after a hidden session refused to go',
+  );
 });
