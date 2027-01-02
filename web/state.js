@@ -178,8 +178,10 @@ export const state = {
   // the previous project's name for a frame.
   persona: null,
   personaFor: null,
-  // The one yellow Synapse note a mode switch can leave in the chat, with the
-  // Compact action. It clears on the next send or when another chat opens.
+  // The one yellow Synapse note a persona with real instructions can leave in
+  // the chat when Single becomes Multi, with the Compact action. It clears on a
+  // send, another chat, a switch back to Single, or as soon as a compaction
+  // starts; a conversation compacted since its last message has nothing to warn.
   modeNote: null,
   // A compact in flight: the chip says "Compacting…" and refuses a second click.
   // The chat is about to be replaced, so nothing else may be sent meanwhile.

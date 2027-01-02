@@ -47,9 +47,14 @@ compaction became in-place on 27 Nov.
     has (a chat loads any of them, so there is nothing to tick) and its instruction box
     is the project persona. Saving it in Single writes the persona only — the Architect's
     Multi skill list is left as it was. A project without one has no voice in
-    Single: the global Architect instructions stay Multi-only. A mode switch replaces
-    the one yellow Synapse note with a Compact action, and the next brief carries the mode. A
-    private project hides the persona from a LAN view with the rest of its files;
+    Single: the global Architect instructions stay Multi-only. Leaving Single for Multi
+    with a persona that has real instructions leaves one yellow Synapse note with a
+    Compact action; a name with no instructions changes no behaviour and earns no note.
+    The note goes away on the next send, the next chat, a switch back to Single, or as
+    soon as a compaction starts. It also stays away when the conversation has already
+    been compacted since its last message, and an empty chat has nothing to recommend.
+    The next brief carries the mode. A private project hides the persona from a LAN view
+    with the rest of its files;
     a non-private project serves it to either view, exactly like its conversation.
 
 **Archive is a registry flag, not a folder move.** `archivedAt` lives in

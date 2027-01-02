@@ -28,7 +28,7 @@ import { stashDraft, readDraft } from './drafts.js';
 import { waitBegin, waitStep, waitReasoning, waitWriting, waitRetry, waitMetrics, waitHolding, waitEnd, waitingText } from './waiting.js';
 import { startWaitMetrics, stopWaitMetrics } from './wait-metrics.js';
 import { loadPersona, clearPersonaState, renderPersonaCard } from './persona.js';
-import { setModeNote, clearModeNote } from './mode-note.js';
+import { setModeNote, clearModeNote, personaHasInstructions, compactionWouldHelp } from './mode-note.js';
 import { esc, relTime, hhmm, hhmmss, toolTarget, versionTag, shortSpan, fmtBytes, samePath, ago, shortName, projectImageUrl } from './format.js';
 import { settleSteerCopies, steerStore } from './steer.js';
 import { resetCompactions, noteCompactionLifecycle, reconcileCompactionMessages, beginCompactionStandIn } from './compaction-lifecycle.js';
@@ -790,7 +790,7 @@ function applyMode(mode) {
   scroller?.addEventListener('wheel', cancel, { passive: true, once: true });
   scroller?.addEventListener('touchmove', cancel, { passive: true, once: true });
   const was = state.mode;
-  const hadPersona = Boolean(state.persona?.name || state.persona?.instructions);
+  const hadVoice = personaHasInstructions(state.persona);
   state.mode = mode;
   // Keep Building is read-only in Single. Entering Multi is the first moment it
   // can act, so it starts at the default instead of whatever stale value Single
@@ -801,12 +801,12 @@ function applyMode(mode) {
   }
   renderPersonaCard();
   // The card changes at once; the chat gets one yellow note only when a persona
-  // actually crossed the boundary. It is a recommendation, never an automatic
-  // compaction, and it is not sent to the model.
-  if (hadPersona && was === 'single' && mode === 'multi') {
-    setModeNote('off', state.persona?.name || '');
-  } else if (hadPersona && was === 'multi' && mode === 'single') {
-    setModeNote('on', state.persona?.name || '');
+  // with real instructions has been left behind in Multi and there is still a
+  // conversation for a compaction to clean. It is a recommendation, never an
+  // automatic compaction, and it is not sent to the model. Switching back to
+  // Single clears it; so does the next send, the next chat and any compaction.
+  if (hadVoice && was === 'single' && mode === 'multi' && compactionWouldHelp()) {
+    setModeNote(state.persona?.name || '');
   } else {
     clearModeNote();
   }
@@ -2104,6 +2104,8 @@ function connectStream() {
         // with the harness's event, before the engine's own compaction message can
         // be drawn, and sits at the end without moving a reader who is further up.
         invalidatePending();
+        // The recommendation was to compact; this is that compaction starting.
+        clearModeNote();
         beginCompactionStandIn(ev.sessionId, Number(ev.at) || Date.now(), 'quiet');
         schedulePendingRefresh();
         renderCompactChip();
@@ -2116,6 +2118,9 @@ function connectStream() {
     // its folds and its alarms stay, and the transcript just gains a card. Older
     // events (from a session replacement) still follow the replacement path.
     if (ev.kind === 'project' && ev.type === 'project.compacted') {
+      // A finished compaction answers the persona note, including one started in
+      // another view or before this page saw the running row.
+      if (ev.sessionId === state.sessionId) clearModeNote();
       const inPlace = ev.inPlace === true || ev.sessionId === ev.oldSessionId;
       if (inPlace) {
         if (ev.quiet === true) {
@@ -2350,6 +2355,10 @@ function connectStream() {
       const run = currentRun();
       noteCompactionEvent(ev, { used: run?.ctx, limit: run?.ctxLimit });
       if (ev.sessionId === state.sessionId) {
+        const hadModeNote = Boolean(state.modeNote);
+        // Any compaction of this chat — the operator's Compact or one Synapse
+        // decided on — answers the recommendation and takes the note away.
+        clearModeNote();
         const effect = noteCompactionLifecycle(ev);
         if (effect.newlyActive) {
           noteArchitectCompaction(ev.sessionId, 'start');
@@ -2370,7 +2379,7 @@ function connectStream() {
             tickWait();
           }
         }
-        if (effect.changed) renderTranscript();
+        if (effect.changed || hadModeNote) renderTranscript();
       }
     }
     const mine = !ev.sessionId || ev.sessionId === state.sessionId;

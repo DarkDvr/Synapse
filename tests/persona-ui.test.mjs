@@ -8,7 +8,13 @@ installPage();
 const { state } = await import('../web/state.js');
 const { architectLabel, loadPersona, savePersona, renderPersonaCard } = await import('../web/persona.js');
 import { ICONS } from '../web/icons.js';
-import { setModeNote, clearModeNote, modeNoteHtml } from '../web/mode-note.js';
+import {
+  setModeNote,
+  clearModeNote,
+  modeNoteHtml,
+  personaHasInstructions,
+  compactionWouldHelp,
+} from '../web/mode-note.js';
 
 test('the card is named only in Single, and keeps the role in parentheses', () => {
   state.persona = { name: 'Vekra', instructions: 'Speak.' };
@@ -59,9 +65,12 @@ test('a persona has a person mark, not an emoji', () => {
 });
 
 test('switching off a persona leaves one yellow note with Compact', () => {
+  const previous = { messages: state.messages, compacting: state.compacting, busyInfo: state.busyInfo };
   state.messages = [{ id: 'm1', type: 'user', text: 'work', created: 1 }];
+  state.compacting = false;
+  state.busyInfo = null;
   state.modeNote = null;
-  setModeNote('off', 'Vekra');
+  setModeNote('Vekra');
   const html = modeNoteHtml();
   assert.match(html, /msg-mode-note/);
   assert.match(html, /Synapse · persona off/);
@@ -70,15 +79,63 @@ test('switching off a persona leaves one yellow note with Compact', () => {
   assert.match(html, />Compact</);
   clearModeNote();
   assert.equal(modeNoteHtml(), '');
+  state.messages = previous.messages;
+  state.compacting = previous.compacting;
+  state.busyInfo = previous.busyInfo;
 });
 
-test('returning to the persona recommends compaction too', () => {
-  setModeNote('on', 'Vekra');
-  const html = modeNoteHtml();
-  assert.match(html, /persona on/);
-  assert.match(html, /Vekra is back as the Single-mode persona/);
-  assert.match(html, /Compaction is recommended/);
-  clearModeNote();
+test('a persona name alone changes no behaviour and earns no note', () => {
+  assert.equal(personaHasInstructions({ name: 'Vekra' }), false);
+  assert.equal(personaHasInstructions({ name: 'Vekra', instructions: '   ' }), false);
+  assert.equal(personaHasInstructions({ name: 'Vekra', instructions: 'Speak.' }), true);
+});
+
+test('a completed compaction answers the recommendation, until the chat moves on', () => {
+  const previous = {
+    messages: state.messages,
+    compacting: state.compacting,
+    busyInfo: state.busyInfo,
+    compaction: state.compaction,
+  };
+  state.compacting = false;
+  state.busyInfo = null;
+  state.modeNote = null;
+  state.messages = [{ id: 'm1', type: 'user', created: 1000 }];
+  assert.equal(compactionWouldHelp(), true);
+  setModeNote('Vekra');
+  assert.match(modeNoteHtml(), /data-mode-note/);
+  state.messages.push(
+    { id: 'm2', type: 'assistant', created: 2000, completed: 2500 },
+    { id: 'c1', type: 'compaction', created: 3000, raw: { status: 'completed', time: { completed: 3000 } } },
+  );
+  assert.equal(compactionWouldHelp(), false, 'a freshly compacted context needs no warning');
+  assert.equal(modeNoteHtml(), '', 'the note hides itself after a compaction');
+  state.messages.push({ id: 'm3', type: 'user', created: 4000 });
+  assert.equal(compactionWouldHelp(), true, 'new talk gives compaction something to do again');
+  state.compacting = true;
+  assert.equal(compactionWouldHelp(), false, 'a compaction in flight is not recommended again');
+  state.compacting = false;
+  state.messages = [{ id: 'm1', type: 'user', created: 1000 }];
+  state.compaction = {
+    startedId: '',
+    activeSince: new Map(),
+    terminal: new Map([['c1', { status: 'completed', at: 2000 }]]),
+  };
+  assert.equal(compactionWouldHelp(), false, 'a terminal event settles it before the message loads');
+  state.compaction = { startedId: 'c2', activeSince: new Map(), terminal: new Map() };
+  assert.equal(compactionWouldHelp(), false, 'an admitted compaction is already taking care of it');
+  state.compacting = previous.compacting;
+  state.busyInfo = previous.busyInfo;
+  state.messages = previous.messages;
+  state.compaction = previous.compaction;
+  state.modeNote = null;
+});
+
+test('an empty chat has nothing to compact and no recommendation', () => {
+  const previous = state.messages;
+  state.messages = [];
+  assert.equal(compactionWouldHelp(), false);
+  state.messages = previous;
 });
 
 test('loadPersona reads the open project and clears on a null answer', async () => {
@@ -155,8 +212,11 @@ test('a persona load that lands after a remove cannot put the voice back', async
 
 test('the app wires the mode note and the shared role dialog', () => {
   const app = fs.readFileSync(new URL('../web/app.js', import.meta.url), 'utf8');
-  assert.match(app, /setModeNote\('off'/);
-  assert.match(app, /setModeNote\('on'/);
+  assert.match(app, /if \(hadVoice && was === 'single' && mode === 'multi' && compactionWouldHelp\(\)\)/);
+  assert.match(app, /setModeNote\(state\.persona\?\.name \|\| ''\)/);
+  assert.doesNotMatch(app, /setModeNote\('on'/);
+  assert.match(app, /clearModeNote\(\);\s*\n\s*const effect = noteCompactionLifecycle\(ev\);/);
+  assert.match(app, /clearModeNote\(\);\s*\n\s*beginCompactionStandIn\(ev\.sessionId, Number\(ev\.at\) \|\| Date\.now\(\), 'quiet'\);/);
   assert.match(app, /if \(role\) editRoleSettings\(role\);/);
   assert.match(app, /clearModeNote\(\);/);
   const roleModels = fs.readFileSync(new URL('../web/role-models.js', import.meta.url), 'utf8');
@@ -165,4 +225,6 @@ test('the app wires the mode note and the shared role dialog', () => {
   assert.match(roleModels, /savePersona\(project\.id/);
   const composer = fs.readFileSync(new URL('../web/composer.js', import.meta.url), 'utf8');
   assert.match(composer, /clearModeNote\(\);/);
+  const compact = fs.readFileSync(new URL('../web/compact.js', import.meta.url), 'utf8');
+  assert.match(compact, /clearModeNote\(\);\s*\n\s*state\.compactUntil = 0;/);
 });

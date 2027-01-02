@@ -17,6 +17,7 @@ import { renderComposer } from './composer.js';
 import { renderTranscript } from './transcript.js';
 import { beginManualCompaction, endManualCompaction } from './compaction-lifecycle.js';
 import { canReach } from './link-guard.js';
+import { clearModeNote } from './mode-note.js';
 
 const missing = (name) => () => {
   throw new Error(`compact.js: ${name} was not wired at boot`);
@@ -126,6 +127,9 @@ export async function runCompact() {
   const sessionId = state.sessionId;
   if (!sessionId) return;
   if (!canReach('Compacting the context')) return;
+  // Compacting is the answer to the persona note, even when the row has not been
+  // drawn yet. The next send also clears it; this clears it at the click.
+  clearModeNote();
   state.compactUntil = 0;
   clearTimeout(compactTimer);
   state.compacting = true;

@@ -388,16 +388,18 @@ test('a stale reload cannot put a settled compaction back to running', () => {
 
 test('a persona mode note is drawn as a harness line, with its Compact action', () => {
   const page = reset([{ id: 'm0', type: 'user', text: 'work', created: Date.now() }]);
-  state.modeNote = { at: Date.now(), kind: 'off', persona: 'Vekra' };
+  state.compacting = false;
+  state.busyInfo = null;
+  state.modeNote = { at: Date.now(), persona: 'Vekra' };
   renderTranscript();
   assert.match(page.innerHTML, /data-mode-note/);
   assert.match(page.innerHTML, /Vekra was the Single-mode persona/);
   assert.match(page.innerHTML, /data-mode-compact/);
-  // Clicking back and forth replaces the one note in place; it never stacks.
-  state.modeNote = { at: Date.now() + 1, kind: 'on', persona: 'Vekra' };
+  // A second switch replaces the one note in place; it never stacks.
+  state.modeNote = { at: Date.now() + 1, persona: 'Vekra' };
   renderTranscript();
   assert.equal((page.innerHTML.match(/data-mode-note/g) || []).length, 1);
-  assert.match(page.innerHTML, /Vekra is back as the Single-mode persona/);
+  assert.match(page.innerHTML, /Vekra was the Single-mode persona/);
   state.modeNote = null;
   renderTranscript();
   assert.doesNotMatch(page.innerHTML, /data-mode-note/);
