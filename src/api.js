@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { appendRun, readPlan, readRuns, runLedger, briefSession, logPlanState, BRIEF_KEY, HARNESS_KEY, harnessCore, ROLES } from './plans.js';
+import { appendRun, readPlan, readRuns, runLedger, roleTotals, briefSession, logPlanState, BRIEF_KEY, HARNESS_KEY, harnessCore, ROLES } from './plans.js';
 import { ensureProjectDoc, appendRequest as appendProjectRequest, appendChat, appendDecision as appendProjectDecision, appendEntry, setHandover, clearProjectMemory, restoreProjectMemory } from './project-doc.js';
 import { ensureAgents } from './project-agents.js';
 import { commitLabel, commitVcs, ensureVcs } from './project-vcs.js';
@@ -3996,15 +3996,24 @@ export function createApi({ getConfig, applyConfig, power, engine, logger, getBo
       // The pane polls this, so the logger is told once per distinct problem
       // rather than once per poll (see logPlanState).
       logPlanState(state, app);
-      // How long each step has actually taken, and which steps this session's
-      // workers have handed back. Both are read from the project's run log, so
-      // both survive a reload — but scoped to *this* session: a task id means
-      // nothing across sessions, and an old run under the same id was showing its
-      // time and its "waiting for review" on a plan it never touched.
-      const { spent, reported } = directory
-        ? runLedger(readRuns(directory), sessionId)
-        : { spent: {}, reported: [] };
-      return { ...state, used: usedRoles(directory, sessionId), spent, reported };
+      // Each step's lifetime comes from the project's run log and follows the
+      // node's identity (goal + id + title), not a round or a session. A role's
+      // total and the "handed back" review mark have their own scopes: the role
+      // total is the whole project, the review mark belongs to this session and
+      // round. `calls` is the bridge the page uses while a just-finished run is
+      // still waiting for its result to be appended.
+      const records = directory ? readRuns(directory) : [];
+      const { spent, reported, calls } = directory
+        ? runLedger(records, sessionId, state.plan)
+        : { spent: {}, reported: [], calls: [] };
+      return {
+        ...state,
+        used: usedRoles(directory, sessionId),
+        spent,
+        reported,
+        calls,
+        roleTotals: roleTotals(records),
+      };
     },
 
     sendMessage: async (sessionId, body, actor = null, { remote = false } = {}) => {

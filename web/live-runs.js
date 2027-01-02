@@ -27,6 +27,7 @@ import { paintRates, resetRate } from './rate-view.js';
 import { reconcileRuns } from './runs-sync.js';
 import { renderComposer } from './composer.js';
 import { toolTarget } from './format.js';
+import { noteRunFinished, roleRecorded } from './work-times.js';
 
 const missing = (name) => () => {
   throw new Error(`live-runs.js: ${name} was not wired at boot`);
@@ -347,16 +348,12 @@ export function renderRoleActivity() {
       text = cardErr.retrying !== false && at ? `Retrying at ${hhmm(at)} — ${head}` : head;
     }
 
-    // Dimmed cards are the ones that have never been in this session at all. A
-    // card that is taking part is solid by definition, and the Architect is never
-    // dimmed: it is the role that exists before any of this. A skipped card is
-    // solid too — it is news, not absence.
-    //
-    // A card carrying a clock is never dimmed either: the clock is this session's
-    // own time for that role's tasks, so it is proof the role worked. The two
-    // together (a timer on a faded card) was the operator's 27 Oct complaint, and
-    // it was the run log being summed across sessions that produced it.
-    const workedHere = mine.some((t) => Number(state.planState?.spent?.[t.id]) > 0);
+    // Dimmed cards are the ones that have never been in this chat at all. A card
+    // carrying a clock is never dimmed: the clock is the project's time for that
+    // role, so a role that worked in an earlier plan still has a clock here. A
+    // timer on a faded card is the contradiction this guard prevents; `usedRoles`
+    // still decides the current-plan participation mark.
+    const workedHere = roleRecorded(state.planState, role).total > 0;
     const dim = role !== 'architect' && !participated && !part && !skipped && !workedHere;
     const working =
       role === 'architect'
@@ -801,6 +798,10 @@ export function handleRunEvent(ev) {
       trace.loopStop = Boolean(run.loopStop);
     }
   } else if (ev.type === 'run.finished') {
+    // Keep the node and role clocks at the full run until the result is in the
+    // plan response. The runner appends that result after this event, and the
+    // plan poll is much slower than the finish.
+    if (sameChat(ev.dir)) noteRunFinished(ev);
     // A finished, successful run is the role working again; a run that failed is
     // the one case where the red line stays until the next attempt.
     if (ev.role && ev.outcome === 'completed') state.roleErrors.delete(`${key}|${ev.role}`);

@@ -286,6 +286,7 @@ import {
   dialogOkResult,
 } from './dialog.js';
 import { loadClocks, tickClocks, clocksWiring, flushClocks, reconcileClocks, transcriptWorkMs } from './clocks.js';
+import { resetWorkTimes } from './work-times.js';
 import {
   refreshRemote,
   renderRemote,
@@ -1065,7 +1066,8 @@ async function openSession(id, { keepDraft = false, animate = false } = {}) {
   state.sessionTrace = { key: '', stream: null };
   // A stopwatch belongs to the session it measured, so opening another one swaps
   // the totals rather than carrying them across.
-  state.clocks = loadClocks(id);
+  resetWorkTimes();
+  state.clocks = loadClocks(id, projectOf(id)?.id || projectOf(id)?.directory || '');
   // the mode is a property of the session, not of the app
   state.mode = sessionMode(findSession(id));
   // Single is the only mode that can show a persona; load it after the mode so the
@@ -1404,6 +1406,7 @@ function showNothing() {
   resetRemoveExchange();
   state.planState = null;
   state.clocks = null;
+  resetWorkTimes();
   state.automation = { ...AUTOMATION_DEFAULTS };
   state.mode = 'single';
   renderMode();

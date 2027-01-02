@@ -13,7 +13,8 @@ import { $ } from './dom.js';
 import { api } from './api.js';
 import { currentRun } from './run-view.js';
 import { orderPlan, parentOf } from './plan-order.js';
-import { planClockText, planResetKey } from './clocks.js';
+import { planClockText } from './clocks.js';
+import { nodeClock, pruneWorkTimes, liveOnTask } from './work-times.js';
 
 const missing = (name) => () => {
   throw new Error(`plan-pane.js: ${name} was not wired at boot`);
@@ -60,6 +61,7 @@ export async function loadPlan() {
     // The plan and its timer belong to this chat, even if a switch follows before
     // the next clock tick can look at it.
     state.planState = { ...loaded, sessionId: id };
+    pruneWorkTimes(state.planState);
   } catch {
     if (state.sessionId !== id) return;
     state.planState = null;
@@ -149,8 +151,8 @@ export function paintPlan(body) {
   const metaTitle = `${done} of ${tasks.length} tasks done${st.mtime ? `; the plan changed ${ago(st.mtime)}` : ''}`;
 
   // Work already spent on each step, from the harness's own run records. A step
-  // with a worker on it keeps counting from the live run's start.
-  const spent = st.spent || {};
+  // with a worker on it keeps counting from the live run's start; a step the
+  // model returns to keeps its lifetime.
   // Steps whose worker has reported and whose result the Architect has not
   // written back yet (see the plan route).
   const reported = new Set(st.reported || []);
@@ -182,12 +184,13 @@ export function paintPlan(body) {
         ]
           .filter(Boolean)
           .join('\n\n');
-        // The step's own stopwatch: what the harness recorded for it, plus this
-        // run so far while it is in hand. Under the role badge, so the row is two
-        // lines tall whatever the title does.
-        const base = Number(spent[t.id]) || 0;
-        const since = liveRun && liveRun.task === t.id ? Number(liveRun.startedAt) || 0 : 0;
-        const total = base + (since ? Date.now() - since : 0);
+        // The step's own stopwatch: its recorded lifetime, plus this run so far
+        // while it is in hand. Under the role badge, so the row is two lines tall
+        // whatever the title does.
+        const clock = nodeClock(st, t, liveRun);
+        const base = clock.base;
+        const since = liveOnTask(liveRun, st.plan, t) ? Number(liveRun.startedAt) || 0 : 0;
+        const total = clock.total;
         // A finished row with no time was settled, not run: the QC cap, a task the
         // Architect marked done itself. The zero-time rule hid the clock, which read
         // as a timer that failed to appear; "not run" is the fact.
@@ -196,7 +199,7 @@ export function paintPlan(body) {
         const spentClass = settled ? ' is-none' : total ? '' : ' is-zero';
         const spentTitle = settled
           ? 'No worker ran this step — the Architect settled it itself.'
-          : 'Time spent on this step so far';
+          : 'Total time spent on this step across its runs';
         const child = parentOf(t.id, planIds) ? ' is-child' : '';
         return `<li class="plan-task${child}" data-status="${shown}">
           <span class="plan-node">
@@ -242,8 +245,9 @@ export function planClockMarkup() {
   if (!state.clocks) return '';
   const text = planClockText();
   if (!text) return '';
-  const title = planResetKey()
-    ? 'Time this plan has spent with a role active. It pauses when no role is active, and starts again from zero when task t1 changes.'
+  const tasks = state.planState?.plan?.tasks;
+  const title = Array.isArray(tasks) && tasks.length
+    ? 'Total time spent on the plan steps above: the sum of their clocks.'
     : 'Time this chat has spent working — it pauses whenever no card is working, and whenever you are being waited on.';
   return `<span class="plan-clock" id="planClock" title="${esc(title)}">${text}</span>`;
 }

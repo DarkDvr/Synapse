@@ -1,9 +1,11 @@
 // The stopwatches: one per role card, one for the session, on a single interval.
 //
-// They are persisted per chat in localStorage, because a stopwatch that resets when
-// the page reloads is a stopwatch that lies about how long a turn took. One interval
-// for all of them: HH:MM:SS needs a second's resolution, and a text node per tick
-// costs nothing measurable.
+// A role's total is the project's, not the plan's: it accumulates across every plan
+// and chat in that project. Workers get their completed time from the run log and
+// the architect's observed turns are saved under the project key, so neither is
+// reset by a plan rewrite or a new chat. The first timer is the current or latest
+// turn and starts again at each turn. One interval for all of them: HH:MM:SS needs
+// a second's resolution, and a text node per tick costs nothing measurable.
 //
 // One thing comes from app.js: the status line's "last event" age, which shares the
 // tick.
@@ -14,6 +16,7 @@ import { currentRun } from './run-view.js';
 import { isBusy } from './projects.js';
 import { paintRates } from './rate-view.js';
 import { durationText } from './compact-row.js';
+import { planNodeTotal, roleRecorded } from './work-times.js';
 
 
 const missing = (name) => () => {
@@ -27,32 +30,56 @@ export function clocksWiring(fns) {
 }
 
 // ── clocks ──────────────────────────────────────────────────────
-// The role cards' stopwatches (the current stretch and this session's total) plus
-// the plan's own working total. The plan clock runs while any role is working,
-// pauses on idle, and belongs to task t1's identity; it is kept here beside the
-// session and role totals so a reload does not restart it.
-//
-// Deliberately client-side and derived from what is already on screen — a live
-// run for a worker, the open turn for the Architect — because the server has no
-// opinion about "working" that the cards do not already show. Totals are kept in
-// localStorage per session, so a reload restores them; the current interval is
-// restarted from now on load, since time spent with the page closed is not time
-// we can honestly claim to have measured.
+// The role cards' stopwatches (the current or latest turn, then the project total)
+// and the chat's own stopwatch. The project total for a worker is read from the
+// run log; the architect has no run-log entries, so its observed turns live in
+// localStorage under the project key. The plan footer has no accumulator here:
+// it is the sum of the plan rows in work-times.js.
 
 export const clockKey = (id) => `synapse.clocks.${id}`;
+export const roleClockKey = (projectKey) => `synapse.roles.${projectKey}`;
 
-export function loadClocks(sessionId) {
+/**
+ * The project's role records: the architect's observed work. The workers' totals
+ * come from the server's run log; this is the one role the server does not record.
+ * A session written before project-keyed roles is adopted once, so moving the key
+ * does not throw the existing total away.
+ */
+function loadRoles(raw, projectKey) {
+  let source = raw?.roles || {};
+  if (projectKey) {
+    try {
+      const saved = JSON.parse(localStorage.getItem(roleClockKey(projectKey)) || 'null');
+      if (saved && typeof saved === 'object' && saved.roles) source = saved.roles;
+    } catch { /* the session's old roles are still a usable fallback */ }
+  }
+  const roles = {};
+  for (const [role, v] of Object.entries(source || {})) {
+    roles[role] = {
+      ms: Math.max(0, Number(v?.ms) || 0),
+      since: Number(v?.since) || null,
+      last: Math.max(0, Number(v?.last) || 0),
+      pausedMs: Math.max(0, Number(v?.pausedMs) || 0),
+      waitSince: Number(v?.waitSince) || null,
+      runKey: String(v?.runKey || ''),
+    };
+  }
+  return roles;
+}
+
+export function loadClocks(sessionId, projectKey = '') {
   const c = {
     sessionId: sessionId || null,
+    projectKey: projectKey || '',
     session: { ms: 0, since: null, last: 0 },
-    plan: { ms: 0, since: null, key: '', bornAt: 0, spentBase: 0 },
     roles: {},
     ticks: 0,
     at: 0,
   };
   if (!sessionId) return c;
+  let raw = null;
   try {
-    const raw = JSON.parse(localStorage.getItem(clockKey(sessionId)) || 'null');
+    raw = JSON.parse(localStorage.getItem(clockKey(sessionId)) || 'null');
     if (raw && typeof raw === 'object') {
       c.session.ms = Math.max(0, Number(raw.session?.ms) || 0);
       // `since` is absolute: the turn may have started before the page was closed or
@@ -61,28 +88,11 @@ export function loadClocks(sessionId) {
       c.session.since = Number(raw.session?.since) || null;
       c.session.last = Math.max(0, Number(raw.session?.last) || 0);
       c.at = Math.max(0, Number(raw.at) || 0);
-      c.plan.ms = Math.max(0, Number(raw.plan?.ms) || 0);
-      c.plan.since = Number(raw.plan?.since) || null;
-      // `key` is new here. An older page stored only bornAt beside ms/since; that
-      // record is adopted once when bornAt matches the loaded plan.
-      c.plan.key = String(raw.plan?.key || '');
-      c.plan.bornAt = Number(raw.plan?.bornAt) || 0;
-      // Server-recorded work that belonged to an earlier plan with the same file.
-      // It is subtracted from the current recorded total so a rewritten plan can
-      // start its own total at zero.
-      c.plan.spentBase = Math.max(0, Number(raw.plan?.spentBase) || 0);
-      for (const [role, v] of Object.entries(raw.roles || {})) {
-        c.roles[role] = {
-          ms: Math.max(0, Number(v?.ms) || 0),
-          since: Number(v?.since) || null,
-          last: Math.max(0, Number(v?.last) || 0),
-          pausedMs: Math.max(0, Number(v?.pausedMs) || 0),
-          waitSince: Number(v?.waitSince) || null,
-          runKey: String(v?.runKey || ''),
-        };
-      }
     }
   } catch { /* a corrupt stopwatch is not worth an error */ }
+  // The project's role clock is loaded even for a chat that has no saved session
+  // record yet: its architect total belongs to the project, not to this chat.
+  c.roles = loadRoles(raw, projectKey);
   return c;
 }
 
@@ -107,21 +117,15 @@ function saveClocks() {
       };
     }
     c.at = Date.now();
-    localStorage.setItem(
-      clockKey(c.sessionId),
-      JSON.stringify({
-        session: { ms: c.session.ms, since: c.session.since, last: c.session.last },
-        plan: {
-          ms: c.plan?.ms || 0,
-          since: c.plan?.since || null,
-          key: c.plan?.key || '',
-          bornAt: c.plan?.bornAt || 0,
-          spentBase: c.plan?.spentBase || 0,
-        },
-        roles,
-        at: c.at,
-      }),
-    );
+    const session = { ms: c.session.ms, since: c.session.since, last: c.session.last };
+    if (c.projectKey) {
+      localStorage.setItem(roleClockKey(c.projectKey), JSON.stringify({ roles, at: c.at }));
+      // The session key keeps the chat's own stopwatch; the project key owns the
+      // role totals, so another chat in the same project reads the same clock.
+      localStorage.setItem(clockKey(c.sessionId), JSON.stringify({ session, at: c.at }));
+    } else {
+      localStorage.setItem(clockKey(c.sessionId), JSON.stringify({ session, roles, at: c.at }));
+    }
   } catch { /* full or blocked storage must not break a turn */ }
 }
 
@@ -145,122 +149,6 @@ export function roleIsWorking(role) {
   // session with the *open* chat, so a worker's permission kept its clock running
   // while the operator was looking at the card (16 Nov).
   return !waiting(run.workerId);
-}
-
-/**
- * The identity the plan timer belongs to: task t1's title.
- *
- * Status, note, role and the rest of t1's fields change as the work proceeds and
- * must not touch the clock. A new plan gives t1 a different title, and that is
- * the one event that resets it. `null` means the page does not know this chat's
- * plan yet (still loading, or the previous chat's plan); it must not reset.
- */
-export function planResetKey(planState = state.planState) {
-  if (!planState || typeof planState !== 'object') return null;
-  if (planState.sessionId && state.sessionId && planState.sessionId !== state.sessionId) return null;
-  const tasks = planState.plan?.tasks;
-  if (!Array.isArray(tasks) || !tasks.length) return '';
-  const first = tasks.find((task) => String(task?.id || '') === 't1');
-  if (!first) return '';
-  return `t1:${String(first.title || '').replace(/\s+/g, ' ').trim()}`;
-}
-
-/**
- * Work already on record for the open plan's tasks.
- *
- * This is a floor for the clock, not only a first-run seed. A browser is not
- * always looking at the project while its workers run: the plan may be created
- * in the background, or the operator may switch away. The recorded work is then
- * the only truthful measure, and it must lift the saved total even when an older
- * page already wrote an empty plan accumulator. Architect time observed on the
- * page can stand above the floor, but the clock never shows less than the work
- * the server recorded for this plan.
- */
-export function recordedPlanWorkMs(planState = state.planState) {
-  const tasks = Array.isArray(planState?.plan?.tasks) ? planState.plan.tasks : [];
-  const spent = planState?.spent && typeof planState.spent === 'object' ? planState.spent : {};
-  let total = 0;
-  for (const task of tasks) {
-    const ms = Number(spent[String(task?.id || '')]);
-    if (Number.isFinite(ms) && ms > 0) total += ms;
-  }
-  return total;
-}
-
-/**
- * Advance the plan's working total for one tick.
- *
- * - While any role is active: a single `since` interval runs from the first tick.
- * - With no role active: the interval is banked into `ms` and stops.
- * - When t1's identity changes: the total and interval start again at zero; if a
- *   role is working right now, the new interval starts at this tick. Recorded
- *   work already in the ledger at that moment belongs to the previous plan;
- *   `spentBase` keeps it out of the new total.
- * - In every case the recorded work not already excluded by `spentBase` is a
- *   floor: if the page was closed or on another project while a worker ran, the
- *   total rises to include what the server recorded. Any visible running
- *   interval is kept on top, so observing Architect work is not lost.
- * - While the plan is unknown (a page still loading it): touch nothing.
- *
- * Pure, so all four rules are tested without a browser. Returns whether anything
- * changed so the caller knows to persist it.
- */
-export function advancePlanClock(
-  rec,
-  { key = null, working = false, bornAt = 0, seedMs = 0, now = Date.now() } = {},
-) {
-  if (!rec || key === null) return false;
-  let changed = false;
-  const oldBorn = Number(rec.bornAt) || 0;
-  const born = Number(bornAt) || 0;
-  // An empty key is a plan that has not been written yet (the record was started
-  // while the plan was empty), or the previous active-time record. Adopt it when
-  // its bornAt belongs to this same file; a fresh record (no bornAt) is adopted
-  // too. This is what lets a plan clock survive being first saved with no tasks.
-  const adopting = !rec.key && (oldBorn === born || !oldBorn || !born);
-  const same = key ? rec.key === key || adopting : rec.key === '';
-  const recorded = Math.max(0, Number(seedMs) || 0);
-  const base = Math.max(0, Number(rec.spentBase) || 0);
-  if (!same) {
-    rec.ms = 0;
-    rec.since = null;
-    // The work already on record when a plan is replaced belongs to the old
-    // plan. A first plan (previous key empty) keeps the full recorded total.
-    const nextBase = key && rec.key ? recorded : 0;
-    if (base !== nextBase) {
-      rec.spentBase = nextBase;
-    }
-    changed = true;
-  }
-  if (rec.key !== key) {
-    rec.key = key;
-    changed = true;
-  }
-  if (oldBorn !== born) {
-    rec.bornAt = born;
-    changed = true;
-  }
-  if (key && working) {
-    if (!rec.since) {
-      rec.since = now;
-      changed = true;
-    }
-  } else if (rec.since) {
-    rec.ms += Math.max(0, now - rec.since);
-    rec.since = null;
-    changed = true;
-  }
-  // Reconcile with the server's recorded work for this plan. Keep any running
-  // interval on top: if the recorded floor is higher than what this page has
-  // banked plus its current stretch, raise the banked total so the displayed
-  // number is exactly the floor now and keeps moving from there.
-  const credit = Math.max(0, recorded - Math.max(0, Number(rec.spentBase) || 0));
-  const running = rec.since ? Math.max(0, now - rec.since) : 0;
-  if (key && credit > rec.ms + running) {
-    rec.ms = Math.max(0, credit - running);
-    changed = true;
-  }
-  return changed;
 }
 
 /**
@@ -345,7 +233,7 @@ export function reconcileClocks({ busy = false, endedAt = null, fallbackMs = 0, 
   }
   const known = Number(endedAt) || 0;
   const saved = Number(c.at) || 0;
-  for (const rec of [c.session, c.roles.architect, c.plan]) {
+  for (const rec of [c.session, c.roles.architect]) {
     if (!rec?.since) continue;
     const end = known >= rec.since ? known : saved >= rec.since ? saved : now;
     rec.last = Math.max(0, end - rec.since);
@@ -446,13 +334,6 @@ export function tickClocks() {
       }
     }
     if (working) anyWorking = true;
-    if (working && !rec.since) rec.since = now;
-    else if (!working && rec.since) {
-      rec.last = now - rec.since;
-      rec.ms += rec.last;
-      rec.since = null;
-      changed = true;
-    }
   }
 
   // The session clock is the union of the cards: it runs while any of them works,
@@ -465,19 +346,6 @@ export function tickClocks() {
     changed = true;
   }
 
-  // The plan's working total follows the same union of active roles. Its reset
-  // is task t1's identity, not the file's timestamps and not a page load.
-  const plan = (c.plan ||= { ms: 0, since: null, key: '', bornAt: 0 });
-  if (
-    advancePlanClock(plan, {
-      key: planResetKey(),
-      working: anyWorking,
-      bornAt: Number(state.planState?.bornAt) || 0,
-      seedMs: recordedPlanWorkMs(),
-      now,
-    })
-  ) changed = true;
-
   paintClocks(now);
   // Persist on a real transition, and every so often while running: the totals
   // only move at transitions, so this is a handful of writes per run.
@@ -486,13 +354,10 @@ export function tickClocks() {
 }
 
 /**
- * How long a role's work took, from the record rather than from this page.
- *
- * `GET /api/plan` sums every completed run for a task out of `runs.jsonl`, and the
- * live run adds its own elapsed time on top. That means the number is the same
- * after a reload as it was before one — which is what a stopwatch kept in
- * localStorage could never do: it started again from zero on every page load, and
- * knew nothing about time spent before this browser was open.
+ * One role's project stopwatch: completed work from the run log plus the live
+ * turn. `running` is this turn's active time; `last` is the previous turn, shown
+ * while the role is idle. `active` is true while the role has a turn on screen,
+ * even at 00:00:00 — a zero is not a reason to show an older turn instead.
  */
 export function roleTime(role, now) {
   // The Architect has no task in the plan, so the plan has nothing to say about
@@ -501,63 +366,45 @@ export function roleTime(role, now) {
   // question, a permission prompt and a delegation in flight.
   if (role === 'architect') {
     const rec = state.clocks?.roles?.architect;
-    if (!rec) return { total: 0, running: 0, last: 0 };
+    if (!rec) return { total: 0, running: 0, last: 0, active: false };
     const running = rec.since ? Math.max(0, now - rec.since) : 0;
-    return { total: rec.ms + running, running, last: rec.last || 0 };
+    return { total: rec.ms + running, running, last: rec.last || 0, active: Boolean(rec.since) };
   }
-  const tasks = state.planState?.plan?.tasks || [];
-  const spent = state.planState?.spent || {};
+  const recorded = roleRecorded(state.planState, role);
   const live = currentRun();
-  let total = 0;
   let running = 0;
-  let last = 0;
-  for (const t of tasks) {
-    if (t.role !== role) continue;
-    const base = Number(spent[t.id]) || 0;
-    total += base;
-    if (base > 0) last = base;
-    if (live && live.role === role && live.task === t.id) {
-      const rec = state.clocks?.roles?.[role];
-      const key = `${live.task}|${Number(live.startedAt) || 0}`;
-      const paused = rec && rec.runKey === key
-        ? (Number(rec.pausedMs) || 0) + (rec.waitSince ? Math.max(0, now - rec.waitSince) : 0)
-        : 0;
-      running = Math.max(0, now - (Number(live.startedAt) || now) - paused);
-      total += running;
-    }
+  let active = false;
+  if (live && live.role === role) {
+    active = true;
+    const rec = state.clocks?.roles?.[role];
+    const key = `${live.task}|${Number(live.startedAt) || 0}`;
+    const paused = rec && rec.runKey === key
+      ? (Number(rec.pausedMs) || 0) + (rec.waitSince ? Math.max(0, now - rec.waitSince) : 0)
+      : 0;
+    running = Math.max(0, now - (Number(live.startedAt) || now) - paused);
   }
-  return { total, running, last };
+  return {
+    total: recorded.total + running,
+    running,
+    last: recorded.last,
+    active,
+  };
 }
 
 /**
  * What the plan footer's clock says now.
  *
- * The plan's total working time: every moment any role was active, paused while
- * none is. Its identity is task t1's title, so a new first task starts the total
- * again; status updates and a page reload do not. A page that has not loaded its
- * plan yet shows the saved total (or the session's stopwatch when there is none).
- *
- * With no plan file at all (Single mode, or a project that never had one) the chat's own
- * stopwatch is the only clock there is, and it stays as it was.
+ * With a plan it is exactly the sum of the node clocks above it — no separate
+ * accumulator, so the footer cannot disagree with its rows. With no plan file
+ * (Single mode, or a project that never had one) the chat's own stopwatch is the
+ * only clock there is, and it stays as it was.
  */
 export function planClockText(now = Date.now()) {
-  const key = planResetKey();
   const c = state.clocks;
-  const rec = c?.plan;
-  if (key) {
-    if (!rec) return '00:00:00';
-    const born = Number(state.planState?.bornAt) || 0;
-    const adopting = !rec.key && (Number(rec.bornAt) === born || !Number(rec.bornAt) || !born);
-    if (rec.key !== key && !adopting) return '00:00:00';
-    const recorded = recordedPlanWorkMs();
-    const credit = Math.max(0, recorded - Math.max(0, Number(rec.spentBase) || 0));
-    const observed = rec.ms + (rec.since ? now - rec.since : 0);
-    return hhmmss(Math.max(0, observed, credit));
-  }
-  // Plan not loaded yet: show the saved total for this chat without resetting it.
-  if (key === null && rec?.key) {
-    return hhmmss(Math.max(0, rec.ms + (rec.since ? now - rec.since : 0)));
-  }
+  const st = state.planState;
+  const current = !st?.sessionId || !state.sessionId || st.sessionId === state.sessionId;
+  const tasks = current && Array.isArray(st?.plan?.tasks) ? st.plan.tasks : [];
+  if (tasks.length) return hhmmss(planNodeTotal(st, currentRun(), now));
   if (!c) return '';
   return hhmmss(c.session.ms + (c.session.since ? now - c.session.since : 0));
 }
@@ -569,14 +416,14 @@ export function paintClocks(now) {
   for (const card of document.querySelectorAll('#topology .role-card')) {
     const el = card.querySelector('.role-clock');
     if (!el) continue;
-    const { total, running, last } = roleTime(card.dataset.role, now);
+    const { total, running, last, active } = roleTime(card.dataset.role, now);
     if (!total) {
       el.textContent = '';
       continue;
     }
     // No air around the slash: at the narrowest card the pair is the widest thing on
     // the line, and two spaces there was 8px the rate could not have (13 Nov).
-    el.textContent = `${hhmmss(running || last || 0)}/${hhmmss(total)}`;
+    el.textContent = `${hhmmss(active ? running : last || 0)}/${hhmmss(total)}`;
   }
   const clock = $('planClock');
   if (clock) {

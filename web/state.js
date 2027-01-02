@@ -62,6 +62,10 @@ export const state = {
   // The open session's project plan file: its parsed contents, any problems in
   // it, and when it last changed.
   planState: null,
+  // Runs that finished on screen before their result reached the plan response.
+  // Keyed by the plan node and by role, with the result's callId, so the clocks
+  // keep counting without ever billing a run twice. Reset when the chat changes.
+  work: null,
   // What the engine can load and what the role settings expect (GET /api/skills).
   skillsInfo: null,
   // The four automation switches for the open project — Keep Building,

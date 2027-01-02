@@ -760,47 +760,114 @@ export function closeRound(dir) {
   return appendRun(dir, { kind: 'round', event: 'closed', tasks: tasks.length, planMtime: mtime });
 }
 
+// ── the time ledger ─────────────────────────────────────────────
+//
+// A plan node is a piece of work, not a row number. Its clock is the time every
+// run on that same node has taken, across returns, retries, rounds and chats.
+// Only a different node starts again at zero. The node's identity is the plan's
+// goal, the task's id and its title, exactly the stamp a delegate/result carries
+// (`sameAsk`) — so an edited plan keeps its clocks and a rewritten one does not.
+//
+// This changes two older rules on purpose (2 Jan):
+//
+// - The round marker and the asking session used to reset `spent`. They still
+//   decide "handed back" (a review mark belongs to this chat's current round),
+//   but a node that returns in the same plan must keep its accumulated time.
+// - A role card's total is the project's whole run log for that role, not this
+//   plan's rows. It is a project stopwatch and never resets when the plan does.
+//
+// The run log is the authority. The page keeps a tiny bridge for a run that has
+// finished on screen before its result is appended; `calls` lets it drop that
+// bridge as soon as the result is in the log.
+
+const cleanText = (value) => String(value ?? '').replace(/\s+/g, ' ').trim();
+
+/** Does a recorded run belong to this node of this plan? */
+export function sameNode(record, task, goal = null) {
+  if (!record || !task) return false;
+  if (String(record.task ?? '') !== String(task.id ?? '')) return false;
+  const title = cleanText(record.title);
+  const wanted = cleanText(task.title);
+  // A title that is present must match. Older records without one still match by
+  // id, so the log they came from is not thrown away.
+  if (title && title !== wanted) return false;
+  if (title && !wanted) return false;
+  if (record.goal != null && goal != null && cleanText(record.goal) !== cleanText(goal)) return false;
+  return true;
+}
+
+/** Time recorded for every node of the open plan, over the project's whole log. */
+export function nodeSpent(records, plan) {
+  const tasks = Array.isArray(plan?.tasks) ? plan.tasks : [];
+  const out = Object.create(null);
+  for (const record of Array.isArray(records) ? records : []) {
+    if (!record || record.kind !== 'result') continue;
+    const ms = Number(record.ms);
+    if (!Number.isFinite(ms) || ms <= 0) continue;
+    for (const task of tasks) {
+      if (!sameNode(record, task, plan?.goal ?? null)) continue;
+      const id = String(task.id || '');
+      out[id] = (out[id] || 0) + ms;
+      break;
+    }
+  }
+  // Copied into a plain object: a task id is content from a plan file, and
+  // `__proto__` is a legal-looking id. The payload should behave like JSON.
+  return { ...out };
+}
+
+/** Whole-project total and newest run for each role, from every result ever. */
+export function roleTotals(records) {
+  const out = Object.create(null);
+  for (const record of Array.isArray(records) ? records : []) {
+    if (!record || record.kind !== 'result') continue;
+    const ms = Number(record.ms);
+    if (!Number.isFinite(ms) || ms <= 0) continue;
+    const role = LEGACY_ROLE[record.role] || record.role;
+    if (!role) continue;
+    const rec = (out[role] ||= { total: 0, last: 0 });
+    rec.total += ms;
+    // The log is append-only, so the last usable result is the newest run.
+    rec.last = ms;
+  }
+  return { ...out };
+}
+
+/** Result ids a page may still be displaying an unrecorded tail for. */
+export function recentResultCalls(records, limit = 300) {
+  const calls = [];
+  for (const record of Array.isArray(records) ? records : []) {
+    if (record && record.kind === 'result' && record.callId) calls.push(String(record.callId));
+  }
+  return calls.slice(-Math.max(1, Number(limit) || 300));
+}
+
 /**
- * What one session's own work cost, from the project's run log.
+ * What the open chat's plan pane may say.
  *
- * The log is the project's, so a sum over all of it answers "what has anyone ever
- * spent on this task" — and that is not what a session's plan pane or a role card
- * may say. On 27 Oct a fresh session's plan had three rows, two of which had run
- * in an earlier session under the same ids; they opened already dashed (handed
- * back, waiting for review) and already carrying an hour of somebody else's time.
- * The same sum gave the QC card a clock while it stayed dimmed as unused, which
- * the operator read as two claims about one role.
- *
- * A result belongs to the session that asked for it. Newer records say so
- * themselves (`architect`); older ones are matched to their delegation by callId,
- * which every delegate record has carried since the log began — so this is a
- * lookup, not a migration.
+ * `spent` is each node's lifetime (see nodeSpent). `reported` is different: a
+ * "handed back" mark is this chat's proof that its workers finished the current
+ * round of a task, so it stays scoped to this session and round. `calls` is the
+ * recent result ids used by the page to reconcile a run it just saw finish.
  */
-export function runLedger(records, sessionId) {
-  // Only this round. Task ids are reused by every new plan (t1, t2, …), so a
-  // t1 in the current plan must not carry the minutes of the previous plan's
-  // t1 — the row showed 41s for a 12s run on 28 Oct. The round marker is the
-  // boundary the caps already use.
+export function runLedger(records, sessionId, plan = null) {
   const list = sinceRoundClosed(Array.isArray(records) ? records : []);
   const asker = new Map();
   for (const r of list) {
     if (r && r.kind === 'delegate' && r.callId && r.architect) asker.set(r.callId, r.architect);
   }
-  const spent = Object.create(null);
   const reported = new Set();
   for (const r of list) {
-    if (!r || r.kind !== 'result' || !r.task) continue;
+    if (!r || r.kind !== 'result' || !r.task || r.outcome !== 'completed') continue;
     const owner = r.architect || asker.get(r.callId) || null;
-    // No session, no claim: an unattributed result belongs to nobody's view.
     if (!sessionId || owner !== sessionId) continue;
-    const ms = Number(r.ms);
-    if (Number.isFinite(ms) && ms > 0) spent[r.task] = (spent[r.task] || 0) + ms;
-    if (r.outcome === 'completed') reported.add(r.task);
+    reported.add(r.task);
   }
-  // Copied into a plain object at the end: the accumulator has no prototype (a
-  // task id is content from a plan file, and `__proto__` is a legal-looking id),
-  // while the payload the UI receives should behave like ordinary JSON.
-  return { spent: { ...spent }, reported: [...reported] };
+  return {
+    spent: nodeSpent(records, plan),
+    reported: [...reported],
+    calls: recentResultCalls(records),
+  };
 }
 
 /**

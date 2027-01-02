@@ -312,12 +312,17 @@ records the evidence, and wakes the Architect.
   refused in the runner and the Architect is told to do it itself.
 - **One worker per project at a time** (`busy` set keyed by directory) — two Architects editing one plan
   file is the one thing that can actually corrupt it.
-- **`runs.jsonl` is the project's, so a session's view of it is a ledger, not a sum.** Records carry
-  `architect`; older results are joined by `callId`. `runLedger(records, sessionId)` in `src/plans.js`
-  answers `spent` (the row's stopwatches) and `reported` (the dashed "handed back" mark), which used to be
-  summed by task id alone: on 27 Oct a rewritten three-row plan showed t2 and t3 already dashed with an hour
-  on them. Task ids repeat between sessions and plans, so nothing keyed by id alone may cross a session
-  boundary.
+- **`runs.jsonl` holds three different time questions, with three different scopes (2 Jan).**
+  `nodeSpent(records, plan)` sums every result on the same plan node — the plan's goal,
+  task id and title — across returns, retries, rounds and chats; a different node resets.
+  `roleTotals(records)` sums every result for a role over the whole project and keeps its
+  newest run (`last`); a plan rewrite never resets it. `runLedger(records, sessionId, plan)`
+  returns those `spent` node totals plus `reported`, the dashed "handed back" mark, which
+  stays scoped to this session and round: on 27 Oct, before that fix, a rewritten three-row
+  plan showed t2 and t3 already dashed with an hour on them. It also returns `calls`, the
+  recent result ids a page uses to drop its finish bridge. Task ids repeat between sessions
+  and plans, so the review mark and `used` roles still refuse to cross that boundary; time
+  on a named node and a role's project total do not reset at it.
 - **"Keep building" is a session switch, not a setting.** `metadata.synapse.auto` (exposed as `auto`) is
   toggled by the finish-line flag between Stop and Send and read in three places: the brief, every worker
   report so a mid-run flip lands on the next judgement, and the runner at report time. Hidden in Single; on,

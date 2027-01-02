@@ -1,100 +1,194 @@
-// The clock at the foot of the plan: total time a role has been active on this plan.
-//
-// It counts while any role is active, pauses when none is, and starts again at zero
-// only when task t1 changes. It is saved with the session, so a page reload keeps it.
+// The plan rows and the footer: one node clock per step, and the footer is their
+// sum. A node keeps its time when the model returns to it; only a different node
+// (goal, id or title) starts again. Role cards are separate: their totals belong
+// to the project and never follow a plan.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
   planClockText,
-  planResetKey,
-  recordedPlanWorkMs,
-  advancePlanClock,
+  roleTime,
   loadClocks,
   flushClocks,
+  clockKey,
+  roleClockKey,
 } from '../web/clocks.js';
 import { planClockMarkup } from '../web/plan-pane.js';
+import {
+  noteRunFinished,
+  nodeRecordedMs,
+  roleRecorded,
+  resetWorkTimes,
+  pruneWorkTimes,
+} from '../web/work-times.js';
 import { state } from '../web/state.js';
 
 const T0 = 1_796_500_000_000;
-const BORN = T0 - 5 * 3600_000;
-
-const planWith = (title = 'Propose optional editor features', extra = {}) => ({
+const GOAL = 'Deploy the first batch';
+const task = (id, title, role = 'coder-1') => ({ id, title, role, status: 'todo' });
+const blankClocks = (projectKey = 'project-1') => ({
+  sessionId: 'ses_plan',
+  projectKey,
+  session: { ms: 0, since: null, last: 0 },
+  roles: {},
+  ticks: 0,
+  at: 0,
+});
+const planState = ({
+  goal = GOAL,
+  tasks = [task('t1', 'First'), task('t2', 'Second')],
+  spent = {},
+  roleTotals = {},
+  calls = [],
+} = {}) => ({
   exists: true,
-  bornAt: BORN,
-  plan: { tasks: [{ id: 't1', title, role: 'inventor', status: 'todo', ...extra }] },
+  sessionId: 'ses_plan',
+  plan: { goal, tasks },
+  spent,
+  roleTotals,
+  calls,
+});
+const reset = (st) => {
+  state.sessionId = 'ses_plan';
+  state.mode = 'multi';
+  state.clocks = blankClocks();
+  state.planState = st;
+  state.work = null;
+  state.runs = new Map();
+  state.projects = [{ id: 'p1', directory: 'F:/p', sessions: [{ id: 'ses_plan' }] }];
+};
+
+test('the footer is the sum of the node clocks above it, live run included', () => {
+  reset(planState({ spent: { t1: 10_000, t2: 5_000 } }));
+  assert.equal(planClockText(T0), '00:00:15');
+
+  // A worker on t2: only its row grows, and the footer grows by the same amount.
+  state.runs.set('f:/p', {
+    dir: 'F:/p', task: 't2', title: 'Second', role: 'coder-1', startedAt: T0 - 2_000,
+  });
+  assert.equal(planClockText(T0), '00:00:17');
+  state.runs.clear();
+  assert.equal(planClockText(T0), '00:00:15');
 });
 
-test('the plan clock counts while any role is active and pauses when none is', () => {
-  state.sessionId = 'ses_plan';
-  state.clocks = { session: { ms: 0, since: null }, plan: { ms: 0, since: null, key: '', bornAt: 0 }, roles: {} };
-  state.planState = planWith();
-  const rec = state.clocks.plan;
-  const key = planResetKey();
-  assert.equal(key, 't1:Propose optional editor features');
-  advancePlanClock(rec, { key, working: false, bornAt: BORN, now: T0 });
-  assert.equal(rec.ms, 0);
-  assert.equal(rec.since, null, 'nothing is counted while no role is active');
-
-  // A role starts working: the interval begins once.
-  advancePlanClock(rec, { key, working: true, bornAt: BORN, now: T0 + 1000 });
-  assert.equal(rec.since, T0 + 1000);
-  assert.equal(planClockText(T0 + 6000), '00:00:05');
-  // Continuing to tick while active must not restart the interval.
-  advancePlanClock(rec, { key, working: true, bornAt: BORN, now: T0 + 9000 });
-  assert.equal(rec.since, T0 + 1000);
-  // Every role becomes idle at T0 + 11s: bank 10 seconds and stop.
-  advancePlanClock(rec, { key, working: false, bornAt: BORN, now: T0 + 11_000 });
-  assert.equal(rec.ms, 10_000);
-  assert.equal(rec.since, null);
-  // Time passing with no active role changes nothing.
-  advancePlanClock(rec, { key, working: false, bornAt: BORN, now: T0 + 100_000 });
-  assert.equal(rec.ms, 10_000);
-  assert.equal(planClockText(T0 + 100_000), '00:00:10');
-
-  // A later role becomes active again; the paused stretch is not added.
-  advancePlanClock(rec, { key, working: true, bornAt: BORN, now: T0 + 200_000 });
-  assert.equal(planClockText(T0 + 215_000), '00:00:25');
+test('a node clock keeps its history when the model returns to it', () => {
+  reset(planState({ spent: { t1: 10_000, t2: 0 } }));
+  // The second run on t1 starts while the server still reports the first run.
+  state.runs.set('f:/p', {
+    dir: 'F:/p', task: 't1', title: 'First', role: 'coder-1', startedAt: T0 - 3_000,
+  });
+  assert.equal(nodeRecordedMs(state.planState, state.planState.plan.tasks[0]), 10_000);
+  assert.equal(planClockText(T0), '00:00:13');
+  // When the server has recorded the second run as well, the sum does not drop.
+  state.planState.spent.t1 = 22_000;
+  assert.equal(planClockText(T0), '00:00:25');
 });
 
-test('t1 changing resets the total; status and role changes do not', () => {
-  state.sessionId = 'ses_plan';
-  state.clocks = {
-    session: { ms: 0, since: null },
-    plan: { ms: 60_000, since: T0 - 5000, key: 't1:Propose optional editor features', bornAt: BORN },
-    roles: {},
-  };
-  state.planState = planWith();
-  assert.equal(planClockText(T0), '00:01:05', 'the running interval belongs to the same t1');
-  // Progress within the same task is not a new plan.
-  state.planState = planWith('Propose optional editor features', { status: 'done', role: 'designer', note: 'changed' });
-  assert.equal(planResetKey(), 't1:Propose optional editor features');
-  assert.equal(planClockText(T0), '00:01:05', 'updating t1 changed its value, not its identity');
-
-  // A rewritten plan changes task t1's title: the display is zero at once.
-  state.planState = planWith('Design the editor look and feel');
-  assert.notEqual(planResetKey(), 't1:Propose optional editor features');
+test('only a changed plan node starts its clock at zero', () => {
+  reset(planState({ spent: { t1: 10_000, t2: 5_000 } }));
+  // Rewriting the plan with the same nodes keeps their time (the server would
+  // still match the same goal + id + title).
+  state.planState = planState({ spent: { t1: 10_000, t2: 5_000 } });
+  assert.equal(planClockText(T0), '00:00:15');
+  // A new goal is a different node: the server records no work for it.
+  state.planState = planState({ goal: 'Another job', spent: {} });
   assert.equal(planClockText(T0), '00:00:00');
-  const rec = state.clocks.plan;
-  assert.equal(advancePlanClock(rec, { key: planResetKey(), working: true, bornAt: BORN, now: T0 }), true);
-  assert.equal(rec.ms, 0);
-  assert.equal(rec.since, T0, 'an active role starts the new plan clock at the reset tick');
-  advancePlanClock(rec, { key: planResetKey(), working: false, bornAt: BORN, now: T0 + 4000 });
-  assert.equal(planClockText(T0 + 4000), '00:00:04');
-
-  state.planState = {
-    exists: true,
-    bornAt: BORN + 50_000,
-    plan: { tasks: [{ id: 't1', title: 'Design the editor look and feel', status: 'todo', role: 'designer' }] },
-  };
-  const markup = planClockMarkup();
-  assert.match(markup, /id="planClock"/, 'the footer keeps its span');
-  assert.match(markup, /Time this plan has spent with a role active/);
-  assert.match(markup, /pauses when no role is active/);
-  assert.match(markup, /starts again from zero when task t1 changes/);
+  // Same goal, a renamed task: a different node too.
+  state.planState = planState({
+    tasks: [task('t1', 'First, renamed')],
+    spent: {},
+  });
+  assert.equal(planClockText(T0), '00:00:00');
 });
 
-test('a reload keeps the saved plan total, including while its plan is still loading', () => {
+test('a role card is a project stopwatch, not a plan stopwatch', () => {
+  reset(
+    planState({
+      roleTotals: { 'coder-1': { total: 100_000, last: 12_000 } },
+    }),
+  );
+  state.clocks.roles['coder-1'] = {
+    ms: 0, since: null, last: 0, pausedMs: 0, waitSince: null, runKey: 't1|1000',
+  };
+  state.runs.set('f:/p', {
+    dir: 'F:/p', task: 't1', title: 'First', role: 'coder-1', startedAt: T0 - 3_000,
+  });
+  let card = roleTime('coder-1', T0);
+  assert.equal(card.total, 103_000);
+  assert.equal(card.running, 3_000);
+  assert.equal(card.active, true);
+  // The first timer is this turn, so it starts again at zero when a turn starts.
+  card = roleTime('coder-1', T0 - 3_000);
+  assert.equal(card.running, 0);
+  assert.equal(card.active, true);
+
+  // A rewritten plan and a new chat do not change the project's total.
+  state.planState = planState({ goal: 'Another job', spent: {}, roleTotals: {} });
+  state.planState.roleTotals = { 'coder-1': { total: 100_000, last: 12_000 } };
+  state.runs.clear();
+  card = roleTime('coder-1', T0);
+  assert.equal(card.total, 100_000);
+  assert.equal(card.last, 12_000);
+  assert.equal(card.active, false);
+});
+
+test('the footer markup explains the sum instead of the old plan reset', () => {
+  reset(planState({ spent: { t1: 1000 } }));
+  const markup = planClockMarkup();
+  assert.match(markup, /id="planClock"/);
+  assert.match(markup, /Total time spent on the plan steps above: the sum of their clocks\./);
+  assert.doesNotMatch(markup, /starts again from zero when task t1 changes/);
+});
+
+test('a finished run bridges the gap until its result reaches the plan response', () => {
+  reset(
+    planState({
+      spent: { t1: 5_000, t2: 0 },
+      roleTotals: { 'coder-1': { total: 5_000, last: 5_000 } },
+      calls: ['old'],
+    }),
+  );
+  const ev = {
+    callId: 'run-1',
+    task: 't1',
+    title: 'First',
+    role: 'coder-1',
+    ms: 7_000,
+  };
+  noteRunFinished(ev);
+  assert.equal(nodeRecordedMs(state.planState, state.planState.plan.tasks[0]), 12_000);
+  assert.deepEqual(roleRecorded(state.planState, 'coder-1'), { total: 12_000, last: 7_000 });
+  assert.equal(planClockText(T0), '00:00:12');
+  // A repeated event cannot bill the same run twice.
+  noteRunFinished(ev);
+  assert.equal(nodeRecordedMs(state.planState, state.planState.plan.tasks[0]), 12_000);
+
+  // The server catches up: its total now includes the run and names its callId.
+  state.planState.spent.t1 = 12_000;
+  state.planState.roleTotals['coder-1'] = { total: 12_000, last: 7_000 };
+  state.planState.calls.push('run-1');
+  pruneWorkTimes();
+  assert.equal(nodeRecordedMs(state.planState, state.planState.plan.tasks[0]), 12_000);
+  assert.deepEqual(roleRecorded(state.planState, 'coder-1'), { total: 12_000, last: 7_000 });
+});
+
+test('a bridge for a node that changed is discarded with that node', () => {
+  reset(planState({ spent: { t1: 0 }, roleTotals: { 'coder-1': { total: 0, last: 0 } } }));
+  noteRunFinished({ callId: 'r1', task: 't1', title: 'First', role: 'coder-1', ms: 9000 });
+  assert.equal(planClockText(T0), '00:00:09');
+  // Same id, new title: the node changed. The role's project clock keeps the run.
+  state.planState = planState({
+    tasks: [task('t1', 'First, rewritten')],
+    spent: {},
+    roleTotals: { 'coder-1': { total: 0, last: 0 } },
+    calls: [],
+  });
+  pruneWorkTimes();
+  assert.equal(planClockText(T0), '00:00:00');
+  assert.equal(roleRecorded(state.planState, 'coder-1').total, 9000);
+});
+
+test('role records belong to the project, so another chat reads the same total', () => {
   const box = new Map();
   const previous = globalThis.localStorage;
   globalThis.localStorage = {
@@ -103,224 +197,31 @@ test('a reload keeps the saved plan total, including while its plan is still loa
     removeItem: (key) => box.delete(key),
   };
   try {
-    state.sessionId = 'ses_plan';
-    state.planState = planWith();
-    state.clocks = loadClocks('ses_plan');
-    state.clocks.plan = {
-      ms: 125_000,
-      since: null,
-      key: 't1:Propose optional editor features',
-      bornAt: BORN,
-    };
+    state.sessionId = 's1';
+    state.clocks = loadClocks('s1', 'project-a');
+    state.clocks.roles.architect = { ms: 42_000, since: null, last: 7_000 };
+    state.clocks.session = { ms: 9_000, since: null, last: 1000 };
     flushClocks();
+    assert.ok(box.has(roleClockKey('project-a')));
+    assert.equal(JSON.parse(box.get(roleClockKey('project-a'))).roles.architect.ms, 42_000);
 
-    // Reload: fresh page state, same chat's saved clocks, plan not loaded yet.
-    state.clocks = loadClocks('ses_plan');
-    state.planState = null;
-    assert.equal(state.clocks.plan.ms, 125_000, 'the saved total was lost');
-    assert.equal(planClockText(T0), '00:02:05', 'loading the plan must not wipe or pause away the saved total');
-    assert.equal(advancePlanClock(state.clocks.plan, { key: null, working: false, bornAt: 0, now: T0 + 5000 }), false);
-    assert.equal(state.clocks.plan.ms, 125_000, 'an unknown plan reset the timer');
-    assert.equal(state.clocks.plan.since, null);
+    // Another chat in the same project keeps the architect's project total and
+    // gets its own session stopwatch.
+    state.sessionId = 's2';
+    state.clocks = loadClocks('s2', 'project-a');
+    assert.equal(state.clocks.roles.architect.ms, 42_000);
+    assert.equal(state.clocks.session.ms, 0);
 
-    // The same plan arrives; it continues from 125s. A role becomes active later.
-    state.planState = planWith();
-    assert.equal(planClockText(T0), '00:02:05');
-    advancePlanClock(state.clocks.plan, { key: planResetKey(), working: true, bornAt: BORN, now: T0 });
-    assert.equal(planClockText(T0 + 5000), '00:02:10', 'a reload restarted or stopped the live interval');
+    state.sessionId = 's3';
+    state.clocks = loadClocks('s3', 'project-b');
+    assert.equal(state.clocks.roles.architect, undefined);
   } finally {
     if (previous === undefined) delete globalThis.localStorage;
     else globalThis.localStorage = previous;
   }
 });
 
-test('with no plan file the chat keeps its stopwatch', () => {
-  state.sessionId = 'ses_plan';
-  state.clocks = { session: { ms: 60_000, since: T0 - 30_000 }, plan: { ms: 0, since: null, key: '', bornAt: 0 }, roles: {} };
-  state.planState = { exists: false };
-  assert.equal(planClockText(T0), '00:01:30', 'the stopwatch still counts while it runs');
-});
-
-test('a legacy active-time record is adopted only when its bornAt belongs to the plan', () => {
-  const same = { ms: 120_000, since: null, key: '', bornAt: BORN };
-  advancePlanClock(same, { key: 't1:First', working: false, bornAt: BORN, now: T0 });
-  assert.equal(same.ms, 120_000, 'the previous active-time total was thrown away');
-  assert.equal(same.key, 't1:First');
-
-  const other = { ms: 120_000, since: null, key: '', bornAt: BORN - 1000 };
-  advancePlanClock(other, { key: 't1:First', working: false, bornAt: BORN, now: T0 });
-  assert.equal(other.ms, 0, 'a legacy record from another plan was adopted');
-  assert.equal(other.key, 't1:First');
-});
-
-test('a chat with no saved plan clock is seeded once from work already on record', () => {
-  state.sessionId = 'ses_plan';
-  state.clocks = loadClocks('ses_fresh_clocks'); // no saved storage: the plan record is empty
-  state.planState = planWith();
-  state.planState.plan.tasks.push({ id: 't2', title: 'Second task' });
-  state.planState.spent = { t1: 58_000, t2: 1_686_900, missing: 999_000 };
-  const rec = state.clocks.plan;
-  const seed = recordedPlanWorkMs();
-  assert.equal(seed, 1_744_900, 'only the open plan tasks count toward its seed');
-  advancePlanClock(rec, { key: planResetKey(), working: false, bornAt: BORN, seedMs: seed, now: T0 });
-  assert.equal(rec.ms, 1_744_900, 'existing work was lost on the upgrade');
-  assert.equal(planClockText(T0), '00:29:04');
-
-  // The seed is for the first adoption only. A new t1 starts from zero.
-  state.planState = { ...planWith('A different first task'), spent: { t1: 58_000, t2: 1_686_900 } };
-  advancePlanClock(rec, { key: planResetKey(), working: false, bornAt: BORN, seedMs: seed, now: T0 + 1000 });
-  assert.equal(rec.ms, 0, 'a rewritten plan inherited the previous plan work');
-  assert.equal(rec.key, 't1:A different first task');
-});
-
-test('a plan loaded for another chat cannot reset the open chat', () => {
-  state.sessionId = 'ses_new';
-  state.clocks = { session: { ms: 0, since: null }, plan: { ms: 5000, since: null, key: 't1:New plan', bornAt: BORN }, roles: {} };
-  state.planState = { ...planWith('Old plan'), sessionId: 'ses_old' };
-  assert.equal(planResetKey(), null, 'the previous chat belongs to another session');
-  assert.equal(advancePlanClock(state.clocks.plan, { key: planResetKey(), working: false, bornAt: BORN, now: T0 }), false);
-  assert.equal(state.clocks.plan.ms, 5000);
-});
-
-test('a clock saved while the plan was empty still picks up work that ran in the background', () => {
-  state.sessionId = 'ses_bg';
-  state.clocks = loadClocks('ses_bg');
-  // The project was opened when its plan file had no tasks yet, so the page
-  // saved key '', ms 0 and the plan file's bornAt.
-  state.planState = { exists: true, bornAt: BORN, plan: { tasks: [] }, spent: {} };
-  advancePlanClock(state.clocks.plan, {
-    key: planResetKey(), working: false, bornAt: BORN, seedMs: recordedPlanWorkMs(), now: T0,
-  });
-  assert.equal(state.clocks.plan.key, '');
-  assert.equal(state.clocks.plan.bornAt, BORN);
-  assert.equal(state.clocks.plan.ms, 0);
-
-  // The plan is written and its workers run while the operator is looking at
-  // other projects; only the server saw them.
-  state.planState = {
-    exists: true,
-    bornAt: BORN,
-    plan: {
-      tasks: [
-        { id: 't1', title: 'Propose optional editor features', role: 'inventor' },
-        { id: 't2', title: 'Second task', role: 'designer' },
-      ],
-    },
-    spent: { t1: 154_368, t2: 535_546, old: 999_000 },
-  };
-  assert.equal(planClockText(T0 + 10_000_000), '00:11:29', 'the footer ignored recorded work');
-  assert.equal(
-    advancePlanClock(state.clocks.plan, {
-      key: planResetKey(), working: false, bornAt: BORN, seedMs: recordedPlanWorkMs(), now: T0 + 10_000_000,
-    }),
-    true,
-  );
-  assert.equal(state.clocks.plan.ms, 689_914);
-  assert.equal(state.clocks.plan.key, 't1:Propose optional editor features');
-  assert.equal(planClockText(T0 + 10_000_000), '00:11:29');
-});
-
-test('a broken record with the right plan key and zero time recovers its recorded total', () => {
-  state.sessionId = 'ses_plan';
-  state.clocks = loadClocks('ses_zero_record');
-  state.clocks.plan = {
-    ms: 0,
-    since: null,
-    key: 't1:Propose optional editor features',
-    bornAt: BORN,
-    spentBase: 0,
-  };
-  state.planState = {
-    exists: true,
-    bornAt: BORN,
-    plan: {
-      tasks: [
-        { id: 't1', title: 'Propose optional editor features', role: 'inventor' },
-        { id: 't2', title: 'Second task', role: 'designer' },
-        { id: 't3', title: 'Third task', role: 'coder-1' },
-        { id: 't3a', title: 'Follow-up fix', role: 'coder-1' },
-        { id: 't4', title: 'QC', role: 'qc' },
-      ],
-    },
-    spent: { t1: 154_368, t2: 122_299, t3: 535_546, t3a: 99_562, t4: 496_988 },
-  };
-  assert.equal(planClockText(T0), '00:23:28', 'the footer stayed at zero beside the recorded rows');
-  advancePlanClock(state.clocks.plan, {
-    key: planResetKey(), working: true, bornAt: BORN, seedMs: recordedPlanWorkMs(), now: T0,
-  });
-  assert.equal(planClockText(T0 + 5000), '00:23:33', 'the recovered total stopped ticking while a role was active');
-});
-
-test('observed work stands above the recorded floor, and a later recorded jump tops it up', () => {
-  state.sessionId = 'ses_plan';
-  state.clocks = loadClocks('ses_mixed');
-  state.clocks.plan = {
-    ms: 0,
-    since: null,
-    key: 't1:Propose optional editor features',
-    bornAt: BORN,
-    spentBase: 0,
-  };
-  state.planState = { ...planWith(), spent: { t1: 100_000, t2: 0 } };
-
-  // A role is active from T0. At first the recorded work is a floor.
-  advancePlanClock(state.clocks.plan, {
-    key: planResetKey(), working: true, bornAt: BORN, seedMs: recordedPlanWorkMs(), now: T0,
-  });
-  assert.equal(state.clocks.plan.ms, 100_000);
-  assert.equal(planClockText(T0 + 15_000), '00:01:55');
-
-  // A recorded run finished in the background: its work is now 200s, more than
-  // the 115s this page has observed. The total lifts to 200s without restarting
-  // the running interval; five more seconds of observed work add on top.
-  state.planState.spent = { t1: 200_000, t2: 0 };
-  advancePlanClock(state.clocks.plan, {
-    key: planResetKey(), working: true, bornAt: BORN, seedMs: recordedPlanWorkMs(), now: T0 + 15_000,
-  });
-  assert.equal(planClockText(T0 + 15_000), '00:03:20');
-  assert.equal(planClockText(T0 + 20_000), '00:03:25');
-
-  advancePlanClock(state.clocks.plan, {
-    key: planResetKey(), working: false, bornAt: BORN, seedMs: recordedPlanWorkMs(), now: T0 + 20_000,
-  });
-  assert.equal(state.clocks.plan.ms, 205_000);
-  assert.equal(state.clocks.plan.since, null);
-});
-
-test('a rewritten plan starts at zero, and only new recorded work counts after it', () => {
-  state.sessionId = 'ses_plan';
-  state.clocks = loadClocks('ses_rewrite');
-  state.clocks.plan = {
-    ms: 60_000,
-    since: null,
-    key: 't1:Old first title',
-    bornAt: BORN,
-    spentBase: 0,
-  };
-  const rewritten = () => ({
-    exists: true,
-    bornAt: BORN,
-    plan: { tasks: [{ id: 't1', title: 'New first title', role: 'designer' }] },
-    spent: { t1: 200_000 },
-  });
-  state.planState = rewritten();
-  assert.equal(planClockText(T0), '00:00:00', 'the previous plan showed through under its new title');
-  advancePlanClock(state.clocks.plan, {
-    key: planResetKey(), working: false, bornAt: BORN, seedMs: recordedPlanWorkMs(), now: T0,
-  });
-  assert.equal(state.clocks.plan.ms, 0, 'old recorded work inflated the rewritten plan');
-  assert.equal(state.clocks.plan.spentBase, 200_000);
-  assert.equal(planClockText(T0), '00:00:00');
-
-  state.planState.spent = { t1: 230_000 };
-  advancePlanClock(state.clocks.plan, {
-    key: planResetKey(), working: false, bornAt: BORN, seedMs: recordedPlanWorkMs(), now: T0 + 1000,
-  });
-  assert.equal(state.clocks.plan.ms, 30_000, 'work recorded for the rewritten plan was not picked up');
-  assert.equal(planClockText(T0 + 1000), '00:00:30');
-});
-
-test('the spent baseline survives a reload beside the other plan clock fields', () => {
+test('an older session-keyed role total is adopted before the project key exists', () => {
   const box = new Map();
   const previous = globalThis.localStorage;
   globalThis.localStorage = {
@@ -329,19 +230,16 @@ test('the spent baseline survives a reload beside the other plan clock fields', 
     removeItem: (key) => box.delete(key),
   };
   try {
-    state.sessionId = 'ses_saved';
-    state.clocks = loadClocks('ses_saved');
-    state.clocks.plan = {
-      ms: 30_000,
-      since: null,
-      key: 't1:New first title',
-      bornAt: BORN,
-      spentBase: 200_000,
-    };
-    flushClocks();
-    state.clocks = loadClocks('ses_saved');
-    assert.equal(state.clocks.plan.spentBase, 200_000);
-    assert.equal(state.clocks.plan.ms, 30_000);
+    box.set(
+      clockKey('old-session'),
+      JSON.stringify({
+        session: { ms: 1000, since: null, last: 1000 },
+        roles: { architect: { ms: 55_000, since: null, last: 5000 } },
+        at: 1,
+      }),
+    );
+    const loaded = loadClocks('old-session', 'project-migrated');
+    assert.equal(loaded.roles.architect.ms, 55_000);
   } finally {
     if (previous === undefined) delete globalThis.localStorage;
     else globalThis.localStorage = previous;

@@ -249,10 +249,10 @@ clock and picker joined into one row.
   Keep Building is off`) or the blocked one. Both put the card in `is-settled`,
   which is the **green border**; yellow border means a delegation is in flight.
   Because a chip is the size of a line of text it cannot change a card's height.
-- **A clock and a dim are two claims about one card, so both come from one ledger.**
-  `runLedger` scopes a role's total to this session's runs of its tasks, so a timer
-  cannot appear on a card that never worked here; `dim` also refuses to fade a card
-  whose tasks have session time.
+- **A clock and a dim are two claims about one card.** The role clock is the
+  project's whole run log for that role (`roleTotals`), so a role that worked in an
+  earlier plan still has its clock here and `dim` refuses to fade it. The current
+  plan's `used` mark still decides the role has taken part in this plan.
 - **`state.roleSig` includes every fact the card shows** — role, text, dot, working,
   dim, settled, skipped, chip, error — or a poll that changed only a status returns
   early and the dot never repaints. `loadPlan()` calls `renderRoleActivity()`,
@@ -977,49 +977,25 @@ run — so they get `Allow Screen` / `Allow Sign-In` and **no Always Allow**.
   resize, the plan's own scroll and when the cards settle. A hard line through a card looks
   like clipping; a fade looks like scrolling. A panel's scroller must not be scoped to
   where the panel used to live: `.inspector .rail-panel …` stopped matching when it moved.
-- **The role cards' stopwatches stay client-side:** `HH:MM:SS / HH:MM:SS` on each card
-  (the current task, then the role's total for this session). They derive from what the
-  cards already show, so waiting on a question, a permission or a finished plan stops
-  them without inventing a second notion of "working". Totals live in `localStorage`
-  keyed by session id, and the current interval restarts from now on reload, because
-  time with the page closed is not time measured. The clock is advanced from the
-  **session's** busy state (`advanceClock` in `web/clocks.js`), not from the cards in the
-  DOM, or opening another project stopped the Architect's clock.
-- **The plan footer is total time with any role active (18 Dec, final rule).** It counts
-  **only while at least one role is active**, pauses when none is, and starts again at
-  zero **when task `t1`'s title changes** — a new plan. Status, note and role changes on
-  `t1` are progress, not a reset. It is the same union of active cards the session clock
-  uses (`anyWorking` in `tickClocks`), so a waiting role is not active. The total and
-  the current absolute `since` live beside the session/role clocks in `localStorage`,
-  keyed by session; `plan.key` is the `t1:<title>` identity. A reload restores both, so
-  time away is not billed (the existing reconcile closes the interval at the last real
-  end), and once a role runs again it continues from the saved total. A plan that is
-  not loaded yet, or is the previous chat's (`loadPlan` tags `sessionId`), is unknown
-  and must not reset the record. A first run with no saved plan record is seeded once
-  from the server-provided `spent` of the tasks in the open plan; after that the
-  accumulator is the truth. Two earlier attempts were wrong: only working time but
-  reset on a missing plan (4 Dec), and wall time including idle (18 Dec morning). Do
-  not derive the footer from `now - bornAt`, and do not reset it from file birth
-  timestamps.
-  **The recorded task work is a floor, not just a first-run seed (23 Dec).** The
-  first version saved an empty plan accumulator (`key: ''`, `bornAt`, `ms: 0`) when
-  the project was opened before the Architect had written its tasks. When the plan
-  arrived the "legacy adoption" treated that as the same record, skipped the seed,
-  and — because the operator was looking at other projects while the workers ran —
-  left the footer at `00:00:00` beside five finished rows (`glimmer-instrument`,
-  23 Dec; 5 tasks, 23:28 of recorded work). Now every tick compares the clock with
-  the server's `spent` for the open plan's tasks: if more work is on record than
-  the page has banked (plus its current running stretch), `ms` is raised so the
-  footer shows at least that floor at once. Observed Architect work stays on top,
-  so the number still ticks above the floor while someone is active. A record with
-  the right `t1` key and zero time self-heals the same way; no browser storage
-  migration is needed. On a `t1` title change the recorded total at that moment is
-  stored as `spentBase`, and only later recorded growth counts above it, so the
-  reset rule survives the floor. `planClockText` applies the same floor on render,
-  so the first paint after opening a finished plan is correct before the next tick.
-  Still do not derive the footer from `now - bornAt`; wall time including idle was
-  wrong (18 Dec morning), and a plan that is not loaded yet or belongs to another
-  chat (`loadPlan` tags `sessionId`) remains unknown and must not reset the record.
+- **Role cards are project stopwatches; plan rows are node stopwatches (2 Jan).**
+  Each role card shows `current-or-latest turn / project total`. The first number
+  resets when the model starts its turn and shows the latest turn while idle; the
+  second **never resets** — it is the sum of every result for that role in the
+  project's whole run log (`roleTotals`), not this plan's rows. The architect has no
+  run-log entries, so its observed turns are kept in `localStorage` under the
+  project key; its current turn is driven by the **session's** busy state
+  (`advanceClock` in `web/clocks.js`), not the cards in the DOM. A plan rewrite
+  never touches either timer.
+- **A plan node's timer is its lifetime, and the footer is its sum (2 Jan).** Every
+  run on the same goal + task id + title adds up across returns and retries; only a
+  different node starts at zero. `src/plans.js`'s `nodeSpent` computes that lifetime
+  from the run log, and `web/work-times.js` keeps a short bridge by result `callId`
+  for a run that has finished on screen before its result reaches the plan
+  response, so the number never dips to the previous base in that gap. The footer
+  is **exactly the sum of the node clocks above it** (`planNodeTotal`), live run
+  included — there is no separate plan accumulator and no `t1` reset. Round markers
+  and sessions still scope the "handed back" review mark, because that belongs to
+  the chat that asked; they do not scope time.
 - **The plan footer is only the clock.** The `tok/s` label beside it was removed on
   **17 Nov** because it read as a stray value under the chat and duplicated the role cards;
   `planRate` no longer exists anywhere in `web/`, and Single mode has no rate row at all.

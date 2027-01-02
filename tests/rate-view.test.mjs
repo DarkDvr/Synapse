@@ -128,7 +128,10 @@ test('the card line fits the narrowest card, and the cache share is in the hover
   assert.match(code, /% from the provider's cache/, 'it is in the tooltip, with the figures');
   assert.ok(code.includes('${share.fresh} fresh, ${share.read} read'), 'the halves are named');
   const clocks = read('clocks.js');
-  assert.ok(clocks.includes('${hhmmss(running || last || 0)}/${hhmmss(total)}'), 'the clock has no air around its slash');
+  assert.ok(
+    clocks.includes('${hhmmss(active ? running : last || 0)}/${hhmmss(total)}'),
+    'the clock has no air around its slash',
+  );
 });
 
 // The card's speed divides the step's tokens by the time the model was writing — and a

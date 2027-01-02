@@ -1776,6 +1776,8 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
       role,
       task: task.id,
       title: task.title,
+      callId: request.callId,
+      goal: planGoal,
       architect: architectId,
       model: modelRef,
       variant,
@@ -2717,10 +2719,12 @@ export function createRunner({ engine, logger, getConfig, guard, notify, modelCa
       }
       emit('run.finished', {
         dir,
+        callId: request.callId,
         role,
         sessionId: worker?.id || '',
         task: task.id,
         title: task.title,
+        goal: planGoal,
         outcome,
         ms: Date.now() - startedAt,
         files: files.length,
