@@ -53,6 +53,14 @@ export function turnGrowths(messages) {
   for (const m of list) {
     if (!m || typeof m !== 'object') continue;
     if (m.type === 'compaction') {
+      // A cancelled compaction changed nothing, so it is not a boundary.
+      if (String(m.raw?.status || '') === 'failed') continue;
+      // A compaction starts a new context. Growth from the turns before it
+      // describes a conversation that no longer exists; keeping it would make
+      // the fresh context a candidate for another compaction straight away.
+      out.length = 0;
+      before = 0;
+      last = 0;
       compacted = true;
       continue;
     }

@@ -95,19 +95,57 @@ test('one turn on its own proves nothing about the next one', () => {
 
 test('a turn the engine compacted inside is not measured', () => {
   // The step after the compaction reports the fresh context, so the difference
-  // between the two prompts in that turn means nothing at all. The turn before it
-  // still does.
+  // between the two prompts in that turn means nothing at all. The turns before
+  // it belong to the old context and are discarded with it.
   const messages = [
     step(10_000, 1), idle(2),
     step(20_000, 3), idle(4),
     step(90_000, 5), compact(6), step(25_000, 7), idle(8),
   ];
   const growths = turnGrowths(messages);
-  assert.equal(growths.length, 1);
-  assert.equal(growths[0].growth, 10_000);
+  assert.equal(growths.length, 0);
   const plan = idleCompactPlan({ messages, context });
   assert.equal(plan.due, false); // used 25,000 and 59,000 left
-  assert.equal(plan.growth, 10_000);
+  assert.equal(plan.growth, 0);
+  assert.match(plan.reason, /no finished turn/);
+});
+
+test('growth from before a compaction does not compact the fresh context', () => {
+  // A tool-heavy turn before a manual compaction used to stay in the last-three
+  // window. A fresh 117K context then compacted again because that old turn had
+  // grown by 314K. The new context starts its own history.
+  const messages = [
+    step(30_000, 1), idle(2),
+    step(92_000, 3), idle(4),
+    step(406_000, 5), idle(6),
+    compact(7),
+    step(38_000, 8),
+    step(116_000, 9), idle(10),
+  ];
+  const growths = turnGrowths(messages);
+  assert.equal(growths.length, 0, 'the old turns were carried into the new context');
+  const plan = idleCompactPlan({ messages, context: 614_400 });
+  assert.equal(plan.due, false);
+  assert.equal(plan.growth, 0);
+  assert.match(plan.reason, /no finished turn/);
+  // The first finished turn after the compaction is the new baseline; the next
+  // one is measured from it.
+  messages.push(step(130_000, 11), idle(12));
+  const later = turnGrowths(messages);
+  assert.equal(later.length, 1);
+  assert.equal(later[0].before, 116_000);
+  assert.equal(later[0].after, 130_000);
+  assert.equal(later[0].growth, 14_000);
+});
+
+test('a failed compaction does not throw away the growth history', () => {
+  const messages = [
+    step(10_000, 1), idle(2),
+    step(30_000, 3), compact(4, 'failed'), idle(5),
+    step(50_000, 6), idle(7),
+  ];
+  const growths = turnGrowths(messages);
+  assert.deepEqual(growths.map((g) => g.growth), [20_000, 20_000]);
 });
 
 test('the growth figure is the largest of the recent turns, not only the last', () => {

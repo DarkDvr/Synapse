@@ -161,15 +161,20 @@ model. The half-again is the only guess in the rule, and it leans towards
 compacting: one summary too early costs a summary, and a turn that crosses the
 ceiling costs the operator a minute at the keyboard.
 
-- The figure is the largest growth of the last three finished turns. The last turn
-  alone is not enough: a chat one tool-heavy turn from the ceiling can end on a
-  two-line reply.
+- The figure is the largest growth of the last three finished turns **since the
+  latest compaction**. The last turn alone is not enough: a chat one tool-heavy
+  turn from the ceiling can end on a two-line reply. A compaction starts a new
+  context, so turns before it are discarded; reusing one would make a fresh
+  context look due for another compaction straight away (2 Jan: a 314K turn from
+  before a manual compaction was still driving the estimate at 117K).
 - A turn is the stretch between two `idle` markers, and its growth is its newest
   prompt minus the one it started from.
 - **A turn is not measured** when it is the first in the chat (nothing to compare
-  with) or when the engine compacted inside it (the two prompts belong to different
+  with), when it is the first after a compaction (it becomes the new baseline), or
+  when the engine compacted inside it (the two prompts belong to different
   contexts). A compaction newer than the last step reports no size at all, so the
-  chat is left alone until the next turn.
+  chat is left alone until the next turn. A failed compaction is not a boundary:
+  the context did not change.
 - Every shape of "we cannot see it" is a no: no finished turn, no prompt size, no
   window for the model.
 
