@@ -78,7 +78,11 @@ test('the idle answer clears the waiting line, placeholder post and stale pane',
 test('the page wires the poll and stop.done to the same idle settlement', () => {
   const pending = read('web/pending.js');
   const app = read('web/app.js');
-  assert.match(pending, /import \{ idleTurnCanSettle \} from '\.\/turn-live\.js'/, 'the poll has no idle rule');
+  assert.match(
+    pending,
+    /import \{ idleTurnCanSettle, ownTurnLive \} from '\.\/turn-live\.js'/,
+    'the poll has no idle rule',
+  );
   assert.match(pending, /wired\.settleIdleTurn\(\)/, 'an idle poll never settles the live turn');
   assert.match(pending, /busyInfo: state\.busyInfo,[\s\S]*run: currentRun\(\)/, 'the poll does not pass the server answer');
   assert.match(app, /pendingWiring\(\{[^}]*settleIdleTurn \}\)/, 'pending wiring was not given the settle callback');

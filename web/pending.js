@@ -15,7 +15,7 @@ import { renderTranscript } from './transcript.js';
 import { renderComposer } from './composer.js';
 import { renderAskPanel, refreshAskPanel } from './ask-panel.js';
 import { currentRun, permissionsHere, formsHere } from './run-view.js';
-import { idleTurnCanSettle } from './turn-live.js';
+import { idleTurnCanSettle, ownTurnLive } from './turn-live.js';
 import { findSession, renderTree } from './projects.js';
 import { renderMode } from './mode.js';
 import { syncRuns } from './live-runs.js';
@@ -227,18 +227,11 @@ export async function refreshPending() {
     state.busy = true;
     renderComposer();
   }
-  // Settle a stale open-turn flag before recovering a pane. If the server says this
-  // session is not active and its lock is not held, a completed transcript must not
-  // be mistaken for a live turn — it would rebuild old reasoning into a pane under
-  // a finished post. An active session, or a delegating run, keeps its flag.
-  if (
-    state.sessionId &&
-    state.busy &&
-    state.busyInfo &&
-    !state.busyInfo.busy &&
-    !active.has(state.sessionId) &&
-    !currentRun()
-  ) {
+  // Settle a stale open-turn flag before recovering a pane. A worker's run keeps
+  // the project busy, but it is not this chat's turn: leaving the Architect's flag
+  // up lets the recovery below rebuild its finished reasoning into a second pane
+  // above the worker's live one. Only this session being active keeps the flag.
+  if (state.sessionId && state.busy && state.busyInfo && !ownTurnLive({ sessionId: state.sessionId })) {
     state.busy = false;
     renderComposer();
   }

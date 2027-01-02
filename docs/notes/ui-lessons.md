@@ -638,6 +638,15 @@ clock and picker joined into one row.
   operator's prompt is never the last thing on screen. An idle session recovers neither.
   Both `loadMessages` and the pending-authority poll call the same resumable rule, which
   also restores it after a stream reconnect.
+- **A worker run is not the Architect's turn (2 Jan).** `busyInfo.busy` describes the
+  project, and while a worker runs its `kind` is `run` with the Architect's session id:
+  treating that as the open chat's live turn rebuilt the finished Architect reasoning
+  into a pane beside the worker's pane. `ownTurnLive()` in `turn-live.js` accepts only
+  this session in the engine's active list, or a `turn`-kind answer naming it. While
+  `currentRun()` is live, `turnLive()` uses only that answer; the pending poll no longer
+  exempts a worker run when settling a stale `state.busy`, and `resumeLiveTurn` recovers
+  only when this chat's own turn is actually active. The Architect's pane closes on the
+  hand-off; the worker's trace is the only live pane.
 - **Once `reserved`, the pane stays until the turn ends.** Hiding it when the step's message
   carried the same words was right for a duplicate and wrong for a full pane: hiding and
   redrawing moved the chat eleven lines twice a step. It is placed by `panePostIndex()` —

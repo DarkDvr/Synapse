@@ -10,6 +10,8 @@ import { state } from './state.js';
 import { newStream } from './stream-view.js';
 import { paneTrim } from './thinking-pane.js';
 import { waitWorking } from './waiting.js';
+import { ownTurnLive } from './turn-live.js';
+import { currentRun } from './run-view.js';
 
 function currentTurnTail(messages = []) {
   for (let i = messages.length - 1; i >= 0; i -= 1) {
@@ -90,10 +92,10 @@ export function mergeReasoning(current, persisted) {
 export function resumeLiveTurn() {
   const id = state.sessionId;
   if (!id) return false;
-  const active =
-    Boolean(state.busy) ||
-    Boolean(state.busyInfo?.busy) ||
-    Boolean(state.busySessions && typeof state.busySessions.has === 'function' && state.busySessions.has(id));
+  // Recover only this chat's own turn. A worker run makes the project busy but is
+  // a different role with its own trace; rebuilding the finished Architect
+  // reasoning from the transcript would put a second thinking pane above it.
+  const active = ownTurnLive({ sessionId: id }) || (Boolean(state.busy) && !currentRun());
   if (!active) return false;
   const msgs = state.messages || (state.messages = []);
   let changed = false;

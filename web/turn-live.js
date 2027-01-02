@@ -7,8 +7,36 @@
 // another chat was on screen never reached the flag at all — which is how a one-line
 // thinking pane came to sit under a finished Architect post (13 Nov).
 import { state } from './state.js';
+import { currentRun } from './run-view.js';
+
+/**
+ * Is the open session's own turn active, according to the authoritative signals?
+ *
+ * The project's busy answer is not enough: while a worker runs it says the project
+ * is busy with `kind: 'run'`, and that run belongs to the worker's own trace, not
+ * the Architect's pane. Only this session in the engine's active list, or a
+ * `turn`-kind busy answer naming this session, counts.
+ */
+export function ownTurnLive({
+  sessionId = state.sessionId,
+  active = state.busySessions,
+  busyInfo = state.busyInfo,
+} = {}) {
+  if (!sessionId) return false;
+  if (busyNow(sessionId, active)) return true;
+  return Boolean(
+    busyInfo?.busy &&
+      busyInfo.kind === 'turn' &&
+      String(busyInfo.sessionId || '') === String(sessionId),
+  );
+}
 
 export function turnLive() {
+  // A worker run has the floor. Even if the page's event flag or an old assistant
+  // snapshot still looks unfinished, the Architect handed off and its pane must
+  // close before the worker's pane opens. If the engine also reports this session
+  // active (not the normal hand-off), keep the pane: the model is still thinking.
+  if (currentRun()) return ownTurnLive();
   if (state.busy) return true;
   const msgs = state.messages || [];
   const last = msgs[msgs.length - 1];

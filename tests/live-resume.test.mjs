@@ -111,6 +111,25 @@ test('an inactive chat gets neither a fabricated pane nor a Working… post', ()
   assert.equal(state.sessionTrace.stream, null);
 });
 
+test('a worker run does not revive the finished Architect reasoning', () => {
+  reset({ active: false });
+  // The worker makes the project busy while the old event flag has not settled.
+  state.busy = true;
+  state.busyInfo = { busy: true, kind: 'run', sessionId: 'ses_mid', role: 'coder-1' };
+  state.messages.push(partial([{ type: 'reasoning', text: 'Delegated t2.' }], true));
+  state.projects = [{ directory: 'F:/p', sessions: [{ id: 'ses_mid' }] }];
+  state.runs = new Map([['f:/p', {
+    dir: 'F:/p', role: 'coder-1', task: 't2', startedAt: 1, workerId: 'worker-1',
+  }]]);
+  assert.equal(resumeLiveTurn(), false, 'the worker run is not the Architect’s turn');
+  assert.deepEqual(state.sessionTrace, { key: '', stream: null }, 'the old pane was rebuilt above the worker');
+  state.runs.clear();
+  state.busy = false;
+  state.busyInfo = null;
+  state.messages = [];
+  state.sessionTrace = null;
+});
+
 test('an active turn between completed steps keeps its pane without adding another Architect post', () => {
   reset();
   state.messages.push(partial([{ type: 'reasoning', text: 'The render is running; next I will check it.' }], 12345));

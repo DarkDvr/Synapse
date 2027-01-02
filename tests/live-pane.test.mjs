@@ -14,7 +14,7 @@ import { state } from '../web/state.js';
 import { renderSessionStream } from '../web/traces.js';
 import { alarmBreaks, panePostIndex } from '../web/transcript.js';
 import { groupTurns } from '../web/run-view.js';
-import { turnLive, busyNow } from '../web/turn-live.js';
+import { turnLive, busyNow, ownTurnLive } from '../web/turn-live.js';
 
 const source = (rel) => fs.readFileSync(new URL(`../web/${rel}`, import.meta.url), 'utf8');
 const step = (id, text, completed = true) => ({ id, type: 'assistant', completed, parts: [{ type: 'reasoning', text }] });
@@ -73,6 +73,55 @@ test('a pane does not outlive its turn', () => {
   assert.equal(state.sessionTrace.key, '', 'and its key with it');
 });
 
+// 2 Jan: the Architect delegated, the worker's pane opened, and the Architect's
+// own pane stayed above it. The project was busy — with `kind: 'run'`, which is the
+// worker, not this chat's turn. The old recovery treated any busy answer as the
+// Architect's and rebuilt its finished reasoning from the transcript.
+test('a worker run closes the Architect pane before the worker pane opens', () => {
+  state.sessionId = 'sess_test';
+  state.busy = true;
+  state.busyInfo = { busy: true, kind: 'run', sessionId: 'sess_test', role: 'coder-1' };
+  state.busySessions = new Set();
+  state.projects = [{ directory: 'F:/p', sessions: [{ id: 'sess_test' }] }];
+  state.runs = new Map([['f:/p', {
+    dir: 'F:/p', task: 't2', role: 'coder-1', startedAt: 1, workerId: 'worker-1',
+  }]]);
+  state.messages = [{
+    id: 'm1',
+    type: 'assistant',
+    completed: true,
+    parts: [{ type: 'reasoning', text: 'Delegated t2.' }],
+  }];
+  state.sessionTrace = {
+    key: 'sess:sess_test',
+    stream: { kind: 'think', text: 'Delegated t2.' },
+  };
+  assert.equal(ownTurnLive(), false, 'the worker run is not this chat’s turn');
+  assert.equal(turnLive(), false, 'the Architect’s pane must not stay while the worker runs');
+  assert.equal(renderSessionStream(), '', 'the old pane was drawn beside the worker');
+  assert.equal(state.sessionTrace.stream, null, 'the pane must be dropped, not only hidden');
+  assert.equal(state.sessionTrace.key, '');
+  state.runs.clear();
+  state.busy = false;
+  state.busyInfo = null;
+  state.messages = [];
+  state.sessionTrace = null;
+});
+
+test('the project’s run answer does not count as the open chat’s turn', () => {
+  state.sessionId = 'sess_test';
+  state.busySessions = new Set(['sess_test']);
+  state.busyInfo = { busy: true, kind: 'run', sessionId: 'sess_test' };
+  assert.equal(ownTurnLive(), true, 'the engine still says this session is active');
+  state.busySessions = new Set();
+  assert.equal(ownTurnLive(), false, 'a run is the worker’s turn');
+  state.busyInfo = { busy: true, kind: 'turn', sessionId: 'sess_test' };
+  assert.equal(ownTurnLive(), true, 'a turn answer naming this session is its own');
+  state.busyInfo = { busy: true, kind: 'turn', sessionId: 'other' };
+  assert.equal(ownTurnLive(), false, 'another session’s turn is not this one');
+  state.busyInfo = null;
+});
+
 test('the pane is drawn while the turn runs, whatever the last message says', () => {
   state.sessionId = 'sess_test';
   state.busy = true;
@@ -89,11 +138,15 @@ test('a late delta cannot open a pane again, and a new chat starts with none', (
 
 test('a poll that finds the session idle clears busy before it can recover a pane', () => {
   const js = source('pending.js');
-  const clearsIdle = js.indexOf('!state.busyInfo.busy');
-  const clearsNotActive = js.indexOf('!active.has(state.sessionId)');
+  const clearsIdle = js.indexOf('!ownTurnLive({ sessionId: state.sessionId })');
   const recovers = js.indexOf('const resumed = resumeLiveTurn()');
-  assert.ok(clearsIdle > 0 && clearsNotActive > clearsIdle, 'the idle poll has no complete idle guard');
+  assert.ok(clearsIdle > 0, 'the idle poll has no own-turn guard');
   assert.ok(clearsIdle < recovers, 'an idle answer can resume a finished turn\'s pane before clearing busy');
+  assert.doesNotMatch(
+    js.slice(clearsIdle, recovers),
+    /!currentRun\(\)/,
+    'a worker run keeps the Architect busy and its finished pane recoverable',
+  );
   assert.doesNotMatch(
     js.slice(recovers),
     /if \(state\.sessionId && state\.busy && state\.busyInfo && !state\.busyInfo\.busy && !currentRun\(\)\)/,
